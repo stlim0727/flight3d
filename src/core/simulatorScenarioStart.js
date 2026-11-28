@@ -11,6 +11,7 @@ import { getLanguage, t } from '../i18n/index.js';
 import { airportDisplayName } from '../config/airportProfile.js';
 import { applyAirportOverrides } from '../config/airportOverrides.js';
 import { airportSpawnPlan } from '../config/airportSpawnPlan.js';
+import { pinnedAddonScenarioList } from '../addons/scenarioPackBinding.js';
 /** Composition of scenario policy, simulator operations and durable preferences. */
 export function createSimulatorScenarioStart(sim) {
   return new ScenarioStartCoordinator({
@@ -47,6 +48,7 @@ export function createSimulatorScenarioStart(sim) {
       // PresetSpawner owns the recording after pose installation; mission adapters
       // own recording before course preparation. Neither is restarted at commit.
       async preset(request) {
+        sim.stopAddonScenario?.();
         sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
         sim.activeMapPlace = request.mapPlan
           ? {
@@ -126,12 +128,20 @@ export function createSimulatorScenarioStart(sim) {
           || request.mapPlan?.scenario === 'cruise'
           || (request.scenario === 'cruise' && (request.airport === 'patagonia' || request.airport === 'lukla')),
         );
-        if (!needsRegionalTerrain) return result;
-        await waitForRegionalTerrain(sim);
-        alignCruiseSpawnToTerrain(sim, { isMapPlan: Boolean(request.mapPlan) });
+        if (needsRegionalTerrain) {
+          await waitForRegionalTerrain(sim);
+          alignCruiseSpawnToTerrain(sim, { isMapPlan: Boolean(request.mapPlan) });
+        }
+        if (request.mapPlan?.pointId?.startsWith('scenario:')) {
+          const targetId = request.mapPlan.pointId.slice('scenario:'.length);
+          const scenarioDescriptor = pinnedAddonScenarioList(sim.pinnedAddonPack)
+            .find(item => item.id === targetId);
+          if (scenarioDescriptor) sim.startAddonScenario?.(scenarioDescriptor);
+        }
         return result;
       },
       async demo(request) {
+        sim.stopAddonScenario?.();
         sim.setCustomWorldOrigin?.(null);
         sim.activeMapPlace = null;
         if (request.airport === 'lukla') {
@@ -144,6 +154,7 @@ export function createSimulatorScenarioStart(sim) {
         sim.beginFlightRecording();
       },
       valley(request) {
+        sim.stopAddonScenario?.();
         sim.setCustomWorldOrigin?.(null);
         sim.activeMapPlace = null;
         sim.lastPresetType = 'valley';

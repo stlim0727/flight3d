@@ -1,11 +1,14 @@
 import { resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
 import { profileShareParams, readProfileShareParams, regionPackFromProfile } from './regionPackBinding.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
+import { pinnedAddonScenarioList, scenarioPackFromProfile } from './scenarioPackBinding.js';
 import {
   buildAddonPackFromProfile,
   loadBaseAddonPrCatalog,
   resolveCatalogAddons,
 } from './baseAddonRegistry.js';
+
+export { pinnedAddonScenarioList };
 
 const KIND_FROM_ID = /^[a-z0-9][a-z0-9._-]*\/(region|aircraft|scenario)\/[a-z0-9][a-z0-9._-]*$/;
 
@@ -109,6 +112,17 @@ export async function resolveSharedAddonPack(search, { coreVersion, fetchImpl = 
         profile,
         aircraft,
         aircrafts: Object.freeze([aircraft]),
+      });
+    }
+    if (manifest.scenario) {
+      const scenario = scenarioPackFromProfile(profile, manifest.id, { coreVersion: effectiveCore });
+      return Object.freeze({
+        id: manifest.id,
+        version: scenario.version,
+        sha256: checksum,
+        profile,
+        scenario,
+        scenarios: Object.freeze([scenario]),
       });
     }
     return Object.freeze({

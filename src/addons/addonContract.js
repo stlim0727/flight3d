@@ -530,6 +530,9 @@ function validateScenarioDeclaration(scenario, errors) {
     return;
   }
   if (!IDENTIFIER.test(scenario.id ?? '')) errors.push('scenario.id is invalid');
+  if (scenario.title !== undefined && (typeof scenario.title !== 'string' || !scenario.title.trim())) {
+    errors.push('scenario.title must be a non-empty string');
+  }
   if (!['preset', 'tour', 'challenge'].includes(scenario.kind)) {
     errors.push('scenario.kind must be preset, tour or challenge');
   }
@@ -544,13 +547,25 @@ function validateScenarioDeclaration(scenario, errors) {
     for (const field of ['altitudeM', 'headingDeg']) {
       if (!Number.isFinite(scenario.start[field])) errors.push(`scenario.start.${field} must be finite`);
     }
+    if (scenario.start.speedKnots !== undefined
+      && (!Number.isFinite(scenario.start.speedKnots) || scenario.start.speedKnots <= 0)) {
+      errors.push('scenario.start.speedKnots must be positive');
+    }
   }
   if (!Array.isArray(scenario.objectives) || scenario.objectives.length === 0) {
     errors.push('scenario needs at least one objective');
   } else {
+    const validObjectiveTypes = [
+      'reach-waypoint',
+      'maintain-altitude-band',
+      'land-at',
+      'photograph-landmark',
+      'destroy-group',
+      'survive',
+    ];
     scenario.objectives.forEach((objective, index) => {
       const where = `scenario.objectives[${index}]`;
-      if (!objective || !['reach-waypoint', 'maintain-altitude-band', 'land-at', 'photograph-landmark'].includes(objective.type)) {
+      if (!objective || !validObjectiveTypes.includes(objective.type)) {
         errors.push(`${where}.type is unsupported in v1`);
         return;
       }
@@ -564,6 +579,13 @@ function validateScenarioDeclaration(scenario, errors) {
       }
       if (objective.type === 'photograph-landmark' && !IDENTIFIER.test(objective.landmarkId ?? '')) {
         errors.push(`${where}.landmarkId is invalid`);
+      }
+      if (objective.type === 'destroy-group' && objective.groupId !== undefined && !IDENTIFIER.test(objective.groupId)) {
+        errors.push(`${where}.groupId is invalid`);
+      }
+      if (objective.type === 'survive' && objective.durationSec !== undefined
+        && (!Number.isFinite(objective.durationSec) || objective.durationSec <= 0)) {
+        errors.push(`${where}.durationSec must be positive`);
       }
     });
   }
@@ -579,7 +601,7 @@ function validateScenarioDeclaration(scenario, errors) {
       if (!['on-objective-complete', 'on-touchdown', 'on-time-elapsed'].includes(event.trigger)) {
         errors.push(`${where}.trigger is unsupported in v1`);
       }
-      if (!['set-briefing', 'advance-objective', 'complete-scenario'].includes(event.action)) {
+      if (!['set-briefing', 'advance-objective', 'complete-scenario', 'fail-scenario'].includes(event.action)) {
         errors.push(`${where}.action is unsupported in v1`);
       }
       if (event.script) errors.push(`${where}.script is forbidden in v1`);

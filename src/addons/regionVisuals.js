@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addonScenarioBookmarks } from './scenarioPackBinding.js';
 
 export function regionContainsOrigin(bounds, origin) {
   if (!bounds || !origin) return false;
@@ -70,6 +71,12 @@ export function addonMapBookmarks(pack) {
         addonId: region.id ?? pack.id,
       });
     }
+  }
+  for (const scenarioBookmark of addonScenarioBookmarks(pack)) {
+    const key = `${scenarioBookmark.addonId ?? ''}:${scenarioBookmark.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    bookmarks.push(scenarioBookmark);
   }
   return bookmarks;
 }

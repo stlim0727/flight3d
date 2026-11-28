@@ -6,6 +6,7 @@ import {
 } from './addonContract.js';
 import { regionPackFromProfile } from './regionPackBinding.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
+import { scenarioPackFromProfile } from './scenarioPackBinding.js';
 import { lintAddonSet } from './lintAddonSet.js';
 
 export const BASE_ADDON_REPO = 'stlim0727/flight3d-addons';
@@ -300,6 +301,12 @@ export function buildAddonPackFromProfile(resolved, {
   const aircraft = (requestedPin?.manifest?.aircraft
     ? aircrafts.find(item => item.packId === requestedPin.id)
     : aircrafts[0]) ?? null;
+  const scenarioPins = resolved.pins.filter(pin => pin.manifest?.scenario);
+  const scenarios = Object.freeze(scenarioPins.map(pin =>
+    scenarioPackFromProfile(resolved, pin.id, { coreVersion: effectiveCore })));
+  const scenario = (requestedPin?.manifest?.scenario
+    ? scenarios.find(item => item.packId === requestedPin.id)
+    : scenarios[0]) ?? null;
   const meta = metadata && typeof metadata === 'object' ? metadata : {};
 
   if (regionPin) {
@@ -314,6 +321,7 @@ export function buildAddonPackFromProfile(resolved, {
       regions,
       profile: resolved,
       ...(aircraft ? { aircraft, aircrafts } : {}),
+      ...(scenario ? { scenario, scenarios } : {}),
       ...meta,
     });
   }
@@ -325,6 +333,18 @@ export function buildAddonPackFromProfile(resolved, {
       profile: resolved,
       aircraft,
       aircrafts,
+      ...(scenario ? { scenario, scenarios } : {}),
+      ...meta,
+    });
+  }
+  if (scenario) {
+    return Object.freeze({
+      id: scenario.packId,
+      version: scenario.version,
+      sha256: scenario.sha256,
+      profile: resolved,
+      scenario,
+      scenarios,
       ...meta,
     });
   }
