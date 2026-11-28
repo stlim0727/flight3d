@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { F16 } from '../aircraft/F16.js';
+import { AddonAircraft } from '../aircraft/AddonAircraft.js';
 import { createBanditMesh, banditSkin } from './missileGeometry.js';
 
 const PLANE_NORMAL = new THREE.Vector3(0, 0, 1);
@@ -107,10 +108,11 @@ function numberTexture(number) {
   return texture;
 }
 
-/** The same exterior asset as the player; a procedural proxy covers loading. */
+/** Exterior airframe view for AI aircraft (built-in F-16 or addon GLB). */
 export class BanditAircraftView {
-  constructor(callsign) {
+  constructor(callsign, { aircraftDescriptor = null } = {}) {
     this.callsign = callsign;
+    this.aircraftDescriptor = aircraftDescriptor;
     this.mesh = new THREE.Group();
     this.mesh.name = `Bandit_${callsign}`;
     this.proxy = createBanditMesh(callsign);
@@ -119,13 +121,16 @@ export class BanditAircraftView {
     this._isDestroyed = false;
     // Pure-state/replay Node tests do not fetch browser assets.
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-      this.airframe = new F16({ exteriorOnly: true });
-      this.airframe.setMissileLoadout([]);
+      const useAddon = Boolean(aircraftDescriptor?.model);
+      this.airframe = useAddon
+        ? new AddonAircraft(aircraftDescriptor)
+        : new F16({ exteriorOnly: true });
+      this.airframe.setMissileLoadout?.([]);
       this.airframe.ready.then(() => {
         if (this.disposed) return this.disposeAirframe();
         if (this.airframe.modelLoaded) {
           this.airframe.update(0, { gearState: 0 });
-          this._skinAirframe();
+          if (!useAddon) this._skinAirframe();
           this.proxy.visible = false;
           if (this._isDestroyed) {
             this.airframe.group.visible = false;

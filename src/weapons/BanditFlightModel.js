@@ -12,18 +12,20 @@ import { flyBank } from '../director/PilotControlLaws.js';
 
 const { clamp, radToDeg } = THREE.MathUtils;
 
-/** Airborne F-16 plant. Guidance commands surfaces; only forces move the aircraft.
- * Uses the player's aerodynamic/engine/mass models and airborne integration.
+/** Airborne AI aircraft plant. Guidance commands surfaces; only forces move the aircraft.
+ * Uses the configured aircraft's aerodynamic/engine/mass models and airborne integration.
  * Gear is retracted; terrain impact ends flight rather than simulating a landing.
  */
 export class BanditFlightModel {
-  constructor(position, velocity) {
+  constructor(position, velocity, { aircraftConfig = F16_FALCON } = {}) {
+    const config = aircraftConfig ?? F16_FALCON;
+    this.aircraftConfig = config;
     this.position = position;
     this.linearVelocity = velocity;
     this.angularVelocity = new THREE.Vector3();
     this.quaternion = new THREE.Quaternion();
-    this.aero = new Aerodynamics(F16_FALCON);
-    this.engines = new EngineModel(F16_FALCON);
+    this.aero = new Aerodynamics(config);
+    this.engines = new EngineModel(config);
     this.engines.bindMassProperties(this.aero.massProperties);
     this.aero.massProperties.setConfiguration(0, 0);
     this.aero.syncMassProperties();

@@ -23,8 +23,11 @@ import {
   createDamageZones,
   toBodyOffset,
 } from '../physics/combatDamage.js';
-import { VulcanCannon } from './VulcanCannon.js';
+import { VulcanCannon, M61A1_VULCAN } from './VulcanCannon.js';
 import { F16_MISSILE_STATIONS, MISSILE_TYPES } from './missileSpecs.js';
+import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
+import { formationSlotWorldPositions } from './formationLayout.js';
+import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
 const LOCK_SECONDS = 0.75;
 const UNLOCK_SECONDS = 0.9;
@@ -72,11 +75,26 @@ function terrainImpactFraction(prevPosition, position, terrainHeight) {
 
 /** Airborne bandit with a circular patrol. Pure state: no DOM, scene or audio. */
 export class BanditTarget {
-  constructor({ callsign, position, velocity = new THREE.Vector3(), orbit = null, evasion = true, rwr = true, evasionSkill = 'legacy-break', pilot = decideBandit }) {
+  constructor({
+    callsign,
+    position,
+    velocity = new THREE.Vector3(),
+    orbit = null,
+    evasion = true,
+    rwr = true,
+    evasionSkill = 'legacy-break',
+    pilot = decideBandit,
+    aircraftId = 'F16',
+    faction = 'hostile',
+    groupId = null,
+  }) {
     this.id = ++nextTargetId;
     this.type = 'bandit';
     this.pilot = pilot;
     this.callsign = callsign;
+    this.aircraftId = aircraftId;
+    this.faction = faction === 'friendly' ? 'friendly' : 'hostile';
+    this.groupId = groupId;
     this.position = position.clone();
     this.velocity = velocity.clone();
     this.prevPosition = position.clone();
@@ -87,9 +105,7 @@ export class BanditTarget {
     this.damageState = 'normal';
     this.damageZones = createDamageZones();
     this.lastHitZone = null;
-    this.damageZones = createDamageZones();
-    this.lastHitZone = null;
-    this.hostile = true;
+    this.hostile = this.faction !== 'friendly';
     this.radar = true;
     // Kinematic test targets are explicit hot omnidirectional emitters. Live
     // patrol aircraft publish measured engine state and use their actual attitude.
@@ -230,7 +246,8 @@ export class BanditTarget {
     this.countermeasureRequest = null;
     this.pilotDecisionRemaining = 0;
     this.pilotSampleTick = 0;
-    this.flight = o ? new BanditFlightModel(this.position, this.velocity) : null;
+    const aircraftConfig = resolveAircraftConfig(this.aircraftId) ?? undefined;
+    this.flight = o ? new BanditFlightModel(this.position, this.velocity, { aircraftConfig }) : null;
     this.quaternion = this.flight?.quaternion ?? null;
     this.infraredAfterburnerLevel = 0;
     if (this.flight) sampleEngineInfrared(this.flight.engines, 0, this.infraredSignature);
@@ -537,6 +554,85 @@ export class AirToAirMissileSystem {
         aim: target ? this.cannon.aimPoint(this.world, target) : null,
       },
     };
+  }
+
+  setGunSpec(spec) {
+    this.cannon.setSpec(spec ?? M61A1_VULCAN);
+  }
+
+  /**
+   * Spawn a declarative formation (friendly or hostile) using any registered
+   * aircraft config. Returns the newly added BanditTarget instances.
+   */
+  spawnFormation(formation, { origin = null } = {}) {
+    if (!formation?.start) return [];
+    let centerX = formation.start.x ?? 0;
+    let centerZ = formation.start.z ?? 0;
+    if (origin && Number.isFinite(formation.start.latitude) && Number.isFinite(formation.start.longitude)) {
+      [centerX, centerZ] = wgs84ToLocal(formation.start.latitude, formation.start.longitude, origin);
+    }
+    const speedMps = Number.isFinite(formation.start.speedKnots)
+      ? formation.start.speedKnots * 0.514444
+      : 110;
+    const slots = formationSlotWorldPositions({
+      centerX,
+      centerZ,
+      altitudeM: formation.start.altitudeM ?? 1200,
+      headingDeg: formation.start.headingDeg ?? 0,
+      speedMps,
+      count: formation.count ?? 4,
+      pattern: formation.pattern ?? 'finger-four',
+    });
+    const radius = Number.isFinite(formation.orbitRadiusM) && formation.orbitRadiusM > 100
+      ? formation.orbitRadiusM
+      : 1200;
+    const spawned = [];
+    for (const slot of slots) {
+      const pos = new THREE.Vector3(slot.position.x, slot.position.y, slot.position.z);
+      const vel = new THREE.Vector3(slot.velocity.x, slot.velocity.y, slot.velocity.z);
+      const right = new THREE.Vector3(-vel.z, 0, vel.x).normalize();
+      const center = pos.clone().addScaledVector(right, radius);
+      const angle = Math.atan2(pos.z - center.z, pos.x - center.x);
+      const target = new BanditTarget({
+        callsign: `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slot.index + 1}`,
+        position: pos,
+        velocity: vel,
+        aircraftId: formation.aircraftId ?? 'F16',
+        faction: formation.faction ?? 'hostile',
+        groupId: formation.id ?? null,
+        evasion: this.banditEvasion,
+        pilot: this.banditPilot,
+        evasionSkill: this.evasionSkill,
+        rwr: this.banditRwr,
+        orbit: {
+          center,
+          radius,
+          angle,
+          omega: speedMps / radius,
+          altitudeM: pos.y,
+        },
+      });
+      this.targets.push(target);
+      spawned.push(target);
+    }
+    return spawned;
+  }
+
+  /** Set of groupIds whose members are all currently destroyed. */
+  destroyedGroups() {
+    const groups = new Map();
+    for (const target of this.targets) {
+      if (!target.groupId) continue;
+      if (!groups.has(target.groupId)) groups.set(target.groupId, { total: 0, alive: 0 });
+      const entry = groups.get(target.groupId);
+      entry.total += 1;
+      if (target.alive) entry.alive += 1;
+    }
+    const destroyed = new Set();
+    for (const [groupId, stats] of groups.entries()) {
+      if (stats.total > 0 && stats.alive === 0) destroyed.add(groupId);
+    }
+    return destroyed;
   }
 
   _ensureTargets(world) {

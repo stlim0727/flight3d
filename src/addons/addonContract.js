@@ -524,6 +524,87 @@ function validateAircraftAnimation(animation, errors) {
   }
 }
 
+function validateAircraftWeapons(weapons, errors) {
+  if (weapons === undefined) return;
+  if (!weapons || typeof weapons !== 'object' || Array.isArray(weapons)) {
+    errors.push('aircraft.weapons must be an object');
+    return;
+  }
+  if (weapons.missiles !== undefined && typeof weapons.missiles !== 'boolean') {
+    errors.push('aircraft.weapons.missiles must be a boolean');
+  }
+  if (weapons.guns !== undefined) {
+    if (!Array.isArray(weapons.guns) || weapons.guns.length === 0) {
+      errors.push('aircraft.weapons.guns must be a non-empty array');
+      return;
+    }
+    weapons.guns.forEach((gun, index) => {
+      const where = `aircraft.weapons.guns[${index}]`;
+      if (!gun || typeof gun !== 'object' || Array.isArray(gun)) {
+        errors.push(`${where} must be an object`);
+        return;
+      }
+      if (!IDENTIFIER.test(gun.id ?? '')) errors.push(`${where}.id is invalid`);
+      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps']) {
+        if (gun[field] !== undefined && (!Number.isFinite(gun[field]) || gun[field] <= 0)) {
+          errors.push(`${where}.${field} must be positive`);
+        }
+      }
+      if (gun.caliberMm !== undefined && (!Number.isFinite(gun.caliberMm) || gun.caliberMm <= 0)) {
+        errors.push(`${where}.caliberMm must be positive`);
+      }
+      if (gun.muzzleOffsets !== undefined) {
+        if (!Array.isArray(gun.muzzleOffsets) || gun.muzzleOffsets.length === 0
+          || !gun.muzzleOffsets.every(offset => Array.isArray(offset) && offset.length === 3 && offset.every(Number.isFinite))) {
+          errors.push(`${where}.muzzleOffsets must be a non-empty array of [x, y, z] triples`);
+        }
+      }
+      if (gun.tracerColor !== undefined && !HEX_COLOR.test(gun.tracerColor)) {
+        errors.push(`${where}.tracerColor must be #rrggbb`);
+      }
+    });
+  }
+}
+
+function validateScenarioFormations(formations, errors) {
+  if (formations === undefined) return;
+  if (!Array.isArray(formations)) {
+    errors.push('scenario.formations must be an array');
+    return;
+  }
+  formations.forEach((formation, index) => {
+    const where = `scenario.formations[${index}]`;
+    if (!formation || typeof formation !== 'object' || Array.isArray(formation)) {
+      errors.push(`${where} must be an object`);
+      return;
+    }
+    if (!IDENTIFIER.test(formation.id ?? '')) errors.push(`${where}.id is invalid`);
+    if (!['friendly', 'hostile'].includes(formation.faction)) {
+      errors.push(`${where}.faction must be friendly or hostile`);
+    }
+    if (typeof formation.aircraftId !== 'string' || !formation.aircraftId.trim()) {
+      errors.push(`${where}.aircraftId is required`);
+    }
+    if (!Number.isInteger(formation.count) || formation.count < 1 || formation.count > 12) {
+      errors.push(`${where}.count must be an integer between 1 and 12`);
+    }
+    if (formation.pattern !== undefined
+      && !['finger-four', 'v-formation', 'echelon', 'line-abreast'].includes(formation.pattern)) {
+      errors.push(`${where}.pattern is unsupported`);
+    }
+    if (formation.role !== undefined && !['cap', 'intercept', 'escort'].includes(formation.role)) {
+      errors.push(`${where}.role must be cap, intercept or escort`);
+    }
+    if (!formation.start || typeof formation.start !== 'object'
+      || !Number.isFinite(formation.start.latitude)
+      || !Number.isFinite(formation.start.longitude)
+      || !Number.isFinite(formation.start.altitudeM)
+      || !Number.isFinite(formation.start.headingDeg)) {
+      errors.push(`${where}.start needs finite latitude, longitude, altitudeM and headingDeg`);
+    }
+  });
+}
+
 function validateScenarioDeclaration(scenario, errors) {
   if (!scenario || typeof scenario !== 'object') {
     errors.push('scenario declaration is required');
@@ -671,6 +752,7 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   }
   if (type === 'aircraft') {
     validateAircraftBinding(manifest.aircraft, errors, manifest);
+    validateAircraftWeapons(manifest.aircraft?.weapons, errors);
     if (manifest.aircraft?.extends !== undefined) {
       if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
     } else {
@@ -679,6 +761,7 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   }
   if (type === 'scenario') {
     validateScenarioDeclaration(manifest.scenario, errors);
+    validateScenarioFormations(manifest.scenario?.formations, errors);
     if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
   }
   return { ok: errors.length === 0, errors, id: manifest.id, version: manifest.version, type };

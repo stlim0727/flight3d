@@ -26,9 +26,49 @@ VULCAN.crossSectionM2 = Math.PI * (VULCAN.projectileDiameterM / 2) ** 2;
 export const M61A1_VULCAN = Object.freeze(VULCAN);
 
 /**
- * M61A1 Vulcan 20 mm cannon. Pure state: fixed-step projectile ballistics,
- * ammunition, target hit tests and the lead-computing aim point used by the
- * HUD. The system owns the trigger; this class owns only the gun.
+ * Normalize one or more declarative `aircraft.weapons.guns` entries into a
+ * single ballistic gun spec consumable by `VulcanCannon`.
+ */
+export function buildGunSpec(guns) {
+  const list = Array.isArray(guns) ? guns.filter(Boolean) : (guns ? [guns] : []);
+  if (list.length === 0) return M61A1_VULCAN;
+  const primary = list[0];
+  const muzzleOffsets = [];
+  let totalCapacity = 0;
+  let totalRps = 0;
+  for (const gun of list) {
+    const offsets = Array.isArray(gun.muzzleOffsets) && gun.muzzleOffsets.length > 0
+      ? gun.muzzleOffsets
+      : (Array.isArray(gun.muzzleOffset) ? [gun.muzzleOffset] : [[0, 0, -4]]);
+    for (const offset of offsets) muzzleOffsets.push([offset[0], offset[1], offset[2]]);
+    totalCapacity += Number.isFinite(gun.capacity) ? gun.capacity : 400;
+    totalRps += Number.isFinite(gun.roundsPerSecond) ? gun.roundsPerSecond : 15;
+  }
+  const diameterM = Number.isFinite(primary.caliberMm)
+    ? primary.caliberMm / 1000
+    : (Number.isFinite(primary.projectileDiameterM) ? primary.projectileDiameterM : 0.0127);
+  return Object.freeze({
+    capacity: Math.max(1, Math.round(totalCapacity)),
+    roundsPerSecond: Math.max(1, totalRps),
+    muzzleVelocityMps: Number.isFinite(primary.muzzleVelocityMps) ? primary.muzzleVelocityMps : 850,
+    projectileMassKg: Number.isFinite(primary.projectileMassKg) ? primary.projectileMassKg : 0.045,
+    projectileDiameterM: diameterM,
+    crossSectionM2: Math.PI * (diameterM / 2) ** 2,
+    dragCoefficient: Number.isFinite(primary.dragCoefficient) ? primary.dragCoefficient : 0.30,
+    lifeSeconds: Number.isFinite(primary.lifeSeconds) ? primary.lifeSeconds : 3.0,
+    hitRadiusM: Number.isFinite(primary.hitRadiusM) ? primary.hitRadiusM : 3.4,
+    damagePerHit: Number.isFinite(primary.damagePerHit) ? primary.damagePerHit : 0.14,
+    gunRangeM: Number.isFinite(primary.gunRangeM) ? primary.gunRangeM : 1000,
+    muzzleOffset: muzzleOffsets[0],
+    muzzleOffsets,
+    tracerColor: typeof primary.tracerColor === 'string' ? primary.tracerColor : null,
+  });
+}
+
+/**
+ * Aircraft ballistic gun / cannon. Pure state: fixed-step projectile ballistics,
+ * ammunition, multi-muzzle cycling, target hit tests and the lead-computing aim
+ * point used by the HUD. The system owns the trigger; this class owns only the gun.
  */
 export class VulcanCannon {
   constructor(spec = M61A1_VULCAN) {
@@ -42,6 +82,7 @@ export class VulcanCannon {
     this._pool = [];
     this._fireAccumulator = 0;
     this._emptyNotified = false;
+    this._muzzleIndex = 0;
     this._aimPoint = new THREE.Vector3();
     this._forward = new THREE.Vector3();
     this._muzzle = new THREE.Vector3();
@@ -62,6 +103,12 @@ export class VulcanCannon {
     return this.spec.capacity ? this.rounds / this.spec.capacity : 0;
   }
 
+  setSpec(spec = M61A1_VULCAN) {
+    this.spec = spec ?? M61A1_VULCAN;
+    this._muzzleIndex = 0;
+    this.reset();
+  }
+
   reset() {
     this.rounds = this.spec.capacity;
     for (const bullet of this.bullets) this._pool.push(bullet);
@@ -70,6 +117,7 @@ export class VulcanCannon {
     this.firing = false;
     this._fireAccumulator = 0;
     this._emptyNotified = false;
+    this._muzzleIndex = 0;
   }
 
   /** Ground-crew resupply keeps any rounds already in flight. */
@@ -151,7 +199,7 @@ export class VulcanCannon {
       bullet.position.addScaledVector(bullet.velocity, dt);
 
       for (const target of targets) {
-        if (!target?.alive) continue;
+        if (!target?.alive || target.hostile === false) continue;
         if (this._segmentDistance(bullet, target.position) <= this.spec.hitRadiusM) {
           bullet.alive = false;
           events.push({
@@ -191,7 +239,11 @@ export class VulcanCannon {
       alive: true,
     };
     this._forward.copy(FORWARD).applyQuaternion(world.quaternion);
-    this._muzzle.set(...this.spec.muzzleOffset).applyQuaternion(world.quaternion).add(world.position);
+    const offsets = Array.isArray(this.spec.muzzleOffsets) && this.spec.muzzleOffsets.length > 0
+      ? this.spec.muzzleOffsets
+      : [this.spec.muzzleOffset];
+    const port = offsets[this._muzzleIndex++ % offsets.length];
+    this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
     bullet.position.copy(this._muzzle);
     bullet.prevPosition.copy(this._muzzle);
     bullet.velocity.copy(world.velocity ?? this._zero.set(0, 0, 0));
@@ -223,7 +275,11 @@ export class VulcanCannon {
   aimPoint(world, target) {
     if (!target?.alive || !world?.position) return null;
     this._forward.copy(FORWARD).applyQuaternion(world.quaternion);
-    this._muzzle.set(...this.spec.muzzleOffset).applyQuaternion(world.quaternion).add(world.position);
+    const offsets = Array.isArray(this.spec.muzzleOffsets) && this.spec.muzzleOffsets.length > 0
+      ? this.spec.muzzleOffsets
+      : [this.spec.muzzleOffset];
+    const port = offsets[0];
+    this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
     this._los.copy(target.position).sub(this._muzzle);
     const rangeM = this._los.length();
     if (rangeM < 1 || rangeM > this.spec.gunRangeM) return null;

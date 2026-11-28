@@ -427,6 +427,8 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
       }
       const controls = mergeControls(baseControls, aircraft);
       const config = buildExtendedPhysicsConfig(baseConfig, baseSpec, aircraft, manifest, packId);
+      const weapons = aircraft.weapons ? cloneValue(aircraft.weapons) : (baseConfig.weapons ? cloneValue(baseConfig.weapons) : null);
+      if (weapons) config.weapons = weapons;
       return Object.freeze({
         id: aircraft.id,
         packId,
@@ -439,6 +441,7 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
         model: model ? Object.freeze({ ...model }) : null,
         cockpit: cockpit ? Object.freeze({ ...cockpit }) : null,
         livery: livery ? Object.freeze(livery) : null,
+        weapons: weapons ? Object.freeze(weapons) : null,
         controls: Object.freeze(controls),
         title: config.name ?? packId,
       });
@@ -504,6 +507,8 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
   const config = aircraft.physics?.id
     ? normalizeFullPhysicsConfig(aircraft, manifest)
     : buildDerivedPhysicsConfig(aircraft, manifest, derivedFuelCapacityKg);
+  const weapons = aircraft.weapons ? cloneValue(aircraft.weapons) : null;
+  if (weapons) config.weapons = weapons;
   return Object.freeze({
     id: aircraft.id,
     packId,
@@ -516,6 +521,7 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
     model: Object.freeze(aircraft.model),
     cockpit: aircraft.cockpit ? Object.freeze(aircraft.cockpit) : null,
     livery: livery ? Object.freeze(livery) : null,
+    weapons: weapons ? Object.freeze(weapons) : null,
     controls: Object.freeze(controls),
     title: config.name ?? packId,
   });
