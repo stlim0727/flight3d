@@ -1,0 +1,59 @@
+{
+  "archive": "https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/2026-11-18.0/buildings.pmtiles",
+  "regions": {
+    "songdo": {
+      "polygons": 6553,
+      "rings": 6556,
+      "holes": 3,
+      "boundaryPieces": 374,
+      "gabledBoundary": 0,
+      "gabledCourtyards": 0,
+      "changedHeights": 2472,
+      "pairedSegments": 95,
+      "differingAcrossSeamBefore": 0,
+      "differingAcrossSeamAfter": 0,
+      "newHeightMismatch": 0,
+      "heightQuantiles": [
+        [
+          9,
+          9,
+          43,
+          137
+        ],
+        [
+          7.97061051428318,
+          9,
+          45,
+          137
+        ]
+      ]
+    },
+    "seongsan": {
+      "polygons": 1294,
+      "rings": 1294,
+      "holes": 0,
+      "boundaryPieces": 24,
+      "gabledBoundary": 0,
+      "gabledCourtyards": 0,
+      "changedHeights": 550,
+      "pairedSegments": 11,
+      "differingAcrossSeamBefore": 0,
+      "differingAcrossSeamAfter": 0,
+      "newHeightMismatch": 0,
+      "heightQuantiles": [
+        [
+          9,
+          9,
+          9,
+          9
+        ],
+        [
+          5.449603425804526,
+          9,
+          9,
+          9.894044871907681
+        ]
+      ]
+    }
+  }
+}

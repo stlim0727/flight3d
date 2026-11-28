@@ -1,0 +1,1576 @@
+{
+  "songdo": {
+    "110": {
+      "commonFrames": 120,
+      "stages": {
+        "base": {
+          "median": [
+            11.400000000001455,
+            23.099999999998545,
+            195,
+            837012
+          ],
+          "range": [
+            [
+              11,
+              11.5
+            ],
+            [
+              14.599999999998545,
+              33
+            ],
+            [
+              195,
+              195
+            ],
+            [
+              832753,
+              842856
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11.400000000001455,
+                33,
+                195,
+                837012
+              ],
+              "warmupSec": 4.325,
+              "loading": 0,
+              "elapsed": 2.0579999999999963,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.152343576334108,
+                  9.77343918815064,
+                  23.3914074781988,
+                  76.01650999424305
+                ]
+              }
+            },
+            {
+              "values": [
+                11.5,
+                23.099999999998545,
+                195,
+                842856
+              ],
+              "warmupSec": 4.08,
+              "loading": 0,
+              "elapsed": 1.7386999999999606,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.152343576334108,
+                  9.77343918815064,
+                  23.3914074781988,
+                  76.01650999424305
+                ]
+              }
+            },
+            {
+              "values": [
+                11,
+                14.599999999998545,
+                195,
+                832753
+              ],
+              "warmupSec": 4.082,
+              "loading": 0,
+              "elapsed": 1.3775000000000013,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.152343576334108,
+                  9.77343918815064,
+                  23.3914074781988,
+                  76.01650999424305
+                ]
+              }
+            }
+          ]
+        },
+        "style": {
+          "median": [
+            11.100000000002183,
+            23,
+            195,
+            842856
+          ],
+          "range": [
+            [
+              11,
+              11.599999999998545
+            ],
+            [
+              13,
+              25
+            ],
+            [
+              195,
+              196
+            ],
+            [
+              832169,
+              842968
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11.100000000002183,
+                25,
+                196,
+                842968
+              ],
+              "warmupSec": 4.173,
+              "loading": 0,
+              "elapsed": 1.6868000000000727,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                11.599999999998545,
+                23,
+                195,
+                832169
+              ],
+              "warmupSec": 4.08,
+              "loading": 0,
+              "elapsed": 1.6521999999999526,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                11,
+                13,
+                195,
+                842856
+              ],
+              "warmupSec": 4.049,
+              "loading": 0,
+              "elapsed": 1.312100000000079,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            }
+          ]
+        },
+        "gable": {
+          "median": [
+            11,
+            16.599999999998545,
+            196,
+            842856
+          ],
+          "range": [
+            [
+              10.799999999999272,
+              11.099999999998545
+            ],
+            [
+              13.100000000002183,
+              20.700000000000728
+            ],
+            [
+              195,
+              196
+            ],
+            [
+              837494,
+              842968
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                10.799999999999272,
+                16.599999999998545,
+                196,
+                842968
+              ],
+              "warmupSec": 4.067,
+              "loading": 0,
+              "elapsed": 1.3476999999999677,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                11.099999999998545,
+                13.100000000002183,
+                195,
+                842856
+              ],
+              "warmupSec": 4.068,
+              "loading": 0,
+              "elapsed": 1.343699999999954,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                11,
+                20.700000000000728,
+                196,
+                837494
+              ],
+              "warmupSec": 4.075,
+              "loading": 0,
+              "elapsed": 1.4378999999999138,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "220": {
+      "commonFrames": 120,
+      "stages": {
+        "base": {
+          "median": [
+            11,
+            18.799999999999272,
+            196,
+            837012
+          ],
+          "range": [
+            [
+              10.900000000001455,
+              11.200000000000728
+            ],
+            [
+              13.399999999999636,
+              22.599999999998545
+            ],
+            [
+              195,
+              196
+            ],
+            [
+              832865,
+              842968
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11,
+                22.599999999998545,
+                195,
+                837012
+              ],
+              "warmupSec": 31.17,
+              "loading": 0,
+              "elapsed": 1.5127999999998103,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.152343576334108,
+                  9.77343918815064,
+                  23.3914074781988,
+                  76.01650999424305
+                ]
+              }
+            },
+            {
+              "values": [
+                11.200000000000728,
+                18.799999999999272,
+                196,
+                842968
+              ],
+              "warmupSec": 27.627,
+              "loading": 0,
+              "elapsed": 1.4348000000000347,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.152343576334108,
+                  9.77343918815064,
+                  23.3914074781988,
+                  76.01650999424305
+                ]
+              }
+            },
+            {
+              "values": [
+                10.900000000001455,
+                13.399999999999636,
+                196,
+                832865
+              ],
+              "warmupSec": 15.075,
+              "loading": 0,
+              "elapsed": 1.3481999999999559,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.152343576334108,
+                  9.77343918815064,
+                  23.3914074781988,
+                  76.01650999424305
+                ]
+              }
+            }
+          ]
+        },
+        "style": {
+          "median": [
+            12.19999999999709,
+            22.700000000000728,
+            196,
+            842968
+          ],
+          "range": [
+            [
+              10.900000000001455,
+              12.299999999999272
+            ],
+            [
+              19.400000000001455,
+              45.20000000000073
+            ],
+            [
+              196,
+              196
+            ],
+            [
+              832281,
+              842968
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                12.19999999999709,
+                45.20000000000073,
+                196,
+                842968
+              ],
+              "warmupSec": 23.304,
+              "loading": 0,
+              "elapsed": 2.4216000000000975,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                12.299999999999272,
+                22.700000000000728,
+                196,
+                832281
+              ],
+              "warmupSec": 24.464,
+              "loading": 0,
+              "elapsed": 1.8122000000001801,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                10.900000000001455,
+                19.400000000001455,
+                196,
+                842968
+              ],
+              "warmupSec": 20.901,
+              "loading": 0,
+              "elapsed": 1.3829000000001397,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            }
+          ]
+        },
+        "gable": {
+          "median": [
+            11.099999999998545,
+            16.700000000000728,
+            196,
+            842856
+          ],
+          "range": [
+            [
+              10.799999999999272,
+              11.200000000000728
+            ],
+            [
+              15,
+              22.200000000000728
+            ],
+            [
+              195,
+              196
+            ],
+            [
+              837494,
+              842968
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                10.799999999999272,
+                15,
+                196,
+                842968
+              ],
+              "warmupSec": 24.188,
+              "loading": 0,
+              "elapsed": 1.3493999999998945,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                11.200000000000728,
+                22.200000000000728,
+                195,
+                842856
+              ],
+              "warmupSec": 18.756,
+              "loading": 0,
+              "elapsed": 1.5011999999999528,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            },
+            {
+              "values": [
+                11.099999999998545,
+                16.700000000000728,
+                196,
+                837494
+              ],
+              "warmupSec": 24.657,
+              "loading": 0,
+              "elapsed": 1.4263999999999104,
+              "geometry": {
+                "buildings": 5562,
+                "holes": 2,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 80890,
+                "footprintDigest": "3c4d229a4961bdf39b2f363cba49398bf62afff39163c4a4c693a1fbb550cf9c",
+                "heightQuantiles": [
+                  9.015623866550783,
+                  10.210930740227788,
+                  28.076565268527936,
+                  84.64452776371277
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "seongsan": {
+    "45": {
+      "commonFrames": 120,
+      "stages": {
+        "base": {
+          "median": [
+            10.900000000001455,
+            14.799999999999272,
+            189,
+            806911
+          ],
+          "range": [
+            [
+              10.899999999997817,
+              11
+            ],
+            [
+              12.799999999999272,
+              15.5
+            ],
+            [
+              189,
+              189
+            ],
+            [
+              803631,
+              807025
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11,
+                15.5,
+                189,
+                806911
+              ],
+              "warmupSec": 4.055,
+              "loading": 0,
+              "elapsed": 1.3902000000002204,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            },
+            {
+              "values": [
+                10.899999999997817,
+                14.799999999999272,
+                189,
+                807025
+              ],
+              "warmupSec": 4.06,
+              "loading": 0,
+              "elapsed": 1.356099999999877,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            },
+            {
+              "values": [
+                10.900000000001455,
+                12.799999999999272,
+                189,
+                803631
+              ],
+              "warmupSec": 4.097,
+              "loading": 0,
+              "elapsed": 1.3191999999999844,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            }
+          ]
+        },
+        "style": {
+          "median": [
+            11.19999999999709,
+            13.200000000000728,
+            189,
+            806160
+          ],
+          "range": [
+            [
+              10.900000000001455,
+              11.200000000000728
+            ],
+            [
+              12.799999999999272,
+              15
+            ],
+            [
+              189,
+              189
+            ],
+            [
+              803326,
+              806983
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                10.900000000001455,
+                13.200000000000728,
+                189,
+                806983
+              ],
+              "warmupSec": 4.065,
+              "loading": 0,
+              "elapsed": 1.3126999999999782,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.200000000000728,
+                12.799999999999272,
+                189,
+                803326
+              ],
+              "warmupSec": 4.07,
+              "loading": 0,
+              "elapsed": 1.3558999999999202,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.19999999999709,
+                15,
+                189,
+                806160
+              ],
+              "warmupSec": 4.085,
+              "loading": 0,
+              "elapsed": 1.434099999999873,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            }
+          ]
+        },
+        "gable": {
+          "median": [
+            11,
+            13.5,
+            189,
+            806884
+          ],
+          "range": [
+            [
+              11,
+              11.200000000000728
+            ],
+            [
+              13,
+              20.799999999999272
+            ],
+            [
+              189,
+              189
+            ],
+            [
+              806884,
+              807707
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11,
+                13.5,
+                189,
+                807707
+              ],
+              "warmupSec": 4.083,
+              "loading": 0,
+              "elapsed": 1.3249000000001594,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11,
+                13,
+                189,
+                806884
+              ],
+              "warmupSec": 4.059,
+              "loading": 0,
+              "elapsed": 1.3244999999999933,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.200000000000728,
+                20.799999999999272,
+                189,
+                806884
+              ],
+              "warmupSec": 4.075,
+              "loading": 0,
+              "elapsed": 1.4146999999999856,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "100": {
+      "commonFrames": 120,
+      "stages": {
+        "base": {
+          "median": [
+            11.100000000002183,
+            12.900000000001455,
+            190,
+            807690
+          ],
+          "range": [
+            [
+              10.799999999999272,
+              11.200000000000728
+            ],
+            [
+              12.899999999997817,
+              13.200000000000728
+            ],
+            [
+              190,
+              190
+            ],
+            [
+              804522,
+              807844
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11.200000000000728,
+                12.899999999997817,
+                190,
+                807690
+              ],
+              "warmupSec": 4.083,
+              "loading": 0,
+              "elapsed": 1.3328999999998885,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            },
+            {
+              "values": [
+                11.100000000002183,
+                12.900000000001455,
+                190,
+                807844
+              ],
+              "warmupSec": 4.075,
+              "loading": 0,
+              "elapsed": 1.345600000000088,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            },
+            {
+              "values": [
+                10.799999999999272,
+                13.200000000000728,
+                190,
+                804522
+              ],
+              "warmupSec": 4.036,
+              "loading": 0,
+              "elapsed": 1.2998999999999175,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            }
+          ]
+        },
+        "style": {
+          "median": [
+            11.099999999998545,
+            13.299999999999272,
+            190,
+            806979
+          ],
+          "range": [
+            [
+              11.099999999998545,
+              12.799999999999272
+            ],
+            [
+              13.200000000000728,
+              23.899999999997817
+            ],
+            [
+              190,
+              190
+            ],
+            [
+              804329,
+              807802
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11.099999999998545,
+                13.200000000000728,
+                190,
+                807802
+              ],
+              "warmupSec": 4.104,
+              "loading": 0,
+              "elapsed": 1.3326999999999547,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.099999999998545,
+                13.299999999999272,
+                190,
+                804329
+              ],
+              "warmupSec": 4.083,
+              "loading": 0,
+              "elapsed": 1.3344999999999985,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                12.799999999999272,
+                23.899999999997817,
+                190,
+                806979
+              ],
+              "warmupSec": 4.053,
+              "loading": 0,
+              "elapsed": 1.8968000000000416,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            }
+          ]
+        },
+        "gable": {
+          "median": [
+            11.099999999998545,
+            13.100000000002183,
+            190,
+            807887
+          ],
+          "range": [
+            [
+              11,
+              11.200000000000728
+            ],
+            [
+              13.099999999998545,
+              13.200000000000728
+            ],
+            [
+              190,
+              190
+            ],
+            [
+              807663,
+              808486
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11,
+                13.200000000000728,
+                190,
+                808486
+              ],
+              "warmupSec": 4.086,
+              "loading": 0,
+              "elapsed": 1.3018999999999092,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.099999999998545,
+                13.099999999998545,
+                190,
+                807663
+              ],
+              "warmupSec": 4.068,
+              "loading": 0,
+              "elapsed": 1.3555999999998498,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.200000000000728,
+                13.100000000002183,
+                190,
+                807887
+              ],
+              "warmupSec": 4.078,
+              "loading": 0,
+              "elapsed": 1.3546000000000937,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "220": {
+      "commonFrames": 120,
+      "stages": {
+        "base": {
+          "median": [
+            11.100000000002183,
+            13,
+            191,
+            808312
+          ],
+          "range": [
+            [
+              10.899999999999636,
+              11.299999999999272
+            ],
+            [
+              12.699999999998909,
+              13.100000000002183
+            ],
+            [
+              191,
+              191
+            ],
+            [
+              805032,
+              808354
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11.299999999999272,
+                12.699999999998909,
+                191,
+                808312
+              ],
+              "warmupSec": 11.627,
+              "loading": 0,
+              "elapsed": 1.3455999999998527,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            },
+            {
+              "values": [
+                11.100000000002183,
+                13.100000000002183,
+                191,
+                808354
+              ],
+              "warmupSec": 20.619,
+              "loading": 0,
+              "elapsed": 1.3463000000000447,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            },
+            {
+              "values": [
+                10.899999999999636,
+                13,
+                191,
+                805032
+              ],
+              "warmupSec": 11.635,
+              "loading": 0,
+              "elapsed": 1.3182000000001866,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  9.093751064101124,
+                  9.281249446551584,
+                  9.933599150477797,
+                  11.231677577078688
+                ]
+              }
+            }
+          ]
+        },
+        "style": {
+          "median": [
+            11,
+            13.600000000002183,
+            191,
+            807489
+          ],
+          "range": [
+            [
+              10.899999999999636,
+              11
+            ],
+            [
+              13.200000000000728,
+              15.599999999998545
+            ],
+            [
+              191,
+              191
+            ],
+            [
+              804727,
+              808312
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11,
+                13.200000000000728,
+                191,
+                808312
+              ],
+              "warmupSec": 14.216,
+              "loading": 0,
+              "elapsed": 1.3231999999999502,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                10.899999999999636,
+                15.599999999998545,
+                191,
+                804727
+              ],
+              "warmupSec": 11.171,
+              "loading": 0,
+              "elapsed": 1.3208000000000535,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11,
+                13.600000000002183,
+                191,
+                807489
+              ],
+              "warmupSec": 21.026,
+              "loading": 0,
+              "elapsed": 1.3628000000000444,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 0,
+                "gabledCourtyards": 0,
+                "triangles": 16379,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            }
+          ]
+        },
+        "gable": {
+          "median": [
+            11,
+            13.399999999997817,
+            191,
+            808285
+          ],
+          "range": [
+            [
+              11,
+              11.200000000000728
+            ],
+            [
+              12.899999999999636,
+              13.5
+            ],
+            [
+              191,
+              191
+            ],
+            [
+              808285,
+              809108
+            ]
+          ],
+          "details": [
+            {
+              "values": [
+                11,
+                13.399999999997817,
+                191,
+                809108
+              ],
+              "warmupSec": 19.955,
+              "loading": 0,
+              "elapsed": 1.3035000000000085,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11,
+                13.5,
+                191,
+                808285
+              ],
+              "warmupSec": 11.807,
+              "loading": 0,
+              "elapsed": 1.3334000000001414,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            },
+            {
+              "values": [
+                11.200000000000728,
+                12.899999999999636,
+                191,
+                808285
+              ],
+              "warmupSec": 11.444,
+              "loading": 0,
+              "elapsed": 1.3327999999998106,
+              "geometry": {
+                "buildings": 1292,
+                "holes": 0,
+                "gables": 199,
+                "gabledCourtyards": 0,
+                "triangles": 17175,
+                "footprintDigest": "4d7c690f17e88b259b029bc3cb26d10fd77bfd82c5f19d14b5f2ea8c1382c108",
+                "heightQuantiles": [
+                  6.018359619883808,
+                  9.136717909673251,
+                  9.748975577520419,
+                  11.022113403375396
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
