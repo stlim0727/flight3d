@@ -1,0 +1,79 @@
+{
+  "passed": true,
+  "browser": "Chrome/158.0.8127.38",
+  "devices": [
+    "Intel(R) Arc(TM) 140V GPU (8GB)"
+  ],
+  "webgl2": true,
+  "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+  "renderer": "ANGLE (Intel, Intel(R) Arc(TM) 140V GPU (8GB) (0x000064A0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "pixel": [
+    255,
+    0,
+    0,
+    255
+  ],
+  "error": 0
+}
+prepare songdo-base-220-1
+done songdo-base-220-1 5562 0 loading frames 0
+prepare songdo-base-110-1
+done songdo-base-110-1 5562 0 loading frames 0
+prepare songdo-final-220-1
+done songdo-final-220-1 5562 0 loading frames 0
+prepare songdo-final-110-1
+done songdo-final-110-1 5562 0 loading frames 0
+prepare songdo-final-220-2
+done songdo-final-220-2 5562 0 loading frames 0
+prepare songdo-final-110-2
+done songdo-final-110-2 5562 0 loading frames 0
+prepare songdo-base-220-2
+loading songdo-base-220-2 {"tiles":["13955/6353","13955/6354","13955/6355","13956/6353","13956/6354","13956/6355","13957/6353","13957/6354","13957/6355"],"wanted":9,"meshes":8,"overview":["3488/1587","3488/1588","3488/1589","3489/1587","3489/1588","3489/1589","3490/1587","3490/1588","3490/1589"],"loading":false,"time":15.090000000000014,"hidden":false,"focused":true,"background":false,"aircraft":"C172","position":[0,220,0],"camera":[0,230.04569967561963,10.262744176254971],"rotation":[-0.3402471156441718,0,0,0.9403360571071502],"fov":54,"timeOfDay":12,"quality":"balanced","shadow":true,"buffer":[1280,720],"terrainY":0.006645155922219592}
+done songdo-base-220-2 5562 0 loading frames 0
+prepare songdo-base-110-2
+done songdo-base-110-2 5562 0 loading frames 0
+prepare songdo-base-220-3
+done songdo-base-220-3 5562 0 loading frames 0
+prepare songdo-base-110-3
+done songdo-base-110-3 5562 0 loading frames 0
+prepare songdo-final-220-3
+done songdo-final-220-3 5562 0 loading frames 0
+prepare songdo-final-110-3
+done songdo-final-110-3 5562 0 loading frames 0
+prepare seongsan-base-220-1
+loading seongsan-base-220-1 {"tiles":["13967/6573","13967/6574","13967/6575","13968/6573","13968/6574","13968/6575","13969/6573","13969/6574","13969/6575"],"wanted":9,"meshes":7,"overview":["3491/1642","3491/1643","3491/1644","3492/1642","3492/1643","3492/1644","3493/1642","3493/1643","3493/1644"],"loading":false,"time":15.715400000000376,"hidden":false,"focused":true,"background":false,"aircraft":"C172","position":[0,220,0],"camera":[0,230.04569967561963,10.262744176254971],"rotation":[-0.3402471156441718,0,0,0.9403360571071502],"fov":54,"timeOfDay":12,"quality":"balanced","shadow":true,"buffer":[1280,720],"terrainY":4.327749098447509}
+done seongsan-base-220-1 1292 0 loading frames 0
+prepare seongsan-base-100-1
+done seongsan-base-100-1 1292 0 loading frames 0
+prepare seongsan-base-45-1
+done seongsan-base-45-1 1292 0 loading frames 0
+prepare seongsan-final-220-1
+done seongsan-final-220-1 1292 199 loading frames 0
+prepare seongsan-final-100-1
+done seongsan-final-100-1 1292 199 loading frames 0
+prepare seongsan-final-45-1
+done seongsan-final-45-1 1292 199 loading frames 0
+prepare seongsan-final-220-2
+done seongsan-final-220-2 1292 199 loading frames 0
+prepare seongsan-final-100-2
+done seongsan-final-100-2 1292 199 loading frames 0
+prepare seongsan-final-45-2
+done seongsan-final-45-2 1292 199 loading frames 0
+prepare seongsan-base-220-2
+done seongsan-base-220-2 1292 0 loading frames 0
+prepare seongsan-base-100-2
+done seongsan-base-100-2 1292 0 loading frames 0
+prepare seongsan-base-45-2
+done seongsan-base-45-2 1292 0 loading frames 0
+prepare seongsan-base-220-3
+done seongsan-base-220-3 1292 0 loading frames 0
+prepare seongsan-base-100-3
+done seongsan-base-100-3 1292 0 loading frames 0
+prepare seongsan-base-45-3
+done seongsan-base-45-3 1292 0 loading frames 0
+prepare seongsan-final-220-3
+done seongsan-final-220-3 1292 199 loading frames 0
+prepare seongsan-final-100-3
+done seongsan-final-100-3 1292 199 loading frames 0
+prepare seongsan-final-45-3
+done seongsan-final-45-3 1292 199 loading frames 0
