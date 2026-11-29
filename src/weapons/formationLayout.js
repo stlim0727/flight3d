@@ -54,7 +54,7 @@ export function computeFormationOffsets(
       } else if (i === 3) {
         offsets.push({ rightM: -2 * lateralSpacingM, backM: 2 * trailSpacingM, upM: verticalStepM });
       } else {
-        const rank = Math.ceil((i - 1) / 2);
+        const rank = Math.floor(i / 2) + 1;
         const side = i % 2 === 0 ? 1 : -1;
         offsets.push({
           rightM: side * rank * lateralSpacingM,

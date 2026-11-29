@@ -254,7 +254,7 @@ export class BanditAircraftView {
   disposeAirframe() {
     // Missile materials are shared by procedural weapons; GLB materials are owned.
     const shared = new Set();
-    this.airframe.missilesGroup.traverse(node => {
+    this.airframe.missilesGroup?.traverse(node => {
       if (node.material) shared.add(node.material);
     });
     const geometry = new Set(), materials = new Set();

@@ -134,7 +134,10 @@ export class BanditFlightModel {
     this.aero.syncMassProperties();
     rebaseCgVelocity(this.linearVelocity, this.angularVelocity, this.quaternion, this.oldCg, this.aero.cg);
     // Damage increases drag continuously; the shared engine model loses thrust.
-    this.aero.CD0 = F16_FALCON.aerodynamics.cd0Clean * (1 + damage * (damageZones ? 0.8 : 2));
+    const baseCd0 = this.aircraftConfig?.aerodynamics?.cd0Clean
+      ?? this.aircraftConfig?.aerodynamics?.cd0
+      ?? F16_FALCON.aerodynamics.cd0Clean;
+    this.aero.CD0 = baseCd0 * (1 + damage * (damageZones ? 0.8 : 2));
     const result = this.measure(dt, engine.totalThrust, clearance);
     this.force.set(0, 0, -engine.totalThrust).applyQuaternion(this.quaternion)
       .add(result.forceWorld);

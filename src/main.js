@@ -451,6 +451,7 @@ class FlightSimulator {
       resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
+    this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     // A replay owns the combat feed: its recorded missile poses and bandit
     // states drive the director instead of the inactive live system.
@@ -1513,10 +1514,7 @@ class FlightSimulator {
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     if (this.missileCombat) {
       instance.setMissileLoadout?.(this.missileCombat.loaded);
-      const gunSpec = config?.weapons?.guns?.length
-        ? buildGunSpec(config.weapons.guns)
-        : M61A1_VULCAN;
-      this.missileCombat.setGunSpec?.(gunSpec);
+      this.syncAircraftWeapons(config);
     }
     const currentPreset = RENDER_QUALITY[this.renderQuality];
     if (currentPreset?.flatShading !== undefined) {
@@ -1553,10 +1551,22 @@ class FlightSimulator {
     this.showToast(() => t('notice.aircraft', { name: config.name }));
   }
 
-  aircraftHasCombatWeapons() {
+  syncAircraftWeapons(config = resolveAircraftConfig(this.currentAircraftId)) {
+    if (!this.missileCombat) return;
+    const gunSpec = config?.weapons?.guns?.length
+      ? buildGunSpec(config.weapons.guns)
+      : M61A1_VULCAN;
+    this.missileCombat.setGunSpec?.(gunSpec);
+  }
+
+  aircraftHasGuns() {
     if (this.currentAircraftId === 'F16') return true;
     const config = resolveAircraftConfig(this.currentAircraftId);
-    return Boolean(config?.weapons?.guns?.length || config?.weapons?.missiles);
+    return Boolean(config?.weapons?.guns?.length);
+  }
+
+  aircraftHasCombatWeapons() {
+    return this.aircraftHasGuns() || this.aircraftHasMissiles();
   }
 
   aircraftHasMissiles() {
@@ -1792,7 +1802,7 @@ class FlightSimulator {
     this.updateRearm(frameDelta);
     const combatDt = this.gameFlow.isPhysicsFrozen() ? 0 : frameDelta;
     this.missileCombat.setGunTrigger(
-      this.combatActive() && !this.gameFlow.isPhysicsFrozen() && this.controls.gunTrigger,
+      this.combatActive() && this.aircraftHasGuns() && !this.gameFlow.isPhysicsFrozen() && this.controls.gunTrigger,
     );
     const combatEvents = this.missileCombat.update(combatDt, this.combatWorld());
     this.telemetry.rwrLevel = this.missileCombat.rwr.level;
