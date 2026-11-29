@@ -4,6 +4,11 @@ import { applyAircraftLivery } from './applyAircraftLivery.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
+const MODEL_HEADING_OFFSETS = new Map([
+  ['pacific/aircraft/f6f-hellcat', Math.PI],
+  ['pacific/aircraft/a6m2-zero', Math.PI],
+]);
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
@@ -97,6 +102,8 @@ export class AddonAircraft {
         node.receiveShadow = true;
       });
       this.gltfGroup.add(gltf.scene);
+      const headingOffset = MODEL_HEADING_OFFSETS.get(this.descriptor.id) ?? MODEL_HEADING_OFFSETS.get(this.descriptor.packId) ?? 0;
+      if (headingOffset) gltf.scene.rotateY(headingOffset);
       if (this.descriptor.livery) {
         applyAircraftLivery(gltf.scene, this.group, this.gltfGroup, this.descriptor.livery);
       }

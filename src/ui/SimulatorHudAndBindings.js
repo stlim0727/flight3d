@@ -377,7 +377,10 @@ class SimulatorHudAndBindingsMethods {
     });
     this.hudView.update();
     this.updateTacticalHud?.();
-    this.touchControls?.setCombatVisible?.(this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'));
+    this.touchControls?.setCombatVisible?.(this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'), {
+      hasMissiles: this.aircraftHasMissiles?.() ?? (this.currentAircraftId === 'F16'),
+      hasGuns: this.aircraftHasGuns?.() ?? (this.currentAircraftId === 'F16'),
+    });
     this.valleyVisualizer?.update();
   }
 
@@ -394,6 +397,16 @@ class SimulatorHudAndBindingsMethods {
       return;
     }
     root.hidden = false;
+    const content = root.querySelector('.hud-tactical-content') ?? root;
+    const toggle = root.querySelector('.hud-tactical-toggle');
+    if (toggle && !toggle.dataset.bound) {
+      toggle.dataset.bound = '1';
+      toggle.addEventListener('click', () => {
+        const folded = toggle.getAttribute('aria-expanded') !== 'true';
+        toggle.setAttribute('aria-expanded', String(folded));
+        root.classList.toggle('tactical-folded', !folded);
+      });
+    }
     const lines = [];
     if (snapshot.showObjectives) {
       const stepLabel = snapshot.status === 'completed'
@@ -426,7 +439,7 @@ class SimulatorHudAndBindingsMethods {
       lines.push(`<div class="hud-tactical-vessels">${chips}</div>`);
     }
     const html = lines.join('');
-    if (root.innerHTML !== html) root.innerHTML = html;
+    if (content.innerHTML !== html) content.innerHTML = html;
   }
 
   flightPhase() {

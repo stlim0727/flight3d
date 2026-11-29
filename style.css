@@ -333,15 +333,17 @@ body[data-hud-preset="ww2-prop"] .hud-strip {
 }
 .hud-tactical {
   position: fixed;
-  top: 56px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 12;
+  top: 84px;
+  right: 14px;
+  left: auto;
+  max-height: calc(100dvh - 220px);
+  overflow-y: auto;
+  z-index: 11;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 4px;
-  max-width: min(92vw, 620px);
+  max-width: min(42vw, 360px);
   padding: 6px 12px;
   border-radius: 8px;
   background: rgba(12, 18, 26, 0.72);
@@ -349,10 +351,28 @@ body[data-hud-preset="ww2-prop"] .hud-strip {
   color: #f5ecd7;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  pointer-events: none;
+  pointer-events: auto;
   backdrop-filter: blur(4px);
 }
 .hud-tactical[hidden] { display: none; }
+.hud-tactical-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+  padding: 2px 4px;
+  background: transparent;
+  border: 0;
+  color: #ffaa44;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hud-tactical-caret { transition: transform .15s ease; }
+.hud-tactical.tactical-folded .hud-tactical-caret { transform: rotate(-90deg); }
+.hud-tactical.tactical-folded .hud-tactical-content { display: none; }
+.hud-tactical-content { display: flex; flex-direction: column; gap: 4px; }
 .hud-tactical-obj {
   display: flex;
   flex-wrap: wrap;
@@ -397,10 +417,11 @@ body[data-hud-preset="ww2-prop"] .hud-strip {
 }
 @media (max-width: 700px) {
   .hud-tactical {
-    top: 48px;
+    top: 76px;
+    right: 8px;
     padding: 4px 8px;
     font-size: 10.5px;
-    max-width: 96vw;
+    max-width: min(58vw, 260px);
   }
   .hud-vessel-chip { font-size: 10px; padding: 1px 5px; }
 }
