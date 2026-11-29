@@ -6,8 +6,8 @@ import { papiIndicator } from '../src/ui/papiIndicator.js';
 const approach = APPROACH_DATA.coastal;
 const metresPerFt = 0.3048;
 const onSlope = (distanceM, extraFt = 0) => ({
-  x: approach.threshold.x + distanceM,
-  z: approach.threshold.z,
+  x: approach.threshold.x - Math.sin(approach.headingDeg * Math.PI / 180) * distanceM,
+  z: approach.threshold.z + Math.cos(approach.headingDeg * Math.PI / 180) * distanceM,
   altitudeFt: approach.elevationFt + Math.tan(approach.gsAngleDeg * Math.PI / 180) * distanceM / metresPerFt + extraFt,
   headingDeg: approach.headingDeg,
   onGround: false,
@@ -15,10 +15,17 @@ const onSlope = (distanceM, extraFt = 0) => ({
 
 test('PAPI indicator stays hidden outside a recognisable final approach', () => {
   assert.equal(papiIndicator(null, onSlope(2000)), null);
+  assert.equal(papiIndicator(APPROACH_DATA.patagonia, {
+    x: APPROACH_DATA.patagonia.threshold.x - Math.sin(APPROACH_DATA.patagonia.headingDeg * Math.PI / 180) * 2000,
+    z: APPROACH_DATA.patagonia.threshold.z + Math.cos(APPROACH_DATA.patagonia.headingDeg * Math.PI / 180) * 2000,
+    altitudeFt: APPROACH_DATA.patagonia.elevationFt,
+    headingDeg: APPROACH_DATA.patagonia.headingDeg,
+    onGround: false,
+  }), null, 'unguided sightseeing entries have no runway PAPI');
   assert.equal(papiIndicator(approach, { ...onSlope(2000), onGround: true }), null);
   assert.equal(papiIndicator(approach, onSlope(200)), null, 'too close to the threshold');
   assert.equal(papiIndicator(approach, onSlope(20000)), null, 'too far for PAPI');
-  assert.equal(papiIndicator(approach, { ...onSlope(2000), x: approach.threshold.x + 2000, z: 500 }), null);
+  assert.equal(papiIndicator(approach, { ...onSlope(2000), z: onSlope(2000).z + 500 }), null);
   assert.equal(papiIndicator(approach, { ...onSlope(2000), headingDeg: approach.headingDeg + 45 }), null);
   assert.equal(papiIndicator(approach, onSlope(2000, 1200)), null, 'far above the glidepath');
   assert.equal(papiIndicator(approach, onSlope(2000, -600)), null, 'below the published slope');
@@ -40,8 +47,8 @@ test('PAPI indicator reports the same four-light transitions as runway lights', 
 test('PAPI indicator uses each airport elevation and glideslope', () => {
   const course = APPROACH_DATA.lukla.headingDeg * Math.PI / 180;
   const position = {
-    x: APPROACH_DATA.lukla.threshold.x + Math.sin(course) * 2000,
-    z: APPROACH_DATA.lukla.threshold.z - Math.cos(course) * 2000,
+    x: APPROACH_DATA.lukla.threshold.x - Math.sin(course) * 2000,
+    z: APPROACH_DATA.lukla.threshold.z + Math.cos(course) * 2000,
     altitudeFt: APPROACH_DATA.lukla.elevationFt
       + Math.tan(APPROACH_DATA.lukla.gsAngleDeg * Math.PI / 180) * 2000 / metresPerFt,
     headingDeg: APPROACH_DATA.lukla.headingDeg,

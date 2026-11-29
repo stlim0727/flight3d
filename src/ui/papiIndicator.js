@@ -18,15 +18,18 @@ const wrapSignedDegrees = value => ((value + 180) % 360 + 360) % 360 - 180;
  * the active region has no published approach geometry.
  */
 export function papiIndicator(approach, state) {
-  if (!approach || !state || state.onGround === true) return null;
+  if (!approach || !approach.threshold || !state || state.onGround === true) return null;
+  // A zero glideslope marks an unguided visual entry (e.g. a summit close pass),
+  // not a runway whose four-box PAPI can provide guidance.
+  if (!(approach.gsAngleDeg > 0)) return null;
   const { x, z, altitudeFt, headingDeg } = state;
   if (![x, z, altitudeFt, headingDeg, approach.headingDeg, approach.elevationFt, approach.gsAngleDeg].every(finite)) return null;
 
   const course = approach.headingDeg * DEG;
   const dx = x - approach.threshold.x;
   const dz = z - approach.threshold.z;
-  // approachDeviation projects the threshold-to-aircraft vector onto the inbound course.
-  const distanceM = -(dx * -Math.sin(course) + dz * Math.cos(course));
+  // Before the threshold is the negative projection onto the inbound course.
+  const distanceM = -(dx * Math.sin(course) + dz * -Math.cos(course));
   if (distanceM < PAPI_APPROACH_MIN_M || distanceM > PAPI_APPROACH_MAX_M) return null;
 
   const crossTrackM = dx * Math.cos(course) + dz * Math.sin(course);
