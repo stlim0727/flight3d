@@ -414,6 +414,20 @@ export class AirToAirMissileSystem {
     this.world = world;
     this.elapsed += dt;
     if (!world?.active) {
+      this.cannon.setTrigger(false);
+      this.rwr.reset();
+      if (world?.formationsActive) {
+        if (dt > 0) {
+          this.accumulator += dt;
+          while (this.accumulator >= this.fixedDt) {
+            for (const target of this.targets) {
+              target.update(this.fixedDt, world.terrainHeight, this.missiles);
+            }
+            this.accumulator -= this.fixedDt;
+          }
+        }
+        return this._events.splice(0);
+      }
       if (this.targets.length || this.missiles.length) {
         this.missiles.length = 0;
         this.clearTargets();
@@ -421,8 +435,6 @@ export class AirToAirMissileSystem {
       this.chaffClouds.length = 0;
       this.flares.length = 0;
       this.cannon.clearBullets();
-      this.cannon.setTrigger(false);
-      this.rwr.reset();
       this.accumulator = 0;
       return this._events.splice(0);
     }

@@ -1600,6 +1600,11 @@ class FlightSimulator {
   combatWorld() {
     return {
       active: this.combatActive(),
+      formationsActive: Boolean(
+        this.addonScenarioRunner?.active
+        && this.addonScenarioRunner.scenario?.formations?.length > 0
+        && !this.isCrashed,
+      ),
       position: this.position,
       velocity: this.linearVelocity,
       quaternion: this.quaternion,
@@ -2041,7 +2046,8 @@ class FlightSimulator {
     if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {
       ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
     }
-    const aliveTargets = this.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const hostileTargets = this.missileCombat?.targets?.filter(target => target.hostile !== false) ?? [];
+    const aliveHostiles = hostileTargets.filter(target => target.alive);
     const destroyedGroups = typeof this.missileCombat?.destroyedGroups === 'function'
       ? this.missileCombat.destroyedGroups()
       : new Set();
@@ -2054,7 +2060,7 @@ class FlightSimulator {
       airportId: this.activeMapPlace?.code ?? this.activeAirport ?? null,
       crashed: Boolean(this.isCrashed),
       combat: {
-        remainingHostiles: this.missileCombat?.targets?.length ? aliveTargets.length : null,
+        remainingHostiles: hostileTargets.length ? aliveHostiles.length : null,
         destroyedGroups,
       },
     });
