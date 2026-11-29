@@ -1,4 +1,5 @@
 import { APPROACH_DATA } from '../config/approachData.js';
+import { papiIndicator } from './papiIndicator.js';
 import { recoverSimulatorFlightStart } from '../core/simulatorFlightStart.js';
 import { t, bindText } from '../i18n/index.js';
 import { SHADOW_VIEWS } from '../director/CockpitShadowDemo.js';
@@ -220,6 +221,8 @@ class SimulatorHudAndBindingsMethods {
     const elStall = document.getElementById('hud-stall');
     const elCam = document.getElementById('hud-cam');
     const elRegion = document.getElementById('hud-region');
+    const elPapi = document.getElementById('hud-papi');
+    const elPapiItem = elPapi?.closest('[data-hud="papi"]');
 
     if (elIas) elIas.textContent = `${Math.round(this.telemetry.iasKnots)} KT`;
     if (elAlt) elAlt.textContent = `${Math.round(this.telemetry.altitudeFt)} FT`;
@@ -246,6 +249,24 @@ class SimulatorHudAndBindingsMethods {
     }
     if (elStall) {
       elStall.style.display = this.telemetry.isStalled ? 'block' : 'none';
+    }
+    if (elPapi && elPapiItem) {
+      const papi = papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
+        x: this.position.x, z: this.position.z,
+        altitudeFt: this.telemetry.altitudeFt,
+        headingDeg: this.telemetry.headingDeg,
+        onGround: this.telemetry.onGround,
+      });
+      elPapiItem.hidden = !papi;
+      if (papi) {
+        if (elPapi.childElementCount !== papi.lights.length) {
+          elPapi.replaceChildren(...papi.lights.map(() => document.createElement('span')));
+        }
+        [...elPapi.children].forEach((light, index) => {
+          light.className = `papi-light ${papi.lights[index]}`;
+        });
+        elPapi.setAttribute('aria-label', `PAPI: ${papi.whiteCount} white, ${papi.lights.length - papi.whiteCount} red`);
+      }
     }
     const warning = document.getElementById('hud-warning');
     if (warning) {

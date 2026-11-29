@@ -1,6 +1,6 @@
 import { validateAddonManifest } from './addonContract.js';
 
-const ADDON_ID = /^[a-z0-9][a-z0-9._-]*\/(?:region|aircraft|scenario)\/[a-z0-9][a-z0-9._-]*$/;
+const ADDON_ID = /^[a-z0-9][a-z0-9._-]*\/(?:region|aircraft|scenario|vessel)\/[a-z0-9][a-z0-9._-]*$/;
 
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
 const SUPPORTED_SCENARIO_OBJECTIVES = new Set([
@@ -16,6 +16,7 @@ function assetHosts(manifest) {
   const urls = [];
   if (manifest.aircraft?.model?.url) urls.push(manifest.aircraft.model.url);
   if (manifest.aircraft?.cockpit?.url) urls.push(manifest.aircraft.cockpit.url);
+  if (manifest.vessel?.model?.url) urls.push(manifest.vessel.model.url);
   if (manifest.aircraft?.livery?.tailEmblem?.map?.url) urls.push(manifest.aircraft.livery.tailEmblem.map.url);
   for (const spec of Object.values(manifest.aircraft?.livery?.materials ?? {})) {
     if (typeof spec?.map?.url === 'string') urls.push(spec.map.url);
