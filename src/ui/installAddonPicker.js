@@ -17,6 +17,8 @@ export function installAddonPicker(parent, options = {}) {
     validateCatalog,
     onApplied: options.onApplied,
     onActivateExclusivePack: options.onActivateExclusivePack,
+    onDeactivateExclusivePack: options.onDeactivateExclusivePack,
+    activePack: options.activePack,
   });
   picker.mount(parent);
   const startupError = globalThis.window?.addonStartupError;
