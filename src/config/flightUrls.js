@@ -1,5 +1,5 @@
 import { AIRCRAFT_REGISTRY } from './aircraftConfigs.js';
-import { VALID_AIRPORTS, resolveFlightSelection, resolveScenario } from './flightSelection.js';
+import { VALID_AIRPORTS, pickLobbyBackdropAirport, resolveFlightSelection, resolveScenario } from './flightSelection.js';
 import { requiredAircraft, scenariosForAirport } from './scenarioRegistry.js';
 
 export const FLIGHT_BASE_URL = 'https://stlim0727.github.io/flight3d/';
@@ -9,6 +9,25 @@ export function resolveFlightUrl(search, saved) {
   const params = new URLSearchParams(search);
   return resolveFlightSelection({ airport: params.get('terrain') ?? saved.airport,
     aircraft: params.get('aircraft') ?? saved.aircraft, scenario: params.get('scenario') ?? saved.scenario });
+}
+
+// A deep link, a direct launch or a room invite flies the airport it names or the saved one.
+const BOOT_PINNING_PARAMS = Object.freeze(['terrain', 'scenario', 'fly', 'instant', 'pilotArena',
+  'lat', 'latitude', 'x', 'r', 'room']);
+
+/**
+ * The scene the simulator boots into. Without a pinning URL the lobby opens on a random
+ * backdrop airport, and that airport is the flight the menu starts. `randomAirport` tells
+ * the caller not to save it, so it never overwrites the pilot's own choice.
+ */
+export function resolveBootFlightSelection(search, saved, random = Math.random) {
+  const params = new URLSearchParams(search);
+  if (BOOT_PINNING_PARAMS.some(name => params.has(name))) {
+    return { selection: resolveFlightUrl(search, saved), randomAirport: false };
+  }
+  const selection = resolveFlightSelection({ airport: pickLobbyBackdropAirport(random),
+    aircraft: params.get('aircraft') ?? saved.aircraft, scenario: saved.scenario });
+  return { selection, randomAirport: true };
 }
 
 export function flightUrl({ airport, aircraft, scenario }, base = FLIGHT_BASE_URL) {

@@ -79,7 +79,7 @@ import {
   loadSavedDestination,
   saveSavedAircraft,
 } from './config/flightSelection.js';
-import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
+import { resolveBootFlightSelection, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
@@ -232,7 +232,8 @@ class FlightSimulator {
       startupProgress.failure?.(error.message);
       throw error;
     }
-    const savedSelection = resolveFlightUrl(window.location.search, loadSavedFlightSelection());
+    const { selection: savedSelection, randomAirport: bootAirportIsRandom } = resolveBootFlightSelection(
+      window.location.search, loadSavedFlightSelection());
     // Pinned now: by emit time the lobby context may already describe a flight the user started.
     startupTrace?.noteSelection(savedSelection);
     this.performanceTelemetryEnabled = getPostHogConfig().enabled;
@@ -633,7 +634,7 @@ class FlightSimulator {
     inputLatency?.mark('startup-ui-end');
     await startupDetail('startup.detail.selectedAirport');
     inputLatency?.mark('startup-airport-start');
-    await this.setAirport(savedSelection.airport);
+    await this.setAirport(savedSelection.airport, false, { persist: !bootAirportIsRandom });
     inputLatency?.mark('startup-airport-end');
 
     // Resize handler

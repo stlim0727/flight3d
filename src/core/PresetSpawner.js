@@ -1179,7 +1179,7 @@ class PresetSpawnerMethods {
   /**
    * Switch the active airport; selected region assets are loaded before committing the selection.
    */
-  async setAirport(id, pilotPreparation = false) {
+  async setAirport(id, pilotPreparation = false, { persist = true } = {}) {
     if (this.multiplayer?.locked) return;
     if (this.pilotArena?.active && !pilotPreparation) this.pilotArena.stop('airport-changed');
     this.renderDiagnosticsPanel?.close();
@@ -1360,8 +1360,11 @@ class PresetSpawnerMethods {
 
     this.lobby.airport = id;
     if (!isScenarioAvailable(id, this.lobby.preset)) this.lobby.preset = defaultScenarioForRegion(id);
-    saveSavedAirport(id);
-    saveSavedScenario(this.lobby.preset);
+    // A random lobby backdrop is not the pilot's choice: leave the saved selection alone.
+    if (persist) {
+      saveSavedAirport(id);
+      saveSavedScenario(this.lobby.preset);
+    }
     // A new airport re-spawns the aircraft below, so any flight held behind the
     // menu is no longer the one to return to: release it and let the cinematic back.
     // A pending start is the exception — it parks the scene and spawns once, itself.

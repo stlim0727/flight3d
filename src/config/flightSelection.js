@@ -39,6 +39,20 @@ export function resolveFlightSelection({ airport: airportWish, aircraft: aircraf
   return { airport, aircraft, scenario };
 }
 
+/**
+ * Airports the lobby may open on at random: each has the cinematic flyby behind the
+ * menu, and its default scenario flies whatever aircraft the pilot last chose.
+ */
+export const LOBBY_BACKDROP_AIRPORTS = Object.freeze(VALID_AIRPORTS.filter(airport =>
+  isScenarioAvailable(airport, 'demo') && requiredAircraft(defaultScenarioForRegion(airport)) === undefined));
+
+/** One backdrop airport drawn with `random` (a Math.random-like generator). */
+export function pickLobbyBackdropAirport(random = Math.random, candidates = LOBBY_BACKDROP_AIRPORTS) {
+  const draw = Number(random());
+  const index = Number.isFinite(draw) ? Math.floor(draw * candidates.length) : 0;
+  return candidates[Math.min(candidates.length - 1, Math.max(0, index))];
+}
+
 export function resolveAircraft(aircraft) {
   return resolveAircraftConfig(aircraft) ? aircraft : DEFAULT_AIRCRAFT;
 }
