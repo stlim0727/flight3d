@@ -1985,7 +1985,7 @@ class FlightSimulator {
 
   updateAddonScenario(dt) {
     if (!this.addonScenarioRunner?.active || this.gameFlow?.state !== FLOW.FLIGHT) return;
-    const origin = this.world?.customOrigin ?? this.world?.origin ?? null;
+    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
     let latitude = null;
     let longitude = null;
     if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {

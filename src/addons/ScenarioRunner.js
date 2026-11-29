@@ -81,6 +81,7 @@ export class AddonScenarioRunner {
       this.briefing = { textKey: event.textKey ?? null, text: event.text ?? null };
       emitted.push({ type: 'briefing', textKey: event.textKey ?? null, text: event.text ?? null });
     } else if (event.action === 'advance-objective') {
+      if (this._suppressAdvance) return;
       const current = this.currentObjective;
       if (current) {
         this.completedIds.add(current.id);
@@ -220,7 +221,12 @@ export class AddonScenarioRunner {
       this.objectiveIndex += 1;
       this.holdSec = 0;
       emitted.push({ type: 'objective-complete', objective });
-      this._fireMatchingEvents('on-objective-complete', { objectiveId: objective.id }, emitted);
+      this._suppressAdvance = true;
+      try {
+        this._fireMatchingEvents('on-objective-complete', { objectiveId: objective.id }, emitted);
+      } finally {
+        this._suppressAdvance = false;
+      }
     }
 
     if (this.status === 'active' && this.objectiveIndex >= (this.scenario.objectives?.length ?? 0)) {

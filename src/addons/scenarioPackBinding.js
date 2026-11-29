@@ -50,6 +50,12 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     }
   }
 
+  for (const objective of scenario.objectives ?? []) {
+    if (objective?.type === 'photograph-landmark' && regionPins.length > 0 && !landmarks[objective.landmarkId]) {
+      throw new Error(`unresolved landmark coordinates for ${objective.landmarkId}`);
+    }
+  }
+
   return Object.freeze({
     id: scenario.id,
     packId,
