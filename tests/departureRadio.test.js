@@ -129,3 +129,14 @@ test('parallel preload and playback share one fetch per stage',async()=>{
   await radio.play('gate');assert.equal(fetches,8);
   radio.stop();
 });
+
+test('lobby silence drops the current call and refuses new ones until lifted', async()=>{
+  const {radio,sources}=fixture();
+  await radio.play('gate');assert.equal(radio.status,'playing');
+  radio.setSilenced(true);
+  assert.equal(sources[0].stopped,true);assert.equal(radio.busy,false);
+  assert.equal(await radio.play('pushback'),false);
+  assert.equal(radio.busy,false);assert.equal(sources.length,1,'silenced calls never load or start');
+  radio.setSilenced(false);
+  assert.equal(await radio.play('pushback'),true);assert.equal(radio.status,'playing');
+});

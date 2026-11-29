@@ -156,6 +156,7 @@ export class FlightAudio {
   }
 
   setRadioPaused(p) { this.departureRadio.setPaused(p); this.bangkokRadio?.setPaused(p); }
+  setRadioSilenced(s) { this.departureRadio.setSilenced(s); this.bangkokRadio?.setSilenced(s); }
   setPaused(p) {
     this.isPaused = !!p;
     if (this.isPaused) { this.cancelSpeech(); this.remoteEngines?.stopAll(); this.combat?.cancelPendingExplosions(); }
