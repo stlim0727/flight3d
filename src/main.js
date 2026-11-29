@@ -1992,15 +1992,20 @@ class FlightSimulator {
       ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
     }
     const aliveTargets = this.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const destroyedGroups = typeof this.missileCombat?.destroyedGroups === 'function'
+      ? this.missileCombat.destroyedGroups()
+      : new Set();
     const events = this.addonScenarioRunner.update(dt, {
       latitude,
       longitude,
       altitudeM: this.position?.y ?? 0,
       onGround: Boolean(this.telemetry?.onGround),
       groundSpeedMps: this.linearVelocity?.length?.() ?? 0,
+      airportId: this.activeMapPlace?.code ?? this.activeAirport ?? null,
       crashed: Boolean(this.isCrashed),
       combat: {
         remainingHostiles: this.missileCombat?.targets?.length ? aliveTargets.length : null,
+        destroyedGroups,
       },
     });
     for (const event of events) {

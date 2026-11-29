@@ -133,9 +133,9 @@ export function createSimulatorScenarioStart(sim) {
           alignCruiseSpawnToTerrain(sim, { isMapPlan: Boolean(request.mapPlan) });
         }
         if (request.mapPlan?.pointId?.startsWith('scenario:')) {
-          const targetId = request.mapPlan.pointId.slice('scenario:'.length);
+          const targetKey = request.mapPlan.pointId.slice('scenario:'.length);
           const scenarioDescriptor = pinnedAddonScenarioList(sim.pinnedAddonPack)
-            .find(item => item.id === targetId);
+            .find(item => item.packId === targetKey || item.id === targetKey);
           if (scenarioDescriptor) sim.startAddonScenario?.(scenarioDescriptor);
         }
         return result;

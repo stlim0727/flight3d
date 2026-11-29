@@ -102,12 +102,14 @@ export class AddonScenarioRunner {
 
   _fireMatchingEvents(trigger, { objectiveId = null } = {}, emitted) {
     const events = this.scenario?.events ?? [];
+    let consumedUnscopedBriefing = false;
     for (let i = 0; i < events.length; i++) {
       if (this.firedEventIndices.has(i)) continue;
       const event = events[i];
       if (!event || event.trigger !== trigger) continue;
       if (trigger === 'on-objective-complete') {
         if (event.objectiveId && event.objectiveId !== objectiveId) continue;
+        if (!event.objectiveId && event.action === 'set-briefing' && consumedUnscopedBriefing) continue;
         // Without explicit objectiveId, match once per completion in declaration order.
         if (!event.objectiveId && event.action === 'complete-scenario'
           && this.objectiveIndex < (this.scenario.objectives?.length ?? 0)) {
@@ -121,7 +123,7 @@ export class AddonScenarioRunner {
       this.firedEventIndices.add(i);
       this._applyEventAction(event, emitted);
       if (trigger === 'on-objective-complete' && !event.objectiveId && event.action === 'set-briefing') {
-        break;
+        consumedUnscopedBriefing = true;
       }
     }
   }
@@ -151,7 +153,13 @@ export class AddonScenarioRunner {
         if (!telemetry?.onGround) return false;
         const maxSpeed = Number.isFinite(objective.maxSpeedMps) ? objective.maxSpeedMps : 5;
         if (Number.isFinite(telemetry.groundSpeedMps) && telemetry.groundSpeedMps > maxSpeed) return false;
-        if (objective.bounds && !inBounds(objective.bounds, lat, lon)) return false;
+        if (objective.bounds) return inBounds(objective.bounds, lat, lon);
+        if (objective.airportId) {
+          const currentAirport = telemetry?.airportId ?? telemetry?.airportCode ?? null;
+          if (!currentAirport || String(currentAirport).toLowerCase() !== String(objective.airportId).toLowerCase()) {
+            return false;
+          }
+        }
         return true;
       }
       case 'photograph-landmark': {

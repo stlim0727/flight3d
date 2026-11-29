@@ -85,7 +85,7 @@ export function addonScenarioBookmarks(pack) {
       && Number.isFinite(scenario.start.longitude))
     .map(scenario => ({
       kind: 'point',
-      id: `scenario:${scenario.id}`,
+      id: `scenario:${scenario.packId}`,
       scenarioId: scenario.id,
       scenarioPackId: scenario.packId,
       label: scenario.title ?? scenario.id,
@@ -93,6 +93,7 @@ export function addonScenarioBookmarks(pack) {
       longitude: scenario.start.longitude,
       headingDeg: scenario.start.headingDeg ?? 0,
       altitudeM: scenario.start.altitudeM ?? 1200,
+      ...(Number.isFinite(scenario.start.speedKnots) ? { speedKnots: scenario.start.speedKnots } : {}),
       aircraftId: scenario.aircraftId ?? null,
       addonId: scenario.packId,
     }));

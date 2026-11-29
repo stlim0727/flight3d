@@ -119,11 +119,12 @@ test('scenarioPackFromProfile resolves aircraft, landmarks, and lobby bookmarks'
 
   const scenarioBookmarks = addonScenarioBookmarks(pack);
   assert.equal(scenarioBookmarks.length, 1);
-  assert.equal(scenarioBookmarks[0].id, 'scenario:island-patrol');
+  assert.equal(scenarioBookmarks[0].id, 'scenario:studio/scenario/island-patrol');
   assert.equal(scenarioBookmarks[0].aircraftId, 'trainer-x');
+  assert.equal(scenarioBookmarks[0].speedKnots, 120);
 
   const allBookmarks = addonMapBookmarks(pack);
-  assert.ok(allBookmarks.some(b => b.id === 'scenario:island-patrol'));
+  assert.ok(allBookmarks.some(b => b.id === 'scenario:studio/scenario/island-patrol'));
 
   assert.throws(() => scenarioPackFromProfile(profile, 'studio/aircraft/trainer-x', { coreVersion: '1.5.0' }), /not a scenario addon/);
   assert.throws(() => scenarioPackFromProfile(profile, 'studio/scenario/missing', { coreVersion: '1.5.0' }), /does not pin/);
@@ -192,9 +193,12 @@ test('AddonScenarioRunner supports maintain-altitude-band, destroy-group, land-a
   events = runner.update(1, { altitudeM: 1000, onGround: false, combat: { destroyedGroups: new Set(['ijn-cap']) } });
   assert.equal(events.some(e => e.type === 'objective-complete' && e.objective.id === 'clear-wave'), true);
 
-  // Land at low speed -> touchdown briefing + complete
-  events = runner.update(1, { altitudeM: 2, onGround: true, groundSpeedMps: 2 });
-  assert.equal(events.some(e => e.type === 'briefing' && e.text === 'Touchdown'), true);
+  // Land at wrong airport -> does not complete
+  events = runner.update(1, { altitudeM: 2, onGround: true, groundSpeedMps: 2, airportId: 'other-field' });
+  assert.equal(runner.getState().status, 'active');
+
+  // Land at target airport at low speed -> completes
+  events = runner.update(1, { altitudeM: 2, onGround: true, groundSpeedMps: 2, airportId: 'carrier-1' });
   assert.equal(events.some(e => e.type === 'complete'), true);
   assert.equal(runner.getState().status, 'completed');
 
