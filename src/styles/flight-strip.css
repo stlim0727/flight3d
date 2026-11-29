@@ -148,7 +148,8 @@ body.flight-strip-v2.demo-active .flight-toolbar > #btn-skip-demo {
 
 @media (max-width: 1023px) {
   .flight-strip-v2 .hud-top-bar .hud-strip { gap: 2px; padding: 3px; }
-  .flight-strip-v2 .hud-top-bar .hud-item:not(.hud-primary) { display: none; }
+  .flight-strip-v2 .hud-top-bar .hud-item:not(.hud-primary):not([data-hud="papi"]) { display: none; }
+  .flight-strip-v2 .hud-top-bar .hud-item[data-hud="papi"]:not([hidden]) { display: flex; }
   .flight-strip-v2 .hud-top-bar .hud-strip .hud-item.hud-primary {
     display: flex;
     flex: 1 1 0;
