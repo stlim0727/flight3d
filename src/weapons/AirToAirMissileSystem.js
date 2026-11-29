@@ -106,7 +106,7 @@ export class BanditTarget {
     this.damageZones = createDamageZones();
     this.lastHitZone = null;
     this.hostile = this.faction !== 'friendly';
-    this.radar = true;
+    this.radar = this.hostile;
     // Kinematic test targets are explicit hot omnidirectional emitters. Live
     // patrol aircraft publish measured engine state and use their actual attitude.
     this.infraredSignature = { enginePower: 1, heat: 1, afterburner: 0, omnidirectional: true };
@@ -639,6 +639,9 @@ export class AirToAirMissileSystem {
         },
       });
       this.targets.push(target);
+      if (this.selectedTargetIndex < 0 && target.hostile) {
+        this.selectedTargetIndex = this.targets.length - 1;
+      }
       spawned.push(target);
     }
     return spawned;

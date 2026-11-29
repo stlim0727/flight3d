@@ -540,6 +540,7 @@ export class MissileCombatView {
       let view = this.targetViews.get(target.id);
       if (!view) {
         const aircraft = new BanditAircraftView(target.callsign, {
+          aircraftId: target.aircraftId ?? 'F16',
           aircraftDescriptor: this.resolveAircraftDescriptor?.(target.aircraftId) ?? null,
         });
         const mesh = aircraft.mesh;
@@ -573,6 +574,7 @@ export class MissileCombatView {
         view.detachedWreck = detached;
         this.detachedWrecks.push(detached);
         const aircraft = new BanditAircraftView(target.callsign, {
+          aircraftId: target.aircraftId ?? 'F16',
           aircraftDescriptor: this.resolveAircraftDescriptor?.(target.aircraftId) ?? null,
         });
         view.mesh = aircraft.mesh;

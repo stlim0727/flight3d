@@ -112,8 +112,9 @@ function numberTexture(number) {
 
 /** Exterior airframe view for AI aircraft (built-in F-16 or addon GLB). */
 export class BanditAircraftView {
-  constructor(callsign, { aircraftDescriptor = null } = {}) {
+  constructor(callsign, { aircraftId = 'F16', aircraftDescriptor = null } = {}) {
     this.callsign = callsign;
+    this.aircraftId = aircraftId;
     this.aircraftDescriptor = aircraftDescriptor;
     this.mesh = new THREE.Group();
     this.mesh.name = `Bandit_${callsign}`;
@@ -124,7 +125,7 @@ export class BanditAircraftView {
     // Pure-state/replay Node tests do not fetch browser assets.
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const useAddon = Boolean(aircraftDescriptor?.model);
-      const baseId = aircraftDescriptor?.baseAircraftId ?? null;
+      const baseId = aircraftDescriptor?.baseAircraftId ?? aircraftId ?? 'F16';
       this.airframe = useAddon
         ? new AddonAircraft(aircraftDescriptor)
         : baseId === 'C172'
