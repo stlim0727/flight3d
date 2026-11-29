@@ -375,14 +375,14 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   top: 50%;
   margin: 0;
   z-index: 80;
-  width: calc(28px * var(--ui-scale, 1));
-  height: calc(28px * var(--ui-scale, 1));
+  width: calc(24px * var(--ui-scale, 1));
+  height: calc(24px * var(--ui-scale, 1));
   padding: 0;
-  border-radius: 50%;
-  background: rgba(15, 23, 42, 0.78);
-  border-color: rgba(251, 191, 36, 0.78);
-  color: #fef3c7;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 12px rgba(251, 191, 36, 0.32);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #b8ff9b;
+  box-shadow: none;
 }
 .btn-cockpit-pov {
   border-color: rgba(56, 189, 248, 0.6);
@@ -397,10 +397,9 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   box-shadow: 0 4px 20px rgba(56, 189, 248, 0.55);
 }
 .btn-gaze-exit:hover {
-  background: rgba(30, 41, 59, 0.72);
-  border-color: #fde68a;
-  color: #ffffff;
-  box-shadow: 0 4px 20px rgba(251, 191, 36, 0.48);
+  background: transparent;
+  color: #ffcc66;
+  box-shadow: none;
 }
 .btn-reset-pov:active,
 .btn-gaze-exit:active,
@@ -588,11 +587,21 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   .cockpit-pov-actions { grid-column: 1 / -1; margin-top: 0; }
 }
 .btn-gaze-exit .gaze-exit-close {
-  font-size: calc(17px * var(--ui-scale, 1));
-  line-height: 1;
-  font-weight: 700;
-  opacity: 0.9;
+  position: relative;
+  display: block;
+  width: calc(16px * var(--ui-scale, 1));
+  height: calc(16px * var(--ui-scale, 1));
 }
+.btn-gaze-exit .gaze-exit-close i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(16px * var(--ui-scale, 1));
+  height: 2px;
+  border-top: 2px solid currentColor;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.btn-gaze-exit .gaze-exit-close i + i { transform: translate(-50%, -50%) rotate(-45deg); }
 .btn-reset-pov .pov-arrow-icon {
   display: inline-flex;
   align-items: center;
@@ -615,8 +624,8 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   padding: 0;
 }
 .compact-ui .btn-gaze-exit {
-  width: calc(26px * var(--ui-scale, 1));
-  height: calc(26px * var(--ui-scale, 1));
+  width: calc(22px * var(--ui-scale, 1));
+  height: calc(22px * var(--ui-scale, 1));
 }
 .compact-ui .btn-reset-pov .pov-arrow-icon {
   width: calc(16px * var(--ui-scale, 1));
