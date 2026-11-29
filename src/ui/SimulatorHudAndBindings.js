@@ -392,7 +392,8 @@ class SimulatorHudAndBindingsMethods {
     if (!snapshot) {
       if (!root.hidden) {
         root.hidden = true;
-        root.replaceChildren();
+        const content = root.querySelector('.hud-tactical-content') ?? root;
+        content.replaceChildren();
       }
       return;
     }
