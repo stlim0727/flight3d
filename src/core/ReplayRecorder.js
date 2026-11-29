@@ -227,7 +227,11 @@ export class ReplayRecorder {
     if (known !== undefined) return known;
     const document = this._ensureCombat();
     const slot = document.targets.length;
-    document.targets.push({ id: target.id, callsign: target.callsign || `TARGET ${slot + 1}` });
+    document.targets.push({
+      id: target.id,
+      callsign: target.callsign || `TARGET ${slot + 1}`,
+      aircraftId: target.aircraftId ?? 'F16',
+    });
     this._combatTargets.set(target.id, slot);
     for (const sample of document.banditSamples) {
       while (sample.targets.length < document.targets.length) {

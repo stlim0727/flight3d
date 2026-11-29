@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { F16 } from '../aircraft/F16.js';
+import { Cessna172 } from '../aircraft/Cessna172.js';
+import { Boeing737 } from '../aircraft/Boeing737.js';
+import { AddonAircraft } from '../aircraft/AddonAircraft.js';
 import { createBanditMesh, banditSkin } from './missileGeometry.js';
 
 const PLANE_NORMAL = new THREE.Vector3(0, 0, 1);
@@ -107,10 +110,12 @@ function numberTexture(number) {
   return texture;
 }
 
-/** The same exterior asset as the player; a procedural proxy covers loading. */
+/** Exterior airframe view for AI aircraft (built-in F-16 or addon GLB). */
 export class BanditAircraftView {
-  constructor(callsign) {
+  constructor(callsign, { aircraftId = 'F16', aircraftDescriptor = null } = {}) {
     this.callsign = callsign;
+    this.aircraftId = aircraftId;
+    this.aircraftDescriptor = aircraftDescriptor;
     this.mesh = new THREE.Group();
     this.mesh.name = `Bandit_${callsign}`;
     this.proxy = createBanditMesh(callsign);
@@ -119,13 +124,22 @@ export class BanditAircraftView {
     this._isDestroyed = false;
     // Pure-state/replay Node tests do not fetch browser assets.
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-      this.airframe = new F16({ exteriorOnly: true });
-      this.airframe.setMissileLoadout([]);
+      const useAddon = Boolean(aircraftDescriptor?.model);
+      const baseId = aircraftDescriptor?.baseAircraftId ?? aircraftId ?? 'F16';
+      this.airframe = useAddon
+        ? new AddonAircraft(aircraftDescriptor)
+        : baseId === 'C172'
+          ? new Cessna172()
+          : baseId === 'B738'
+            ? new Boeing737()
+            : new F16({ exteriorOnly: true });
+      const applyF16Skin = !useAddon && (!baseId || baseId === 'F16');
+      this.airframe.setMissileLoadout?.([]);
       this.airframe.ready.then(() => {
         if (this.disposed) return this.disposeAirframe();
         if (this.airframe.modelLoaded) {
           this.airframe.update(0, { gearState: 0 });
-          this._skinAirframe();
+          if (applyF16Skin) this._skinAirframe();
           this.proxy.visible = false;
           if (this._isDestroyed) {
             this.airframe.group.visible = false;
@@ -215,12 +229,18 @@ export class BanditAircraftView {
           failed: Boolean(flight.engines.failed?.[0]),
         }
       : (flight?.engine1 ?? { n1: throttle * 100, thrust: 15000 * throttle, failed: false });
+    const elevator = flight?.aero?.elevator ?? flight?.elevator ?? 0;
+    const aileron = flight?.aero?.aileron ?? flight?.aileron ?? 0;
+    const rudder = flight?.aero?.rudder ?? flight?.rudder ?? 0;
     this.airframe?.update(dt, {
       gearState: 0,
-      elevator: flight?.aero?.elevator ?? flight?.elevator ?? 0,
-      aileron: flight?.aero?.aileron ?? flight?.aileron ?? 0,
-      rudder: flight?.aero?.rudder ?? flight?.rudder ?? 0,
+      flapsIndex: 0,
+      elevator,
+      aileron,
+      rudder,
       throttle,
+      rpm: 600 + throttle * 2000,
+      controls: { elevator, aileron, rudder, throttle },
       engine1,
     });
   }
@@ -249,7 +269,7 @@ export class BanditAircraftView {
   disposeAirframe() {
     // Missile materials are shared by procedural weapons; GLB materials are owned.
     const shared = new Set();
-    this.airframe.missilesGroup.traverse(node => {
+    this.airframe.missilesGroup?.traverse(node => {
       if (node.material) shared.add(node.material);
     });
     const geometry = new Set(), materials = new Set();

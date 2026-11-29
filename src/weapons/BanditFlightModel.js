@@ -12,18 +12,20 @@ import { flyBank } from '../director/PilotControlLaws.js';
 
 const { clamp, radToDeg } = THREE.MathUtils;
 
-/** Airborne F-16 plant. Guidance commands surfaces; only forces move the aircraft.
- * Uses the player's aerodynamic/engine/mass models and airborne integration.
+/** Airborne AI aircraft plant. Guidance commands surfaces; only forces move the aircraft.
+ * Uses the configured aircraft's aerodynamic/engine/mass models and airborne integration.
  * Gear is retracted; terrain impact ends flight rather than simulating a landing.
  */
 export class BanditFlightModel {
-  constructor(position, velocity) {
+  constructor(position, velocity, { aircraftConfig = F16_FALCON } = {}) {
+    const config = aircraftConfig ?? F16_FALCON;
+    this.aircraftConfig = config;
     this.position = position;
     this.linearVelocity = velocity;
     this.angularVelocity = new THREE.Vector3();
     this.quaternion = new THREE.Quaternion();
-    this.aero = new Aerodynamics(F16_FALCON);
-    this.engines = new EngineModel(F16_FALCON);
+    this.aero = new Aerodynamics(config);
+    this.engines = new EngineModel(config);
     this.engines.bindMassProperties(this.aero.massProperties);
     this.aero.massProperties.setConfiguration(0, 0);
     this.aero.syncMassProperties();
@@ -132,7 +134,10 @@ export class BanditFlightModel {
     this.aero.syncMassProperties();
     rebaseCgVelocity(this.linearVelocity, this.angularVelocity, this.quaternion, this.oldCg, this.aero.cg);
     // Damage increases drag continuously; the shared engine model loses thrust.
-    this.aero.CD0 = F16_FALCON.aerodynamics.cd0Clean * (1 + damage * (damageZones ? 0.8 : 2));
+    const baseCd0 = this.aircraftConfig?.aerodynamics?.cd0Clean
+      ?? this.aircraftConfig?.aerodynamics?.cd0
+      ?? F16_FALCON.aerodynamics.cd0Clean;
+    this.aero.CD0 = baseCd0 * (1 + damage * (damageZones ? 0.8 : 2));
     const result = this.measure(dt, engine.totalThrust, clearance);
     this.force.set(0, 0, -engine.totalThrust).applyQuaternion(this.quaternion)
       .add(result.forceWorld);

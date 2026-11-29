@@ -50,6 +50,7 @@ import { CameraSystem } from './cameras/CameraSystem.js';
 import { MobileHeadTracking } from './cameras/MobileHeadTracking.js';
 import { HudView } from './ui/HudView.js';
 import { AirToAirMissileSystem } from './weapons/AirToAirMissileSystem.js';
+import { buildGunSpec, M61A1_VULCAN } from './weapons/VulcanCannon.js';
 import { CannonCombatView } from './weapons/CannonCombatView.js';
 import { MissileCombatView } from './weapons/MissileCombatView.js';
 import { presentCombatEvent } from './weapons/combatPresentation.js';
@@ -79,7 +80,7 @@ import {
   saveSavedAircraft,
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
-import { pinnedAddonAircraftList, pinnedAddonScenarioList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
+import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
@@ -451,8 +452,10 @@ class FlightSimulator {
       audio: this.audio,
       camera: this.camera,
       waterLevel: () => (this.water?.mesh?.visible ? this.water.waterLevel : null),
+      resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
+    this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioRunner = new AddonScenarioRunner();
     // A replay owns the combat feed: its recorded missile poses and bandit
@@ -1514,7 +1517,10 @@ class FlightSimulator {
     const ratio = renderPixelRatio(this.renderQuality, window.innerWidth, window.innerHeight,
       window.devicePixelRatio, aircraftId);
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
-    if (this.missileCombat) instance.setMissileLoadout?.(this.missileCombat.loaded);
+    if (this.missileCombat) {
+      instance.setMissileLoadout?.(this.missileCombat.loaded);
+      this.syncAircraftWeapons(config);
+    }
     const currentPreset = RENDER_QUALITY[this.renderQuality];
     if (currentPreset?.flatShading !== undefined) {
       instance.setFlatShading?.(currentPreset.flatShading);
@@ -1550,10 +1556,34 @@ class FlightSimulator {
     this.showToast(() => t('notice.aircraft', { name: config.name }));
   }
 
-  /** Combat exists only in a live, human-flown F-16 sortie; pausing freezes it. */
+  syncAircraftWeapons(config = resolveAircraftConfig(this.currentAircraftId)) {
+    if (!this.missileCombat) return;
+    const gunSpec = config?.weapons?.guns?.length
+      ? buildGunSpec(config.weapons.guns)
+      : M61A1_VULCAN;
+    this.missileCombat.setGunSpec?.(gunSpec);
+  }
+
+  aircraftHasGuns() {
+    if (this.currentAircraftId === 'F16') return true;
+    const config = resolveAircraftConfig(this.currentAircraftId);
+    return Boolean(config?.weapons?.guns?.length);
+  }
+
+  aircraftHasCombatWeapons() {
+    return this.aircraftHasGuns() || this.aircraftHasMissiles();
+  }
+
+  aircraftHasMissiles() {
+    if (this.currentAircraftId === 'F16') return true;
+    const config = resolveAircraftConfig(this.currentAircraftId);
+    return config?.weapons?.missiles === true;
+  }
+
+  /** Combat exists in a live, human-flown armed sortie; pausing freezes it. */
   combatActive() {
     const inSortie = this.gameFlow?.state === FLOW.FLIGHT || this.gameFlow?.state === FLOW.PAUSED;
-    return this.currentAircraftId === 'F16'
+    return this.aircraftHasCombatWeapons()
       && inSortie
       && !regionalCruise(this.lastPresetType)
       && !this.demoDirector?.isActive
@@ -1570,6 +1600,11 @@ class FlightSimulator {
   combatWorld() {
     return {
       active: this.combatActive(),
+      formationsActive: Boolean(
+        this.addonScenarioRunner?.active
+        && this.addonScenarioRunner.scenario?.formations?.length > 0
+        && !this.isCrashed,
+      ),
       position: this.position,
       velocity: this.linearVelocity,
       quaternion: this.quaternion,
@@ -1583,7 +1618,7 @@ class FlightSimulator {
   }
 
   fireMissile() {
-    if (!this.missileCombat || !this.combatActive()) return false;
+    if (!this.missileCombat || !this.combatActive() || !this.aircraftHasMissiles()) return false;
     if (this.controls.aircraftControlsDisabled || this.controls.inputBlocked) return false;
     const missile = this.missileCombat.fire(this.combatWorld());
     if (!missile) {
@@ -1599,9 +1634,9 @@ class FlightSimulator {
     return true;
   }
 
-  /** Turnaround runs only in a live F-16 sortie; pause freezes its timer. */
+  /** Turnaround runs in a live armed sortie; pause freezes its timer. */
   rearmActive() {
-    return this.currentAircraftId === 'F16'
+    return this.aircraftHasCombatWeapons()
       && this.gameFlow?.state === FLOW.FLIGHT
       && !this.demoDirector?.isActive
       && !this.pilotArena?.active
@@ -1777,7 +1812,7 @@ class FlightSimulator {
     this.updateRearm(frameDelta);
     const combatDt = this.gameFlow.isPhysicsFrozen() ? 0 : frameDelta;
     this.missileCombat.setGunTrigger(
-      this.combatActive() && !this.gameFlow.isPhysicsFrozen() && this.controls.gunTrigger,
+      this.combatActive() && this.aircraftHasGuns() && !this.gameFlow.isPhysicsFrozen() && this.controls.gunTrigger,
     );
     const combatEvents = this.missileCombat.update(combatDt, this.combatWorld());
     this.telemetry.rwrLevel = this.missileCombat.rwr.level;
@@ -1978,6 +2013,21 @@ class FlightSimulator {
       && this.addonAircraftDescriptors?.has(scenarioDescriptor.aircraftId)) {
       this.setAircraft?.(scenarioDescriptor.aircraftId);
     }
+    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
+    if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && this.missileCombat) {
+      this.missileCombat.reset?.();
+      for (const formation of scenarioDescriptor.formations) {
+        this.missileCombat.spawnFormation?.(formation, { origin });
+      }
+    }
+    if (Array.isArray(scenarioDescriptor.vessels) && scenarioDescriptor.vessels.length > 0 && this.addonVessels) {
+      this.addonVessels.clear?.();
+      const vesselList = pinnedAddonVesselList(this.pinnedAddonPack);
+      for (const placement of scenarioDescriptor.vessels) {
+        const descriptor = vesselList.find(v => v.id === placement.vesselId || v.packId === placement.vesselId);
+        if (descriptor) this.addonVessels.spawnVessel(placement, descriptor, { origin });
+      }
+    }
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
     this.showToast?.(() => scenarioDescriptor.title ?? scenarioDescriptor.id);
     return state;
@@ -1985,6 +2035,7 @@ class FlightSimulator {
 
   stopAddonScenario() {
     this.addonScenarioRunner?.stop?.();
+    this.addonVessels?.clear?.();
   }
 
   updateAddonScenario(dt) {
@@ -1995,7 +2046,8 @@ class FlightSimulator {
     if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {
       ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
     }
-    const aliveTargets = this.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const hostileTargets = this.missileCombat?.targets?.filter(target => target.hostile !== false) ?? [];
+    const aliveHostiles = hostileTargets.filter(target => target.alive);
     const destroyedGroups = typeof this.missileCombat?.destroyedGroups === 'function'
       ? this.missileCombat.destroyedGroups()
       : new Set();
@@ -2008,7 +2060,7 @@ class FlightSimulator {
       airportId: this.activeMapPlace?.code ?? this.activeAirport ?? null,
       crashed: Boolean(this.isCrashed),
       combat: {
-        remainingHostiles: this.missileCombat?.targets?.length ? aliveTargets.length : null,
+        remainingHostiles: hostileTargets.length ? aliveHostiles.length : null,
         destroyedGroups,
       },
     });

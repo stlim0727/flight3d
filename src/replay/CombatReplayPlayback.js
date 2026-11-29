@@ -56,6 +56,7 @@ export class CombatReplayPlayback {
       audio: sim.audio,
       camera: sim.camera,
       waterLevel: () => (sim.water?.mesh?.visible ? sim.water.waterLevel : null),
+      resolveAircraftDescriptor: id => sim.addonAircraftDescriptors?.get(id) ?? null,
     });
     this.targets = [];
     this.groups = new Map();
@@ -79,6 +80,7 @@ export class CombatReplayPlayback {
       // Event IDs use the compact byte namespace even before codec export.
       id: (target.id ?? index) & 255,
       callsign: target.callsign || `TARGET ${index + 1}`,
+      aircraftId: target.aircraftId ?? 'F16',
       alive: true,
       position: new THREE.Vector3(),
       velocity: new THREE.Vector3(0, 0, -1),

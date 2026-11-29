@@ -61,10 +61,10 @@ export class HudView {
     this.draw(sim.telemetry, heading, combat);
   }
 
-  /** Live F-16 state, or the recorded combat state while a replay owns the scene. */
+  /** Live armed-aircraft state, or the recorded combat state while a replay owns the scene. */
   combatHudState() {
     if (this.sim.replayDirector?.active) return this.sim.replayDirector.combatHudState?.() ?? null;
-    if (this.sim.currentAircraftId === 'F16' && this.sim.combatActive?.()) {
+    if (this.sim.combatActive?.()) {
       return this.sim.missileCombat?.getHudState?.() ?? null;
     }
     return null;

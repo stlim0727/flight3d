@@ -508,6 +508,7 @@ export class MissileCombatView {
     camera = null,
     waterLevel = null,
     createBreakup = s => new AircraftBreakup(s),
+    resolveAircraftDescriptor = null,
   } = {}) {
     this.scene = scene;
     this.system = system;
@@ -517,6 +518,7 @@ export class MissileCombatView {
     this.camera = camera;
     this.waterLevel = waterLevel;
     this.createBreakup = createBreakup;
+    this.resolveAircraftDescriptor = resolveAircraftDescriptor;
     this.targetViews = new Map();
     this.missileViews = new Map();
     this.flareViews = new Map();
@@ -537,7 +539,10 @@ export class MissileCombatView {
       liveTargets.add(target.id);
       let view = this.targetViews.get(target.id);
       if (!view) {
-        const aircraft = new BanditAircraftView(target.callsign);
+        const aircraft = new BanditAircraftView(target.callsign, {
+          aircraftId: target.aircraftId ?? 'F16',
+          aircraftDescriptor: this.resolveAircraftDescriptor?.(target.aircraftId) ?? null,
+        });
         const mesh = aircraft.mesh;
         this.scene.add(mesh);
         const breakup = this.createBreakup ? this.createBreakup(this.scene) : null;
@@ -568,7 +573,10 @@ export class MissileCombatView {
         };
         view.detachedWreck = detached;
         this.detachedWrecks.push(detached);
-        const aircraft = new BanditAircraftView(target.callsign);
+        const aircraft = new BanditAircraftView(target.callsign, {
+          aircraftId: target.aircraftId ?? 'F16',
+          aircraftDescriptor: this.resolveAircraftDescriptor?.(target.aircraftId) ?? null,
+        });
         view.mesh = aircraft.mesh;
         view.aircraft = aircraft;
         this.scene.add(view.mesh);
