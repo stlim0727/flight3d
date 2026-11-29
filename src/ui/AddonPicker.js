@@ -38,12 +38,31 @@ const LABELS = {
   removeReady: '저장된 애드온을 제거했습니다. 기본 주소에서 더 이상 사용하지 않습니다.',
   error: '애드온 카탈로그를 불러오지 못했습니다.',
   saveError: '선택한 애드온을 저장하지 못했습니다.',
+  catalogGit: '카탈로그 커밋',
+  catalogRef: '카탈로그 브랜치',
+  unknown: 'unknown',
   exclusivePackBadge: 'Exclusive Pack',
   exclusivePackActivate: '이 팩 일괄 적용 (기존 베이스 OFF)',
   exclusivePackActivating: '팩 불러오는 중…',
   exclusivePackReady: '배타적 팩을 활성화했습니다.',
   exclusivePackError: '배타적 팩을 활성화하지 못했습니다.',
 };
+
+function catalogGitInfo(catalog) {
+  const info = catalog?.git;
+  if (!info || typeof info !== 'object') return null;
+  const commit = typeof info.commit === 'string' && /^[a-f0-9]{40}$/i.test(info.commit)
+    ? info.commit
+    : null;
+  return {
+    ref: typeof info.ref === 'string' && info.ref ? info.ref : null,
+    revision: commit ? commit.slice(0, 7) : (typeof info.revision === 'string' && info.revision ? info.revision : null),
+    href: commit && typeof info.repository === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(info.repository)
+      ? `${info.repository}/commit/${commit}`
+      : null,
+  };
+}
+
 
 export class AddonPicker {
   constructor({ catalogUrl = '', defaultCatalogUrl = '', coreVersion, profileShareParams, fetchImpl, validateCatalog, storage, prLoader, onApplied = () => {}, onActivateExclusivePack = null, labels = LABELS } = {}) {
@@ -77,6 +96,7 @@ export class AddonPicker {
     this.root.innerHTML = `
       <h3>${this.labels.title}</h3>
       <p class="addon-picker-hint">${this.labels.hint}</p>
+      <p class="addon-picker-git" data-addon-git hidden></p>
       <div class="addon-picker-url">
         <label><span>${this.labels.catalogUrl}</span><input type="url" class="addon-catalog-url" placeholder="https://.../catalog.json"></label>
         <button type="button" class="btn addon-catalog-load">${this.labels.load}</button>
@@ -109,6 +129,7 @@ export class AddonPicker {
 
     parent.appendChild(this.root);
     this.urlInput = this.root.querySelector('.addon-catalog-url');
+    this.gitInfo = this.root.querySelector('[data-addon-git]');
     this.urlInput.value = this.catalogUrl;
     this.prInput = this.root.querySelector('.addon-pr-number');
     this.prLoadBtn = this.root.querySelector('.addon-pr-load');
@@ -241,6 +262,7 @@ export class AddonPicker {
   applyCatalog(catalog, { catalogUrl = '', activePr = null, status = '' } = {}) {
     this.catalog = catalog;
     this.catalogUrl = catalogUrl;
+    this.renderGitInfo(catalog);
     this.activePr = activePr;
     const isExclusive = catalog?.pack?.mode === 'exclusive';
     if (!isExclusive) {
@@ -260,6 +282,7 @@ export class AddonPicker {
   failCatalogLoad(error) {
     this.catalog = null;
     this.activePr = null;
+    this.renderGitInfo(null);
     this.filters.hidden = true;
     this.list.replaceChildren();
     this.applyBtn.hidden = true;
@@ -274,6 +297,7 @@ export class AddonPicker {
     this.selected.clear();
     if (this.applyBtn) this.applyBtn.hidden = true;
     this.hideShareLink();
+    this.renderGitInfo(null);
     try {
       const catalog = await loadAddonCatalog(url, {
         fetchImpl: this.fetchImpl,
@@ -300,6 +324,7 @@ export class AddonPicker {
     this.selected.clear();
     if (this.applyBtn) this.applyBtn.hidden = true;
     this.hideShareLink();
+    this.renderGitInfo(null);
     try {
       const preview = await this.prLoader(prInput);
       if (seq !== this.loadSeq) return null;
@@ -407,6 +432,73 @@ export class AddonPicker {
     } finally {
       if (button) button.disabled = false;
     }
+  }
+
+  renderGitInfo(catalog) {
+    if (!this.gitInfo) return;
+    const info = catalogGitInfo(catalog);
+    if (!info?.ref && !info?.revision) {
+      this.gitInfo.hidden = true;
+      this.gitInfo.replaceChildren();
+      return;
+    }
+    const text = [
+      info.ref ? `${this.labels.catalogRef}: ${info.ref}` : null,
+      info.revision ? `${this.labels.catalogGit}: ${info.revision}` : null,
+    ].filter(Boolean).join(' · ');
+    const span = document.createElement('span');
+    span.textContent = text;
+    this.gitInfo.replaceChildren(span);
+    if (info.href) {
+      const link = document.createElement('a');
+      link.href = info.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = info.revision ?? this.labels.unknown;
+      this.gitInfo.append(' ', link);
+    }
+    this.gitInfo.hidden = false;
+  }
+
+  apply() {
+    if (!this.catalog || this.selected.size === 0) return false;
+    try {
+      mergeSelectedAddons(this.catalog, [...this.selected], {
+        coreVersion: this.coreVersion ?? null,
+        storage: this.storage,
+      });
+      if (this.catalogUrl) saveAddonCatalogUrl(this.catalogUrl, { storage: this.storage });
+      this.status.textContent = this.labels.applyReady;
+      this.render();
+      this.onApplied?.();
+      return true;
+    } catch (error) {
+      this.status.textContent = `${this.labels.saveError}: ${error.message}`;
+      return false;
+    }
+  }
+
+  remove() {
+    clearSavedAddonProfile(this.storage);
+    this.status.textContent = this.labels.removeReady;
+    this.syncRemoveButton();
+    if (this.catalog) this.render();
+    this.onApplied?.();
+    return true;
+  }
+
+  share() {
+    if (!this.catalog || this.selected.size === 0 || !this.profileShareParams) return '';
+    const url = buildAddonProfileUrl(this.catalog, [...this.selected], {
+      coreVersion: this.coreVersion ?? null,
+      profileShareParams: this.profileShareParams,
+      baseUrl: typeof location === 'undefined' ? '?' : `${location.origin}${location.pathname}?`,
+    });
+    this.shareLink.href = url;
+    this.shareLink.textContent = url;
+    this.shareActions.hidden = false;
+    this.status.textContent = this.labels.shareReady;
+    return url;
   }
 
   apply() {
