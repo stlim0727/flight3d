@@ -685,13 +685,16 @@ class FlightSimulator {
     const urlParams = new URLSearchParams(window.location.search);
     const launchDirectly = urlParams.has('fly') || urlParams.has('instant') || urlParams.get('pilotArena') === '1';
 
+    if (this.activePackState) {
+      this.selectPackScenario(this.activePackState.defaultScenario?.packId);
+      this.applyPackBackdrop(this.activePackState);
+      this.gameFlow.setCinematicAvailable(false);
+      this.theaterLobby?.render?.();
+    }
     if (launchDirectly) {
       this.fly();
       inputLatency?.mark('fly');
     } else if (this.activePackState) {
-      this.selectPackScenario(this.activePackState.defaultScenario?.packId);
-      this.applyPackBackdrop(this.activePackState);
-      this.theaterLobby?.render?.();
       inputLatency?.mark('lobby-ready');
     } else {
       if (isScenarioAvailable(this.activeAirport, 'demo')) {
@@ -2034,7 +2037,9 @@ class FlightSimulator {
   }
   startAddonScenario(scenarioDescriptor) {
     if (!scenarioDescriptor) return null;
-    if (scenarioDescriptor.aircraftId && this.currentAircraftId !== scenarioDescriptor.aircraftId
+    const playableIds = new Set((this.activePackState?.playableAircrafts ?? []).map(item => item.id));
+    const keepPlayerChoice = playableIds.has(this.currentAircraftId);
+    if (!keepPlayerChoice && scenarioDescriptor.aircraftId && this.currentAircraftId !== scenarioDescriptor.aircraftId
       && this.addonAircraftDescriptors?.has(scenarioDescriptor.aircraftId)) {
       this.setAircraft?.(scenarioDescriptor.aircraftId);
     }
@@ -2215,6 +2220,7 @@ class FlightSimulator {
       if (this.demoDirector?.isActive || this.demoDirector?.waitingForTerrain) {
         this.demoDirector.stop();
       }
+      this.gameFlow?.setCinematicAvailable(false);
       this.lobby.aircraft = prepared.defaultAircraft?.id ?? this.lobby.aircraft;
       this.selectPackScenario(prepared.defaultScenario?.packId);
       this.applyPackBackdrop(prepared);
@@ -2227,6 +2233,7 @@ class FlightSimulator {
       this.lobby.aircraft = restored.aircraft;
       this.setCustomWorldOrigin?.(null);
       this.syncRegionVisuals();
+      this.gameFlow?.setCinematicAvailable(isScenarioAvailable(this.activeAirport, 'demo'));
       if (this.gameFlow?.state === FLOW.LOBBY && isScenarioAvailable(this.activeAirport, 'demo')) {
         this.demoDirector?.start?.(this.activeAirport);
       }

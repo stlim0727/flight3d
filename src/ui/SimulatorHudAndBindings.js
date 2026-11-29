@@ -15,6 +15,10 @@ import { DebriefOverlay } from './DebriefOverlay.js';
 import { initLobbyScreen } from './LobbyScreen.js';
 import { TheaterLobbyView, describeScenarioObjective } from './TheaterLobby.js';
 import { resolvePropellerRpm } from './tacticalHud.js';
+
+const escapeHtml = value => String(value ?? '')
+  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 import { addonMapBookmarks } from '../addons/regionVisuals.js';
 import { loadMapFlightPlaces, mapPlanRegion } from '../config/mapFlightPlaces.js';
 import { registerExternalDestinations } from '../config/externalDestinations.js';
@@ -406,10 +410,10 @@ class SimulatorHudAndBindingsMethods {
           ? `Time remaining: ${snapshot.countdownSec}s`
           : '';
       lines.push(
-        `<div class="hud-tactical-obj"><strong>${stepLabel}</strong>${objDesc ? `<span>${objDesc}</span>` : ''}${counter ? `<span class="hud-tactical-counter">${counter}</span>` : ''}</div>`,
+        `<div class="hud-tactical-obj"><strong>${escapeHtml(stepLabel)}</strong>${objDesc ? `<span>${escapeHtml(objDesc)}</span>` : ''}${counter ? `<span class="hud-tactical-counter">${escapeHtml(counter)}</span>` : ''}</div>`,
       );
       if (snapshot.briefingText) {
-        lines.push(`<p class="hud-tactical-briefing">${snapshot.briefingText}</p>`);
+        lines.push(`<p class="hud-tactical-briefing">${escapeHtml(snapshot.briefingText)}</p>`);
       }
     }
     if (snapshot.vessels.length > 0) {
@@ -417,7 +421,7 @@ class SimulatorHudAndBindingsMethods {
         const brg = String(Math.round(v.bearingDeg)).padStart(3, '0');
         const dist = v.distanceNm.toFixed(1);
         const relArrow = v.relativeBearingDeg < -12 ? '◀' : v.relativeBearingDeg > 12 ? '▶' : '▲';
-        return `<span class="hud-vessel-chip" data-faction="${v.faction}" data-vessel-id="${v.id}">${relArrow} ${v.name} ${brg}° · ${dist} NM</span>`;
+        return `<span class="hud-vessel-chip" data-faction="${escapeHtml(v.faction)}" data-vessel-id="${escapeHtml(v.id)}">${relArrow} ${escapeHtml(v.name)} ${brg}° · ${dist} NM</span>`;
       }).join('');
       lines.push(`<div class="hud-tactical-vessels">${chips}</div>`);
     }
