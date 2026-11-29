@@ -87,6 +87,7 @@ export class BanditTarget {
     aircraftId = 'F16',
     faction = 'hostile',
     groupId = null,
+    allowRespawn = true,
   }) {
     this.id = ++nextTargetId;
     this.type = 'bandit';
@@ -95,6 +96,7 @@ export class BanditTarget {
     this.aircraftId = aircraftId;
     this.faction = faction === 'friendly' ? 'friendly' : 'hostile';
     this.groupId = groupId;
+    this.allowRespawn = allowRespawn !== false;
     this.position = position.clone();
     this.velocity = velocity.clone();
     this.prevPosition = position.clone();
@@ -626,6 +628,7 @@ export class AirToAirMissileSystem {
         aircraftId: targetAircraftId,
         faction: formation.faction ?? 'hostile',
         groupId: formation.id ?? null,
+        allowRespawn: Boolean(formation.respawn),
         evasion: this.banditEvasion,
         pilot: formationPilot,
         evasionSkill: this.evasionSkill,
@@ -766,7 +769,7 @@ export class AirToAirMissileSystem {
         this._stepDecoyBurst(dt, target, request?.type === 'flare' ? request.trackId : null, burstCount, target.flareThreatIds, target.flareBursts, target.flare,
           this.flares, 'flare_dispense', 'flare', events);
       }
-      if (!target.alive) {
+      if (!target.alive && target.allowRespawn !== false) {
         target.respawnTimer -= dt;
         if (target.respawnTimer <= 0) this._placeBandit(target, world, this.targets.indexOf(target));
       }

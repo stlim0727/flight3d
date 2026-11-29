@@ -25,43 +25,50 @@ const VULCAN = {
 VULCAN.crossSectionM2 = Math.PI * (VULCAN.projectileDiameterM / 2) ** 2;
 export const M61A1_VULCAN = Object.freeze(VULCAN);
 
+function normalizeGunMount(gun) {
+  const offsets = Array.isArray(gun.muzzleOffsets) && gun.muzzleOffsets.length > 0
+    ? gun.muzzleOffsets.map(offset => [offset[0], offset[1], offset[2]])
+    : (Array.isArray(gun.muzzleOffset) ? [[gun.muzzleOffset[0], gun.muzzleOffset[1], gun.muzzleOffset[2]]] : [[0, 0, -4]]);
+  const diameterM = Number.isFinite(gun.caliberMm) && gun.caliberMm > 0
+    ? gun.caliberMm / 1000
+    : (Number.isFinite(gun.projectileDiameterM) && gun.projectileDiameterM > 0 ? gun.projectileDiameterM : 0.0127);
+  return Object.freeze({
+    capacity: Math.max(1, Math.round(Number.isFinite(gun.capacity) && gun.capacity > 0 ? gun.capacity : 400)),
+    roundsPerSecond: Math.max(1, Number.isFinite(gun.roundsPerSecond) && gun.roundsPerSecond > 0 ? gun.roundsPerSecond : 15),
+    muzzleVelocityMps: Number.isFinite(gun.muzzleVelocityMps) && gun.muzzleVelocityMps > 0 ? gun.muzzleVelocityMps : 850,
+    projectileMassKg: Number.isFinite(gun.projectileMassKg) && gun.projectileMassKg > 0 ? gun.projectileMassKg : 0.045,
+    projectileDiameterM: diameterM,
+    crossSectionM2: Math.PI * (diameterM / 2) ** 2,
+    dragCoefficient: Number.isFinite(gun.dragCoefficient) && gun.dragCoefficient >= 0 ? gun.dragCoefficient : 0.30,
+    lifeSeconds: Number.isFinite(gun.lifeSeconds) && gun.lifeSeconds > 0 ? gun.lifeSeconds : 3.0,
+    hitRadiusM: Number.isFinite(gun.hitRadiusM) && gun.hitRadiusM > 0 ? gun.hitRadiusM : 3.4,
+    damagePerHit: Number.isFinite(gun.damagePerHit) && gun.damagePerHit > 0 ? gun.damagePerHit : 0.14,
+    gunRangeM: Number.isFinite(gun.gunRangeM) && gun.gunRangeM > 0 ? gun.gunRangeM : 1000,
+    muzzleOffset: offsets[0],
+    muzzleOffsets: offsets,
+    tracerColor: typeof gun.tracerColor === 'string' ? gun.tracerColor : null,
+  });
+}
+
 /**
  * Normalize one or more declarative `aircraft.weapons.guns` entries into a
- * single ballistic gun spec consumable by `VulcanCannon`.
+ * ballistic gun spec preserving per-mount ballistics and fire rates.
  */
 export function buildGunSpec(guns) {
   const list = Array.isArray(guns) ? guns.filter(Boolean) : (guns ? [guns] : []);
   if (list.length === 0) return M61A1_VULCAN;
-  const primary = list[0];
-  const muzzleOffsets = [];
-  let totalCapacity = 0;
-  let totalRps = 0;
-  for (const gun of list) {
-    const offsets = Array.isArray(gun.muzzleOffsets) && gun.muzzleOffsets.length > 0
-      ? gun.muzzleOffsets
-      : (Array.isArray(gun.muzzleOffset) ? [gun.muzzleOffset] : [[0, 0, -4]]);
-    for (const offset of offsets) muzzleOffsets.push([offset[0], offset[1], offset[2]]);
-    totalCapacity += Number.isFinite(gun.capacity) ? gun.capacity : 400;
-    totalRps += Number.isFinite(gun.roundsPerSecond) ? gun.roundsPerSecond : 15;
-  }
-  const diameterM = Number.isFinite(primary.caliberMm)
-    ? primary.caliberMm / 1000
-    : (Number.isFinite(primary.projectileDiameterM) ? primary.projectileDiameterM : 0.0127);
+  const mounts = list.map(normalizeGunMount);
+  const primary = mounts[0];
+  const muzzleOffsets = mounts.flatMap(mount => mount.muzzleOffsets);
+  const totalCapacity = mounts.reduce((sum, mount) => sum + mount.capacity, 0);
+  const totalRps = mounts.reduce((sum, mount) => sum + mount.roundsPerSecond, 0);
   return Object.freeze({
-    capacity: Math.max(1, Math.round(totalCapacity)),
-    roundsPerSecond: Math.max(1, totalRps),
-    muzzleVelocityMps: Number.isFinite(primary.muzzleVelocityMps) && primary.muzzleVelocityMps > 0 ? primary.muzzleVelocityMps : 850,
-    projectileMassKg: Number.isFinite(primary.projectileMassKg) && primary.projectileMassKg > 0 ? primary.projectileMassKg : 0.045,
-    projectileDiameterM: diameterM,
-    crossSectionM2: Math.PI * (diameterM / 2) ** 2,
-    dragCoefficient: Number.isFinite(primary.dragCoefficient) ? primary.dragCoefficient : 0.30,
-    lifeSeconds: Number.isFinite(primary.lifeSeconds) ? primary.lifeSeconds : 3.0,
-    hitRadiusM: Number.isFinite(primary.hitRadiusM) ? primary.hitRadiusM : 3.4,
-    damagePerHit: Number.isFinite(primary.damagePerHit) ? primary.damagePerHit : 0.14,
-    gunRangeM: Number.isFinite(primary.gunRangeM) ? primary.gunRangeM : 1000,
+    ...primary,
+    capacity: totalCapacity,
+    roundsPerSecond: totalRps,
     muzzleOffset: muzzleOffsets[0],
     muzzleOffsets,
-    tracerColor: typeof primary.tracerColor === 'string' ? primary.tracerColor : null,
+    mounts: Object.freeze(mounts),
   });
 }
 
@@ -83,6 +90,7 @@ export class VulcanCannon {
     this._fireAccumulator = 0;
     this._emptyNotified = false;
     this._muzzleIndex = 0;
+    this._mounts = this._initMounts(this.spec);
     this._aimPoint = new THREE.Vector3();
     this._forward = new THREE.Vector3();
     this._muzzle = new THREE.Vector3();
@@ -103,14 +111,26 @@ export class VulcanCannon {
     return this.spec.capacity ? this.rounds / this.spec.capacity : 0;
   }
 
+  _initMounts(spec) {
+    const mountSpecs = Array.isArray(spec?.mounts) && spec.mounts.length > 0 ? spec.mounts : [spec];
+    return mountSpecs.map(mountSpec => ({
+      spec: mountSpec,
+      rounds: mountSpec.capacity,
+      fireAccumulator: 0,
+      muzzleIndex: 0,
+    }));
+  }
+
   setSpec(spec = M61A1_VULCAN) {
     this.spec = spec ?? M61A1_VULCAN;
     this._muzzleIndex = 0;
+    this._mounts = this._initMounts(this.spec);
     this.reset();
   }
 
   reset() {
-    this.rounds = this.spec.capacity;
+    this._mounts = this._initMounts(this.spec);
+    this.rounds = this._mounts.reduce((sum, m) => sum + m.rounds, 0);
     for (const bullet of this.bullets) this._pool.push(bullet);
     this.bullets.length = 0;
     this.trigger = false;
@@ -122,7 +142,8 @@ export class VulcanCannon {
 
   /** Ground-crew resupply keeps any rounds already in flight. */
   reload() {
-    this.rounds = this.spec.capacity;
+    for (const mount of this._mounts) mount.rounds = mount.spec.capacity;
+    this.rounds = this._mounts.reduce((sum, m) => sum + m.rounds, 0);
     this._emptyNotified = false;
   }
 
@@ -159,13 +180,21 @@ export class VulcanCannon {
     }
 
     if (canFire) {
-      const interval = 1 / this.spec.roundsPerSecond;
-      this._fireAccumulator += dt;
-      while (this._fireAccumulator >= interval && this.rounds > 0) {
-        this._spawnBullet(world);
-        this.rounds--;
-        this._fireAccumulator -= interval;
+      for (const mount of this._mounts) {
+        if (mount.rounds <= 0) {
+          mount.fireAccumulator = 0;
+          continue;
+        }
+        const interval = 1 / mount.spec.roundsPerSecond;
+        mount.fireAccumulator += dt;
+        while (mount.fireAccumulator >= interval && mount.rounds > 0) {
+          this._spawnBullet(world, mount);
+          mount.rounds--;
+          mount.fireAccumulator -= interval;
+        }
+        if (mount.rounds === 0) mount.fireAccumulator = 0;
       }
+      this.rounds = this._mounts.reduce((sum, m) => sum + m.rounds, 0);
       if (this.rounds === 0) {
         this._fireAccumulator = 0;
         this.firing = false;
@@ -176,6 +205,7 @@ export class VulcanCannon {
       }
     } else {
       this._fireAccumulator = 0;
+      for (const mount of this._mounts) mount.fireAccumulator = 0;
       if (this.trigger && active && !world?.onGround && this.rounds === 0 && !this._emptyNotified) {
         this._emptyNotified = true;
         events.push({ type: 'gunEmpty' });
@@ -187,12 +217,13 @@ export class VulcanCannon {
       if (!bullet.alive) continue;
       bullet.prevPosition.copy(bullet.position);
       bullet.age += dt;
+      const bSpec = bullet.spec ?? this.spec;
 
       const speed = bullet.velocity.length();
       if (speed > 1e-3) {
         const density = Atmosphere.getConditions(bullet.position.y).density;
         const dragAccel = 0.5 * density * speed * speed
-          * this.spec.dragCoefficient * this.spec.crossSectionM2 / this.spec.projectileMassKg;
+          * bSpec.dragCoefficient * bSpec.crossSectionM2 / bSpec.projectileMassKg;
         bullet.velocity.addScaledVector(bullet.velocity, -dragAccel * dt / speed);
       }
       bullet.velocity.y -= GRAVITY * dt;
@@ -200,12 +231,12 @@ export class VulcanCannon {
 
       for (const target of targets) {
         if (!target?.alive || target.hostile === false) continue;
-        if (this._segmentDistance(bullet, target.position) <= this.spec.hitRadiusM) {
+        if (this._segmentDistance(bullet, target.position) <= bSpec.hitRadiusM) {
           bullet.alive = false;
           events.push({
             type: 'bulletHit',
             target,
-            damage: this.spec.damagePerHit,
+            damage: bSpec.damagePerHit,
             position: this._closest.clone(),
             distanceM: this._closest.distanceTo(target.position),
           });
@@ -214,7 +245,7 @@ export class VulcanCannon {
       }
       if (!bullet.alive) continue;
 
-      if (bullet.age >= this.spec.lifeSeconds) {
+      if (bullet.age >= bSpec.lifeSeconds) {
         bullet.alive = false;
         continue;
       }
@@ -230,26 +261,31 @@ export class VulcanCannon {
     return events;
   }
 
-  _spawnBullet(world) {
+  _spawnBullet(world, mount = null) {
+    const mSpec = mount?.spec ?? this.spec;
     const bullet = this._pool.pop() ?? {
       position: new THREE.Vector3(),
       prevPosition: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
       age: 0,
       alive: true,
+      spec: mSpec,
     };
     this._forward.copy(FORWARD).applyQuaternion(world.quaternion);
-    const offsets = Array.isArray(this.spec.muzzleOffsets) && this.spec.muzzleOffsets.length > 0
-      ? this.spec.muzzleOffsets
-      : [this.spec.muzzleOffset];
-    const port = offsets[this._muzzleIndex++ % offsets.length];
+    const offsets = Array.isArray(mSpec.muzzleOffsets) && mSpec.muzzleOffsets.length > 0
+      ? mSpec.muzzleOffsets
+      : [mSpec.muzzleOffset];
+    const port = mount
+      ? offsets[mount.muzzleIndex++ % offsets.length]
+      : offsets[this._muzzleIndex++ % offsets.length];
     this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
     bullet.position.copy(this._muzzle);
     bullet.prevPosition.copy(this._muzzle);
     bullet.velocity.copy(world.velocity ?? this._zero.set(0, 0, 0));
-    bullet.velocity.addScaledVector(this._forward, this.spec.muzzleVelocityMps);
+    bullet.velocity.addScaledVector(this._forward, mSpec.muzzleVelocityMps);
     bullet.age = 0;
     bullet.alive = true;
+    bullet.spec = mSpec;
     this.bullets.push(bullet);
     this.muzzlePosition.copy(this._muzzle);
     this.muzzleDirection.copy(this._forward);
