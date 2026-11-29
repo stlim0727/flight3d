@@ -6,6 +6,7 @@ import {
 } from './addonContract.js';
 import { regionPackFromProfile } from './regionPackBinding.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
+import { vesselPackFromProfile } from './vesselPackBinding.js';
 import { lintAddonSet } from './lintAddonSet.js';
 
 export const BASE_ADDON_REPO = 'stlim0727/flight3d-addons';
@@ -300,6 +301,12 @@ export function buildAddonPackFromProfile(resolved, {
   const aircraft = (requestedPin?.manifest?.aircraft
     ? aircrafts.find(item => item.packId === requestedPin.id)
     : aircrafts[0]) ?? null;
+  const vesselPins = resolved.pins.filter(pin => pin.manifest?.vessel);
+  const vessels = Object.freeze(vesselPins.map(pin =>
+    vesselPackFromProfile(resolved, pin.id, { coreVersion: effectiveCore })));
+  const vessel = (requestedPin?.manifest?.vessel
+    ? vessels.find(item => item.packId === requestedPin.id)
+    : vessels[0]) ?? null;
   const meta = metadata && typeof metadata === 'object' ? metadata : {};
 
   if (regionPin) {
@@ -314,6 +321,7 @@ export function buildAddonPackFromProfile(resolved, {
       regions,
       profile: resolved,
       ...(aircraft ? { aircraft, aircrafts } : {}),
+      ...(vessel ? { vessel, vessels } : {}),
       ...meta,
     });
   }
@@ -325,6 +333,18 @@ export function buildAddonPackFromProfile(resolved, {
       profile: resolved,
       aircraft,
       aircrafts,
+      ...(vessel ? { vessel, vessels } : {}),
+      ...meta,
+    });
+  }
+  if (vessel) {
+    return Object.freeze({
+      id: vessel.packId,
+      version: vessel.version,
+      sha256: vessel.sha256,
+      profile: resolved,
+      vessel,
+      vessels,
       ...meta,
     });
   }

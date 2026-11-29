@@ -88,6 +88,7 @@ import {
 import { AddonAircraft } from './aircraft/AddonAircraft.js';
 import { hasExplicitAddonParams, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
 import { applyRegionPalette, regionPackForOrigin } from './addons/regionVisuals.js';
+import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
 import { TouchFlightControls } from './controls/TouchFlightControls.js';
@@ -439,6 +440,7 @@ class FlightSimulator {
     );
     this.collisionDetector.setTerrainOverrideProvider(() => this.terrainProviderOverride);
     this.explosionSystem = new ExplosionSystem(this.scene, this.currentTerrain, { deferTextures: true });
+    this.addonVessels = new AddonVesselLayer(this.scene, { water: this.water });
     this.aircraftBreakup = new AircraftBreakup(this.scene);
     this.missileCombat = new AirToAirMissileSystem();
     this.missileCombatView = new MissileCombatView(this.scene, this.missileCombat, {
@@ -1812,6 +1814,8 @@ class FlightSimulator {
     if (!['lukla', 'patagonia'].includes(this.activeAirport)) {
       this.water.update(frameDelta, this.camera ? this.camera.position : this.position);
       if (this.activeAirport === 'coastal') this.ships?.update(frameDelta, this.totalSimTime);
+      const vesselDt = this.gameFlow.isPhysicsFrozen() ? 0 : frameDelta;
+      this.addonVessels?.update(vesselDt, this.totalSimTime);
     }
     if (this.currentAirport) {
       this.currentAirport.update(frameDelta, this.position, this.totalSimTime, {
