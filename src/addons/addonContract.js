@@ -372,6 +372,10 @@ function validateAircraftBinding(aircraft, errors, manifest) {
   }
   if (aircraft.model !== undefined) validResource(aircraft.model, errors, 'aircraft.model');
   else if (!hasExtends) errors.push('aircraft.model is required');
+  if (aircraft.model?.yawOffsetDeg !== undefined
+    && (!Number.isFinite(aircraft.model.yawOffsetDeg) || Math.abs(aircraft.model.yawOffsetDeg) > 360)) {
+    errors.push('aircraft.model.yawOffsetDeg must be finite and within ±360');
+  }
   if (aircraft.cockpit !== undefined) validResource(aircraft.cockpit, errors, 'aircraft.cockpit');
   const bindings = aircraft.controlBindings;
   if (!hasExtends || bindings !== undefined) {

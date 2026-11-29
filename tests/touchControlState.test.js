@@ -173,3 +173,29 @@ describe('Simultaneous gyro tilt and touch drag', () => {
     assert.equal(c.stickKnob.style.transform, 'translate(17px, 0px)');
   });
 });
+
+describe('Combat weapon controls', () => {
+  it('shows only the weapons the aircraft actually carries', () => {
+    const controls = Object.create(TouchFlightControls.prototype);
+    controls.fireBtn = { hidden: true };
+    controls.gunBtn = { hidden: true };
+    controls.targetBtn = { hidden: true };
+    let gunTriggerReset = 0;
+    controls.controls = { setGunTrigger: () => { gunTriggerReset += 1; } };
+
+    controls.setCombatVisible(true, { hasMissiles: false, hasGuns: true });
+    assert.equal(controls.fireBtn.hidden, true, 'gun-only aircraft must not show FIRE MSL');
+    assert.equal(controls.gunBtn.hidden, false);
+    assert.equal(controls.targetBtn.hidden, true);
+
+    controls.setCombatVisible(true, { hasMissiles: true, hasGuns: false });
+    assert.equal(controls.fireBtn.hidden, false);
+    assert.equal(controls.gunBtn.hidden, true);
+    assert.equal(gunTriggerReset, 1);
+
+    controls.setCombatVisible(true, { hasMissiles: true, hasGuns: true });
+    assert.equal(controls.fireBtn.hidden, false);
+    assert.equal(controls.gunBtn.hidden, false);
+    assert.equal(controls.targetBtn.hidden, false);
+  });
+});

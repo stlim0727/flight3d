@@ -153,3 +153,35 @@ test('numeric SemVer identifiers sort before non-numeric identifiers', () => {
   assert.equal(compareVersions('1.0.0-2', '1.0.0-10a'), -1);
   assert.equal(compareVersions('1.0.0-10a', '1.0.0-2'), 1);
 });
+
+test('aircraft model yawOffsetDeg is validated for finite bounded values', () => {
+  const manifest = {
+    schemaVersion: ADDON_SCHEMA_VERSION,
+    id: 'demo/aircraft/yaw-test',
+    publisher: 'demo',
+    version: '1.0.0',
+    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    dependencies: [],
+    license: 'CC-BY-4.0',
+    attribution: 'Demo publisher',
+    aircraft: {
+      id: 'yaw-test',
+      physics: {
+        profile: 'flight-model-v1',
+        massKg: 1000, wingAreaM2: 16, wingspanM: 10, lengthM: 8,
+        propulsion: { numEngines: 1, maxStaticThrustPerEngineN: 8000, fuelCapacityKg: 120 },
+      },
+      model: {
+        url: 'https://packs.example/model.glb',
+        sha256: 'a'.repeat(64),
+        yawOffsetDeg: 180,
+      },
+      controlBindings: {},
+    },
+    assets: [{ url: 'https://packs.example/model.glb', sha256: 'a'.repeat(64) }],
+  };
+  assert.equal(validateAddonManifest(manifest, { coreVersion }).ok, true);
+  const bad = structuredClone(manifest);
+  bad.aircraft.model.yawOffsetDeg = Infinity;
+  assert.ok(validateAddonManifest(bad, { coreVersion }).errors.some(message => message.includes('yawOffsetDeg')));
+});

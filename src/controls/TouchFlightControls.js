@@ -182,7 +182,7 @@ export class TouchFlightControls {
         <div class="touch-quadrant touch-right">
           <!-- Device tilt steering (relocated into the environment panel at boot) -->
           <div class="touch-weapon-row" aria-label="Air-to-air weapons" data-i18n-aria-label="weapons.controls">
-            <button type="button" id="touch-btn-fire" class="btn-touch-pill touch-btn-weapon" title="발사 (Enter)" data-i18n-title="weapons.fire.tip" data-i18n="weapons.fire" data-key-hint="ENTER" hidden>FIRE MSL</button>
+            <button type="button" id="touch-btn-fire" class="btn-touch-pill touch-btn-weapon touch-btn-fire" title="발사 (Enter)" data-i18n-title="weapons.fire.tip" data-i18n="weapons.fire" data-key-hint="ENTER" hidden>FIRE MSL</button>
             <button type="button" id="touch-btn-gun" class="btn-touch-pill touch-btn-weapon" title="기관총 (공중 Space)" data-i18n-title="weapons.gun.tip" data-i18n="weapons.gun.fire" data-key-hint="SPACE" hidden>GUN</button>
             <button type="button" id="touch-btn-target" class="btn-touch-pill touch-btn-weapon" title="표적 전환 (N)" data-i18n-title="weapons.target.tip" data-i18n="weapons.target" data-key-hint="N" hidden>TGT</button>
           </div>
@@ -324,13 +324,15 @@ export class TouchFlightControls {
     });
   }
 
-  /** Combat buttons only make sense in the F-16; keep other aircraft uncluttered. */
-  setCombatVisible(visible) {
+  /** Show only the weapon controls the active aircraft can actually use. */
+  setCombatVisible(visible, capabilities = {}) {
     const show = Boolean(visible);
-    if (this.fireBtn) this.fireBtn.hidden = !show;
-    if (this.gunBtn) this.gunBtn.hidden = !show;
-    if (this.targetBtn) this.targetBtn.hidden = !show;
-    if (!show) this.controls?.setGunTrigger?.(false);
+    const hasMissiles = capabilities.hasMissiles !== false;
+    const hasGuns = capabilities.hasGuns !== false;
+    if (this.fireBtn) this.fireBtn.hidden = !show || !hasMissiles;
+    if (this.gunBtn) this.gunBtn.hidden = !show || !hasGuns;
+    if (this.targetBtn) this.targetBtn.hidden = !show || !hasMissiles;
+    if (!show || !hasGuns) this.controls?.setGunTrigger?.(false);
   }
 
   quickRecenterGyro() {

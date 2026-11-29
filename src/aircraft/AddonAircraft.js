@@ -97,6 +97,10 @@ export class AddonAircraft {
         node.receiveShadow = true;
       });
       this.gltfGroup.add(gltf.scene);
+      const headingOffset = Number.isFinite(this.descriptor.model?.yawOffsetDeg)
+        ? this.descriptor.model.yawOffsetDeg * DEG_TO_RAD
+        : 0;
+      if (headingOffset) gltf.scene.rotateY(headingOffset);
       if (this.descriptor.livery) {
         applyAircraftLivery(gltf.scene, this.group, this.gltfGroup, this.descriptor.livery);
       }
