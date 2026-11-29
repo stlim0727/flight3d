@@ -41,6 +41,12 @@ test('vessel addon manifest validates and binds through profile', () => {
   const manifest = makeCarrierManifest();
   assert.equal(validateAddonManifest(manifest).ok, true);
 
+  const badSlots = structuredClone(manifest);
+  badSlots.vessel.flightDeck.launchSlots = [null];
+  const badRes = validateAddonManifest(badSlots);
+  assert.equal(badRes.ok, false);
+  assert.ok(badRes.errors.some(e => e.includes('launchSlots[0]')));
+
   const profile = {
     schemaVersion: 1,
     coreVersion: '1.5.0',

@@ -132,7 +132,24 @@ export class AddonVesselLayer {
     if (this.scene) this.scene.add(this.group);
     this.vessels = [];
     this.views = new Map();
+    this._clearGeneration = 0;
     this._loader = typeof window !== 'undefined' ? new GLTFLoader() : null;
+  }
+
+  _disposeObjectTree(object) {
+    if (!object) return;
+    object.traverse(node => {
+      if (!node.isMesh) return;
+      node.geometry?.dispose?.();
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (!material) continue;
+        for (const value of Object.values(material)) {
+          if (value?.isTexture) value.dispose?.();
+        }
+        material.dispose?.();
+      }
+    });
   }
 
   spawnVessel(placement, descriptor, { origin = null } = {}) {
@@ -162,8 +179,13 @@ export class AddonVesselLayer {
     this.group.add(root);
     this.views.set(instance.id, root);
 
+    const gen = this._clearGeneration;
     if (this._loader && descriptor.model?.url) {
       this._loader.load(descriptor.model.url, gltf => {
+        if (gen !== this._clearGeneration || this.views.get(instance.id) !== root) {
+          this._disposeObjectTree(gltf.scene);
+          return;
+        }
         gltf.scene.traverse(node => {
           if (node.isMesh) {
             node.castShadow = true;
@@ -179,7 +201,9 @@ export class AddonVesselLayer {
   }
 
   clear() {
+    this._clearGeneration += 1;
     for (const root of this.views.values()) {
+      this._disposeObjectTree(root);
       this.group.remove(root);
     }
     this.views.clear();

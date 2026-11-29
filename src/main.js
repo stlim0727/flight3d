@@ -1814,7 +1814,8 @@ class FlightSimulator {
     if (!['lukla', 'patagonia'].includes(this.activeAirport)) {
       this.water.update(frameDelta, this.camera ? this.camera.position : this.position);
       if (this.activeAirport === 'coastal') this.ships?.update(frameDelta, this.totalSimTime);
-      this.addonVessels?.update(frameDelta, this.totalSimTime);
+      const vesselDt = this.gameFlow.isPhysicsFrozen() ? 0 : frameDelta;
+      this.addonVessels?.update(vesselDt, this.totalSimTime);
     }
     if (this.currentAirport) {
       this.currentAirport.update(frameDelta, this.position, this.totalSimTime, {

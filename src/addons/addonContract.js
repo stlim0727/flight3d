@@ -556,6 +556,26 @@ function validateVesselDeclaration(vessel, errors) {
         errors.push('vessel.flightDeck.arrestorZone needs finite minZ < maxZ');
       }
     }
+    if (deck.launchSlots !== undefined) {
+      if (!Array.isArray(deck.launchSlots) || deck.launchSlots.length === 0) {
+        errors.push('vessel.flightDeck.launchSlots must be a non-empty array');
+      } else {
+        deck.launchSlots.forEach((slot, index) => {
+          const where = `vessel.flightDeck.launchSlots[${index}]`;
+          if (!slot || typeof slot !== 'object' || Array.isArray(slot)) {
+            errors.push(`${where} must be an object`);
+            return;
+          }
+          if (!IDENTIFIER.test(slot.id ?? '')) errors.push(`${where}.id is invalid`);
+          if (!Number.isFinite(slot.x) || !Number.isFinite(slot.z)) {
+            errors.push(`${where} needs finite x and z`);
+          }
+          if (slot.headingOffsetDeg !== undefined && !Number.isFinite(slot.headingOffsetDeg)) {
+            errors.push(`${where}.headingOffsetDeg must be finite`);
+          }
+        });
+      }
+    }
   }
 }
 
