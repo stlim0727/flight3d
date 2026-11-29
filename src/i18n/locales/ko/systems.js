@@ -5,7 +5,6 @@ export default {
   "gaze.reset.auto.title": "드래그/햇 스위치 후 시선을 점진적으로 기본 위치로 되돌립니다",
   "gaze.reset.auto.value": "👁 자동 시선 복귀: {value}",
   "gaze.exit": "시선 고정 해제",
-  "gaze.exit.target": "시선 고정 해제 · {target}",
   "gaze.exit.title": "시선 고정 모드 나가기",
   "gaze.target.bandit": "밴딧",
   "gaze.target.aircraft": "항공기",

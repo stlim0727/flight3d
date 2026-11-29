@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { t } from '../i18n/index.js';
 
 const projectedPos = new THREE.Vector3();
 
-const TARGET_GAP_PX = 24;
+const TARGET_GAP_X_PX = 12;
+const TARGET_GAP_Y_PX = 12;
 const EDGE_MARGIN_X = 12;
 const EDGE_MARGIN_TOP = 56;
 const EDGE_MARGIN_BOTTOM = 16;
-const DEFAULT_BUTTON_WIDTH = 140;
-const DEFAULT_BUTTON_HEIGHT = 32;
+const DEFAULT_BUTTON_WIDTH = 28;
+const DEFAULT_BUTTON_HEIGHT = 28;
 
 function resolveViewport(cameraSystem, explicitViewport) {
   if (explicitViewport && explicitViewport.width > 0 && explicitViewport.height > 0) {
@@ -39,7 +39,8 @@ export function computeGazeExitScreenPosition({
   viewport = null,
   buttonWidth = DEFAULT_BUTTON_WIDTH,
   buttonHeight = DEFAULT_BUTTON_HEIGHT,
-  gapPx = TARGET_GAP_PX,
+  gapXPx = TARGET_GAP_X_PX,
+  gapYPx = TARGET_GAP_Y_PX,
 } = {}) {
   const vp = resolveViewport(cameraSystem, viewport);
   if (!vp) return null;
@@ -72,13 +73,14 @@ export function computeGazeExitScreenPosition({
 
   const minLeft = vp.left + EDGE_MARGIN_X;
   const maxLeft = Math.max(minLeft, vp.left + vp.width - EDGE_MARGIN_X - btnW);
-  const preferRight = targetX + gapPx;
-  const rawLeft = preferRight <= maxLeft ? preferRight : targetX - gapPx - btnW;
+  const preferRight = targetX + gapXPx;
+  const rawLeft = preferRight <= maxLeft ? preferRight : targetX - gapXPx - btnW;
   const left = Math.min(maxLeft, Math.max(minLeft, rawLeft));
 
   const minTop = vp.top + EDGE_MARGIN_TOP;
   const maxTop = Math.max(minTop, vp.top + vp.height - EDGE_MARGIN_BOTTOM - btnH);
-  const rawTop = targetY - btnH * 0.5;
+  const preferAbove = targetY - gapYPx - btnH;
+  const rawTop = preferAbove >= minTop ? preferAbove : targetY + gapYPx;
   const top = Math.min(maxTop, Math.max(minTop, rawTop));
 
   return {
@@ -110,15 +112,6 @@ export function syncGazeExitButton(cameraSystem) {
       if (btn.style.top) btn.style.top = '';
     }
     return;
-  }
-
-  const labelEl = document.getElementById('gaze-exit-label');
-  const targetLabel = typeof cameraSystem.getGazeTargetLabel === 'function'
-    ? cameraSystem.getGazeTargetLabel()
-    : '';
-  if (labelEl) {
-    const nextLabel = targetLabel ? t('gaze.exit.target', { target: targetLabel }) : t('gaze.exit');
-    if (labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
   }
 
   if (!btn.style) return;

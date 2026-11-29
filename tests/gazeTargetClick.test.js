@@ -179,18 +179,16 @@ test('CameraSystem triggers onGazeClick on click without drag, tracks target, an
   }
 });
 
-test('updateControlState synchronizes btn-gaze-exit visibility, label, and target-adjacent position', () => {
+test('updateControlState synchronizes btn-gaze-exit visibility and target-adjacent position', () => {
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const resetBtn = { hidden: true, setAttribute: () => {} };
   const arrowIcon = { style: { transform: '' } };
-  const gazeExitBtn = { hidden: true, style: { left: '', top: '' }, offsetWidth: 140, offsetHeight: 32 };
-  const gazeExitLabel = { textContent: '' };
+  const gazeExitBtn = { hidden: true, style: { left: '', top: '' }, offsetWidth: 28, offsetHeight: 28 };
   const map = new Map([
     ['btn-reset-pov', resetBtn],
     ['pov-arrow-icon', arrowIcon],
     ['btn-gaze-exit', gazeExitBtn],
-    ['gaze-exit-label', gazeExitLabel],
   ]);
   globalThis.document = {
     getElementById: (id) => map.get(id) || null,
@@ -210,9 +208,8 @@ test('updateControlState synchronizes btn-gaze-exit visibility, label, and targe
     cam.setGazeTarget({ kind: 'tower', label: 'Control Tower', position: new THREE.Vector3(0, 10, 0) });
     updateControlState(telemetry, cam);
     assert.equal(gazeExitBtn.hidden, false);
-    assert.ok(gazeExitLabel.textContent.includes('Control Tower'));
-    assert.equal(gazeExitBtn.style.left, '664px', 'button is placed 24px to the right of centered target');
-    assert.equal(gazeExitBtn.style.top, '344px', 'button is vertically centered on target');
+    assert.equal(gazeExitBtn.style.left, '652px', 'button is placed 12px to the right of centered target');
+    assert.equal(gazeExitBtn.style.top, '320px', 'button is above the centered target');
 
     cam.clearGaze();
     updateControlState(telemetry, cam);
@@ -231,7 +228,7 @@ test('computeGazeExitScreenPosition tracks projected target, flips near right ed
   const viewport = { left: 0, top: 0, width: 1000, height: 600 };
   const camera = createCameraLookingAt(new THREE.Vector3(0, 50, 0), new THREE.Vector3(0, 50, -100));
 
-  // Target dead-center -> right next to center
+  // Target dead-center -> above-right of center
   const centered = computeGazeExitScreenPosition({
     cameraSystem: {
       camera,
@@ -241,8 +238,8 @@ test('computeGazeExitScreenPosition tracks projected target, flips near right ed
     buttonWidth: 120,
     buttonHeight: 30,
   });
-  assert.equal(centered.left, 524);
-  assert.equal(centered.top, 285);
+  assert.equal(centered.left, 512);
+  assert.equal(centered.top, 258);
 
   // Target near right edge -> flips to the left of the target
   const rightEdge = computeGazeExitScreenPosition({
@@ -268,7 +265,7 @@ test('computeGazeExitScreenPosition tracks projected target, flips near right ed
     buttonWidth: 120,
     buttonHeight: 30,
   });
-  assert.equal(topEdge.top, 56, 'top position clamps to safe margin below HUD');
+  assert.equal(topEdge.top, 56, 'top position clamps to safe margin below HUD when target is near top');
 
   // Bandit gaze exposes live bandit position
   const banditPos = new THREE.Vector3(10, 50, -100);
@@ -282,7 +279,7 @@ test('computeGazeExitScreenPosition tracks projected target, flips near right ed
     buttonHeight: 30,
   });
   assert.ok(banditScreen.targetX > 500, 'projects live bandit position even before first applyActiveGaze');
-  assert.equal(banditScreen.left, Math.round(banditScreen.targetX + 24));
+  assert.equal(banditScreen.left, Math.round(banditScreen.targetX + 12));
 });
 
 test('pickGazeTarget tracks moving dynamic objects and CameraSystem suppresses pinch-release taps and overrides custom views', () => {

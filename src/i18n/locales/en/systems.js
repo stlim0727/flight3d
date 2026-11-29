@@ -5,7 +5,6 @@ export default {
   "gaze.reset.auto.title": "Gradually return gaze to default after drag or hat switch",
   "gaze.reset.auto.value": "👁 Auto gaze reset: {value}",
   "gaze.exit": "Exit Gaze",
-  "gaze.exit.target": "Exit Gaze · {target}",
   "gaze.exit.title": "Exit gaze lock mode",
   "gaze.target.bandit": "Bandit",
   "gaze.target.aircraft": "Aircraft",
