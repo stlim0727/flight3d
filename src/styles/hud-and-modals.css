@@ -108,6 +108,22 @@ body, html {
 }
 .status-dim   { color: #64748b; }
 
+.hud-item[hidden] { display: none; }
+.papi-lights { display: flex; gap: 2px; align-items: center; }
+.papi-light {
+  width: 9px;
+  height: 6px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, .55);
+  background: #ef4444;
+  box-shadow: 0 0 5px rgba(239, 68, 68, .8);
+}
+.papi-light.white {
+  background: #f8fafc;
+  border-color: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, .9);
+}
+
 /* Stall Alert Banner */
 .stall-banner {
   display: none;
