@@ -90,6 +90,7 @@ function withFakeDocument(fn) {
     '.addon-search': createFakeElement('input'),
     '.addon-list': createFakeElement('div'),
     '.addon-picker-status': createFakeElement('p'),
+    '[data-addon-git]': createFakeElement('p'),
     '.addon-apply': createFakeElement('button'),
     '.addon-remove': createFakeElement('button'),
     '.addon-share': createFakeElement('button'),
@@ -189,6 +190,44 @@ test('scaffolding produces valid manifests and catalogs for every addon kind and
       }
     }
   }
+});
+
+test('AddonPicker shows catalog Git info and clears it on failed reload', async () => {
+  const commit = 'a'.repeat(40);
+  const catalog = {
+    schemaVersion: 1,
+    git: {
+      repository: 'https://github.com/stlim0727/flight3d-pacific-war',
+      ref: 'fix/branch',
+      commit,
+      revision: commit.slice(0, 7),
+    },
+    addons: [{ id: 'demo/region/sky', version: '1.0.0', url: 'https://packs.example/sky.json', sha256: 'a'.repeat(64) }],
+  };
+  const responses = new Map([
+    ['https://packs.example/git.json', { ok: true, json: async () => catalog }],
+    ['https://packs.example/bad.json', { ok: false, status: 404 }],
+  ]);
+
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      profileShareParams,
+      validateCatalog,
+      fetchImpl: async url => responses.get(url) ?? { ok: false, status: 404 },
+    });
+    picker.mount(parent);
+    await picker.load('https://packs.example/git.json');
+    const info = slots['[data-addon-git]'];
+    assert.equal(info.hidden, false);
+    const renderedText = () => [info.textContent, ...info.children.map(child => typeof child === 'string' ? child : `${child.textContent} ${child.children?.map(nested => nested.textContent ?? '').join(' ') ?? ''}`)].filter(Boolean).join(' ');
+    assert.match(renderedText(), /fix\/branch/);
+    assert.match(renderedText(), /aaaaaaa/);
+    assert.equal(info.children.find(child => child.tagName === 'A')?.href, `https://github.com/stlim0727/flight3d-pacific-war/commit/${commit}`);
+
+    await picker.load('https://packs.example/bad.json');
+    assert.equal(info.hidden, true);
+    assert.equal(info.children.length, 0);
+  });
 });
 
 test('AddonPicker clears selection and stale share output on reload or failure and avoids innerHTML injection', async () => {
