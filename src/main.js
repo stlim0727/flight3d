@@ -80,7 +80,7 @@ import {
   saveSavedAircraft,
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
-import { pinnedAddonAircraftList, pinnedAddonScenarioList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
+import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
@@ -2008,6 +2008,21 @@ class FlightSimulator {
       && this.addonAircraftDescriptors?.has(scenarioDescriptor.aircraftId)) {
       this.setAircraft?.(scenarioDescriptor.aircraftId);
     }
+    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
+    if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && this.missileCombat) {
+      this.missileCombat.reset?.();
+      for (const formation of scenarioDescriptor.formations) {
+        this.missileCombat.spawnFormation?.(formation, { origin });
+      }
+    }
+    if (Array.isArray(scenarioDescriptor.vessels) && scenarioDescriptor.vessels.length > 0 && this.addonVessels) {
+      this.addonVessels.clear?.();
+      const vesselList = pinnedAddonVesselList(this.pinnedAddonPack);
+      for (const placement of scenarioDescriptor.vessels) {
+        const descriptor = vesselList.find(v => v.id === placement.vesselId || v.packId === placement.vesselId);
+        if (descriptor) this.addonVessels.spawnVessel(placement, descriptor, { origin });
+      }
+    }
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
     this.showToast?.(() => scenarioDescriptor.title ?? scenarioDescriptor.id);
     return state;
@@ -2015,6 +2030,7 @@ class FlightSimulator {
 
   stopAddonScenario() {
     this.addonScenarioRunner?.stop?.();
+    this.addonVessels?.clear?.();
   }
 
   updateAddonScenario(dt) {

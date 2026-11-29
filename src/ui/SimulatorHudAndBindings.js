@@ -338,7 +338,7 @@ class SimulatorHudAndBindingsMethods {
       reverserSupported: this.engines.reverseThrustEfficiency > 0,
     });
     this.hudView.update();
-    this.touchControls?.setCombatVisible?.(this.currentAircraftId === 'F16');
+    this.touchControls?.setCombatVisible?.(this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'));
     this.valleyVisualizer?.update();
   }
 
