@@ -31,6 +31,7 @@ export class AddonScenarioRunner {
     this.scenario = scenarioDescriptor;
     this.status = 'active';
     this.elapsedSec = 0;
+    this.objectiveElapsedSec = 0;
     this.objectiveIndex = 0;
     this.completedIds = new Set();
     this.briefing = null;
@@ -44,6 +45,7 @@ export class AddonScenarioRunner {
     this.scenario = null;
     this.status = 'idle';
     this.elapsedSec = 0;
+    this.objectiveElapsedSec = 0;
     this.objectiveIndex = 0;
     this.completedIds = new Set();
     this.briefing = null;
@@ -86,6 +88,7 @@ export class AddonScenarioRunner {
       if (current) {
         this.completedIds.add(current.id);
         this.objectiveIndex += 1;
+        this.objectiveElapsedSec = 0;
         this.holdSec = 0;
       }
     } else if (event.action === 'complete-scenario') {
@@ -186,7 +189,7 @@ export class AddonScenarioRunner {
       case 'survive': {
         if (telemetry?.crashed) return false;
         const requiredSec = Number.isFinite(objective.durationSec) ? objective.durationSec : 60;
-        return this.elapsedSec >= requiredSec;
+        return this.objectiveElapsedSec >= requiredSec;
       }
       default:
         return false;
@@ -197,6 +200,7 @@ export class AddonScenarioRunner {
     if (!this.active) return [];
     const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.elapsedSec += stepDt;
+    this.objectiveElapsedSec += stepDt;
     const emitted = [];
 
     if (telemetry?.crashed) {
@@ -219,6 +223,7 @@ export class AddonScenarioRunner {
     if (objective && this._isObjectiveMet(objective, stepDt, telemetry)) {
       this.completedIds.add(objective.id);
       this.objectiveIndex += 1;
+      this.objectiveElapsedSec = 0;
       this.holdSec = 0;
       emitted.push({ type: 'objective-complete', objective });
       this._suppressAdvance = true;
