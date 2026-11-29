@@ -812,7 +812,7 @@ test('AddonPicker shows an active Exclusive Pack with saved status and returns t
   }, { storage });
 
   let deactivated = 0;
-  const applied = [];
+  let applied = 0;
   await withFakeDocument(async ({ parent, slots }) => {
     const picker = new AddonPicker({
       storage,
@@ -825,7 +825,7 @@ test('AddonPicker shows an active Exclusive Pack with saved status and returns t
         savePackMode(null, { storage });
         return { ok: true };
       },
-      onApplied: mode => applied.push(mode),
+      onApplied: () => { applied += 1; },
     });
     picker.mount(parent);
 
@@ -839,7 +839,36 @@ test('AddonPicker shows an active Exclusive Pack with saved status and returns t
     assert.equal(slots['.addon-pack-deactivate'].hidden, true);
     assert.match(slots['.addon-current-status'].children[0].textContent, /기본 모드/);
     assert.match(slots['.addon-picker-status'].textContent, /기본 모드로 돌아왔습니다/);
-    assert.deepEqual(applied, [{ mode: 'base' }]);
+    assert.equal(applied, 0);
+  });
+});
+
+test('AddonPicker activation status uses the requested catalog if browsing changes during activation', async () => {
+  const packCatalog = {
+    schemaVersion: 1,
+    pack: { id: 'pacific-war-1942', title: 'Pacific War 1942', mode: 'exclusive' },
+    addons: [],
+  };
+  const browseCatalog = {
+    schemaVersion: 1,
+    addons: [{ id: 'demo/region/bay', version: '1.0.0', url: 'https://packs.example/bay.json', sha256: 'b'.repeat(64) }],
+  };
+  let finishActivation;
+  const activationGate = new Promise(resolve => { finishActivation = resolve; });
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      storage: memoryStorage(),
+      onActivateExclusivePack: () => activationGate,
+    });
+    picker.mount(parent);
+    picker.applyCatalog(packCatalog, { catalogUrl: 'https://packs.example/pacific/catalog.json' });
+
+    const activating = picker.activateExclusivePack(createFakeElement('button'));
+    picker.applyCatalog(browseCatalog, { catalogUrl: 'https://packs.example/other/catalog.json' });
+    finishActivation({ ok: true });
+    assert.equal(await activating, true);
+    assert.match(slots['.addon-current-status'].children[1].children[0].textContent, /Pacific War 1942/);
+    assert.equal(picker.activePack.catalogUrl, 'https://packs.example/pacific/catalog.json');
   });
 });
 

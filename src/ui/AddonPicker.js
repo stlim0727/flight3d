@@ -307,7 +307,6 @@ export class AddonPicker {
       this.syncCurrentMode();
       this.syncRemoveButton();
       this.status.textContent = this.labels.returnToBaseReady;
-      this.onApplied?.({ mode: 'base' });
       return true;
     } catch (error) {
       this.status.textContent = `${this.labels.returnToBaseError}: ${error.message}`;
@@ -515,10 +514,12 @@ export class AddonPicker {
     if (!this.catalog || this.catalog.pack?.mode !== 'exclusive') return false;
     if (typeof this.onActivateExclusivePack !== 'function') return false;
     if (button) button.disabled = true;
+    const requestedCatalog = this.catalog;
+    const requestedCatalogUrl = this.catalogUrl;
     this.status.textContent = this.labels.exclusivePackActivating ?? 'Loading pack…';
     try {
-      const result = await this.onActivateExclusivePack(this.catalog, {
-        catalogUrl: this.catalogUrl,
+      const result = await this.onActivateExclusivePack(requestedCatalog, {
+        catalogUrl: requestedCatalogUrl,
       });
       if (result?.ok === false) {
         this.status.textContent = `${this.labels.exclusivePackError ?? 'Pack activation failed'}: ${result.error ?? 'unknown error'}`;
@@ -526,8 +527,8 @@ export class AddonPicker {
       }
       this.status.textContent = this.labels.exclusivePackReady ?? 'Exclusive pack activated.';
       this.setActivePack({
-        pack: this.catalog.pack,
-        catalogUrl: this.catalogUrl,
+        pack: requestedCatalog.pack,
+        catalogUrl: requestedCatalogUrl,
       });
       this.close?.();
       return true;
