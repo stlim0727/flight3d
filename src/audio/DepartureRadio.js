@@ -7,7 +7,7 @@ export class DepartureRadio {
     this.baseUrl = baseUrl; this.audioDir = audioDir; this.radioConfig = radioConfig;
     this.fetcher = fetcher;
     this.cache = new Map(); this.pending = new Map();
-    this.generation = 0; this.status = 'idle'; this.paused = false;
+    this.generation = 0; this.status = 'idle'; this.paused = false; this.silenced = false;
     this.source = null; this.buffer = null; this.stage = null; this.offset = 0;
     this.lastError = null;
   }
@@ -36,13 +36,13 @@ export class DepartureRadio {
 
   async play(stage) {
     this.stop();
-    if (this.muted() || !this.context() || !this.output()) return false;
+    if (this.silenced || this.muted() || !this.context() || !this.output()) return false;
     const generation = this.generation;
     this.stage = stage; this.status = 'loading'; this.lastError = null;
     try {
       const buffer = await this.load(stage);
       if (generation !== this.generation) return false;
-      if (this.muted()) { this.stop(); return false; }
+      if (this.silenced || this.muted()) { this.stop(); return false; }
       if (!buffer) { this.status = 'unavailable'; return false; }
       this.buffer = buffer;
       if (this.paused) this.status = 'paused';
@@ -76,6 +76,13 @@ export class DepartureRadio {
     if (!this.source) return;
     this.source.onended = null;
     this.source.stop(); this.source.disconnect(); this.source = null;
+  }
+
+  /** Unlike pause, silence drops calls: the lobby cinematic runs on caption time while the radio stays off. */
+  setSilenced(silenced) {
+    if (this.silenced === !!silenced) return;
+    this.silenced = !!silenced;
+    if (this.silenced) this.stop();
   }
 
   setPaused(paused) {

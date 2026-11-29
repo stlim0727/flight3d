@@ -128,3 +128,20 @@ test('actual browser activity handling holds a pending pilot reply without advan
   assert.equal(heldFrames, 3);
   assert.equal(steps, 0);
 });
+
+test('lobby cinematic silences departure radio; paused or held flights only pause it', () => {
+  const { sim, audio } = fixture();
+  sim.gameFlow.pause(); sim.syncAudioPause();
+  assert.equal(audio.departureRadio.paused, true);
+  assert.equal(audio.departureRadio.silenced, false, 'a paused flight resumes its radio call');
+  sim.gameFlow.returnToLobby(true); sim.syncAudioPause();
+  assert.equal(audio.departureRadio.silenced, false, 'a held lobby flight resumes its radio call');
+  const lobby = new GameFlowController();
+  sim.gameFlow = lobby; sim.syncAudioPause();
+  assert.equal(lobby.state, FLOW.LOBBY);
+  assert.equal(audio.departureRadio.silenced, true);
+  assert.equal(audio.bangkokRadio.silenced, true);
+  lobby.enterFlight(); sim.syncAudioPause();
+  assert.equal(audio.departureRadio.silenced, false);
+  assert.equal(audio.departureRadio.paused, false);
+});

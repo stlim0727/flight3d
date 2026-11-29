@@ -112,6 +112,14 @@ export class SimulatorAudioCoordinator {
     const canResume = this.sim?.gameFlow?.canResumeFromLobby ? this.sim.gameFlow.canResumeFromLobby() : false;
     const held = state === FLOW.DEBRIEF || state === FLOW.PAUSED || canResume || confirmOpen;
     const radioPaused = backgrounded || state !== FLOW.FLIGHT || confirmOpen;
+    // The lobby cinematic keeps simulating without radio, so its calls are dropped rather than
+    // paused; a paused call stays busy and would hold the scripted departure forever.
+    const radioSilenced = state === FLOW.LOBBY && !canResume;
+    if (this.audio?.setRadioSilenced) {
+      this.audio.setRadioSilenced(radioSilenced);
+    } else if (this.audio?.departureRadio?.setSilenced) {
+      this.audio.departureRadio.setSilenced(radioSilenced);
+    }
     if (this.audio?.setRadioPaused) {
       this.audio.setRadioPaused(radioPaused);
     } else if (this.audio?.departureRadio?.setPaused) {

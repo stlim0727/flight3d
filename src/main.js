@@ -761,6 +761,9 @@ class FlightSimulator {
       const backgrounded = this.browserBackgrounded === true;
       const held = this.gameFlow?.state === FLOW.DEBRIEF || this.gameFlow?.state === FLOW.PAUSED || this.gameFlow?.canResumeFromLobby?.() || Boolean(this.demoDirector?.isRestartConfirmOpen);
       const radioPaused = backgrounded || this.gameFlow?.state !== FLOW.FLIGHT || Boolean(this.demoDirector?.isRestartConfirmOpen);
+      const radioSilenced = this.gameFlow?.state === FLOW.LOBBY && !this.gameFlow?.canResumeFromLobby?.();
+      if (this.audio?.setRadioSilenced) this.audio.setRadioSilenced(radioSilenced);
+      else if (this.audio?.departureRadio?.setSilenced) this.audio.departureRadio.setSilenced(radioSilenced);
       if (this.audio?.setRadioPaused) this.audio.setRadioPaused(radioPaused);
       else if (this.audio?.departureRadio?.setPaused) this.audio.departureRadio.setPaused(radioPaused);
       this.audio?.setPaused?.(backgrounded || held);
