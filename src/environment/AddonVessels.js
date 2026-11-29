@@ -133,6 +133,7 @@ export class AddonVesselLayer {
     this.vessels = [];
     this.views = new Map();
     this._clearGeneration = 0;
+    this._nextInstanceId = 0;
     this._loader = typeof window !== 'undefined' ? new GLTFLoader() : null;
   }
 
@@ -159,8 +160,10 @@ export class AddonVesselLayer {
     if (origin && Number.isFinite(placement?.start?.latitude) && Number.isFinite(placement?.start?.longitude)) {
       [x, z] = wgs84ToLocal(placement.start.latitude, placement.start.longitude, origin);
     }
+    const baseId = placement?.id ?? descriptor.id;
+    const uniqueId = this.views.has(baseId) ? `${baseId}#${++this._nextInstanceId}` : baseId;
     const instance = new VesselInstance({
-      id: placement?.id ?? descriptor.id,
+      id: uniqueId,
       descriptor,
       faction: placement?.faction ?? 'neutral',
       x,
