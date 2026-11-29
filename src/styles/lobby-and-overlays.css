@@ -1855,6 +1855,22 @@ body[data-flow="lobby"] #map-attribution {
 .loading-panel [data-summary] { white-space: pre-line; color: #bce3ff; }
 .loading-panel output { display: block; margin-top: 10px; }
 
+/* Shared "sky glass" look for the startup overlay and the main menu. Change the
+   material here so loading screen and lobby keep the same look and feel. */
+:root {
+  --sky-glass-bg: linear-gradient(180deg, rgb(255 255 255 / 12%), rgb(255 255 255 / 4%)), rgb(8 38 88 / 38%);
+  --sky-glass-blur: blur(16px) saturate(1.2);
+  --sky-glass-border: rgb(255 255 255 / 22%);
+  --sky-glass-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 8px 32px rgb(4 30 70 / 20%);
+  --sky-glass-text: #f1f7ff;
+  --sky-glass-text-muted: #d3e3f5;
+  --sky-glass-divider: rgb(255 255 255 / 18%);
+  --sky-glass-fill: rgb(255 255 255 / 8%);
+  --sky-glass-fill-hover: rgb(255 255 255 / 14%);
+  --sky-glass-accent: linear-gradient(135deg, #4b97e0 0%, #1c63b5 100%);
+  --sky-glass-accent-hover: linear-gradient(135deg, #5aa4ea 0%, #2470c4 100%);
+}
+
 /* Present from the HTML first paint, including while JavaScript downloads. */
 .startup-overlay { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; overflow: hidden; background: linear-gradient(170deg, #0d3f86 0%, #1c63b5 48%, #3f8bd6 100%); color: #e8eef7; padding: 24px; }
 .startup-overlay[hidden] { display: none; }
@@ -1869,7 +1885,7 @@ body[data-flow="lobby"] #map-attribution {
 @keyframes startup-sky-billow { from { opacity: .82; } to { opacity: 1; } }
 /* Frosted sky glass: a light sheen over a thin deep-blue tint keeps white text legible
    on the brighter lower sky while the contrails still read through the card. */
-.startup-card { position: relative; width: min(480px, 100%); max-height: calc(100dvh - 48px); overflow-y: auto; box-sizing: border-box; padding: 24px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 16px; background: linear-gradient(180deg, rgb(255 255 255 / 12%), rgb(255 255 255 / 4%)), rgb(8 38 88 / 34%); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 8px 32px rgb(4 30 70 / 18%); text-align: center; }
+.startup-card { position: relative; width: min(480px, 100%); max-height: calc(100dvh - 48px); overflow-y: auto; box-sizing: border-box; padding: 24px; border: 1px solid var(--sky-glass-border); border-radius: 16px; background: var(--sky-glass-bg); -webkit-backdrop-filter: var(--sky-glass-blur); backdrop-filter: var(--sky-glass-blur); box-shadow: var(--sky-glass-shadow); color: var(--sky-glass-text); text-align: center; }
 .startup-card h1 { margin: 0 0 24px; font-size: 28px; letter-spacing: 2px; }
 .startup-card p { min-height: 1.5em; line-height: 1.5; }
 .startup-card button { padding: 10px 24px; cursor: pointer; }
@@ -1882,7 +1898,7 @@ body[data-flow="lobby"] #map-attribution {
 .startup-route progress { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); opacity: 0; }
 .startup-route-trail { position: absolute; left: 0; top: 50%; height: 4px; width: calc(var(--startup-fraction) * 100%); border-radius: 2px; background: linear-gradient(90deg, rgb(255 255 255 / 0%), rgb(255 255 255 / 90%)); box-shadow: 0 0 8px rgb(255 255 255 / 45%); transform: translateY(-50%); transition: width .6s ease-out; }
 .startup-route-plane { position: absolute; top: 50%; left: calc(var(--startup-fraction) * 100%); width: 26px; height: 26px; fill: #f8fafc; filter: drop-shadow(0 0 6px rgb(255 255 255 / 55%)); transform: translate(-50%, -50%); transition: left .6s ease-out; }
-.startup-card .startup-tip { margin: 4px 0 12px; padding: 8px 12px; border-radius: 10px; background: rgb(255 255 255 / 10%); color: #eef6ff; font-size: 13px; text-align: left; }
+.startup-card .startup-tip { margin: 4px 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--sky-glass-fill); color: var(--sky-glass-text); font-size: 13px; text-align: left; }
 .startup-card .startup-tip[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .startup-sky-flight, .startup-sky-trails { animation: none; }
@@ -1894,7 +1910,7 @@ body[data-flow="lobby"] #map-attribution {
 .build-info [data-build-age] { white-space: nowrap; }
 .build-info a { color: #bae6fd; text-decoration: underline; text-underline-offset: 2px; }
 .build-info a:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
-.startup-card .build-info { min-height: 0; margin: 16px 0 0; font-size: 11px; color: #d3e3f5; }
+.startup-card .build-info { min-height: 0; margin: 16px 0 0; font-size: 11px; color: var(--sky-glass-text-muted); }
 .startup-card .build-info a { color: #fff; }
 
 /* HUD camera changes flight instruments, never the shared control chrome. */
@@ -2092,13 +2108,13 @@ body.hud-folded #hud-locator-glass { display: none; }
 /* Loading details stay readable on short/mobile displays; history scrolls independently. */
 .startup-progress-meta { text-align: left; color: #dbeafe; font-size: 12px; }
 .startup-card .startup-detail { margin: 10px 0 4px; font-size: 14px; }
-.startup-card .startup-elapsed { margin: 0 0 12px; color: #d3e3f5; font-size: 12px; font-variant-numeric: tabular-nums; }
+.startup-card .startup-elapsed { margin: 0 0 12px; color: var(--sky-glass-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .startup-card .startup-wait { color: #fde68a; font-size: 12px; text-align: left; }
-.startup-details { text-align: left; border-top: 1px solid rgb(255 255 255 / 18%); padding-top: 12px; }
+.startup-details { text-align: left; border-top: 1px solid var(--sky-glass-divider); padding-top: 12px; }
 .startup-details summary { cursor: pointer; color: #e0f2fe; font-size: 13px; padding: 6px 0; }
 .startup-details summary:focus-visible, .startup-log:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
 .startup-log { max-height: min(180px, 28dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 35%) transparent; margin: 8px 0 0; padding: 0 4px; list-style: none; }
-.startup-log li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgb(255 255 255 / 12%); color: #d3e3f5; font-size: 12px; }
+.startup-log li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgb(255 255 255 / 12%); color: var(--sky-glass-text-muted); font-size: 12px; }
 .startup-log li[data-state="active"] { color: #fff; }
 .startup-log li[data-state="failed"] { color: #fecaca; }
 .startup-log-time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
@@ -2107,3 +2123,56 @@ body.hud-folded #hud-locator-glass { display: none; }
   .startup-card { padding: 18px; max-height: calc(100dvh - 24px); }
   .startup-card h1 { margin-bottom: 12px; }
 }
+
+/* ===== Main menu: frosted sky glass, matching the startup overlay =====
+   A deep-blue wash replaces the black side scrim; the card and its controls use
+   the shared --sky-glass-* tokens so menu and loading screen read as one. */
+#lobby-screen {
+  background: linear-gradient(90deg,
+    rgb(8 38 88 / 78%) 0%,
+    rgb(13 63 134 / 52%) 36%,
+    rgb(28 99 181 / 16%) 60%,
+    rgb(28 99 181 / 0%) 100%);
+}
+#lobby-screen .lobby-card {
+  border: 1px solid var(--sky-glass-border);
+  background: var(--sky-glass-bg);
+  -webkit-backdrop-filter: var(--sky-glass-blur);
+  backdrop-filter: var(--sky-glass-blur);
+  box-shadow: var(--sky-glass-shadow);
+  color: var(--sky-glass-text);
+}
+#lobby-screen .lobby-title { color: #fff; }
+#lobby-screen .lobby-title > span,
+#lobby-screen .lobby-label,
+#lobby-screen .lobby-card .build-info { color: var(--sky-glass-text-muted); }
+#lobby-screen .lobby-card .build-info a { color: #fff; }
+#lobby-screen .spec-badge { color: #c3d6ec; }
+#lobby-screen .lobby-tabs { background: var(--sky-glass-fill); }
+#lobby-screen .lobby-card .lobby-tab { color: var(--sky-glass-text-muted); }
+#lobby-screen .lobby-card .lobby-tab[aria-selected="true"] { background: rgb(255 255 255 / 20%); color: #fff; border-color: rgb(255 255 255 / 30%); }
+#lobby-screen .lobby-card .btn { background: var(--sky-glass-fill); border-color: rgb(255 255 255 / 16%); color: #eaf3ff; }
+#lobby-screen .lobby-card .btn:hover { background: var(--sky-glass-fill-hover); border-color: rgb(255 255 255 / 34%); color: #fff; }
+#lobby-screen .lobby-card .btn.active:not(.btn-valley) {
+  background: linear-gradient(90deg, rgb(255 255 255 / 22%), rgb(255 255 255 / 8%));
+  border-color: rgb(255 255 255 / 55%);
+  box-shadow: inset 3px 0 0 #fff, 0 0 16px rgb(255 255 255 / 16%);
+  color: #fff;
+}
+#lobby-screen .lobby-briefing { background: var(--sky-glass-fill); border-color: rgb(255 255 255 / 16%); color: var(--sky-glass-text-muted); }
+#lobby-screen .lobby-panels { scrollbar-color: rgb(255 255 255 / 35%) transparent; }
+#lobby-screen .lobby-card .btn-fly {
+  background: var(--sky-glass-accent);
+  border-color: rgb(255 255 255 / 40%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 4px 18px rgb(28 99 181 / 45%);
+}
+#lobby-screen .lobby-card .btn-fly:hover { background: var(--sky-glass-accent-hover); }
+#lobby-screen .lobby-disclosure { border-color: var(--sky-glass-divider); background: var(--sky-glass-fill); }
+#lobby-screen .lobby-disclosure[open] { background: var(--sky-glass-fill-hover); }
+#lobby-screen .lobby-disclosure > summary::after { color: var(--sky-glass-text-muted); }
+#lobby-screen .lobby-disclosure-value { color: #d6ebff; }
+/* The action row sits on the card's own glass instead of a dark slab. */
+#lobby-screen .lobby-actions { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: var(--sky-glass-divider); }
+/* Compact (phone/tablet) menus centre a wide card, so a side wash would leave bright
+   scenery (fog, snow) under most of it. An even wash keeps the glass blue and legible. */
+.compact-ui #lobby-screen { background: rgb(8 38 88 / 50%); }
