@@ -169,7 +169,8 @@ export function createSimulatorScenarioStart(sim) {
         timeOfDay: sim.sky?.timeOfDay,
       });
       saveSimulatorPreferences({ demoProfile: request.demoProfile });
-      saveFlightSelection(request);
+      // Exclusive Pack sorties must not overwrite the user's saved Base selection.
+      if (!sim.activePackState) saveFlightSelection(request);
       sim.uncleanExitTracker?.markStage(`flying:${sim.activeAirport}:${request.scenario}:${sim.renderQuality ?? 'unknown'}`);
 
       if (sim.multiplayer?.active && sim.multiplayer.preparing) sim.gameFlow.pause();

@@ -662,18 +662,25 @@ export class AirToAirMissileSystem {
     return spawned;
   }
 
-  /** Set of groupIds whose members are all currently destroyed. */
-  destroyedGroups() {
+  /** Map of groupId -> { total, alive, faction } for active scenario formations. */
+  groupCounts() {
     const groups = new Map();
     for (const target of this.targets) {
       if (!target.groupId) continue;
-      if (!groups.has(target.groupId)) groups.set(target.groupId, { total: 0, alive: 0 });
+      if (!groups.has(target.groupId)) {
+        groups.set(target.groupId, { total: 0, alive: 0, faction: target.faction ?? 'hostile' });
+      }
       const entry = groups.get(target.groupId);
       entry.total += 1;
       if (target.alive) entry.alive += 1;
     }
+    return groups;
+  }
+
+  /** Set of groupIds whose members are all currently destroyed. */
+  destroyedGroups() {
     const destroyed = new Set();
-    for (const [groupId, stats] of groups.entries()) {
+    for (const [groupId, stats] of this.groupCounts().entries()) {
       if (stats.total > 0 && stats.alive === 0) destroyed.add(groupId);
     }
     return destroyed;

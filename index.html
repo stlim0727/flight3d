@@ -118,6 +118,14 @@
         <span class="hud-label">FUEL</span>
         <span id="hud-fuel" class="hud-val">100%</span>
       </div>
+      <div class="hud-item" data-hud="ammo" hidden>
+        <span class="hud-label">AMMO</span>
+        <span id="hud-ammo" class="hud-val">0</span>
+      </div>
+      <div class="hud-item" data-hud="kills" hidden>
+        <span class="hud-label">KILLS</span>
+        <span id="hud-kills" class="hud-val">0</span>
+      </div>
       <div class="hud-item" data-hud="camera">
         <span class="hud-label">CAMERA</span>
         <span id="hud-cam" class="hud-val cyan">COCKPIT</span>
@@ -127,6 +135,7 @@
         <span id="hud-papi" class="hud-val papi-lights" aria-label="PAPI: 2 white, 2 red"></span>
       </div>
     </header>
+    <section id="hud-tactical" class="hud-tactical" hidden aria-live="polite" aria-label="Mission objectives and fleet bearings"></section>
 
     <!-- Compact Autopilot & Flight Phase Bar (issue #112) -->
     <div id="ap-bar" class="ap-bar ap-collapsed" role="group" aria-label="Autopilot">
@@ -342,6 +351,8 @@
       </header>
       <p id="lobby-loading" class="lobby-loading" data-i18n="loading.lukla.terrain" hidden></p>
       <p id="lobby-selection" class="lobby-loading" data-i18n="lobby.applying" aria-live="polite" hidden></p>
+      <section id="lobby-pack-switcher" class="lobby-pack-switcher" aria-label="Exclusive packs"></section>
+      <section id="lobby-theater-panel" class="lobby-theater-panel" hidden aria-label="Theater lobby"></section>
       <div class="lobby-tabs" role="tablist" aria-labelledby="lobby-tabs-title">
         <span id="lobby-tabs-title" hidden data-i18n="lobby.title">메인 메뉴</span>
         <button id="lobby-tab-scenario" class="btn lobby-tab" type="button" role="tab" aria-selected="true" aria-controls="lobby-panel-scenario"><span class="tab-icon" aria-hidden="true">🎯</span> <span id="lobby-tab-scenario-label" data-i18n="lobby.tab.single">자유비행</span></button>

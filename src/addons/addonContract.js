@@ -2,6 +2,11 @@ export const ADDON_SCHEMA_VERSION = 1;
 export const CATALOG_SCHEMA_VERSION = 1;
 export const PROFILE_SCHEMA_VERSION = 1;
 
+export const SUPPORTED_PACK_MODES = Object.freeze(['exclusive', 'additive']);
+export const SUPPORTED_LOBBY_LAYOUTS = Object.freeze(['theater']);
+export const SUPPORTED_HUD_PRESETS = Object.freeze(['ww2-prop', 'default']);
+export const SUPPORTED_GUNSIGHTS = Object.freeze(['reflector-mk8', 'reflector', 'none']);
+
 export const BUILTIN_AIRCRAFT_IDS = new Set(['B738', 'F16', 'C172']);
 
 const ADDON_TYPES = new Set(['region', 'aircraft', 'scenario', 'vessel']);
@@ -533,6 +538,9 @@ function validateAircraftWeapons(weapons, errors) {
   if (weapons.missiles !== undefined && typeof weapons.missiles !== 'boolean') {
     errors.push('aircraft.weapons.missiles must be a boolean');
   }
+  if (weapons.rwr !== undefined && typeof weapons.rwr !== 'boolean') {
+    errors.push('aircraft.weapons.rwr must be a boolean');
+  }
   if (weapons.guns !== undefined) {
     if (!Array.isArray(weapons.guns) || weapons.guns.length === 0) {
       errors.push('aircraft.weapons.guns must be a non-empty array');
@@ -668,6 +676,12 @@ function validateScenarioDeclaration(scenario, errors) {
   if (!IDENTIFIER.test(scenario.id ?? '')) errors.push('scenario.id is invalid');
   if (scenario.title !== undefined && (typeof scenario.title !== 'string' || !scenario.title.trim())) {
     errors.push('scenario.title must be a non-empty string');
+  }
+  if (scenario.briefing !== undefined && (typeof scenario.briefing !== 'string' || !scenario.briefing.trim())) {
+    errors.push('scenario.briefing must be a non-empty string');
+  }
+  if (scenario.description !== undefined && (typeof scenario.description !== 'string' || !scenario.description.trim())) {
+    errors.push('scenario.description must be a non-empty string');
   }
   if (!['preset', 'tour', 'challenge'].includes(scenario.kind)) {
     errors.push('scenario.kind must be preset, tour or challenge');
@@ -848,10 +862,140 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   return { ok: errors.length === 0, errors, id: manifest.id, version: manifest.version, type };
 }
 
+function hasForbiddenScriptKey(value, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 16) return false;
+  if (Array.isArray(value)) return value.some(item => hasForbiddenScriptKey(item, depth + 1));
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'script') return true;
+    if (hasForbiddenScriptKey(item, depth + 1)) return true;
+  }
+  return false;
+}
+
+function validatePackAddonRef(value, expectedType, catalogIds, errors, fieldName) {
+  if (typeof value !== 'string' || !value.trim()) {
+    errors.push(`${fieldName} is required`);
+    return false;
+  }
+  const match = ADDON_ID.exec(value);
+  if (!match) {
+    errors.push(`${fieldName} must be a full catalog ID (<publisher>/<type>/<name>)`);
+    return false;
+  }
+  const [, , actualType] = match;
+  if (actualType !== expectedType) {
+    errors.push(`${fieldName} must reference a ${expectedType} addon (got ${actualType})`);
+    return false;
+  }
+  if (!catalogIds.has(value)) {
+    errors.push(`${fieldName} references unknown catalog addon "${value}"`);
+    return false;
+  }
+  return true;
+}
+
+function validateCatalogPack(pack, catalogIds, errors) {
+  if (pack === undefined) return;
+  if (!pack || typeof pack !== 'object' || Array.isArray(pack)) {
+    errors.push('pack must be an object');
+    return;
+  }
+  if (hasForbiddenScriptKey(pack)) {
+    errors.push('pack must not contain script fields');
+  }
+  if (typeof pack.id !== 'string' || !IDENTIFIER.test(pack.id)) {
+    errors.push('pack.id must be a valid identifier');
+  }
+  if (pack.alias !== undefined && (typeof pack.alias !== 'string' || !IDENTIFIER.test(pack.alias))) {
+    errors.push('pack.alias must be a valid identifier');
+  }
+  if (typeof pack.title !== 'string' || !pack.title.trim()) {
+    errors.push('pack.title must be a non-empty string');
+  }
+  if (pack.subtitle !== undefined && (typeof pack.subtitle !== 'string' || !pack.subtitle.trim())) {
+    errors.push('pack.subtitle must be a non-empty string');
+  }
+  if (pack.description !== undefined && (typeof pack.description !== 'string' || !pack.description.trim())) {
+    errors.push('pack.description must be a non-empty string');
+  }
+  if (typeof pack.mode !== 'string' || !SUPPORTED_PACK_MODES.includes(pack.mode)) {
+    errors.push(`pack.mode "${pack.mode ?? ''}" is unsupported`);
+    return;
+  }
+  if (pack.mode !== 'exclusive') return;
+
+  const lobby = pack.lobby;
+  if (!lobby || typeof lobby !== 'object' || Array.isArray(lobby)) {
+    errors.push('pack.lobby is required for exclusive packs');
+  } else {
+    if (typeof lobby.layout !== 'string' || !SUPPORTED_LOBBY_LAYOUTS.includes(lobby.layout)) {
+      errors.push(`pack.lobby.layout "${lobby.layout ?? ''}" is unsupported`);
+    }
+    if (lobby.theme !== undefined && (typeof lobby.theme !== 'string' || !IDENTIFIER.test(lobby.theme))) {
+      errors.push('pack.lobby.theme must be a valid identifier');
+    }
+    if (lobby.hideBuiltin !== undefined && typeof lobby.hideBuiltin !== 'boolean') {
+      errors.push('pack.lobby.hideBuiltin must be a boolean');
+    }
+    validatePackAddonRef(lobby.defaultScenarioId, 'scenario', catalogIds, errors, 'pack.lobby.defaultScenarioId');
+    const defaultAircraftOk = validatePackAddonRef(
+      lobby.defaultAircraftId,
+      'aircraft',
+      catalogIds,
+      errors,
+      'pack.lobby.defaultAircraftId',
+    );
+    validatePackAddonRef(lobby.backdropRegionId, 'region', catalogIds, errors, 'pack.lobby.backdropRegionId');
+    if (lobby.playableAircraftIds !== undefined) {
+      if (!Array.isArray(lobby.playableAircraftIds) || lobby.playableAircraftIds.length === 0) {
+        errors.push('pack.lobby.playableAircraftIds must be a non-empty array');
+      } else {
+        const seenPlayable = new Set();
+        lobby.playableAircraftIds.forEach((aircraftId, index) => {
+          const field = `pack.lobby.playableAircraftIds[${index}]`;
+          if (seenPlayable.has(aircraftId)) {
+            errors.push(`${field} duplicates "${aircraftId}"`);
+            return;
+          }
+          seenPlayable.add(aircraftId);
+          validatePackAddonRef(aircraftId, 'aircraft', catalogIds, errors, field);
+        });
+        if (defaultAircraftOk && !seenPlayable.has(lobby.defaultAircraftId)) {
+          errors.push('pack.lobby.playableAircraftIds must include pack.lobby.defaultAircraftId');
+        }
+      }
+    }
+  }
+
+  const hud = pack.hud;
+  if (!hud || typeof hud !== 'object' || Array.isArray(hud)) {
+    errors.push('pack.hud is required for exclusive packs');
+  } else {
+    if (typeof hud.preset !== 'string' || !SUPPORTED_HUD_PRESETS.includes(hud.preset)) {
+      errors.push(`pack.hud.preset "${hud.preset ?? ''}" is unsupported`);
+    }
+    if (hud.gunsight !== undefined
+      && (typeof hud.gunsight !== 'string' || !SUPPORTED_GUNSIGHTS.includes(hud.gunsight))) {
+      errors.push(`pack.hud.gunsight "${hud.gunsight ?? ''}" is unsupported`);
+    }
+    for (const flag of ['showRwr', 'showMissiles', 'showAutopilot', 'showObjectives', 'showVesselsOnCompass']) {
+      if (hud[flag] !== undefined && typeof hud[flag] !== 'boolean') {
+        errors.push(`pack.hud.${flag} must be a boolean`);
+      }
+    }
+  }
+}
+
 export function validateCatalog(catalog) {
   const errors = [];
-  if (!catalog || catalog.schemaVersion !== CATALOG_SCHEMA_VERSION || !Array.isArray(catalog.addons)) {
+  if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
     return { ok: false, errors: ['unsupported catalog'] };
+  }
+  if (catalog.schemaVersion !== CATALOG_SCHEMA_VERSION) {
+    return { ok: false, errors: [`unsupported catalog schemaVersion "${catalog.schemaVersion ?? ''}"`] };
+  }
+  if (!Array.isArray(catalog.addons)) {
+    return { ok: false, errors: ['catalog.addons must be an array'] };
   }
   const seen = new Map();
   for (const entry of catalog.addons) {
@@ -868,6 +1012,7 @@ export function validateCatalog(catalog) {
     }
     seen.set(entry.id, entry.version);
   }
+  validateCatalogPack(catalog.pack, seen, errors);
   return { ok: errors.length === 0, errors };
 }
 

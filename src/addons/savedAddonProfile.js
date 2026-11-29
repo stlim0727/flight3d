@@ -3,6 +3,7 @@ import { profileShareParams } from './regionPackBinding.js';
 
 export const SAVED_ADDON_PROFILE_KEY = 'flight3d.addons.v1';
 export const SAVED_ADDON_CATALOG_KEY = 'flight3d.addons.catalog.v1';
+export const SAVED_PACK_MODE_KEY = 'flight3d.packMode.v1';
 
 function safeStorage(storage) {
   if (storage !== undefined) return storage;
@@ -114,4 +115,57 @@ export function resolveAddonSearch(search, { storage } = {}) {
   const params = new URLSearchParams(search);
   for (const [key, value] of savedParams) params.set(key, value);
   return `?${params.toString()}`;
+}
+
+/**
+ * Load persisted Exclusive Pack mode selection, stored separately from the
+ * Base additive addon profile (`flight3d.addons.v1`) so returning to Base
+ * always restores the user's previous Base addon selections.
+ */
+export function loadSavedPackMode(storage) {
+  try {
+    const raw = safeStorage(storage)?.getItem(SAVED_PACK_MODE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || parsed.schemaVersion !== 1) return null;
+    if (parsed.mode !== 'exclusive') return null;
+    if (typeof parsed.catalogUrl !== 'string' || !/^https?:\/\//.test(parsed.catalogUrl)) return null;
+    return Object.freeze({
+      schemaVersion: 1,
+      mode: 'exclusive',
+      packId: typeof parsed.packId === 'string' ? parsed.packId : null,
+      alias: typeof parsed.alias === 'string' ? parsed.alias : null,
+      title: typeof parsed.title === 'string' ? parsed.title : null,
+      catalogUrl: parsed.catalogUrl,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function savePackMode(packState, { storage } = {}) {
+  const target = safeStorage(storage);
+  if (!target) return null;
+  if (!packState || packState.mode !== 'exclusive') {
+    try { target.removeItem(SAVED_PACK_MODE_KEY); }
+    catch { /* Storage unavailable. */ }
+    return null;
+  }
+  const record = Object.freeze({
+    schemaVersion: 1,
+    mode: 'exclusive',
+    packId: packState.packId ?? packState.pack?.id ?? null,
+    alias: packState.alias ?? packState.pack?.alias ?? null,
+    title: packState.title ?? packState.pack?.title ?? null,
+    catalogUrl: String(packState.catalogUrl),
+  });
+  try {
+    target.setItem(SAVED_PACK_MODE_KEY, JSON.stringify(record));
+  } catch { /* Storage unavailable. */ }
+  return record;
+}
+
+export function clearSavedPackMode(storage) {
+  try { safeStorage(storage)?.removeItem(SAVED_PACK_MODE_KEY); }
+  catch { /* Storage unavailable. */ }
 }

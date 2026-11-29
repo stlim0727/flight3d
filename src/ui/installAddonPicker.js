@@ -16,6 +16,7 @@ export function installAddonPicker(parent, options = {}) {
     profileShareParams,
     validateCatalog,
     onApplied: options.onApplied,
+    onActivateExclusivePack: options.onActivateExclusivePack,
   });
   picker.mount(parent);
   const startupError = globalThis.window?.addonStartupError;

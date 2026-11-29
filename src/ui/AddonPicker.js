@@ -38,10 +38,15 @@ const LABELS = {
   removeReady: '저장된 애드온을 제거했습니다. 기본 주소에서 더 이상 사용하지 않습니다.',
   error: '애드온 카탈로그를 불러오지 못했습니다.',
   saveError: '선택한 애드온을 저장하지 못했습니다.',
+  exclusivePackBadge: 'Exclusive Pack',
+  exclusivePackActivate: '이 팩 일괄 적용 (기존 베이스 OFF)',
+  exclusivePackActivating: '팩 불러오는 중…',
+  exclusivePackReady: '배타적 팩을 활성화했습니다.',
+  exclusivePackError: '배타적 팩을 활성화하지 못했습니다.',
 };
 
 export class AddonPicker {
-  constructor({ catalogUrl = '', defaultCatalogUrl = '', coreVersion, profileShareParams, fetchImpl, validateCatalog, storage, prLoader, onApplied = () => {}, labels = LABELS } = {}) {
+  constructor({ catalogUrl = '', defaultCatalogUrl = '', coreVersion, profileShareParams, fetchImpl, validateCatalog, storage, prLoader, onApplied = () => {}, onActivateExclusivePack = null, labels = LABELS } = {}) {
     this.catalogUrl = catalogUrl;
     this.defaultCatalogUrl = defaultCatalogUrl;
     this.coreVersion = coreVersion;
@@ -54,6 +59,7 @@ export class AddonPicker {
       coreVersion: this.coreVersion,
     }));
     this.onApplied = onApplied;
+    this.onActivateExclusivePack = onActivateExclusivePack;
     this.labels = labels;
     this.catalog = null;
     this.activePr = null;
@@ -236,14 +242,17 @@ export class AddonPicker {
     this.catalog = catalog;
     this.catalogUrl = catalogUrl;
     this.activePr = activePr;
-    const saved = loadSavedAddonProfile(this.storage);
-    if (saved) {
-      for (const pin of saved.pins) {
-        if (catalog.addons.some(entry => entry.id === pin.id && entry.version === pin.version
-          && entry.compatible !== false)) this.selected.add(pin.id);
+    const isExclusive = catalog?.pack?.mode === 'exclusive';
+    if (!isExclusive) {
+      const saved = loadSavedAddonProfile(this.storage);
+      if (saved) {
+        for (const pin of saved.pins) {
+          if (catalog.addons.some(entry => entry.id === pin.id && entry.version === pin.version
+            && entry.compatible !== false)) this.selected.add(pin.id);
+        }
       }
     }
-    this.filters.hidden = false;
+    this.filters.hidden = isExclusive;
     this.status.textContent = status;
     this.render();
   }
@@ -313,8 +322,33 @@ export class AddonPicker {
 
   render() {
     if (!this.catalog || !this.list) return;
-    const entries = listAddons(this.catalog, { search: this.search, kind: this.kind });
     this.list.replaceChildren();
+    if (this.catalog.pack?.mode === 'exclusive') {
+      const pack = this.catalog.pack;
+      const card = document.createElement('div');
+      card.className = 'addon-exclusive-pack-card';
+      card.setAttribute('role', 'region');
+      const badge = document.createElement('small');
+      badge.className = 'addon-exclusive-badge';
+      badge.textContent = this.labels.exclusivePackBadge ?? 'Exclusive Pack';
+      const title = document.createElement('strong');
+      title.textContent = pack.title;
+      const meta = document.createElement('p');
+      meta.textContent = [pack.subtitle, `${this.catalog.addons.length} addons`].filter(Boolean).join(' · ');
+      const activateBtn = document.createElement('button');
+      activateBtn.type = 'button';
+      activateBtn.className = 'btn addon-activate-pack';
+      activateBtn.textContent = this.labels.exclusivePackActivate ?? 'Activate Exclusive Pack';
+      activateBtn.addEventListener('click', () => this.activateExclusivePack(activateBtn));
+      card.append(badge, title, meta, activateBtn);
+      this.list.appendChild(card);
+      this.applyBtn.hidden = true;
+      this.shareBtn.hidden = true;
+      this.hideShareLink();
+      this.syncRemoveButton();
+      return;
+    }
+    const entries = listAddons(this.catalog, { search: this.search, kind: this.kind });
     if (entries.length === 0) {
       const empty = document.createElement('p');
       empty.textContent = this.labels.empty;
@@ -349,6 +383,30 @@ export class AddonPicker {
     this.applyBtn.hidden = this.selected.size === 0;
     this.syncRemoveButton();
     this.shareBtn.hidden = this.selected.size === 0;
+  }
+
+  async activateExclusivePack(button = null) {
+    if (!this.catalog || this.catalog.pack?.mode !== 'exclusive') return false;
+    if (typeof this.onActivateExclusivePack !== 'function') return false;
+    if (button) button.disabled = true;
+    this.status.textContent = this.labels.exclusivePackActivating ?? 'Loading pack…';
+    try {
+      const result = await this.onActivateExclusivePack(this.catalog, {
+        catalogUrl: this.catalogUrl,
+      });
+      if (result?.ok === false) {
+        this.status.textContent = `${this.labels.exclusivePackError ?? 'Pack activation failed'}: ${result.error ?? 'unknown error'}`;
+        return false;
+      }
+      this.status.textContent = this.labels.exclusivePackReady ?? 'Exclusive pack activated.';
+      this.close?.();
+      return true;
+    } catch (error) {
+      this.status.textContent = `${this.labels.exclusivePackError ?? 'Pack activation failed'}: ${error.message}`;
+      return false;
+    } finally {
+      if (button) button.disabled = false;
+    }
   }
 
   apply() {
