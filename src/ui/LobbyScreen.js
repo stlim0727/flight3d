@@ -199,8 +199,12 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   function findMapPlace(kind, id) {
     if (kind === 'region') return (mapCatalog.regions ?? []).find(place => place.id === id) ?? null;
     if (kind === 'point' && customPoint?.id === id) return customPoint;
-    const list = kind === 'point' ? mapCatalog.points : mapCatalog.airports;
-    return list.find(place => (place.id ?? place.code) === id) ?? null;
+    if (kind === 'point') {
+      const catalogHit = mapCatalog.points.find(place => (place.id ?? place.code) === id);
+      if (catalogHit) return catalogHit;
+      return (getAddonBookmarks() ?? []).find(place => place.kind === 'point' && place.id === id) ?? null;
+    }
+    return mapCatalog.airports.find(place => (place.id ?? place.code) === id) ?? null;
   }
   function currentMapPlace() {
     if (mapPointSelect?.value) {

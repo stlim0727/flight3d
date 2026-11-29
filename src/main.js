@@ -80,7 +80,9 @@ import {
   saveSavedAircraft,
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
-import { pinnedAddonAircraftList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
+import { pinnedAddonAircraftList, pinnedAddonScenarioList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
+import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
+import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
   BASE_ADDON_CATALOG_URL,
   loadDefaultBaseAddonCatalog,
@@ -455,6 +457,7 @@ class FlightSimulator {
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
+    this.addonScenarioRunner = new AddonScenarioRunner();
     // A replay owns the combat feed: its recorded missile poses and bandit
     // states drive the director instead of the inactive live system.
     this.cameraSystem.setCombatStateProvider(() => {
@@ -1815,6 +1818,7 @@ class FlightSimulator {
       this.audioCoordinator.syncCombatAudio(this.missileCombat, this.camera, combatDt <= 0);
     }
     for (const event of combatEvents) this.handleCombatEvent(event);
+    this.updateAddonScenario(combatDt);
 
     // 4. Update Cockpit Visibility & Audio
     let isCockpit = this.cameraSystem.mode === CameraSystem.MODES.COCKPIT;
@@ -1998,6 +2002,58 @@ class FlightSimulator {
   handleGazeCanvasClick(clientX, clientY) {
     this.inputCoordinator.handleGazeCanvasClick(this, clientX, clientY);
   }
+  startAddonScenario(scenarioDescriptor) {
+    if (!scenarioDescriptor) return null;
+    if (scenarioDescriptor.aircraftId && this.currentAircraftId !== scenarioDescriptor.aircraftId
+      && this.addonAircraftDescriptors?.has(scenarioDescriptor.aircraftId)) {
+      this.setAircraft?.(scenarioDescriptor.aircraftId);
+    }
+    const state = this.addonScenarioRunner.start(scenarioDescriptor);
+    this.showToast?.(() => scenarioDescriptor.title ?? scenarioDescriptor.id);
+    return state;
+  }
+
+  stopAddonScenario() {
+    this.addonScenarioRunner?.stop?.();
+  }
+
+  updateAddonScenario(dt) {
+    if (!this.addonScenarioRunner?.active || this.gameFlow?.state !== FLOW.FLIGHT) return;
+    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
+    let latitude = null;
+    let longitude = null;
+    if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {
+      ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
+    }
+    const aliveTargets = this.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const destroyedGroups = typeof this.missileCombat?.destroyedGroups === 'function'
+      ? this.missileCombat.destroyedGroups()
+      : new Set();
+    const events = this.addonScenarioRunner.update(dt, {
+      latitude,
+      longitude,
+      altitudeM: this.position?.y ?? 0,
+      onGround: Boolean(this.telemetry?.onGround),
+      groundSpeedMps: this.linearVelocity?.length?.() ?? 0,
+      airportId: this.activeMapPlace?.code ?? this.activeAirport ?? null,
+      crashed: Boolean(this.isCrashed),
+      combat: {
+        remainingHostiles: this.missileCombat?.targets?.length ? aliveTargets.length : null,
+        destroyedGroups,
+      },
+    });
+    for (const event of events) {
+      if (event.type === 'briefing') {
+        const message = event.text ?? (event.textKey ? t(event.textKey) : null);
+        if (message) this.showToast?.(() => message);
+      } else if (event.type === 'complete') {
+        this.showToast?.(() => `${this.addonScenarioRunner.scenario?.title ?? event.scenarioId} — Complete`);
+      } else if (event.type === 'fail') {
+        this.showToast?.(() => `${this.addonScenarioRunner.scenario?.title ?? event.scenarioId} — Failed`);
+      }
+    }
+  }
+
   syncRegionVisuals() {
     if (!this.water || !this.sky) return;
     const origin = this.world?.customOrigin ?? this.world?.origin ?? null;

@@ -5,6 +5,7 @@ const ADDON_ID = /^[a-z0-9][a-z0-9._-]*\/(?:region|aircraft|scenario|vessel)\/[a
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1']);
 const SUPPORTED_SCENARIO_OBJECTIVES = new Set([
   'reach-waypoint', 'maintain-altitude-band', 'land-at', 'photograph-landmark',
+  'destroy-group', 'survive',
 ]);
 
 function overlaps(a, b) {

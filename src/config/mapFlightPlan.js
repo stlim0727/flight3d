@@ -157,7 +157,7 @@ export function takeoffSpawnPlan({
 }
 
 export function cruiseSpawnPlan({
-  latitude, longitude, headingDeg, altitudeM, anchorBase = [0, 0], aircraftId = 'B738', origin = null,
+  latitude, longitude, headingDeg, altitudeM, speedKnots, anchorBase = [0, 0], aircraftId = 'B738', origin = null,
 } = {}) {
   if (![latitude, longitude, headingDeg, altitudeM].every(finite)) return null;
   let projected;
@@ -168,7 +168,9 @@ export function cruiseSpawnPlan({
   }
   const anchor = offsetParts(anchorBase);
   const profileId = spawnProfileAircraftId(aircraftId);
-  const speed = profileId === 'C172' ? 48 : profileId === 'F16' ? 180 : 108;
+  const speed = finite(speedKnots) && speedKnots > 0
+    ? speedKnots * 0.514444
+    : (profileId === 'C172' ? 48 : profileId === 'F16' ? 180 : 108);
   const direction = headingToDirection(headingDeg);
   return {
     x: projected[0] - anchor.x,
