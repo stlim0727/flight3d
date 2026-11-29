@@ -16,6 +16,7 @@ import {
   hasExplicitAddonParams, mergeSelectedAddons, removeSavedAddonPin,
   resolveAddonSearch, saveSelectedAddons,
   SAVED_ADDON_CATALOG_KEY, loadSavedAddonCatalogUrl, saveAddonCatalogUrl,
+  savePackMode,
 } from '../src/addons/savedAddonProfile.js';
 import { installAddonPicker } from '../src/ui/installAddonPicker.js';
 
@@ -87,6 +88,8 @@ function withFakeDocument(fn) {
     '.addon-catalog-load': createFakeElement('button'),
     '.addon-catalog-clear': createFakeElement('button'),
     '.addon-picker-filters': createFakeElement('div'),
+    '.addon-current-status': createFakeElement('div'),
+    '.addon-pack-deactivate': createFakeElement('button'),
     '.addon-search': createFakeElement('input'),
     '.addon-list': createFakeElement('div'),
     '.addon-picker-status': createFakeElement('p'),
@@ -796,6 +799,62 @@ test('AddonPicker.removePin uses globalThis.localStorage when storage option is 
     if (prevDesc) Object.defineProperty(globalThis, 'localStorage', prevDesc);
     else delete globalThis.localStorage;
   }
+});
+
+test('AddonPicker shows an active Exclusive Pack with saved status and returns to base', async () => {
+  const storage = memoryStorage();
+  savePackMode({
+    mode: 'exclusive',
+    packId: 'pacific-war-1942',
+    alias: 'pacific',
+    title: 'Pacific War 1942',
+    catalogUrl: 'https://packs.example/pacific/catalog.json',
+  }, { storage });
+
+  let deactivated = 0;
+  const applied = [];
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      storage,
+      activePack: {
+        pack: { id: 'pacific-war-1942', alias: 'pacific', title: 'Pacific War 1942' },
+        catalogUrl: 'https://packs.example/pacific/catalog.json',
+      },
+      onDeactivateExclusivePack: async () => {
+        deactivated += 1;
+        savePackMode(null, { storage });
+        return { ok: true };
+      },
+      onApplied: mode => applied.push(mode),
+    });
+    picker.mount(parent);
+
+    assert.equal(slots['.addon-pack-deactivate'].hidden, false);
+    assert.match(slots['.addon-current-status'].children[0].textContent, /배타적 팩/);
+    assert.match(slots['.addon-current-status'].children[1].children[0].textContent, /Pacific War 1942/);
+    assert.match(slots['.addon-current-status'].children[1].children[1].textContent, /자동으로 적용/);
+
+    await picker.deactivateExclusivePack(slots['.addon-pack-deactivate']);
+    assert.equal(deactivated, 1);
+    assert.equal(slots['.addon-pack-deactivate'].hidden, true);
+    assert.match(slots['.addon-current-status'].children[0].textContent, /기본 모드/);
+    assert.match(slots['.addon-picker-status'].textContent, /기본 모드로 돌아왔습니다/);
+    assert.deepEqual(applied, [{ mode: 'base' }]);
+  });
+});
+
+test('AddonPicker labels a URL-only Exclusive Pack as not saved', async () => {
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      storage: memoryStorage(),
+      activePack: {
+        pack: { id: 'pacific-war-1942', alias: 'pacific', title: 'Pacific War 1942' },
+        catalogUrl: 'https://packs.example/pacific/catalog.json',
+      },
+    });
+    picker.mount(parent);
+    assert.match(slots['.addon-current-status'].children[1].children[1].textContent, /저장되지 않음/);
+  });
 });
 
 test('AddonPicker ignores stale load responses after clearUrl or a newer load', async () => {

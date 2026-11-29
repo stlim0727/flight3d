@@ -227,6 +227,7 @@ class FlightSimulator {
       commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
       onStateChange: () => {
         this.theaterLobby?.render?.();
+        globalThis.window?.flight3dAddonPicker?.setActivePack?.(this.activePackState ?? null);
       },
     });
     const bootResult = await this.packController.boot(window.location.search);
@@ -2253,6 +2254,10 @@ class FlightSimulator {
     return this.packController?.activateBaseMode(options);
   }
 
+  deactivateExclusivePack() {
+    return this.activateBaseMode({ search: '', persist: true });
+  }
+
   async reloadAddons() {
     if (!this.packController) return;
     if (this.activePackState) return;
@@ -2269,9 +2274,10 @@ installSimulatorHudAndBindings(FlightSimulator);
 
 // Start Simulator when DOM is ready (guaranteed across all browser lifecycle states)
 async function initFlightSimulator() {
+  let addonPicker = null;
   if (typeof document !== 'undefined') {
     const { installAddonPicker } = await import('./ui/installAddonPicker.js').catch(() => ({}));
-    installAddonPicker?.(document.getElementById('lobby-addon-picker'), {
+    addonPicker = installAddonPicker?.(document.getElementById('lobby-addon-picker'), {
       defaultCatalogUrl: BASE_ADDON_CATALOG_URL,
       onApplied: async () => {
         try {
@@ -2281,9 +2287,20 @@ async function initFlightSimulator() {
         }
       },
       onActivateExclusivePack: async (catalog, { catalogUrl } = {}) => {
-        return window.simulator?.activateExclusivePack?.(catalog, { catalogUrl });
+        const result = await window.simulator?.activateExclusivePack?.(catalog, { catalogUrl });
+        if (result?.ok !== false) {
+          addonPicker?.setActivePack?.(window.simulator?.activePackState ?? null);
+        }
+        return result;
       },
+      onDeactivateExclusivePack: async () => {
+        const result = await window.simulator?.deactivateExclusivePack?.();
+        if (result?.ok !== false) addonPicker?.setActivePack?.(null);
+        return result;
+      },
+      activePack: window.simulator?.activePackState ?? null,
     });
+    if (addonPicker && globalThis.window) window.flight3dAddonPicker = addonPicker;
   }
   if (!window.simulator) {
     document.getElementById('startup-retry').addEventListener('click', () => location.reload());
@@ -2296,6 +2313,7 @@ async function initFlightSimulator() {
       await simulator.initialize();
       window.simulator = simulator;
       window.sim = simulator;
+      addonPicker?.setActivePack?.(simulator.activePackState ?? null);
     } catch (error) {
       const message = error?.message ?? String(error);
       if (/addon|checksum|manifest/i.test(message)) window.addonStartupError = message;
