@@ -50,8 +50,8 @@ export function buildGunSpec(guns) {
   return Object.freeze({
     capacity: Math.max(1, Math.round(totalCapacity)),
     roundsPerSecond: Math.max(1, totalRps),
-    muzzleVelocityMps: Number.isFinite(primary.muzzleVelocityMps) ? primary.muzzleVelocityMps : 850,
-    projectileMassKg: Number.isFinite(primary.projectileMassKg) ? primary.projectileMassKg : 0.045,
+    muzzleVelocityMps: Number.isFinite(primary.muzzleVelocityMps) && primary.muzzleVelocityMps > 0 ? primary.muzzleVelocityMps : 850,
+    projectileMassKg: Number.isFinite(primary.projectileMassKg) && primary.projectileMassKg > 0 ? primary.projectileMassKg : 0.045,
     projectileDiameterM: diameterM,
     crossSectionM2: Math.PI * (diameterM / 2) ** 2,
     dragCoefficient: Number.isFinite(primary.dragCoefficient) ? primary.dragCoefficient : 0.30,

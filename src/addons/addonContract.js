@@ -545,7 +545,7 @@ function validateAircraftWeapons(weapons, errors) {
         return;
       }
       if (!IDENTIFIER.test(gun.id ?? '')) errors.push(`${where}.id is invalid`);
-      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps']) {
+      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg']) {
         if (gun[field] !== undefined && (!Number.isFinite(gun[field]) || gun[field] <= 0)) {
           errors.push(`${where}.${field} must be positive`);
         }

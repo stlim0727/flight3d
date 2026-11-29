@@ -593,15 +593,41 @@ export class AirToAirMissileSystem {
       const right = new THREE.Vector3(-vel.z, 0, vel.x).normalize();
       const center = pos.clone().addScaledVector(right, radius);
       const angle = Math.atan2(pos.z - center.z, pos.x - center.x);
+      const targetAircraftId = formation.aircraftId ?? 'F16';
+      const formationPilot = targetAircraftId === 'F16'
+        ? this.banditPilot
+        : (obs) => {
+          const nav = obs?.navigation ?? {};
+          const inst = obs?.instruments ?? {};
+          const currentHdgRad = ((inst.headingDeg?.mean ?? 0) * Math.PI) / 180;
+          const desiredHdgRad = nav.headingRad ?? currentHdgRad;
+          const hdgErr = Math.atan2(Math.sin(desiredHdgRad - currentHdgRad), Math.cos(desiredHdgRad - currentHdgRad));
+          const targetBankDeg = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(hdgErr) * 1.4, -30, 30);
+          const rollErr = targetBankDeg - (inst.rollDeg?.mean ?? 0);
+          const altErrFt = (nav.altitudeFt ?? inst.altitudeFt?.mean ?? 3000) - (inst.altitudeFt?.mean ?? 3000);
+          const targetPitchDeg = THREE.MathUtils.clamp(altErrFt * 0.015, -10, 12);
+          const pitchErr = targetPitchDeg - (inst.pitchDeg?.mean ?? 0);
+          const speedErrKt = (nav.iasKnots ?? inst.iasKnots?.mean ?? 110) - (inst.iasKnots?.mean ?? 110);
+          return {
+            controls: {
+              aileron: THREE.MathUtils.clamp(rollErr * 0.03, -0.6, 0.6),
+              elevator: THREE.MathUtils.clamp(pitchErr * 0.04, -0.5, 0.5),
+              rudder: 0,
+              throttle: THREE.MathUtils.clamp(0.65 + speedErrKt * 0.015, 0.2, 1),
+              brakes: 0,
+            },
+            equipment: null,
+          };
+        };
       const target = new BanditTarget({
         callsign: `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slot.index + 1}`,
         position: pos,
         velocity: vel,
-        aircraftId: formation.aircraftId ?? 'F16',
+        aircraftId: targetAircraftId,
         faction: formation.faction ?? 'hostile',
         groupId: formation.id ?? null,
         evasion: this.banditEvasion,
-        pilot: this.banditPilot,
+        pilot: formationPilot,
         evasionSkill: this.evasionSkill,
         rwr: this.banditRwr,
         orbit: {
