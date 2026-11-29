@@ -4,8 +4,8 @@ export const PROFILE_SCHEMA_VERSION = 1;
 
 export const BUILTIN_AIRCRAFT_IDS = new Set(['B738', 'F16', 'C172']);
 
-const ADDON_TYPES = new Set(['region', 'aircraft', 'scenario']);
-const ADDON_ID = /^([a-z0-9][a-z0-9._-]*)\/(region|aircraft|scenario)\/([a-z0-9][a-z0-9._-]*)$/;
+const ADDON_TYPES = new Set(['region', 'aircraft', 'scenario', 'vessel']);
+const ADDON_ID = /^([a-z0-9][a-z0-9._-]*)\/(region|aircraft|scenario|vessel)\/([a-z0-9][a-z0-9._-]*)$/;
 const AIRCRAFT_ADDON_ID = /^[a-z0-9][a-z0-9._-]*\/aircraft\/[a-z0-9][a-z0-9._-]*$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const IDENTIFIER = /^[a-z0-9][a-z0-9._-]*$/;
@@ -605,6 +605,61 @@ function validateScenarioFormations(formations, errors) {
   });
 }
 
+function validateVesselDeclaration(vessel, errors) {
+  if (!vessel || typeof vessel !== 'object' || Array.isArray(vessel)) {
+    errors.push('vessel declaration is required');
+    return;
+  }
+  if (!IDENTIFIER.test(vessel.id ?? '')) errors.push('vessel.id is invalid');
+  if (vessel.name !== undefined && (typeof vessel.name !== 'string' || !vessel.name.trim())) {
+    errors.push('vessel.name must be a non-empty string');
+  }
+  for (const field of ['lengthM', 'beamM', 'heightM']) {
+    if (!Number.isFinite(vessel[field]) || vessel[field] <= 0) {
+      errors.push(`vessel.${field} must be positive`);
+    }
+  }
+  validResource(vessel.model, errors, 'vessel.model');
+  if (vessel.flightDeck !== undefined) {
+    const deck = vessel.flightDeck;
+    if (!deck || typeof deck !== 'object' || Array.isArray(deck)) {
+      errors.push('vessel.flightDeck must be an object');
+      return;
+    }
+    for (const field of ['heightM', 'lengthM', 'widthM']) {
+      if (!Number.isFinite(deck[field]) || deck[field] <= 0) {
+        errors.push(`vessel.flightDeck.${field} must be positive`);
+      }
+    }
+    if (deck.arrestorZone !== undefined) {
+      const z = deck.arrestorZone;
+      if (!z || typeof z !== 'object' || !Number.isFinite(z.minZ) || !Number.isFinite(z.maxZ) || z.minZ >= z.maxZ) {
+        errors.push('vessel.flightDeck.arrestorZone needs finite minZ < maxZ');
+      }
+    }
+    if (deck.launchSlots !== undefined) {
+      if (!Array.isArray(deck.launchSlots) || deck.launchSlots.length === 0) {
+        errors.push('vessel.flightDeck.launchSlots must be a non-empty array');
+      } else {
+        deck.launchSlots.forEach((slot, index) => {
+          const where = `vessel.flightDeck.launchSlots[${index}]`;
+          if (!slot || typeof slot !== 'object' || Array.isArray(slot)) {
+            errors.push(`${where} must be an object`);
+            return;
+          }
+          if (!IDENTIFIER.test(slot.id ?? '')) errors.push(`${where}.id is invalid`);
+          if (!Number.isFinite(slot.x) || !Number.isFinite(slot.z)) {
+            errors.push(`${where} needs finite x and z`);
+          }
+          if (slot.headingOffsetDeg !== undefined && !Number.isFinite(slot.headingOffsetDeg)) {
+            errors.push(`${where}.headingOffsetDeg must be finite`);
+          }
+        });
+      }
+    }
+  }
+}
+
 function validateScenarioDeclaration(scenario, errors) {
   if (!scenario || typeof scenario !== 'object') {
     errors.push('scenario declaration is required');
@@ -762,6 +817,10 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   if (type === 'scenario') {
     validateScenarioDeclaration(manifest.scenario, errors);
     validateScenarioFormations(manifest.scenario?.formations, errors);
+    if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
+  }
+  if (type === 'vessel') {
+    validateVesselDeclaration(manifest.vessel, errors);
     if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
   }
   return { ok: errors.length === 0, errors, id: manifest.id, version: manifest.version, type };
