@@ -375,7 +375,10 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   top: 50%;
   margin: 0;
   z-index: 80;
-  padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  width: calc(28px * var(--ui-scale, 1));
+  height: calc(28px * var(--ui-scale, 1));
+  padding: 0;
+  border-radius: 50%;
   background: rgba(15, 23, 42, 0.78);
   border-color: rgba(251, 191, 36, 0.78);
   color: #fef3c7;
@@ -585,7 +588,7 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   .cockpit-pov-actions { grid-column: 1 / -1; margin-top: 0; }
 }
 .btn-gaze-exit .gaze-exit-close {
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(17px * var(--ui-scale, 1));
   line-height: 1;
   font-weight: 700;
   opacity: 0.9;
@@ -612,8 +615,8 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   padding: 0;
 }
 .compact-ui .btn-gaze-exit {
-  font-size: calc(11px * var(--ui-scale, 1));
-  padding: calc(5px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  width: calc(26px * var(--ui-scale, 1));
+  height: calc(26px * var(--ui-scale, 1));
 }
 .compact-ui .btn-reset-pov .pov-arrow-icon {
   width: calc(16px * var(--ui-scale, 1));
