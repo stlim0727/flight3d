@@ -62,6 +62,8 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     version: pin.version,
     sha256: pin.sha256,
     title: scenario.title ?? scenario.id,
+    briefing: scenario.briefing ?? null,
+    description: scenario.description ?? null,
     kind: scenario.kind,
     start: freezeCopy(scenario.start),
     objectives: freezeCopy(scenario.objectives ?? []),

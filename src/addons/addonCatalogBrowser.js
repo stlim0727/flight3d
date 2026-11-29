@@ -199,10 +199,103 @@ function resolveGitHostCatalogUrl(value) {
 }
 
 export async function loadAddonCatalog(url, { fetchImpl = globalThis.fetch, validate = validateCatalog } = {}) {
-  const response = await fetchImpl(resolveCatalogUrl(url));
-  if (!response.ok) throw new Error(`catalog fetch failed (${response.status}): ${resolveCatalogUrl(url)}`);
+  const resolvedUrl = resolveCatalogUrl(url);
+  const response = await fetchImpl(resolvedUrl);
+  if (!response.ok) throw new Error(`catalog fetch failed (${response.status}): ${resolvedUrl}`);
   const document = await response.json();
   const result = validate(document);
   if (!result.ok) throw new Error(`invalid catalog: ${result.errors.join('; ')}`);
   return document;
+}
+
+/**
+ * Resolve, verify, and translate an Exclusive Pack catalog into runtime
+ * descriptors using full catalog IDs through the standard addon adapters.
+ */
+export async function resolveExclusivePackCatalog(catalog, {
+  catalogUrl = '',
+  coreVersion,
+  fetchImpl = globalThis.fetch,
+  verifyAsset = null,
+} = {}) {
+  const check = validateCatalog(catalog);
+  if (!check.ok) throw new Error(`invalid catalog: ${check.errors.join('; ')}`);
+  if (catalog.pack?.mode !== 'exclusive') {
+    throw new Error('catalog does not declare an exclusive pack');
+  }
+  const addonPack = await resolveCatalogAddons(catalog, {
+    coreVersion,
+    fetchImpl,
+  });
+  if (!addonPack) {
+    throw new Error(`exclusive pack "${catalog.pack.id}" contains no compatible addons`);
+  }
+
+  const pinsById = new Map((addonPack.profile?.pins ?? []).map(pin => [pin.id, pin]));
+  const scenarios = pinnedAddonScenarioList(addonPack);
+  const aircrafts = pinnedAddonAircraftList(addonPack);
+  const vessels = pinnedAddonVesselList(addonPack);
+  const regions = Array.isArray(addonPack.regions) && addonPack.regions.length > 0
+    ? addonPack.regions
+    : (addonPack.bounds ? [addonPack] : []);
+
+  for (const scenario of scenarios) {
+    for (const req of scenario.requiredAddons ?? []) {
+      const pinned = pinsById.get(req.id);
+      if (!pinned || pinned.version !== req.version) {
+        throw new Error(`scenario "${scenario.packId}" missing required addon ${req.id}@${req.version}`);
+      }
+    }
+  }
+
+  if (typeof verifyAsset === 'function') {
+    for (const pin of addonPack.profile?.pins ?? []) {
+      const assets = pin.manifest?.assets ?? [];
+      for (const asset of assets) {
+        await verifyAsset(asset, pin);
+      }
+    }
+  }
+
+  const lobby = catalog.pack.lobby;
+  const defaultScenario = scenarios.find(item => item.packId === lobby.defaultScenarioId) ?? null;
+  if (!defaultScenario) {
+    throw new Error(`pack.lobby.defaultScenarioId "${lobby.defaultScenarioId}" did not resolve to a scenario`);
+  }
+  const defaultAircraft = aircrafts.find(item => item.packId === lobby.defaultAircraftId) ?? null;
+  if (!defaultAircraft) {
+    throw new Error(`pack.lobby.defaultAircraftId "${lobby.defaultAircraftId}" did not resolve to an aircraft`);
+  }
+  const backdropRegion = regions.find(item => item.id === lobby.backdropRegionId) ?? null;
+  if (!backdropRegion) {
+    throw new Error(`pack.lobby.backdropRegionId "${lobby.backdropRegionId}" did not resolve to a region`);
+  }
+  const playableIds = Array.isArray(lobby.playableAircraftIds) && lobby.playableAircraftIds.length > 0
+    ? lobby.playableAircraftIds
+    : [lobby.defaultAircraftId];
+  const playableAircrafts = playableIds.map(packId => {
+    const found = aircrafts.find(item => item.packId === packId);
+    if (!found) throw new Error(`pack.lobby.playableAircraftIds entry "${packId}" did not resolve to an aircraft`);
+    return found;
+  });
+
+  return Object.freeze({
+    mode: 'exclusive',
+    catalogUrl: catalogUrl || '',
+    catalog,
+    pack: Object.freeze({
+      ...catalog.pack,
+      lobby: Object.freeze({ ...catalog.pack.lobby }),
+      hud: Object.freeze({ ...catalog.pack.hud }),
+    }),
+    addonPack,
+    defaultScenario,
+    defaultAircraft,
+    backdropRegion,
+    scenarios: Object.freeze(scenarios),
+    aircrafts: Object.freeze(aircrafts),
+    playableAircrafts: Object.freeze(playableAircrafts),
+    vessels: Object.freeze(vessels),
+    regions: Object.freeze(regions),
+  });
 }

@@ -65,9 +65,32 @@ export class HudView {
   combatHudState() {
     if (this.sim.replayDirector?.active) return this.sim.replayDirector.combatHudState?.() ?? null;
     if (this.sim.combatActive?.()) {
-      return this.sim.missileCombat?.getHudState?.() ?? null;
+      const state = this.sim.missileCombat?.getHudState?.() ?? null;
+      if (!state) return null;
+      const capabilities = this.sim.combatCapabilities?.() ?? null;
+      return capabilities ? { ...state, capabilities } : state;
     }
     return null;
+  }
+
+  /** Active HUD preset (`default` or `ww2-prop`). */
+  activeHudPreset(combat = null) {
+    return combat?.capabilities?.preset
+      ?? this.sim.activeHudConfig?.()?.preset
+      ?? 'default';
+  }
+
+  /** Resolve effective weapon and RWR capabilities, preserving legacy defaults when unspecified. */
+  resolveCapabilities(state) {
+    const caps = state?.capabilities ?? this.sim.combatCapabilities?.() ?? null;
+    if (caps) return caps;
+    return {
+      hasGuns: Boolean(state?.gun),
+      hasMissiles: true,
+      hasRwr: Boolean(state?.rwr),
+      preset: this.sim.activeHudConfig?.()?.preset ?? 'default',
+      gunsight: 'default',
+    };
   }
 
   /** Identity markers belong to the replay's DIRECTOR camera, not live flight. */
@@ -204,6 +227,10 @@ export class HudView {
       this.arrowCtx.clearRect(0, 0, width, height);
     }
     const scale = Math.min(1, width / 1100);
+    if (this.activeHudPreset(combat) === 'ww2-prop') {
+      this.drawWw2Hud(width, height, scale, data, heading, combat);
+      return;
+    }
     const narrow = width < 700, touch = document.body.classList.contains('touch-mode');
     const hy = height * (touch && (narrow || height < 550) ? .62 : .79);
     const font = Math.max(11, 15 * scale);
@@ -316,32 +343,169 @@ export class HudView {
     };
   }
 
+  /** Minimal WWII HUD-only view: reflector sight, military heading tape with carrier bearings, and compact flight readouts. */
+  drawWw2Hud(width, height, scale, data, heading, combat) {
+    const ctx = this.ctx;
+    const amber = '#ffaa44';
+    const ivory = '#f5ecd7';
+    const font = Math.max(11, 14 * scale);
+    const small = Math.max(10, 12 * scale);
+    const cx = width / 2;
+    const narrow = width < 700;
+    const touch = typeof document !== 'undefined' && document.body?.classList?.contains('touch-mode');
+    const compassY = Math.max(66, height * (touch && narrow ? 0.14 : 0.12));
+
+    ctx.save();
+    ctx.strokeStyle = ivory;
+    ctx.fillStyle = ivory;
+    ctx.lineWidth = 1.4;
+    ctx.font = `600 ${font}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#0c1014';
+    ctx.shadowBlur = 4;
+
+    // Compact heading compass strip with live vessel markers
+    const spacing = Math.max(2.2, Math.min(4, width / 340));
+    const halfSpan = narrow ? width * 0.32 : width * 0.22;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - halfSpan, compassY - 22, halfSpan * 2, 54);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(cx - halfSpan, compassY);
+    ctx.lineTo(cx + halfSpan, compassY);
+    ctx.stroke();
+    for (let delta = -65; delta <= 65; delta++) {
+      const degree = heading + delta;
+      if (degree % 5 !== 0) continue;
+      const x = cx + delta * spacing;
+      ctx.beginPath();
+      ctx.moveTo(x, compassY);
+      ctx.lineTo(x, compassY + (degree % 10 === 0 ? 9 : 4));
+      ctx.stroke();
+      if (degree % (narrow ? 30 : 15) === 0) {
+        const norm = ((degree % 360) + 360) % 360;
+        const cardinal = norm === 0 ? 'N' : norm === 90 ? 'E' : norm === 180 ? 'S' : norm === 270 ? 'W' : String(norm).padStart(3, '0');
+        ctx.fillText(cardinal, x, compassY + 20);
+      }
+    }
+    const snapshot = this.sim.scenarioHudSnapshot?.() ?? null;
+    for (const vessel of snapshot?.vessels ?? []) {
+      const rel = vessel.relativeBearingDeg;
+      const vx = MathUtils.clamp(cx + rel * spacing, cx - halfSpan + 10, cx + halfSpan - 10);
+      const color = vessel.faction === 'friendly' ? '#60a5fa' : vessel.faction === 'hostile' ? '#ff6b57' : amber;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(vx, compassY - 2);
+      ctx.lineTo(vx - 5, compassY - 10);
+      ctx.lineTo(vx + 5, compassY - 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = amber;
+    ctx.fillText(`${String(heading).padStart(3, '0')}°`, cx, compassY - 16);
+
+    // Compact WWII IAS & ALT readouts flanking the sightline
+    const sideInset = narrow ? 46 : width * 0.24;
+    const readoutY = height * 0.5;
+    ctx.fillStyle = ivory;
+    ctx.font = `700 ${Math.max(12, 15 * scale)}px monospace`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`IAS ${Math.round(Math.max(0, data.iasKnots || 0))} KT`, sideInset, readoutY);
+    ctx.textAlign = 'right';
+    ctx.fillText(`ALT ${Math.round(data.altitudeFt || 0)} FT`, width - sideInset, readoutY);
+    ctx.font = `600 ${small}px monospace`;
+    ctx.restore();
+
+    if (combat) {
+      this.drawCombat(width, height, scale, combat, false);
+    } else {
+      this.drawReflectorReticle(width, height, scale, null);
+    }
+  }
+
+  /** Optical Mk.8-style amber reflector gunsight (no lead assist in this release). */
+  drawReflectorReticle(width, height, scale, gun) {
+    const ctx = this.ctx;
+    const amber = '#ffaa44';
+    const dimAmber = '#c97a28';
+    this._hudForward.set(0, 0, -1).applyQuaternion(this.sim.quaternion);
+    const bore = projectHudDirection(this._hudForward, this.sim.camera, width, height);
+    const bx = bore ? MathUtils.clamp(bore.x, 36, width - 36) : width / 2;
+    const by = bore ? MathUtils.clamp(bore.y, 36, height - 36) : height / 2;
+    const outerR = Math.max(26, 38 * scale);
+    const innerR = outerR * 0.45;
+    const hasAmmo = !gun || gun.rounds > 0;
+
+    ctx.save();
+    ctx.strokeStyle = hasAmmo ? amber : dimAmber;
+    ctx.fillStyle = hasAmmo ? amber : dimAmber;
+    ctx.shadowColor = 'rgba(255, 140, 20, 0.55)';
+    ctx.shadowBlur = 6;
+    ctx.globalAlpha = hasAmmo ? 0.9 : 0.45;
+    ctx.lineWidth = 1.6;
+
+    // Outer optical ring
+    ctx.beginPath();
+    ctx.arc(bx, by, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner range ring
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(bx, by, innerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Cardinal reticle ticks
+    const tickOut = outerR + Math.max(8, 12 * scale);
+    const tickIn = innerR * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(bx - tickOut, by); ctx.lineTo(bx - tickIn, by);
+    ctx.moveTo(bx + tickIn, by); ctx.lineTo(bx + tickOut, by);
+    ctx.moveTo(bx, by - tickOut); ctx.lineTo(bx, by - tickIn);
+    ctx.moveTo(bx, by + tickIn); ctx.lineTo(bx, by + tickOut);
+    ctx.stroke();
+
+    // Center illuminated pipper dot
+    ctx.beginPath();
+    ctx.arc(bx, by, Math.max(2, 2.5 * scale), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   drawCombat(width, height, scale, state, light = false) {
     const ctx = this.ctx;
+    const caps = this.resolveCapabilities(state);
+    const isWw2 = caps.preset === 'ww2-prop';
     ctx.lineWidth = 1.5;
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#142b1c';
+    ctx.shadowColor = isWw2 ? '#0c1014' : '#142b1c';
     ctx.shadowBlur = 3;
     const green = '#b8ff9b';
-    const amber = '#ffcc66';
+    const amber = isWw2 ? '#ffaa44' : '#ffcc66';
     const red = '#ff6b57';
+    const friendlyBlue = '#60a5fa';
     const font = Math.max(11, 15 * scale);
     const small = Math.max(10, 12 * scale);
     const target = state.selectedTarget;
 
-    // Seeker field-of-view circle follows the aircraft boresight, not the
-    // camera's look offset, so head turns cannot move the acquisition cone.
-    this._hudForward.set(0, 0, -1).applyQuaternion(this.sim.quaternion);
-    const boresight = light ? null : projectHudDirection(this._hudForward, this.sim.camera, width, height);
-    if (boresight) {
-      const radius = height / (2 * Math.tan(MathUtils.degToRad(this.sim.camera.fov) / 2))
-        * Math.tan(MathUtils.degToRad(28));
-      ctx.save();
-      ctx.strokeStyle = target && state.lockProgress > 0 ? amber : green;
-      ctx.globalAlpha = .55;
-      ctx.setLineDash([6, 7]);
-      ctx.beginPath(); ctx.arc(boresight.x, boresight.y, radius, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
+    // Seeker field-of-view circle is gated on missile capability.
+    if (caps.hasMissiles) {
+      this._hudForward.set(0, 0, -1).applyQuaternion(this.sim.quaternion);
+      const boresight = light ? null : projectHudDirection(this._hudForward, this.sim.camera, width, height);
+      if (boresight) {
+        const radius = height / (2 * Math.tan(MathUtils.degToRad(this.sim.camera.fov) / 2))
+          * Math.tan(MathUtils.degToRad(28));
+        ctx.save();
+        ctx.strokeStyle = target && state.lockProgress > 0 ? amber : green;
+        ctx.globalAlpha = .55;
+        ctx.setLineDash([6, 7]);
+        ctx.beginPath(); ctx.arc(boresight.x, boresight.y, radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
     }
 
     if (target) {
@@ -351,16 +515,19 @@ export class HudView {
       const inLocatorRange = !Number.isFinite(state.rangeM) || state.rangeM <= MAX_BANDIT_LOCATOR_RANGE_M;
       if (offscreen) {
         if (inLocatorRange) {
-          this.drawTargetLocator(screen, width, height, scale, state, red);
+          this.drawTargetLocator(screen, width, height, scale, caps.hasMissiles ? state : { locked: false }, red);
         }
       } else {
         // Conformal symbols follow the actual line of sight, including near the edge.
         const x = screen.x;
         const y = screen.y;
-        const locked = state.locked;
-        const size = Math.max(16, 22 * scale);
-        ctx.strokeStyle = locked ? amber : green;
-        ctx.fillStyle = locked ? amber : green;
+        const locked = caps.hasMissiles && Boolean(state.locked);
+        const size = Math.max(14, 20 * scale);
+        const targetColor = isWw2
+          ? (target.faction === 'friendly' ? friendlyBlue : red)
+          : (locked ? amber : green);
+        ctx.strokeStyle = targetColor;
+        ctx.fillStyle = targetColor;
         ctx.lineWidth = 1.8;
         if (locked) {
           ctx.beginPath();
@@ -375,7 +542,7 @@ export class HudView {
             ctx.lineTo(x + sx * size - sx * tick, y + sy * size);
             ctx.stroke();
           }
-          if (state.lockProgress > 0) {
+          if (caps.hasMissiles && state.lockProgress > 0) {
             ctx.beginPath();
             ctx.arc(x, y, size + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.lockProgress);
             ctx.stroke();
@@ -385,42 +552,54 @@ export class HudView {
         ctx.font = `600 ${small}px monospace`;
         ctx.textAlign = 'center';
         ctx.fillText(`${target.callsign}  ${(state.rangeM / 1852).toFixed(1)} NM`, x, y - size - 14);
-        if (Number.isFinite(state.closureMps)) {
+        if (!isWw2 && Number.isFinite(state.closureMps)) {
           const closure = Math.round(state.closureMps * 1.94384);
           ctx.fillText(`${closure >= 0 ? '+' : ''}${closure} KT`, x, y + size + 15);
         }
-        if (locked && state.remaining > 0 && state.nextMissileType && state.rangeM <= state.nextMissileType.seekerRangeM) {
-          ctx.fillStyle = amber;
-          ctx.fillText(t('weapons.shoot'), x, y - size - 31);
-        } else if (state.lockProgress > 0 && !locked) {
-          ctx.fillStyle = green;
-          ctx.fillText(t('weapons.acquiring'), x, y - size - 31);
+        if (caps.hasMissiles) {
+          if (locked && state.remaining > 0 && state.nextMissileType && state.rangeM <= state.nextMissileType.seekerRangeM) {
+            ctx.fillStyle = amber;
+            ctx.fillText(t('weapons.shoot'), x, y - size - 31);
+          } else if (state.lockProgress > 0 && !locked) {
+            ctx.fillStyle = green;
+            ctx.fillText(t('weapons.acquiring'), x, y - size - 31);
+          }
         }
       }
     }
 
-    this.drawGunSight(width, height, scale, state);
-    this.drawRwr(width, height, scale, state.rwr);
+    if (isWw2) {
+      this.drawReflectorReticle(width, height, scale, state.gun);
+    } else {
+      this.drawGunSight(width, height, scale, state);
+    }
+    if (caps.hasRwr) {
+      this.drawRwr(width, height, scale, state.rwr);
+    }
 
-    // Weapon inventory block: next rail type, gun rounds, kills and missiles in flight.
-    const label = state.nextMissileType ? t(state.nextMissileType.labelKey) : t('weapons.empty');
+    // Weapon inventory block: gated on effective missile/gun capabilities.
     const blockX = width < 700 ? width * .5 : Math.max(90 * scale, width * .12);
     const blockY = width < 700 ? height * .17 : height * .23;
     let line = 0;
     ctx.textAlign = 'left';
     ctx.font = `600 ${font}px monospace`;
-    ctx.fillStyle = state.remaining > 0 ? green : amber;
-    ctx.fillText(`${label}  ${state.remaining}/${state.total}`, blockX, blockY);
-    line++;
-    if (state.gun) {
-      ctx.fillStyle = state.gun.rounds > 0 ? green : amber;
+    if (caps.hasMissiles) {
+      const label = state.nextMissileType ? t(state.nextMissileType.labelKey) : t('weapons.empty');
+      ctx.fillStyle = state.remaining > 0 ? green : amber;
+      ctx.fillText(`${label}  ${state.remaining}/${state.total}`, blockX, blockY);
+      line++;
+    }
+    if (caps.hasGuns && state.gun) {
+      ctx.fillStyle = state.gun.rounds > 0 ? (isWw2 ? amber : green) : red;
       ctx.fillText(`${t('weapons.gun')}  ${state.gun.rounds}/${state.gun.capacity}`, blockX, blockY + (font + 5) * line);
       line++;
     }
-    ctx.fillStyle = green;
-    ctx.fillText(`${t('weapons.splash')} ${state.splash}`, blockX, blockY + (font + 5) * line);
-    line++;
-    if (state.missilesInFlight > 0) {
+    if (!isWw2) {
+      ctx.fillStyle = green;
+      ctx.fillText(`${t('weapons.splash')} ${state.splash}`, blockX, blockY + (font + 5) * line);
+      line++;
+    }
+    if (caps.hasMissiles && state.missilesInFlight > 0) {
       ctx.fillStyle = amber;
       ctx.fillText(`${t('weapons.inFlight')} ${state.missilesInFlight}`, blockX, blockY + (font + 5) * line);
     }

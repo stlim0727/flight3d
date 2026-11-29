@@ -81,6 +81,7 @@ import {
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
+import { addonScenarioBookmarks } from './addons/scenarioPackBinding.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
@@ -89,9 +90,12 @@ import {
   resolveCatalogAddons,
 } from './addons/baseAddonRegistry.js';
 import { AddonAircraft } from './aircraft/AddonAircraft.js';
-import { hasExplicitAddonParams, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
+import { hasExplicitAddonParams, loadSavedPackMode, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
+import { PackModeController } from './addons/packModeController.js';
+import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
 import { applyRegionPalette, regionPackForOrigin } from './addons/regionVisuals.js';
 import { AddonVesselLayer } from './environment/AddonVessels.js';
+import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
 import { applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
 import { TouchFlightControls } from './controls/TouchFlightControls.js';
@@ -203,36 +207,48 @@ class FlightSimulator {
     initUiScale();
     await startupStage(0, 'startup.scene');
     this.addonAircraftDescriptors = new Map();
-    try {
-      this.pinnedAddonPack = await resolveAddonPinnedPack(window.location.search);
-      for (const descriptor of pinnedAddonAircraftList(this.pinnedAddonPack)) {
-        if (descriptor?.id) this.addonAircraftDescriptors.set(descriptor.id, descriptor);
-      }
-      if (!hasExplicitAddonParams(window.location.search) && savedAddonSearchParams()) {
-        try {
-          const baseCatalog = await loadDefaultBaseAddonCatalog();
-          const aircraftEntries = (baseCatalog?.addons ?? [])
-            .filter(entry => entry.id?.includes('/aircraft/') && entry.compatible !== false);
-          if (aircraftEntries.length > 0) {
-            const basePack = await resolveCatalogAddons({ schemaVersion: 1, addons: aircraftEntries });
-            for (const descriptor of pinnedAddonAircraftList(basePack)) {
-              if (descriptor?.id && !this.addonAircraftDescriptors.has(descriptor.id)) {
-                this.addonAircraftDescriptors.set(descriptor.id, descriptor);
-              }
-            }
-          }
-        } catch (error) {
-          console.warn('Default base aircraft addons skipped:', error);
-        }
-      }
-      if (this.addonAircraftDescriptors.size > 0) {
-        registerAddonAircraft([...this.addonAircraftDescriptors.values()]);
-      }
-    } catch (error) {
-      startupProgress.failure?.(error.message);
-      throw error;
+    this.activePackState = null;
+
+    // Show pack-specific loading branding immediately when booting an Exclusive Pack.
+    const directPackParam = parseExclusivePackParam(window.location.search);
+    const savedPackMode = !directPackParam && !hasExplicitAddonParams(window.location.search)
+      ? loadSavedPackMode()
+      : null;
+    const bootPackHint = directPackParam
+      ? (findRegisteredPack(directPackParam)?.title ?? directPackParam)
+      : (savedPackMode?.title ?? null);
+    if (bootPackHint) {
+      const startupTitle = document.getElementById('startup-title');
+      if (startupTitle) startupTitle.textContent = bootPackHint;
+      document.body.dataset.lobbyMode = 'theater';
     }
-    const savedSelection = resolveFlightUrl(window.location.search, loadSavedFlightSelection());
+
+    this.packController = new PackModeController({
+      commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
+      onStateChange: () => {
+        this.theaterLobby?.render?.();
+      },
+    });
+    const bootResult = await this.packController.boot(window.location.search);
+    if (bootResult?.error) {
+      window.addonStartupError = bootResult.error;
+    }
+    if (this.activePackState?.pack?.title) {
+      const startupTitle = document.getElementById('startup-title');
+      if (startupTitle) startupTitle.textContent = this.activePackState.pack.title;
+    } else if (bootPackHint) {
+      const startupTitle = document.getElementById('startup-title');
+      if (startupTitle) startupTitle.textContent = 'Flight3d';
+      document.body.dataset.lobbyMode = 'base';
+    }
+
+    const baseSavedSelection = resolveFlightUrl(window.location.search, loadSavedFlightSelection());
+    const savedSelection = this.activePackState
+      ? {
+        ...baseSavedSelection,
+        aircraft: this.activePackState.defaultAircraft?.id ?? baseSavedSelection.aircraft,
+      }
+      : baseSavedSelection;
     // Pinned now: by emit time the lobby context may already describe a flight the user started.
     startupTrace?.noteSelection(savedSelection);
     this.performanceTelemetryEnabled = getPostHogConfig().enabled;
@@ -672,6 +688,11 @@ class FlightSimulator {
     if (launchDirectly) {
       this.fly();
       inputLatency?.mark('fly');
+    } else if (this.activePackState) {
+      this.selectPackScenario(this.activePackState.defaultScenario?.packId);
+      this.applyPackBackdrop(this.activePackState);
+      this.theaterLobby?.render?.();
+      inputLatency?.mark('lobby-ready');
     } else {
       if (isScenarioAvailable(this.activeAirport, 'demo')) {
         this.demoDirector.start(this.activeAirport);
@@ -967,6 +988,7 @@ class FlightSimulator {
   }
 
   endFlight(reason = 'manual') {
+    this.stopAddonScenario?.();
     if (!this.flightRecorder.active && !(this.isCrashed && this.debriefReport?.reason === 'crash')) {
       if (this.gameFlow.canResumeFromLobby() || this.gameFlow.state === FLOW.PAUSED) {
         this.gameFlow.returnToLobby(false);
@@ -2036,9 +2058,36 @@ class FlightSimulator {
     return state;
   }
 
+  activeHudConfig() {
+    return this.activePackState?.hud ?? { preset: 'default' };
+  }
+
+  combatCapabilities() {
+    return resolveCombatCapabilities({
+      aircraftId: this.currentAircraftId,
+      aircraftConfig: resolveAircraftConfig(this.currentAircraftId),
+      hudConfig: this.activeHudConfig(),
+    });
+  }
+
+  scenarioHudSnapshot() {
+    const hud = this.activeHudConfig();
+    return buildScenarioHudSnapshot({
+      runnerState: this.addonScenarioRunner?.getState?.() ?? null,
+      groupCounts: this.missileCombat?.groupCounts?.() ?? null,
+      vessels: this.addonVessels?.vessels ?? [],
+      playerPos: this.position,
+      playerHeadingDeg: this.telemetry?.headingDeg ?? 0,
+      showObjectives: hud.showObjectives !== false,
+      showVessels: hud.showVesselsOnCompass !== false,
+    });
+  }
+
   stopAddonScenario() {
     this.addonScenarioRunner?.stop?.();
     this.addonVessels?.clear?.();
+    this.missileCombat?.reset?.();
+    this.updateTacticalHud?.();
   }
 
   updateAddonScenario(dt) {
@@ -2086,48 +2135,124 @@ class FlightSimulator {
     applyRegionPalette(activeRegion, { water: this.water, sky: this.sky });
   }
 
-  async reloadAddons() {
-    const seq = (this._addonReloadSeq = (this._addonReloadSeq ?? 0) + 1);
-    const pack = await resolveAddonPinnedPack(window.location.search);
-    if (seq !== this._addonReloadSeq) return;
-    const nextDescriptors = new Map();
-    for (const descriptor of pinnedAddonAircraftList(pack)) {
-      if (descriptor?.id) nextDescriptors.set(descriptor.id, descriptor);
+  selectPackScenario(scenarioPackId) {
+    const packState = this.activePackState;
+    if (!packState) return null;
+    const scenario = packState.scenarios?.find(item => item.packId === scenarioPackId || item.id === scenarioPackId)
+      ?? packState.defaultScenario
+      ?? packState.scenarios?.[0]
+      ?? null;
+    if (!scenario) return null;
+    const bookmark = addonScenarioBookmarks(packState.addonPack)
+      .find(item => item.scenarioPackId === scenario.packId || item.scenarioId === scenario.id)
+      ?? null;
+    this.lobby.packScenarioId = scenario.packId;
+    if (bookmark) {
+      this.lobby.preset = 'cruise';
+      this.lobby.mapPlan = {
+        state: 'cruise',
+        airportCode: '',
+        runwayKey: '',
+        pointId: bookmark.id,
+        point: bookmark,
+        departure: '',
+      };
     }
-    if (!hasExplicitAddonParams(window.location.search) && savedAddonSearchParams()) {
-      try {
-        const baseCatalog = await loadDefaultBaseAddonCatalog();
-        if (seq !== this._addonReloadSeq) return;
-        const aircraftEntries = (baseCatalog?.addons ?? [])
-          .filter(entry => entry.id?.includes('/aircraft/') && entry.compatible !== false);
-        if (aircraftEntries.length > 0) {
-          const basePack = await resolveCatalogAddons({ schemaVersion: 1, addons: aircraftEntries });
-          if (seq !== this._addonReloadSeq) return;
-          for (const descriptor of pinnedAddonAircraftList(basePack)) {
-            if (descriptor?.id && !nextDescriptors.has(descriptor.id)) {
-              nextDescriptors.set(descriptor.id, descriptor);
-            }
-          }
-        }
-      } catch (error) {
-        console.warn('Default base aircraft addons skipped:', error);
+    this.theaterLobby?.render?.();
+    return scenario;
+  }
+
+  applyPackBackdrop(packState) {
+    const region = packState?.backdropRegion;
+    if (!region) return false;
+    try {
+      if (region.origin && Number.isFinite(region.origin.latitude) && Number.isFinite(region.origin.longitude)) {
+        this.setCustomWorldOrigin?.({
+          latitude: region.origin.latitude,
+          longitude: region.origin.longitude,
+        });
       }
+      if (this.water || this.sky) {
+        applyRegionPalette(region, { water: this.water, sky: this.sky });
+      }
+      return true;
+    } catch (error) {
+      console.warn('Pack backdrop could not be applied; keeping usable theater lobby:', error);
+      return false;
     }
+  }
+
+  _commitPackMode(prepared, previous) {
+    if (previous) {
+      this.stopAddonScenario?.();
+    }
+    const nextDescriptors = new Map(prepared.aircraftDescriptors ?? []);
     const previousIds = [...(this.addonAircraftDescriptors?.keys?.() ?? [])];
     for (const id of previousIds) {
       if (!nextDescriptors.has(id)) unregisterAddonAircraft(id);
     }
-    this.pinnedAddonPack = pack ?? null;
+    this.pinnedAddonPack = prepared.addonPack ?? null;
     this.addonAircraftDescriptors = nextDescriptors;
     if (this.addonAircraftDescriptors.size > 0) {
       registerAddonAircraft([...this.addonAircraftDescriptors.values()]);
     }
+    this.activePackState = prepared.mode === 'exclusive' ? prepared : null;
+
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.hudPreset = prepared.hud?.preset ?? 'default';
+    }
+
     if (this.openWorldSurface?.openWorld) {
       this.openWorldSurface.openWorld.dispose();
       this.openWorldSurface.openWorld = null;
     }
-    this.syncRegionVisuals();
-    this.lobby?.refresh?.();
+
+    // During initial boot (before lobby/scene exist), registration is enough;
+    // initialize() applies backdrop and lobby state once the scene is built.
+    if (!this.lobby) return;
+
+    if (prepared.mode === 'exclusive') {
+      if (this.demoDirector?.isActive || this.demoDirector?.waitingForTerrain) {
+        this.demoDirector.stop();
+      }
+      this.lobby.aircraft = prepared.defaultAircraft?.id ?? this.lobby.aircraft;
+      this.selectPackScenario(prepared.defaultScenario?.packId);
+      this.applyPackBackdrop(prepared);
+    } else if (previous?.mode === 'exclusive') {
+      const restored = loadSavedFlightSelection();
+      this.lobby.packScenarioId = null;
+      this.lobby.mapPlan = null;
+      this.lobby.airport = restored.airport;
+      this.lobby.preset = restored.scenario;
+      this.lobby.aircraft = restored.aircraft;
+      this.setCustomWorldOrigin?.(null);
+      this.syncRegionVisuals();
+      if (this.gameFlow?.state === FLOW.LOBBY && isScenarioAvailable(this.activeAirport, 'demo')) {
+        this.demoDirector?.start?.(this.activeAirport);
+      }
+    } else {
+      this.syncRegionVisuals();
+    }
+
+    this.lobbyScreen?.refresh?.();
+    this.theaterLobby?.render?.();
+  }
+
+  activateExclusivePack(targetOrCatalog, options = {}) {
+    return this.packController?.activateExclusivePack(targetOrCatalog, options);
+  }
+
+  activateBaseMode(options = {}) {
+    return this.packController?.activateBaseMode(options);
+  }
+
+  async reloadAddons() {
+    if (!this.packController) return;
+    if (this.activePackState) return;
+    await this.packController.activateBaseMode({
+      search: window.location.search,
+      persist: false,
+    });
   }
 }
 
@@ -2147,6 +2272,9 @@ async function initFlightSimulator() {
         } catch (error) {
           console.warn('Addons could not be applied to the active session:', error);
         }
+      },
+      onActivateExclusivePack: async (catalog, { catalogUrl } = {}) => {
+        return window.simulator?.activateExclusivePack?.(catalog, { catalogUrl });
       },
     });
   }

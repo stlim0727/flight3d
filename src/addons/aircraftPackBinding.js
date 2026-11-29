@@ -524,6 +524,10 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
     weapons: weapons ? Object.freeze(weapons) : null,
     controls: Object.freeze(controls),
     title: config.name ?? packId,
+    ...(typeof aircraft.faction === 'string' && aircraft.faction.trim() ? { faction: aircraft.faction.trim() } : {}),
+    ...(typeof aircraft.role === 'string' && aircraft.role.trim() ? { role: aircraft.role.trim() } : {}),
+    ...(typeof aircraft.description === 'string' && aircraft.description.trim() ? { description: aircraft.description.trim() } : {}),
+    ...(typeof aircraft.gunsight === 'string' && aircraft.gunsight.trim() ? { gunsight: aircraft.gunsight.trim() } : {}),
   });
 }
 

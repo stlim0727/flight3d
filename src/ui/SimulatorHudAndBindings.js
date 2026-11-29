@@ -13,6 +13,8 @@ import { FLOW } from './GameFlowController.js';
 import { ReplayPanel } from './ReplayPanel.js';
 import { DebriefOverlay } from './DebriefOverlay.js';
 import { initLobbyScreen } from './LobbyScreen.js';
+import { TheaterLobbyView, describeScenarioObjective } from './TheaterLobby.js';
+import { resolvePropellerRpm } from './tacticalHud.js';
 import { addonMapBookmarks } from '../addons/regionVisuals.js';
 import { loadMapFlightPlaces, mapPlanRegion } from '../config/mapFlightPlaces.js';
 import { registerExternalDestinations } from '../config/externalDestinations.js';
@@ -223,12 +225,44 @@ class SimulatorHudAndBindingsMethods {
     const elRegion = document.getElementById('hud-region');
     const elPapi = document.getElementById('hud-papi');
     const elPapiItem = elPapi?.closest('[data-hud="papi"]');
+    const elAmmo = document.getElementById('hud-ammo');
+    const elAmmoItem = elAmmo?.closest('[data-hud="ammo"]');
+    const elKills = document.getElementById('hud-kills');
+    const elKillsItem = elKills?.closest('[data-hud="kills"]');
+    const hudConfig = this.activeHudConfig?.() ?? { preset: 'default' };
+    const isWw2 = hudConfig.preset === 'ww2-prop';
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.hudPreset = hudConfig.preset ?? 'default';
+    }
 
     if (elIas) elIas.textContent = `${Math.round(this.telemetry.iasKnots)} KT`;
     if (elAlt) elAlt.textContent = `${Math.round(this.telemetry.altitudeFt)} FT`;
     if (elHdg) elHdg.textContent = `${Math.round(this.telemetry.headingDeg).toString().padStart(3, '0')}°`;
     if (elVsi) elVsi.textContent = `${Math.round(this.telemetry.vsiFpm)} FPM`;
-    if (elN1) elN1.textContent = `${Math.round(this.telemetry.engine1 ? this.telemetry.engine1.n1 : 22)}%`;
+    if (elN1) {
+      const n1Label = elN1.closest('[data-hud="n1"]')?.querySelector('.hud-label');
+      if (isWw2) {
+        const rpm = resolvePropellerRpm(this.telemetry);
+        const thrPct = Math.round(Math.max(0, Math.min(100, (this.telemetry.throttle ?? 0) * 100)));
+        if (n1Label) n1Label.textContent = rpm !== null ? 'THR / RPM' : 'THR';
+        elN1.textContent = rpm !== null ? `${thrPct}% · ${rpm}` : `${thrPct}%`;
+      } else {
+        if (n1Label) n1Label.textContent = 'ENG 1 N1';
+        elN1.textContent = `${Math.round(this.telemetry.engine1 ? this.telemetry.engine1.n1 : 22)}%`;
+      }
+    }
+    const showCombatStrip = isWw2 || Boolean(this.combatActive?.());
+    if (elAmmoItem) elAmmoItem.hidden = !showCombatStrip;
+    if (elAmmo && showCombatStrip && this.missileCombat?.cannon) {
+      elAmmo.textContent = `${this.missileCombat.cannon.rounds}/${this.missileCombat.cannon.capacity}`;
+      elAmmo.className = this.missileCombat.cannon.rounds > 0 ? 'hud-val' : 'hud-val status-danger';
+    }
+    if (elKillsItem) elKillsItem.hidden = !showCombatStrip;
+    if (elKills && showCombatStrip && this.missileCombat) {
+      elKills.textContent = `${this.missileCombat.splashCount ?? 0}`;
+    }
+    const apBar = document.getElementById('ap-bar');
+    if (apBar) apBar.hidden = isWw2 || hudConfig.showAutopilot === false;
     if (elFlaps) elFlaps.textContent = `${Math.round(this.telemetry.flapDegree)}°`;
     if (elGear) {
       const states = Object.values(this.telemetry.gearDamage || {});
@@ -251,7 +285,7 @@ class SimulatorHudAndBindingsMethods {
       elStall.style.display = this.telemetry.isStalled ? 'block' : 'none';
     }
     if (elPapi && elPapiItem) {
-      const papi = papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
+      const papi = isWw2 ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
         x: this.position.x, z: this.position.z,
         altitudeFt: this.telemetry.altitudeFt,
         headingDeg: this.telemetry.headingDeg,
@@ -338,8 +372,57 @@ class SimulatorHudAndBindingsMethods {
       reverserSupported: this.engines.reverseThrustEfficiency > 0,
     });
     this.hudView.update();
+    this.updateTacticalHud?.();
     this.touchControls?.setCombatVisible?.(this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'));
     this.valleyVisualizer?.update();
+  }
+
+  updateTacticalHud() {
+    const root = document.getElementById('hud-tactical');
+    if (!root) return;
+    const inFlight = this.gameFlow?.state === FLOW.FLIGHT || this.gameFlow?.state === FLOW.PAUSED;
+    const snapshot = inFlight && !this.isCrashed ? (this.scenarioHudSnapshot?.() ?? null) : null;
+    if (!snapshot) {
+      if (!root.hidden) {
+        root.hidden = true;
+        root.replaceChildren();
+      }
+      return;
+    }
+    root.hidden = false;
+    const lines = [];
+    if (snapshot.showObjectives) {
+      const stepLabel = snapshot.status === 'completed'
+        ? 'MISSION COMPLETE'
+        : snapshot.status === 'failed'
+          ? 'MISSION FAILED'
+          : `OBJ ${Math.min(snapshot.objectiveIndex + 1, Math.max(1, snapshot.totalObjectives))}/${Math.max(1, snapshot.totalObjectives)}`;
+      const objDesc = snapshot.currentObjective
+        ? describeScenarioObjective(snapshot.currentObjective, snapshot.objectiveIndex)
+        : (snapshot.status === 'completed' ? 'All objectives complete' : '');
+      const counter = snapshot.objectiveHostilesRemaining !== null
+        ? `Hostiles remaining: ${snapshot.objectiveHostilesRemaining}`
+        : snapshot.countdownSec !== null
+          ? `Time remaining: ${snapshot.countdownSec}s`
+          : '';
+      lines.push(
+        `<div class="hud-tactical-obj"><strong>${stepLabel}</strong>${objDesc ? `<span>${objDesc}</span>` : ''}${counter ? `<span class="hud-tactical-counter">${counter}</span>` : ''}</div>`,
+      );
+      if (snapshot.briefingText) {
+        lines.push(`<p class="hud-tactical-briefing">${snapshot.briefingText}</p>`);
+      }
+    }
+    if (snapshot.vessels.length > 0) {
+      const chips = snapshot.vessels.map(v => {
+        const brg = String(Math.round(v.bearingDeg)).padStart(3, '0');
+        const dist = v.distanceNm.toFixed(1);
+        const relArrow = v.relativeBearingDeg < -12 ? '◀' : v.relativeBearingDeg > 12 ? '▶' : '▲';
+        return `<span class="hud-vessel-chip" data-faction="${v.faction}" data-vessel-id="${v.id}">${relArrow} ${v.name} ${brg}° · ${dist} NM</span>`;
+      }).join('');
+      lines.push(`<div class="hud-tactical-vessels">${chips}</div>`);
+    }
+    const html = lines.join('');
+    if (root.innerHTML !== html) root.innerHTML = html;
   }
 
   flightPhase() {
@@ -840,6 +923,35 @@ class SimulatorHudAndBindingsMethods {
         if (id === 'lobby-tab-multi') this.multiplayer?.refreshOpenRooms();
       },
     });
+    this.theaterLobby = new TheaterLobbyView({
+      switcherRoot: document.getElementById('lobby-pack-switcher'),
+      theaterRoot: document.getElementById('lobby-theater-panel'),
+      getModeState: () => ({
+        mode: this.packController?.mode ?? 'base',
+        activeState: this.packController?.activeState ?? null,
+        loading: this.packController?.loading ?? null,
+        lastError: this.packController?.lastError ?? null,
+      }),
+      getSelectedScenarioId: () => this.lobby.packScenarioId ?? this.activePackState?.defaultScenario?.packId ?? null,
+      getSelectedAircraftId: () => this.lobby.aircraft ?? this.activePackState?.defaultAircraft?.id ?? null,
+      onActivatePack: target => {
+        this.activateExclusivePack?.(target);
+      },
+      onReturnToBase: () => {
+        this.activateBaseMode?.();
+      },
+      onSelectScenario: scenarioPackId => {
+        this.selectPackScenario?.(scenarioPackId);
+      },
+      onSelectAircraft: aircraftId => {
+        this.lobby.aircraft = aircraftId;
+        this.theaterLobby?.render();
+      },
+      onLaunchSortie: () => {
+        this.fly();
+      },
+    });
+    this.theaterLobby.mount();
     this.loadLobbyMapCatalog = () => {
       this.lobbyScreen?.enableMapTiles?.();
       if (this._mapPlacesPromise) return this._mapPlacesPromise;

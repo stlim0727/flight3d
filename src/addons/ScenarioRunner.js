@@ -70,6 +70,7 @@ export class AddonScenarioRunner {
       packId: this.scenario?.packId ?? null,
       title: this.scenario?.title ?? null,
       elapsedSec: this.elapsedSec,
+      objectiveElapsedSec: this.objectiveElapsedSec,
       objectiveIndex: this.objectiveIndex,
       totalObjectives: this.scenario?.objectives?.length ?? 0,
       currentObjective: this.currentObjective,
