@@ -634,4 +634,5 @@ export default {
   'weapons.rearm.blocked.damage': '재장전 불가 — 기체 손상 수리가 필요합니다',
   'weapons.rearm.blocked.pavement': '재장전은 포장 활주로에서 정지해야 합니다',
   'weapons.target.toast': '표적: {callsign}',
+  "ui.hud.papi": "PAPI",
 };

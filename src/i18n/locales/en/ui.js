@@ -634,4 +634,5 @@ export default {
   'weapons.rearm.blocked.damage': 'Rearm refused — airframe damage must be repaired',
   'weapons.rearm.blocked.pavement': 'Rearm requires stopping on pavement',
   'weapons.target.toast': 'Target: {callsign}',
+  "ui.hud.papi": "PAPI",
 };
