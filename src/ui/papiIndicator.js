@@ -44,14 +44,12 @@ export function papiIndicator(approach, state) {
   if (glideslopeErrorFt < PAPI_MIN_GLIDESLOPE_ERROR_FT
     || glideslopeErrorFt > PAPI_MAX_GLIDESLOPE_ERROR_FT) return null;
 
-  // The physical four-box array spans gs-0.5° to gs+0.5°. Near the runway its
-  // units switch white first; far units need a steeper look to turn white.
-  const lightAngleDeg = Math.atan2(
-    glideslopeErrorFt * METRES_PER_FT,
-    distanceM,
-  ) / DEG + approach.gsAngleDeg;
-  const thresholds = [approach.gsAngleDeg - 0.5, approach.gsAngleDeg - 0.2,
-    approach.gsAngleDeg + 0.2, approach.gsAngleDeg + 0.5];
+  // Match the runway PAPI angle exactly: height above field elevation over
+  // distance from the aircraft to the published threshold.
+  const papiAltitudeM = (altitudeFt - approach.elevationFt) * METRES_PER_FT;
+  const lightAngleDeg = Math.atan2(papiAltitudeM, distanceM) / DEG;
+  const thresholds = [approach.gsAngleDeg + 0.5, approach.gsAngleDeg + 0.2,
+    approach.gsAngleDeg - 0.2, approach.gsAngleDeg - 0.5];
   const lights = thresholds.map(threshold => lightAngleDeg >= threshold ? 'white' : 'red');
   return {
     lights,

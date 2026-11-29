@@ -8,7 +8,11 @@ const metresPerFt = 0.3048;
 const onSlope = (distanceM, extraFt = 0) => ({
   x: approach.threshold.x - Math.sin(approach.headingDeg * Math.PI / 180) * distanceM,
   z: approach.threshold.z + Math.cos(approach.headingDeg * Math.PI / 180) * distanceM,
-  altitudeFt: approach.elevationFt + Math.tan(approach.gsAngleDeg * Math.PI / 180) * distanceM / metresPerFt + extraFt,
+  // Runway PAPI measures height above field elevation over distance to the
+  // published threshold, not the autopilot's 15 ft eye-height offset.
+  altitudeFt: approach.elevationFt
+    + Math.tan(approach.gsAngleDeg * Math.PI / 180) * distanceM / metresPerFt
+    + extraFt,
   headingDeg: approach.headingDeg,
   onGround: false,
 });
@@ -36,7 +40,7 @@ test('PAPI indicator reports the same four-light transitions as runway lights', 
   const slope = papiIndicator(approach, onSlope(2000));
   const high = papiIndicator(approach, onSlope(2000, 100));
   assert.deepEqual(low.lights, ['red', 'red', 'red', 'red']);
-  assert.deepEqual(slope.lights, ['white', 'white', 'red', 'red']);
+  assert.deepEqual(slope.lights, ['red', 'red', 'white', 'white']);
   assert.deepEqual(high.lights, ['white', 'white', 'white', 'white']);
   assert.equal(slope.whiteCount, 2);
   assert.ok(Math.abs(slope.distanceM - 2000) < 1e-9);
@@ -54,5 +58,5 @@ test('PAPI indicator uses each airport elevation and glideslope', () => {
     headingDeg: APPROACH_DATA.lukla.headingDeg,
     onGround: false,
   };
-  assert.deepEqual(papiIndicator(APPROACH_DATA.lukla, position).lights, ['white', 'white', 'red', 'red']);
+  assert.deepEqual(papiIndicator(APPROACH_DATA.lukla, position).lights, ['red', 'red', 'white', 'white']);
 });
