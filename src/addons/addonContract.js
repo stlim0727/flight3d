@@ -1105,13 +1105,67 @@ function pinnedEntry(catalog, id, version) {
   return catalog.addons.find(entry => entry.id === id && entry.version === version);
 }
 
+function isAbsoluteUrl(value) {
+  if (typeof value !== 'string' || !value) return false;
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function absoluteAddonUrl(value, baseUrl, label) {
+  if (typeof value !== 'string' || !value) return value;
+  if (!isAbsoluteUrl(baseUrl)) return value;
+  try {
+    return new URL(value, baseUrl).href;
+  } catch {
+    throw new Error(`${label} must be absolute or resolvable against ${baseUrl}`);
+  }
+}
+
+export function normalizeManifestUrls(manifest, baseUrl) {
+  if (!manifest || typeof manifest !== 'object' || !isAbsoluteUrl(baseUrl)) return manifest;
+  const visit = value => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'url' && typeof child === 'string' && child) {
+        value[key] = absoluteAddonUrl(child, baseUrl, 'addon resource URL');
+      } else {
+        visit(child);
+      }
+    }
+  };
+  visit(manifest);
+  return manifest;
+}
+
+export function normalizeCatalogUrls(catalog, catalogUrl) {
+  if (!catalog || !Array.isArray(catalog.addons) || !isAbsoluteUrl(catalogUrl)) return catalog;
+  for (const entry of catalog.addons) {
+    if (entry && typeof entry.url === 'string' && entry.url) {
+      try {
+        entry.url = new URL(entry.url, catalogUrl).href;
+      } catch {
+        // Leave malformed URLs for validation to reject.
+      }
+    }
+  }
+  return catalog;
+}
+
 async function fetchJson(url, fetchImpl) {
   const response = await fetchImpl(url);
   if (!response.ok) throw new Error(`manifest fetch failed (${response.status}): ${url}`);
   return response.arrayBuffer();
 }
 
-export async function resolveProfile(catalog, requestedIds, { coreVersion, fetchImpl = globalThis.fetch } = {}) {
+export async function resolveProfile(catalog, requestedIds, { coreVersion, fetchImpl = globalThis.fetch, catalogUrl = null } = {}) {
   const catalogCheck = validateCatalog(catalog);
   if (!catalogCheck.ok) throw new Error(`invalid catalog: ${catalogCheck.errors.join('; ')}`);
   const pins = new Map();
@@ -1127,7 +1181,8 @@ export async function resolveProfile(catalog, requestedIds, { coreVersion, fetch
     visiting.add(id);
     const entry = pinnedEntry(catalog, id, version);
     if (!entry) throw new Error(`no catalog pin for ${id}@${version}`);
-    const buffer = await fetchJson(entry.url, fetchImpl);
+    const manifestUrl = absoluteAddonUrl(entry.url, catalogUrl, `catalog entry ${id} URL`);
+    const buffer = await fetchJson(manifestUrl, fetchImpl);
     const checksum = await sha256Hex(buffer);
     if (checksum !== entry.sha256) throw new Error(`checksum mismatch for ${id}@${version}`);
     let manifest;
@@ -1136,6 +1191,7 @@ export async function resolveProfile(catalog, requestedIds, { coreVersion, fetch
     } catch {
       throw new Error(`malformed manifest for ${id}@${version}`);
     }
+    normalizeManifestUrls(manifest, manifestUrl);
     const result = validateAddonManifest(manifest, { coreVersion });
     if (!result.ok) throw new Error(`invalid manifest ${id}@${version}: ${result.errors.join('; ')}`);
     if (manifest.id !== id || manifest.version !== version) throw new Error(`manifest identity mismatch for ${id}`);
@@ -1143,7 +1199,7 @@ export async function resolveProfile(catalog, requestedIds, { coreVersion, fetch
       await resolve(dependency.id, dependency.version, depth + 1);
     }
     visiting.delete(id);
-    pins.set(id, { id, version, url: entry.url, sha256: entry.sha256, manifest });
+    pins.set(id, { id, version, url: manifestUrl, sha256: entry.sha256, manifest });
   }
 
   for (const id of requestedIds) {
