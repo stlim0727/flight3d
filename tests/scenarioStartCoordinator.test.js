@@ -68,6 +68,18 @@ test('asynchronous installation commits only after preparation succeeds', async 
   }
 });
 
+test('asynchronous commit failures reject the scenario start', async () => {
+  const gate = deferred();
+  const start = new ScenarioStartCoordinator({
+    prepare: () => ({ scenario: 'runway' }),
+    installers: { preset() {} },
+    commit: () => gate.promise,
+  });
+  const pending = start.start();
+  gate.reject(new Error('commit failed'));
+  await assert.rejects(pending, /commit failed/);
+});
+
 test('pending menu edits during lazy preparation cannot replace the launched selection', () => withStorage(async () => {
   const { sim, events } = simulator();
   const gate = deferred();

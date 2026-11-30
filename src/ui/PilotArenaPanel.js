@@ -357,8 +357,10 @@ export function installPilotArena(sim) {
       const example = missionId === 'carrier-landing-v1' ? carrierLandingSource
         : isValleyMission(missionId) ? valleySlalomSource
           : missionId.startsWith('landing') ? landingSource : takeoffSource;
-      return { missionId, pilotKind, environmentProfile: find('environment').value,
-        seed: Number(find('seed').value), playback: find('playback').value,
+      return { missionId, pilotKind,
+        environmentProfile: overrides.environmentProfile ?? find('environment').value,
+        seed: Number.isSafeInteger(overrides.seed) ? overrides.seed : Number(find('seed').value),
+        playback: overrides.playback ?? find('playback').value,
         source: overrides.missionId || overrides.pilotKind ? example : source.value || example };
     },
     async beforeStart(request) {

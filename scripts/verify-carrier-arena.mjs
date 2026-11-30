@@ -102,6 +102,8 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       vesselId: record?.manifest?.vesselId,
       briefingTuning: record?.briefing?.carrierPilot ?? null,
       pilotSourceHasTuning: /rampSinkFpm/.test(record?.source ?? ''),
+      sensorSeed: record?.sensorSeed ?? null,
+      noiseEnabled: record?.noiseEnabled ?? null,
       observations: record?.observations?.length, commands: record?.commands?.length,
       vessels: sim.addonVessels.vessels.map(vessel => vessel.id),
       camera: sim.cameraSystem.mode,
@@ -138,6 +140,8 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.equal(result.pilotSourceHasTuning, true);
   assert.equal(result.briefingTuning?.throttleBase, 0.28);
   assert.equal(result.briefingTuning?.rampSinkFpm, -300);
+  assert.equal(result.sensorSeed, 7);
+  assert.equal(result.noiseEnabled, false);
   assert.ok(result.observations > 10 && result.commands > 10);
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);
