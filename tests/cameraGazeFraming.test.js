@@ -59,8 +59,9 @@ test('gaze leaves a target near the center untouched', () => {
 test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => true);
   const halfTanX = Math.tan(THREE.MathUtils.degToRad(30)) * camera.aspect;
-  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 1.4, 0, -1).multiplyScalar(500));
+  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 0.96, 0, -1).multiplyScalar(500));
   system.setGazeTarget({ position: targetPos });
 
   update(system, camera);
@@ -72,7 +73,7 @@ test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   assert.ok(Math.abs(system.gazeYaw) > firstStep, 'assist ramps up after the first frame');
 });
 
-test('a far off-screen target respects both gaze caps', () => {
+test('a rear target respects both gaze caps', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
   system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI * 0.9) });
@@ -158,11 +159,11 @@ test('gaze response settles similarly at 30, 60 and 120 FPS', () => {
   assert.ok(Math.max(...offsets) - Math.min(...offsets) < THREE.MathUtils.degToRad(1), 'one-second offset is frame-rate independent');
 });
 
-test('diagonal gaze assist respects the total offset and turn-rate caps', () => {
+test('diagonal gaze inside the viewport respects the soft assist caps', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
-  system.setCustomViewUpdater(() => false);
-  system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
+  system.setCustomViewUpdater(() => true);
+  system.setGazeTarget({ position: targetAtCorner(camera.position, 0.98, 0.98) });
 
   let previousMagnitude = 0;
   for (let frame = 0; frame < 90; frame++) {
@@ -196,18 +197,18 @@ test('toggling bandit gaze off eases the assist back instead of clearing it', ()
   assert.ok(after < before, 'assist starts easing back after H-key release');
 });
 
-test('gaze turn-rate cap applies when the target jumps to the opposite side', () => {
+test('the viewport constraint keeps an opposite-side jump visible at a corner', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
-  system.setCustomViewUpdater(() => false);
+  system.setCustomViewUpdater(() => true);
   system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
   update(system, camera, 90);
-  const before = { yaw: system.gazeYaw, pitch: system.gazePitch };
 
-  system.setGazeTarget({ position: targetAtCorner(camera.position, -2, -2) });
+  const target = targetAtCorner(camera.position, -2, -2);
+  system.setGazeTarget({ position: target });
   update(system, camera);
-  const delta = Math.hypot(system.gazeYaw - before.yaw, system.gazePitch - before.pitch);
-  assert.ok(delta <= MAX_STEP + 1e-9, 'opposite-side jump respects the combined 45 deg/s rate cap');
+  const projected = target.clone().project(camera);
+  assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1);
 });
 
 test('gaze release rate cap applies from a settled diagonal offset', () => {
@@ -260,16 +261,27 @@ test('gaze settles a target near the inset edge instead of centering it', () => 
   assert.ok(screenX > 0.8 && screenX < 1, 'target settles near the inset edge, not the center');
 });
 
-test('gaze is best-effort when a target exceeds the assist budget', () => {
-  const camera = cameraLookingForward();
-  const system = new CameraSystem(camera, null);
-  system.setCustomViewUpdater(() => false);
-  system.setGazeTarget({ position: targetAtYaw(camera.position, THREE.MathUtils.degToRad(80)) });
-  update(system, camera, 120);
+test('gaze keeps a moving target visible on every frame past the soft offset cap', () => {
+  for (const fps of [30, 60, 120]) {
+    const camera = cameraLookingForward();
+    const system = new CameraSystem(camera, null);
+    system.setCustomViewUpdater(() => true);
+    const target = new THREE.Vector3();
+    system.setGazeTarget({ position: target });
 
-  const local = system.getGazeTargetPosition().clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
-  const halfTanX = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect;
-  const screenX = local.x / (-local.z * halfTanX);
-  assert.ok(Math.hypot(system.gazeYaw, system.gazePitch) <= MAX_OFFSET + 1e-6, 'assist stays capped');
-  assert.ok(screenX > 1, 'far target may remain off-screen under the best-effort contract');
+    for (let frame = 0; frame <= fps * 2; frame++) {
+      const degrees = Math.min(80, 35 + 30 * frame / fps);
+      target.copy(targetAtYaw(camera.position, THREE.MathUtils.degToRad(degrees)));
+      update(system, camera, 1, 1 / fps);
+      const projected = target.clone().project(camera);
+      assert.ok(projected.x > 0 && projected.x < 1, `target stays visible at ${degrees}° and ${fps} FPS`);
+    }
+    assert.ok(Math.abs(system.gazeYaw) > MAX_OFFSET, 'visibility takes priority over the soft offset cap');
+
+    system.clearGaze();
+    const before = Math.abs(system.gazeYaw);
+    update(system, camera, 1, 1 / fps);
+    const releaseStep = before - Math.abs(system.gazeYaw);
+    assert.ok(releaseStep > 0 && releaseStep <= MAX_STEP * 60 / fps + 1e-9);
+  }
 });
