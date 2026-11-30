@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPilot, carrierLandingPilotSource } from '../src/pilot/examples/carrierLanding.js';
 import { PilotPerception } from '../src/pilot/PilotPerception.js';
+import { createBriefing } from '../src/pilot/PilotProtocol.js';
 
 const sensor = mean => ({ status: 'available', mean, std: 0 });
 const observation = (overrides = {}) => ({
@@ -62,11 +63,12 @@ test('carrier perception exposes noisy approach fields and guidance expiry', () 
 
 test('carrier pilot tuning comes from briefing profile', () => {
   const pilot = createPilot();
-  pilot.reset({
-    decisionPeriodSeconds: 0.2,
+  pilot.reset(createBriefing({
+    id: 'carrier-profile-v1',
+    type: 'carrier-landing',
     carrierPilot: { rampRangeM: 50, maxBankDeg: 3, rolloutBrake: 0.4 },
     recommendedSpeeds: { approachKnots: 150 },
-  });
+  }));
   const base = observation();
   const beforeRamp = pilot.onTick({ ...base, navigation: { ...base.navigation, rangeToRampM: sensor(200) } });
   const atRampCommand = pilot.onTick({ ...base, navigation: { ...base.navigation, rangeToRampM: sensor(40), glideSlopeErrorDeg: { status: 'unavailable' } } });
