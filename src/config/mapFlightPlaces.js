@@ -10,10 +10,22 @@ import { INCHEON_PATCH } from '../geospatial/incheon.js';
 
 const DEFAULT_AIRPORT_BOOKMARKS = ['RKSI', 'RKSS', 'RKPC', 'RKPK'];
 const DEFAULT_POINT_BOOKMARKS = ['jamsil', 'suwon', 'busan', 'paris-eiffel'];
-// Global cruise point for the Paris showcase. The start sits at the showcase
-// route's downstream end (~90 m AGL over the Seine), heading toward Pont d'Iéna
-// and the tower; its distant coordinates trigger a custom tangent-plane origin.
+// Named map starts can be searched without adding a scenario or default bookmark.
 const GLOBAL_CRUISE_PLACES = Object.freeze([
+  Object.freeze({
+    id: 'seomjin-estuary',
+    label: 'Gwangyang · Seomjin Estuary',
+    ko: '광양 · 섬진강 하구',
+    en: 'Gwangyang · Seomjin Estuary',
+    aliases: ['광양', '섬진강 하구', '태인대교', '배알도', '망덕포구', 'Seomjin', 'Gwangyang'],
+    latitude: 34.971,
+    longitude: 127.751,
+    headingDeg: 168,
+    altitudeM: 300,
+    airport: 'incheon',
+  }),
+  // The downstream Seine start faces Pont d'Iéna and the tower; its distance
+  // from the regional anchor triggers a custom tangent-plane origin.
   Object.freeze({
     id: 'paris-eiffel',
     label: 'Paris · Eiffel Tower',
