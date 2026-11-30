@@ -727,6 +727,30 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push('scenario.start.speedKnots must be positive');
     }
   }
+  if (scenario.pilotProfile !== undefined) {
+    const profile = scenario.pilotProfile;
+    const where = 'scenario.pilotProfile';
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)
+      || !IDENTIFIER.test(profile.id ?? '') || !IDENTIFIER.test(profile.missionId ?? '')) {
+      errors.push(`${where} needs an id and missionId`);
+    }
+    for (const key of ['rampRangeM', 'glideslopeDeg', 'maxBankDeg', 'centerlineGain',
+      'centerRateGain', 'headingGain', 'rolloutBrake', 'throttleBase']) {
+      if (profile?.carrierPilot?.[key] !== undefined
+        && (!Number.isFinite(profile.carrierPilot[key]) || profile.carrierPilot[key] < 0)) {
+        errors.push(`${where}.carrierPilot.${key} must be a non-negative number`);
+      }
+    }
+    if (profile?.carrierPilot?.rampSinkFpm !== undefined
+      && !Number.isFinite(profile.carrierPilot.rampSinkFpm)) {
+      errors.push(`${where}.carrierPilot.rampSinkFpm must be finite`);
+    }
+    if (profile?.recommendedSpeeds?.approachKnots !== undefined
+      && (!Number.isFinite(profile.recommendedSpeeds.approachKnots)
+        || profile.recommendedSpeeds.approachKnots <= 0)) {
+      errors.push(`${where}.recommendedSpeeds.approachKnots must be positive`);
+    }
+  }
   if (!Array.isArray(scenario.objectives) || scenario.objectives.length === 0) {
     errors.push('scenario needs at least one objective');
   } else {

@@ -1,9 +1,33 @@
 import { SimulatorMissionAdapter } from './SimulatorMissionAdapter.js';
 import { SlalomMissionAdapter } from './SlalomMissionAdapter.js';
+import { MISSION_ADAPTER_CORE_API } from './missionAdapterApi.js';
 
-/** Choose a bridge before preparation; all execution still has one owner. */
+const ADAPTER_METHODS = ['prepare', 'acquire', 'apply', 'step', 'snapshot', 'pose', 'release'];
+
+function assertMissionAdapter(adapter) {
+  if (!adapter || ADAPTER_METHODS.some(method => typeof adapter[method] !== 'function')) {
+    throw new TypeError('invalid mission adapter');
+  }
+  return adapter;
+}
+
+/** Choose a bridge before preparation; all execution still has one owner.
+ * Registered adapters are opt-in per missionId; built-ins remain the default.
+ */
 export class PilotMissionAdapter {
-  constructor(sim) { this.sim = sim; this.current = null; }
+  constructor(sim, { missionAdapters = new Map(), coreApi = MISSION_ADAPTER_CORE_API } = {}) {
+    this.sim = sim;
+    this.current = null;
+    this.missionAdapters = new Map(missionAdapters);
+    this.coreApi = coreApi;
+  }
+
+  registerMissionAdapter(missionId, factory) {
+    if (!missionId || typeof missionId !== 'string' || typeof factory !== 'function') {
+      throw new TypeError('invalid mission adapter registration');
+    }
+    this.missionAdapters.set(missionId, factory);
+  }
   async prepare(options) {
     if (typeof this.sim.clearCrashState === 'function') {
       this.sim.clearCrashState();
@@ -16,14 +40,18 @@ export class PilotMissionAdapter {
     // Replay uses SlalomMissionAdapter directly and does not enter this path.
     this.sim.beginFlightRecording?.();
     const isValley = options.missionId === 'valley-slalom-v1' || options.missionId === 'valley-low-v1' || options.missionId === 'valley';
-    this.current = isValley
-      ? new SlalomMissionAdapter(this.sim) : new SimulatorMissionAdapter(this.sim);
+    const factory = this.missionAdapters.get(options.missionId);
+    this.current = factory
+      ? assertMissionAdapter(factory({ sim: this.sim, options, core: this.coreApi }))
+      : isValley
+        ? new SlalomMissionAdapter(this.sim) : new SimulatorMissionAdapter(this.sim);
     return this.current.prepare(options);
   }
   acquire(options) { return this.current.acquire(options); }
   apply(command) { return this.current.apply(command); }
   step() { return this.current.step(); }
   snapshot(tick) { return this.current.snapshot(tick); }
+  createEvaluator(manifest) { return this.current?.createEvaluator?.(manifest); }
   pose() { return this.current.pose(); }
   release() { return this.current?.release(); }
   observe(perception, snapshot, tick, evaluator) {

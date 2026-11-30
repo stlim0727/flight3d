@@ -76,6 +76,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     description: scenario.description ?? null,
     kind: scenario.kind,
     start: freezeCopy(scenario.start),
+    pilotProfile: freezeCopy(scenario.pilotProfile ?? null),
     objectives: freezeCopy(scenario.objectives ?? []),
     events: freezeCopy(scenario.events ?? []),
     formations: freezeCopy(scenario.formations ?? []),

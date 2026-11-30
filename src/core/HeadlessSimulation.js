@@ -38,7 +38,7 @@ export function createHeadlessSimulation({ aircraftId = 'B738', airportId = 'coa
     autopilot: { master: false, annunciation() { return ''; }, reset() { this.master = false; }, disengage() { this.master = false; } },
     cameraSystem: { autoPaused: true, snapToTarget() {} },
     flightWarnings: { reset() {}, update() { return []; } },
-    tireSmokeSystem: { clear() {}, spawnTouchdownSmoke() {} },
+    tireSmokeSystem: { clear() {}, spawnTouchdownSmoke() {}, emitWaterSprayBurst() {}, emitWaterRipples() {} },
     renderPose: { reset() {} }, demoDirector: { isActive: false, stop() {} },
     showToast() {}, refreshTakeoffPerformance() {},
     async setAirport(id) { if (id !== airportId) throw new Error('Unsupported airport'); this.activeAirport = id; },
