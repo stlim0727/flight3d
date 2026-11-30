@@ -19,6 +19,7 @@ import {
   applyZoneDamage,
   blastDamage,
   classifyHitZone,
+  COMBAT_DAMAGE_LIMITS,
   combatDamageState,
   createDamageZones,
   toBodyOffset,
@@ -1035,7 +1036,8 @@ export class AirToAirMissileSystem {
         events.push(event);
         continue;
       }
-      this._damageTarget(event.target, event.damage, events, {
+      const damageScale = this.cannon.spec?.integrity || COMBAT_DAMAGE_LIMITS.banditIntegrity;
+      this._damageTarget(event.target, event.damage / damageScale, events, {
         source: 'gun',
         position: event.position,
         velocity: event.target.velocity,

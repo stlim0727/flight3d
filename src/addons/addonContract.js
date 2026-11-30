@@ -568,6 +568,9 @@ function validateAircraftWeapons(weapons, errors) {
       if (gun.damageRangeM !== undefined && (!Number.isFinite(gun.damageRangeM) || gun.damageRangeM < 0)) {
         errors.push(`${where}.damageRangeM must be non-negative`);
       }
+      if (gun.integrity !== undefined && (!Number.isFinite(gun.integrity) || gun.integrity <= 0)) {
+        errors.push(`${where}.integrity must be positive`);
+      }
       if (gun.targetRadiusM !== undefined && gun.damageRangeM !== undefined
         && gun.damageRangeM <= gun.targetRadiusM) {
         errors.push(`${where}.damageRangeM must exceed targetRadiusM`);

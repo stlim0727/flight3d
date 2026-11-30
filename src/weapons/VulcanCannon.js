@@ -45,6 +45,7 @@ function normalizeGunMount(gun) {
     targetRadiusM: Number.isFinite(gun.targetRadiusM) && gun.targetRadiusM > 0 ? gun.targetRadiusM : 0,
     damagePerHit: Number.isFinite(gun.damagePerHit) && gun.damagePerHit > 0 ? gun.damagePerHit : 0.14,
     damageRangeM: Number.isFinite(gun.damageRangeM) && gun.damageRangeM >= 0 ? gun.damageRangeM : 0,
+    integrity: Number.isFinite(gun.integrity) && gun.integrity > 0 ? gun.integrity : 0,
     gunRangeM: Number.isFinite(gun.gunRangeM) && gun.gunRangeM > 0 ? gun.gunRangeM : 1000,
     muzzleOffset: offsets[0],
     muzzleOffsets: offsets,

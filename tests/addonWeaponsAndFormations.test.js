@@ -226,6 +226,7 @@ test('addonContract validates optional gun lethality tuning fields', () => {
           projectileMassKg: 0.045,
           targetRadiusM: 1.5,
           damageRangeM: 3.4,
+          integrity: 1000,
           muzzleOffsets: [[0, 0, -1]],
         }],
       },
@@ -234,7 +235,7 @@ test('addonContract validates optional gun lethality tuning fields', () => {
   };
   assert.equal(validateAddonManifest(manifest).ok, true);
 
-  for (const [field, value] of [['targetRadiusM', 0], ['damageRangeM', -1], ['damageRangeM', 1.4]]) {
+  for (const [field, value] of [['targetRadiusM', 0], ['damageRangeM', -1], ['damageRangeM', 1.4], ['integrity', 0]]) {
     const invalid = structuredClone(manifest);
     invalid.aircraft.weapons.guns[0][field] = value;
     const result = validateAddonManifest(invalid);
