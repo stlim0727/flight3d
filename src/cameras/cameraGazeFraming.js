@@ -67,7 +67,10 @@ function limitOffset(state, targetYaw, targetPitch, dt) {
 }
 
 function keepTargetInViewport(offset, halfTanX, halfTanY) {
-  const yawToTarget = -Math.atan2(localDirection.x, -localDirection.z);
+  const targetYaw = -Math.atan2(localDirection.x, -localDirection.z);
+  // Use the equivalent angle closest to the current view across the rear seam.
+  const yawDelta = targetYaw - offset.yaw;
+  const yawToTarget = offset.yaw + Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta));
   const horizontalEdge = halfTanX * VIEWPORT_INSET;
   const yawLimit = Math.atan(horizontalEdge);
   const yaw = clamp(offset.yaw, yawToTarget - yawLimit, yawToTarget + yawLimit);
@@ -97,7 +100,7 @@ export function removeGazeAssist(camera, state) {
 }
 
 /** Add a bounded, smoothed yaw/pitch offset relative to the current base pose. */
-export function applyGazeAssist(camera, state, targetPos, dt = 0) {
+export function applyGazeAssist(camera, state, targetPos, dt = 0, target = targetPos) {
   if (!state || !targetPos) return;
   if (!state.gazeAssistApplied) {
     baseQuaternion.copy(camera.quaternion);
@@ -111,16 +114,17 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0) {
   const halfTanX = halfTanY * camera.aspect;
   const desired = screenOffset(camera, targetPos, halfTanX, halfTanY);
   let offset = limitOffset(state, desired?.x ?? 0, desired?.y ?? 0, dt);
-  // The soft assist handles ordinary motion. Visibility takes priority once
-  // its result would put a forward target outside the viewport.
-  if (desired && localDirection.z < -1e-4) {
+  // Acquire forward targets and keep tracking that same target through turns.
+  if (state.gazeTrackedTarget !== target) state.gazeTrackedTarget = null;
+  if (desired && localDirection.z < -1e-4) state.gazeTrackedTarget = target;
+  if (desired && state.gazeTrackedTarget === target) {
     euler.set(offset.pitch, offset.yaw, 0, 'YXZ');
     const direction = assistedDirection.copy(localDirection).applyQuaternion(inverseBase.setFromEuler(euler).invert());
     if (-direction.z * halfTanX < Math.abs(direction.x) || -direction.z * halfTanY < Math.abs(direction.y)) {
       offset = keepTargetInViewport(offset, halfTanX, halfTanY);
     }
   }
-  state.gazeYaw = offset.yaw;
+  state.gazeYaw = Math.atan2(Math.sin(offset.yaw), Math.cos(offset.yaw));
   state.gazePitch = offset.pitch;
 
   euler.set(state.gazePitch, state.gazeYaw, 0, 'YXZ');

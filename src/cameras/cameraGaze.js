@@ -8,6 +8,7 @@ export function handleCanvasTap(cs, clientX, clientY) {
 
 export function setGazeTarget(cs, target) {
   cs.gazeTarget = target || null;
+  cs.gazeTrackedTarget = null;
   cs.banditGaze = false;
   cs.banditGazeTargetValid = false;
   cs.gazePositionValid = false;
@@ -17,6 +18,7 @@ export function setGazeTarget(cs, target) {
 
 export function clearGaze(cs) {
   const hadGaze = isGazeActive(cs);
+  cs.gazeTrackedTarget = null;
   cs.gazeTarget = null;
   cs.banditGaze = false;
   cs.banditGazeTargetValid = false;
@@ -72,7 +74,7 @@ export function applyActiveGaze(cs, planePos) {
       cs.banditGazeTarget.copy(targetPos);
       cs.banditGazeTargetValid = true;
       cs.gazePositionValid = true;
-      applyGazeAssist(cs.camera, cs, cs.banditGazeTarget, cs._frameDt);
+      applyGazeAssist(cs.camera, cs, cs.banditGazeTarget, cs._frameDt, cs.gazeTarget);
     } else {
       clearGaze(cs);
     }
@@ -82,7 +84,7 @@ export function applyActiveGaze(cs, planePos) {
       cs.banditGazeTarget.copy(bandit.position);
       cs.banditGazeTargetValid = true;
       cs.gazePositionValid = true;
-      applyGazeAssist(cs.camera, cs, cs.banditGazeTarget, cs._frameDt);
+      applyGazeAssist(cs.camera, cs, cs.banditGazeTarget, cs._frameDt, bandit);
     } else {
       clearGaze(cs);
     }
@@ -90,6 +92,7 @@ export function applyActiveGaze(cs, planePos) {
 }
 
 export function toggleBanditGaze(cs) {
+  cs.gazeTrackedTarget = null;
   if (cs.gazeTarget) {
     cs.gazeTarget = null;
     cs.banditGaze = true;

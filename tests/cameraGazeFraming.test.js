@@ -285,3 +285,26 @@ test('gaze keeps a moving target visible on every frame past the soft offset cap
     assert.ok(releaseStep > 0 && releaseStep <= MAX_STEP * 60 / fps + 1e-9);
   }
 });
+
+test('a selected target stays visible through a full turn of the default camera', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  const target = targetAtYaw(camera.position, 0);
+  let heading = 0;
+  system.setCustomViewUpdater(({ camera: view }) => {
+    view.rotation.set(0, heading, 0);
+    return true;
+  });
+  system.setGazeTarget({ position: target });
+
+  for (let degrees = 0; degrees <= 360; degrees++) {
+    heading = THREE.MathUtils.degToRad(degrees);
+    const previous = camera.quaternion.clone();
+    update(system, camera);
+    const projected = target.clone().project(camera);
+    assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1,
+      `target remains in the viewport at ${degrees}°`);
+    assert.ok(camera.quaternion.angleTo(previous) < THREE.MathUtils.degToRad(2),
+      `camera does not snap at ${degrees}°`);
+  }
+});
