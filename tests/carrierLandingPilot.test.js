@@ -58,3 +58,23 @@ test('carrier perception exposes noisy approach fields and guidance expiry', () 
   const expired = perception.sample({ ...snapshot, rangeToRampM: 40 }, 24);
   assert.equal(expired.navigation.glideSlopeErrorDeg.status, 'unavailable');
 });
+
+
+test('carrier pilot tuning comes from briefing profile', () => {
+  const pilot = createPilot();
+  pilot.reset({
+    decisionPeriodSeconds: 0.2,
+    carrierPilot: { rampRangeM: 50, maxBankDeg: 3, rolloutBrake: 0.4 },
+    recommendedSpeeds: { approachKnots: 150 },
+  });
+  const base = observation();
+  const beforeRamp = pilot.onTick({ ...base, navigation: { ...base.navigation, rangeToRampM: sensor(200) } });
+  const atRampCommand = pilot.onTick({ ...base, navigation: { ...base.navigation, rangeToRampM: sensor(40), glideSlopeErrorDeg: { status: 'unavailable' } } });
+  assert.ok(atRampCommand.elevator !== beforeRamp.elevator);
+  const rollout = pilot.onTick({
+    ...base,
+    navigation: { ...base.navigation, rangeToRampM: sensor(40), glideSlopeErrorDeg: { status: 'unavailable' } },
+    feedback: { weightOnWheels: { status: 'available', value: true } },
+  });
+  assert.equal(rollout.brakes, 0.4);
+});
