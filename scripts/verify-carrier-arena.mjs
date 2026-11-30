@@ -104,6 +104,11 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       pilotSourceHasTuning: /rampSinkFpm/.test(record?.source ?? ''),
       sensorSeed: record?.sensorSeed ?? null,
       noiseEnabled: record?.noiseEnabled ?? null,
+      retryInputs: {
+        environment: document.querySelector('[data-environment]')?.value ?? null,
+        seed: document.querySelector('[data-seed]')?.value ?? null,
+        playback: document.querySelector('[data-playback]')?.value ?? null,
+      },
       observations: record?.observations?.length, commands: record?.commands?.length,
       vessels: sim.addonVessels.vessels.map(vessel => vessel.id),
       camera: sim.cameraSystem.mode,
@@ -142,6 +147,9 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.equal(result.briefingTuning?.rampSinkFpm, -300);
   assert.equal(result.sensorSeed, 7);
   assert.equal(result.noiseEnabled, false);
+  assert.deepEqual(result.retryInputs, {
+    environment: 'calm-debug-v1', seed: '7', playback: 'fast',
+  });
   assert.ok(result.observations > 10 && result.commands > 10);
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);

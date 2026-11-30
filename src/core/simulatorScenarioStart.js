@@ -166,6 +166,9 @@ export function createSimulatorScenarioStart(sim) {
       },
     },
     async commit(request) {
+      if (sim.pendingAddonScenarioPilot) {
+        await sim.startAddonScenarioMission?.(sim.pendingAddonScenarioPilot);
+      }
       sim.analytics?.trackFlightStart?.({
         airport: sim.activeAirport, aircraft: sim.currentAircraftId,
         scenario: request.scenario,
@@ -178,9 +181,6 @@ export function createSimulatorScenarioStart(sim) {
       sim.uncleanExitTracker?.markStage(`flying:${sim.activeAirport}:${request.scenario}:${sim.renderQuality ?? 'unknown'}`);
 
       if (sim.multiplayer?.active && sim.multiplayer.preparing) sim.gameFlow.pause();
-      if (sim.pendingAddonScenarioPilot) {
-        await sim.startAddonScenarioMission?.(sim.pendingAddonScenarioPilot);
-      }
     },
   });
 }

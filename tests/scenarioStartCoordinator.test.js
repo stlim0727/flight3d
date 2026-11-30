@@ -92,6 +92,18 @@ test('addon scenario missions start autonomously during flight-start commit', ()
   assert.deepEqual(started, [descriptor]);
 }));
 
+test('failed autonomous mission start leaves flight-start state untouched', () => withStorage(async () => {
+  const { sim, events } = simulator();
+  saveFlightSelection({ airport: 'coastal', aircraft: 'C172', scenario: 'cruise' });
+  sim.pendingAddonScenarioPilot = { missionAdapter: { missionId: 'carrier-landing-v1' } };
+  sim.startAddonScenarioMission = async () => { throw new Error('adapter failed'); };
+  await assert.rejects(createSimulatorScenarioStart(sim).commit({
+    airport: 'coastal', aircraft: 'F16', scenario: 'cruise', demoProfile: 'standard', pilotMode: 'human',
+  }), /adapter failed/);
+  assert.deepEqual(events, []);
+  assert.deepEqual(loadSavedFlightSelection(), { airport: 'coastal', aircraft: 'C172', scenario: 'cruise' });
+}));
+
 test('pending menu edits during lazy preparation cannot replace the launched selection', () => withStorage(async () => {
   const { sim, events } = simulator();
   const gate = deferred();

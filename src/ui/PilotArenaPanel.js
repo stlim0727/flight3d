@@ -379,6 +379,9 @@ export function installPilotArena(sim) {
       }
       find('mission').value = request.missionId;
       find('kind').value = request.pilotKind;
+      if (request.environmentProfile) find('environment').value = request.environmentProfile;
+      if (Number.isSafeInteger(request.seed)) find('seed').value = String(request.seed);
+      if (request.playback) find('playback').value = request.playback;
       source.value = request.source;
       syncMode();
       hideScoreOverlay();
