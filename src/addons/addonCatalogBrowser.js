@@ -226,6 +226,7 @@ export async function resolveExclusivePackCatalog(catalog, {
   const addonPack = await resolveCatalogAddons(catalog, {
     coreVersion,
     fetchImpl,
+    catalogUrl,
   });
   if (!addonPack) {
     throw new Error(`exclusive pack "${catalog.pack.id}" contains no compatible addons`);

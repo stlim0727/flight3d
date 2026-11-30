@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   ADDON_SCHEMA_VERSION,
   compareVersions,
+  normalizeManifestUrls,
   resolveProfile,
   serializeProfile,
   parseProfile,
@@ -79,6 +80,44 @@ test('resolves a pinned catalog, then round-trips a shareable profile', async ()
   const restored = parseProfile(serializeProfile(profile));
   assert.equal(restored.pins[0].sha256, profile.pins[0].sha256);
   assert.equal(restored.pins[0].manifest, undefined);
+});
+
+test('resolves relative catalog and manifest URLs against their document URLs', async () => {
+  const manifest = fixture();
+  manifest.region.tiles.url = 'assets/region.pmtiles';
+  const catalogUrl = 'https://packs.example/packs/pacific/catalog.json';
+  const manifestPath = 'addons/pacific/region/sample-bay/addon.json';
+  const manifestUrl = new URL(manifestPath, catalogUrl).href;
+  const catalog = {
+    schemaVersion: 1,
+    addons: [{
+      id: manifest.id,
+      version: manifest.version,
+      url: manifestPath,
+      sha256: schemaHash(manifest),
+    }],
+  };
+  const profile = await resolveProfile(catalog, [manifest.id], {
+    coreVersion,
+    catalogUrl,
+    fetchImpl: fetchFor({ [manifestUrl]: manifest }),
+  });
+  assert.equal(profile.pins[0].url, manifestUrl);
+  assert.equal(
+    profile.pins[0].manifest.region.tiles.url,
+    new URL('assets/region.pmtiles', manifestUrl).href,
+  );
+  await assert.rejects(
+    resolveProfile(catalog, [manifest.id], {
+      coreVersion,
+      fetchImpl: fetchFor({ [manifestUrl]: manifest }),
+    }),
+    /relative addon URL|catalog entry .* URL/,
+  );
+
+  const nested = { scenario: { missionAdapter: { url: '../../../src/adapter.js' } } };
+  normalizeManifestUrls(nested, manifestUrl);
+  assert.equal(nested.scenario.missionAdapter.url, new URL('../../../src/adapter.js', manifestUrl).href);
 });
 
 test('a checksum mismatch rejects the addon before it can load', async () => {

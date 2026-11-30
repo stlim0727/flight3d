@@ -1,4 +1,5 @@
 import {
+  normalizeManifestUrls,
   resolveProfile,
   sha256Hex,
   validateAddonManifest,
@@ -182,6 +183,7 @@ async function fetchBasePrCatalogViaGithubApi(prNumber, {
     } catch {
       throw new Error(`malformed manifest JSON in ${filename}`);
     }
+    normalizeManifestUrls(manifest, rawUrl);
     const validation = validateAddonManifest(manifest, { coreVersion });
     if (!validation.ok) {
       throw new Error(`invalid PR manifest ${filename}: ${validation.errors.join('; ')}`);
@@ -383,6 +385,7 @@ export function buildAddonPackFromProfile(resolved, {
 export async function resolveCatalogAddons(catalog, {
   coreVersion,
   fetchImpl = globalThis.fetch,
+  catalogUrl = null,
   packId = null,
   metadata = null,
 } = {}) {
@@ -392,7 +395,7 @@ export async function resolveCatalogAddons(catalog, {
     ? [packId]
     : catalog.addons.filter(entry => entry.compatible !== false).map(entry => entry.id);
   if (targetIds.length === 0) return null;
-  const resolved = await resolveProfile(catalog, targetIds, { coreVersion, fetchImpl });
+  const resolved = await resolveProfile(catalog, targetIds, { coreVersion, fetchImpl, catalogUrl });
   return buildAddonPackFromProfile(resolved, {
     requestedPackId: packId,
     coreVersion,

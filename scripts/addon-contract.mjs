@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { validateAddonManifest, validateCatalog } from '../src/addons/addonContract.js';
+import { normalizeManifestUrls, validateAddonManifest, validateCatalog } from '../src/addons/addonContract.js';
 import { lintAddonSet } from '../src/addons/lintAddonSet.js';
 import { verifyAddonRuntime } from '../src/addons/verifyAddonRuntime.js';
 
@@ -28,6 +28,9 @@ for (const name of ['core', 'addon-dir']) {
   if (index >= 0) valueIndices.add(index + 1);
 }
 const files = args.filter((arg, index) => !arg.startsWith('--') && !valueIndices.has(index));
+function documentBaseUrl(file) {
+  return new URL(resolve(file), 'https://local.invalid/').href;
+}
 
 async function readDocuments(paths) {
   return Promise.all(paths.map(async file => ({
@@ -39,9 +42,13 @@ async function readDocuments(paths) {
 if (command === 'validate' && files.length === 1) {
   const { file, document } = (await readDocuments(files))[0];
   try {
-    const result = Array.isArray(document?.addons)
-      ? validateCatalog(document)
-      : validateAddonManifest(document, { coreVersion });
+    let result;
+    if (Array.isArray(document?.addons)) {
+      result = validateCatalog(document);
+    } else {
+      normalizeManifestUrls(document, documentBaseUrl(file));
+      result = validateAddonManifest(document, { coreVersion });
+    }
     if (!result.ok) throw new Error(result.errors.join('; '));
     console.log(`OK: ${file}`);
   } catch (error) {
@@ -50,6 +57,7 @@ if (command === 'validate' && files.length === 1) {
   }
 } else if (command === 'lint-set' && files.length > 0) {
   const documents = await readDocuments(files);
+  for (const { file, document } of documents) normalizeManifestUrls(document, documentBaseUrl(file));
   const result = lintAddonSet(documents.map(({ document }) => document), { coreVersion });
   for (const warning of result.warnings) console.warn(`WARN: ${warning}`);
   if (!result.ok) {
@@ -60,6 +68,7 @@ if (command === 'validate' && files.length === 1) {
   }
 } else if (command === 'verify-runtime' && files.length === 1) {
   const { file, document } = (await readDocuments(files))[0];
+  normalizeManifestUrls(document, documentBaseUrl(file));
   const addonDir = resolve(addonDirArg ?? dirname(resolve(file)));
   const result = await verifyAddonRuntime(document, {
     coreVersion,
