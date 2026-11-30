@@ -805,6 +805,7 @@ class FlightSimulator {
     if (state === FLOW.LOBBY) this.crashDebriefRemaining = null;
     // Pause retains the judged attempt; leaving flight for a menu ends it.
     // The arena runner gates every physics step on flow/background state.
+    if (state !== FLOW.FLIGHT && state !== FLOW.PAUSED) this.pilotMissionStarter?.cancel('flight-held');
     if (state !== FLOW.FLIGHT && state !== FLOW.PAUSED && this.pilotArena?.active) this.pilotArena.stop('flight-held');
     // A flight parked off the sim is silent and watched from the drone rig; the lobby
     // cinematic keeps its own sound and camera, so it is deliberately not held here.
@@ -1884,7 +1885,7 @@ class FlightSimulator {
       this.water.update(frameDelta, this.camera ? this.camera.position : this.position);
       if (this.activeAirport === 'coastal') this.ships?.update(frameDelta, this.totalSimTime);
       const vesselDt = this.gameFlow.isPhysicsFrozen() ? 0 : frameDelta;
-      this.addonVessels?.update(vesselDt, this.totalSimTime);
+      if (!this.addonVessels?.missionOwned) this.addonVessels.update(vesselDt, this.totalSimTime);
     }
     if (this.currentAirport) {
       this.currentAirport.update(frameDelta, this.position, this.totalSimTime, {

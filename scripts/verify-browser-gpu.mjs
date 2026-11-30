@@ -16,7 +16,7 @@ export function assertHardwareDraw(report) {
   assert.equal(report.error, 0, 'WebGL2 reported a GL error');
 }
 
-const drawProbe = `(() => {
+export const drawProbe = `(() => {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 16;
   const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true });

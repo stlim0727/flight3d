@@ -751,6 +751,23 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push(`${where}.recommendedSpeeds.approachKnots must be positive`);
     }
   }
+  if (scenario.missionAdapter !== undefined) {
+    const adapter = scenario.missionAdapter;
+    const where = 'scenario.missionAdapter';
+    if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter)
+      || !IDENTIFIER.test(adapter.missionId ?? '')) {
+      errors.push(`${where} needs an object with a missionId`);
+    }
+    if (typeof adapter?.url !== 'string' || !/^https:\/\//.test(adapter.url)) {
+      errors.push(`${where}.url must be an https URL`);
+    }
+    if (typeof adapter?.sha256 !== 'string' || !SHA256.test(adapter.sha256)) {
+      errors.push(`${where}.sha256 must be a sha256 hex digest`);
+    }
+    if (adapter?.export !== undefined && !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(adapter.export)) {
+      errors.push(`${where}.export is invalid`);
+    }
+  }
   if (!Array.isArray(scenario.objectives) || scenario.objectives.length === 0) {
     errors.push('scenario needs at least one objective');
   } else {

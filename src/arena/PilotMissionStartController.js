@@ -2,9 +2,17 @@
 export class PilotMissionStartController {
   constructor({ runner, readRequest, beforeStart, createPacer }) {
     Object.assign(this, { runner, readRequest, beforeStart, createPacer });
+    this.startToken = 0;
+    this.cancelReason = null;
+  }
+
+  cancel(reason = 'mission-start-cancelled') {
+    this.startToken += 1;
+    this.cancelReason = reason;
   }
 
   async start(overrides = {}) {
+    const token = ++this.startToken;
     const { source, playback, ...options } = this.readRequest(overrides);
     if (!Number.isSafeInteger(options.seed) || options.seed < 0) {
       throw new Error('시드는 0 이상의 정수여야 합니다.');
@@ -12,7 +20,8 @@ export class PilotMissionStartController {
     // stop() aborts preparation, but the old adapter must finish before replacement.
     if (this.runner.preparing) throw new Error('A mission is already preparing or stopping');
     if (this.runner.active) this.runner.stop('retry');
-    this.beforeStart({ ...options, source, playback });
+    await this.beforeStart({ ...options, source, playback });
+    if (token !== this.startToken) throw new Error(this.cancelReason ?? 'mission-start-cancelled');
     this.runner.paceTick = options.pilotKind === 'human' || playback === 'realtime' ? this.createPacer() : null;
     const completion = this.runner.start(source, options);
     // Observe both promises: an early start rejection and a preparation rejection

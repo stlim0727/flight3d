@@ -3,6 +3,7 @@ import '../styles/pilot-arena.css';
 import { PilotHost } from '../pilot/PilotHost.js';
 import { MissionRunner } from '../arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../arena/PilotMissionAdapter.js';
+import { addonMissionRequest, loadVerifiedMissionAdapter } from '../arena/addonMissionAdapterLoader.js';
 import takeoffSource from '../pilot/examples/takeoff.js?raw';
 import landingSource from '../pilot/examples/landing.js?raw';
 import valleySlalomSource from '../pilot/examples/valleySlalom.js?raw';
@@ -27,7 +28,7 @@ export function installPilotArena(sim) {
   shell.innerHTML = `<summary><span>Pilot · <span data-compact-status>대기 중</span></span><span data-toggle-label>최소화</span></summary>
     <div data-score-banner class="pilot-score-banner" hidden></div>
     <p>본인이 신뢰하는 코드만 실행하세요. 예제는 제한된 물리 테스트를 통과한 실험용이며 결과는 로컬 비랭킹입니다.</p>
-    <label>미션 <select data-mission><option value="takeoff-basic-v1">이륙</option><option value="landing-basic-v1">착륙</option><option value="valley-slalom-v1">F-16 가상 계곡 슬라롬 (시드 기반 저공)</option></select></label>
+    <label>미션 <select data-mission><option value="takeoff-basic-v1">이륙</option><option value="landing-basic-v1">착륙</option><option value="valley-slalom-v1">F-16 가상 계곡 슬라롬 (시드 기반 저공)</option><option value="carrier-landing-v1">CV-6 항모 착함 · F6F (애드온)</option></select></label>
     <label>조종 <select data-kind><option value="ai">AI</option><option value="human">사람 · F-16 가상 계곡 슬라롬</option></select></label>
     <details data-briefing hidden><summary>미션 브리핑 · 항로 지도</summary>${valleyBriefingMarkup()}</details>
     <label>환경 <select data-environment><option value="mild-disturbance-v1">약한 측풍·돌풍</option><option value="calm-debug-v1">무풍 · 디버깅</option></select></label>
@@ -226,7 +227,8 @@ export function installPilotArena(sim) {
   };
   find('debug').addEventListener('toggle', () => renderTelemetry(runner.record));
   let lastStatus = null;
-  const runner = sim.pilotArena = new MissionRunner(new PilotMissionAdapter(sim), {
+  const missionAdapter = sim.pilotMissionAdapter = new PilotMissionAdapter(sim);
+  const runner = sim.pilotArena = new MissionRunner(missionAdapter, {
     canAdvance: () => !sim.browserBackgrounded && !sim.gameFlow.isPhysicsFrozen(),
     hostFactory: () => new PilotHost({ onLog: message => appendLog(message) }),
     // One rendered frame per 0.2 simulated seconds keeps this a fast local lab.
@@ -359,7 +361,20 @@ export function installPilotArena(sim) {
         seed: Number(find('seed').value), playback: find('playback').value,
         source: overrides.missionId || overrides.pilotKind ? example : source.value || example };
     },
-    beforeStart(request) {
+    async beforeStart(request) {
+      if (request.missionId === 'carrier-landing-v1') {
+        const addonRequest = addonMissionRequest(sim.pinnedAddonPack, request.missionId);
+        if (!addonRequest) throw new Error('CV-6 애드온 팩을 먼저 활성화하세요.');
+        const placementId = addonRequest.scenarioDescriptor.vessels?.[0]?.id;
+        if (!sim.addonVessels?.vessels?.some(vessel => vessel.id === placementId)) {
+          sim.startAddonScenario?.(addonRequest.scenarioDescriptor);
+        }
+        const factory = await loadVerifiedMissionAdapter(addonRequest.scenarioDescriptor);
+        missionAdapter.registerMissionAdapter(request.missionId, context => factory({
+          ...context,
+          options: { ...context.options, ...addonRequest },
+        }));
+      }
       find('mission').value = request.missionId;
       find('kind').value = request.pilotKind;
       source.value = request.source;
@@ -381,7 +396,7 @@ export function installPilotArena(sim) {
     void starter.start().catch(error => { find('status').textContent = error.message; });
   }
   find('run').addEventListener('click', launchMissionFromUi);
-  find('stop').addEventListener('click', () => { hideScoreOverlay(); runner.stop(); });
+  find('stop').addEventListener('click', () => { hideScoreOverlay(); starter.cancel('manual-takeover'); runner.stop(); });
   find('save').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(runner.record, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
