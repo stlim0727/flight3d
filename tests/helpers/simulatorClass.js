@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { saveSimulatorPreferences } from '../../src/config/simulatorPreferences.js';
 import { isScenarioAvailable } from '../../src/config/scenarioRegistry.js';
 import { FLOW } from '../../src/ui/GameFlowController.js';
+import { clearVesselDeckSurface, installVesselDeckSurface } from '../../src/arena/missionAdapterApi.js';
 import { collapseMapAttribution } from '../../src/ui/mapAttribution.js';
 
 // Load the production coordinator class without booting its browser/Three scene.
@@ -14,6 +15,8 @@ if (start < 0 || end < start) throw new Error('Simulator class boundaries not fo
 export const SimulatorClass = new Function(
   'createSimulatorScenarioStart',
   'createSimulatorFlightStart',
+  'clearVesselDeckSurface',
+  'installVesselDeckSurface',
   'startupStage',
   'FLOW',
   'saveSimulatorPreferences',
@@ -23,6 +26,8 @@ export const SimulatorClass = new Function(
 )(
   createSimulatorScenarioStart,
   createSimulatorFlightStart,
+  clearVesselDeckSurface,
+  installVesselDeckSurface,
   () => {},
   FLOW,
   saveSimulatorPreferences,
