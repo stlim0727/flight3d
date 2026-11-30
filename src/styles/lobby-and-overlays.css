@@ -1420,6 +1420,11 @@ dialog.lobby-camera-modal::backdrop {
 .lobby-card:has(#lobby-panel-scenario:not([hidden])):not(:has(.lobby-disclosure[open])) {
   height: auto;
 }
+.lobby-card:has(#lobby-panel-scenario:not([hidden])):not(:has(.lobby-disclosure[open])):is(
+  body.compact-ui[data-lobby-mode="theater"] *
+) {
+  height: min(720px, calc(100dvh - 32px));
+}
 .lobby-card:has(#lobby-panel-scenario:not([hidden]) #lobby-place-picker[open]) {
   width: min(calc(560px * var(--ui-scale, 1)), calc(100vw - 32px));
   max-height: calc(100dvh - 24px);
