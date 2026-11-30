@@ -1324,3 +1324,23 @@ test('AddonPicker link preview refuses incompatible catalog entries', async () =
     assert.equal(loadSavedAddonProfile(storage), null);
   });
 });
+
+test('AddonPicker undo reenables the visible add button', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/aircraft/jet', version: '1.0.0', title: 'Jet', url: 'https://packs.example/jet.json', sha256: 'b'.repeat(64) },
+  ] };
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, json: async () => catalog }) });
+    picker.mount(parent);
+    picker.applyCatalog(catalog);
+    const entry = { id: 'demo/aircraft/jet', version: '1.0.0', title: 'Jet', kind: 'aircraft' };
+    picker.showDetail(entry);
+    const button = slots['.addon-detail-body'].children.find(child => child.className === 'btn addon-detail-add');
+    await picker.addEntry(entry, button);
+    assert.equal(button.disabled, true);
+    assert.equal(picker.undoLastAction(), true);
+    assert.equal(button.disabled, false);
+    assert.equal(button.textContent, picker.labels.apply);
+  });
+});

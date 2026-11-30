@@ -634,6 +634,7 @@ export class AddonPicker {
         }
       });
       this.linkPreview.append(title, scope, itemsTitle, items, action);
+      this.previewEntry = entries.length === 1 ? entries[0] : null;
       this.status.textContent = '';
       return { catalog, catalogUrl: target, pack, entries };
     } catch (error) {
@@ -667,10 +668,25 @@ export class AddonPicker {
       this.status.textContent = label;
       this.syncRemoveButton();
       if (this.undoBar) this.undoBar.hidden = true;
+      this.refreshAddButtons();
       return true;
     } catch (error) {
       this.status.textContent = `${this.labels.applyError} ${error.message}`;
       return false;
+    }
+  }
+
+  refreshAddButtons() {
+    const entry = this.detailEntry?.id ? this.detailEntry : this.previewEntry;
+    if (!entry?.id) return;
+    const saved = this.isSaved(entry.id, entry.version);
+    const containers = [this.detailBody, this.linkPreview];
+    for (const container of containers) {
+      for (const button of container?.children ?? []) {
+        if (!['addon-detail-add', 'addon-preview-action'].some(className => button.className?.includes(className))) continue;
+        button.disabled = saved;
+        button.textContent = saved ? this.labels.applied : this.labels.apply;
+      }
     }
   }
 
