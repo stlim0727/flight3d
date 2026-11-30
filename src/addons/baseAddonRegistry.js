@@ -1,4 +1,5 @@
 import {
+  normalizeCatalogUrls,
   normalizeManifestUrls,
   resolveProfile,
   sha256Hex,
@@ -277,7 +278,7 @@ export async function loadDefaultBaseAddonCatalog({
     if (!response?.ok) return null;
     const document = await response.json();
     const check = validate(document);
-    return check?.ok ? document : null;
+    return check?.ok ? normalizeCatalogUrls(document, catalogUrl) : null;
   } catch {
     return null;
   }

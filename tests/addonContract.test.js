@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   ADDON_SCHEMA_VERSION,
   compareVersions,
+  normalizeCatalogUrls,
   normalizeManifestUrls,
   resolveProfile,
   serializeProfile,
@@ -116,6 +117,23 @@ test('resolves relative catalog and manifest URLs against their document URLs', 
   const nested = { scenario: { missionAdapter: { url: '../../../src/adapter.js' } } };
   normalizeManifestUrls(nested, manifestUrl);
   assert.equal(nested.scenario.missionAdapter.url, new URL('../../../src/adapter.js', manifestUrl).href);
+});
+
+test('normalizes catalog entry URLs for saved additive profiles', () => {
+  const catalog = {
+    schemaVersion: 1,
+    addons: [{
+      id: 'demo/region/sample-bay',
+      version: '1.2.0',
+      url: 'addons/pacific/region/sample-bay/addon.json',
+      sha256: 'a'.repeat(64),
+    }],
+  };
+  normalizeCatalogUrls(catalog, 'https://packs.example/packs/catalog.json');
+  assert.equal(
+    catalog.addons[0].url,
+    'https://packs.example/packs/addons/pacific/region/sample-bay/addon.json',
+  );
 });
 
 test('a checksum mismatch rejects the addon before it can load', async () => {

@@ -1,4 +1,4 @@
-import { resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
+import { normalizeCatalogUrls, resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
 import { profileShareParams, readProfileShareParams, regionPackFromProfile } from './regionPackBinding.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
 import { pinnedAddonScenarioList, scenarioPackFromProfile } from './scenarioPackBinding.js';
@@ -205,7 +205,7 @@ export async function loadAddonCatalog(url, { fetchImpl = globalThis.fetch, vali
   const document = await response.json();
   const result = validate(document);
   if (!result.ok) throw new Error(`invalid catalog: ${result.errors.join('; ')}`);
-  return document;
+  return normalizeCatalogUrls(document, resolvedUrl);
 }
 
 /**

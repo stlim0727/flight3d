@@ -1145,6 +1145,20 @@ export function normalizeManifestUrls(manifest, baseUrl) {
   return manifest;
 }
 
+export function normalizeCatalogUrls(catalog, catalogUrl) {
+  if (!catalog || !Array.isArray(catalog.addons) || !isAbsoluteUrl(catalogUrl)) return catalog;
+  for (const entry of catalog.addons) {
+    if (entry && typeof entry.url === 'string' && entry.url) {
+      try {
+        entry.url = new URL(entry.url, catalogUrl).href;
+      } catch {
+        // Leave malformed URLs for validation to reject.
+      }
+    }
+  }
+  return catalog;
+}
+
 async function fetchJson(url, fetchImpl) {
   const response = await fetchImpl(url);
   if (!response.ok) throw new Error(`manifest fetch failed (${response.status}): ${url}`);
