@@ -107,16 +107,29 @@ dialog.lobby-addon-dialog::backdrop {
 .lobby-addon-dialog-header h2 { margin: 0; font-size: 16px; font-weight: 700; color: #f1f5f9; }
 .lobby-addon-dialog-body { padding: 14px 18px 18px; overflow-y: auto; max-height: calc(88dvh - 70px); box-sizing: border-box; }
 .lobby-addon-dialog-body .addon-picker h3 { display: none; }
+.addon-picker [hidden] { display: none !important; }
 .addon-picker { margin-bottom: 0; }
 .addon-picker h3 { margin: 0 0 .25rem; font-size: 1rem; }
-.addon-picker-hint { margin: 0 0 .6rem; font-size: .85rem; opacity: .8; }
 .addon-current { margin: 0 0 .8rem; padding: .6rem .75rem; border: 1px solid rgba(126, 215, 232, .35); border-radius: .5rem; background: rgba(16, 33, 42, .7); }
 .addon-current h4 { margin: 0 0 .35rem; font-size: .85rem; color: #cbd5e1; }
 .addon-current-status { display: grid; gap: .2rem; font-size: .85rem; }
 .addon-current-status > strong:first-child { color: #7ed7e8; }
 .addon-current-status span { display: block; }
 .addon-current-status strong { color: #f1f5f9; }
-.addon-pack-deactivate { margin-top: .55rem; }
+.addon-manage-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .55rem; }
+.addon-base-notice { margin: .6rem 0; font-size: .8rem; color: #fbbf24; }
+.addon-saved-heading { margin: .9rem 0 .35rem; }
+.addon-browse { margin: .6rem 0; }
+.addon-link-section { margin: .6rem 0; }
+.addon-link-section summary { cursor: pointer; font-size: .85rem; color: #94a3b8; }
+.addon-link-section label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; margin: .5rem 0; }
+.addon-link-input { padding: .45rem .6rem; width: 100%; box-sizing: border-box; }
+.addon-link-preview-detail { margin-top: .5rem; padding: .5rem; border: 1px solid rgba(126, 215, 232, .3); border-radius: .5rem; font-size: .85rem; }
+.addon-switch-card, .addon-exclusive-pack-card { display: grid; gap: .35rem; margin: .5rem 0; padding: .6rem; border: 1px solid rgba(126, 215, 232, .3); border-radius: .5rem; background: rgba(16, 33, 42, .7); }
+.addon-switch-card p, .addon-exclusive-pack-card p { margin: 0; font-size: .8rem; }
+.addon-detail-body { display: grid; gap: .5rem; margin-top: .6rem; }
+.addon-undo { display: flex; gap: .6rem; align-items: center; justify-content: space-between; margin-top: .6rem; font-size: .85rem; }
+.addon-undo[hidden] { display: none; }
 .addon-picker-advanced { margin: .5rem 0; }
 .addon-picker-advanced > summary { cursor: pointer; font-size: .85rem; color: #94a3b8; }
 .addon-picker-url { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
@@ -133,8 +146,9 @@ dialog.lobby-addon-dialog::backdrop {
 .addon-saved-list { display: grid; gap: .4rem; }
 .addon-saved-item { display: flex; gap: .6rem; align-items: center; justify-content: space-between; padding: .5rem; border: 1px solid #7ed7e855; border-radius: .5rem; background: #10212a80; font-size: .85rem; }
 .addon-list { display: grid; gap: .4rem; max-height: 16rem; overflow-y: auto; }
-.addon-item { display: flex; gap: .6rem; align-items: center; padding: .5rem; border: 1px solid #bad9e133; border-radius: .5rem; background: #10212a80; }
-.addon-item:has(input:checked) { border-color: #7ed7e8; }
+.addon-item { display: flex; gap: .6rem; align-items: center; width: 100%; text-align: left; padding: .5rem; border: 1px solid #bad9e133; border-radius: .5rem; background: #10212a80; color: inherit; cursor: pointer; }
+.addon-item:hover:not(:disabled) { border-color: #7ed7e8; }
+.addon-item:disabled { opacity: .55; cursor: not-allowed; }
 .addon-item-body { display: flex; flex-direction: column; gap: .1rem; }
 .addon-item-body small { opacity: .75; }
 .addon-item-source { font-size: .75rem; color: #7ed7e8; overflow-wrap: anywhere; }

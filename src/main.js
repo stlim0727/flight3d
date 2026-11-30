@@ -2298,6 +2298,15 @@ async function initFlightSimulator() {
         if (result?.ok !== false) addonPicker?.setActivePack?.(null);
         return result;
       },
+      onActivatePackTarget: async pack => {
+        const result = await window.simulator?.activateExclusivePack?.(pack.alias ?? pack.catalogUrl, {
+          catalogUrl: pack.catalogUrl ?? '',
+        });
+        if (result?.ok !== false) {
+          addonPicker?.setActivePack?.(window.simulator?.activePackState ?? { pack });
+        }
+        return result;
+      },
       activePack: window.simulator?.activePackState ?? null,
     });
     if (addonPicker && globalThis.window) window.flight3dAddonPicker = addonPicker;

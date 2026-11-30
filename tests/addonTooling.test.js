@@ -44,15 +44,18 @@ function createFakeElement(tagName) {
     getAttribute(name) { return this.attributes.get(name) ?? null; },
     removeAttribute(name) { this.attributes.delete(name); if (name === 'href') this._href = ''; },
     appendChild(child) {
+      child.parentElement = el;
       el.children.push(child);
       if (child.className) (el._childrenBySelector ??= {})[`.${child.className.split(' ').join('.')}`] = [child];
       return child;
     },
     append(...nodes) {
       for (const child of nodes) {
-        el.children.push(child);
-        if (child.className) (el._childrenBySelector ??= {})[`.${child.className.split(' ').join('.')}`] = [child];
+        el.appendChild(child);
       }
+    },
+    remove() {
+      if (el.parentElement) el.parentElement.children = el.parentElement.children.filter(child => child !== el);
     },
     replaceChildren(...nodes) { el.children = [...nodes]; el._childrenBySelector = {}; },
     addEventListener(type, fn) {
@@ -83,7 +86,30 @@ function memoryStorage() {
 
 function withFakeDocument(fn) {
   const prevDocument = globalThis.document;
+  const screens = ['addon-manage', 'addon-browse-view', 'addon-detail', 'addon-switch'].map(className => {
+    const el = createFakeElement('div');
+    el.className = className;
+    return el;
+  });
   const slots = {
+    '.addon-manage': screens[0],
+    '.addon-browse-view': screens[1],
+    '.addon-detail': screens[2],
+    '.addon-switch': screens[3],
+    '.addon-switch-pack': createFakeElement('button'),
+    '.addon-switch-list': createFakeElement('div'),
+    '.addon-detail-body': createFakeElement('div'),
+    '.addon-browse': createFakeElement('button'),
+    '.addon-browse-back': createFakeElement('button'),
+    '.addon-detail-back': createFakeElement('button'),
+    '.addon-switch-back': createFakeElement('button'),
+    '.addon-link-input': createFakeElement('input'),
+    '.addon-link-preview': createFakeElement('button'),
+    '.addon-link-preview-detail': createFakeElement('div'),
+    '.addon-undo': createFakeElement('div'),
+    '.addon-undo-message': createFakeElement('span'),
+    '.addon-undo-btn': createFakeElement('button'),
+    '.addon-base-notice': createFakeElement('div'),
     '.addon-catalog-url': createFakeElement('input'),
     '.addon-catalog-load': createFakeElement('button'),
     '.addon-catalog-clear': createFakeElement('button'),
@@ -112,7 +138,7 @@ function withFakeDocument(fn) {
       const node = createFakeElement(tag);
       if (tag === 'section') {
         node._slots = slots;
-        node._slotLists = { '.addon-kind': kindButtons };
+        node._slotLists = { '.addon-kind': kindButtons, '[data-addon-screen]': screens };
       }
       return node;
     },
@@ -141,7 +167,7 @@ test('scaffolding rejects invalid identifiers and kinds', () => {
 });
 
 test('catalog command computes the manifest checksum and exact URL', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'addon-tooling-'));
+  const dir = await mkdtemp(join(process.env.FLIGHT3D_TEST_TMP ?? tmpdir(), 'addon-tooling-'));
   const manifestPath = join(dir, 'addon.json');
   const manifest = { id: 'demo/region/sky', version: '1.0.0' };
   await writeFile(manifestPath, JSON.stringify(manifest));
@@ -233,7 +259,7 @@ test('AddonPicker shows catalog Git info and clears it on failed reload', async 
   });
 });
 
-test('AddonPicker clears selection and stale share output on reload or failure and avoids innerHTML injection', async () => {
+test('AddonPicker clears stale browse state on reload or failure and avoids innerHTML injection', async () => {
   globalThis.btoa ??= binary => Buffer.from(binary, 'binary').toString('base64');
   const catalogA = {
     schemaVersion: 1,
@@ -253,7 +279,6 @@ test('AddonPicker clears selection and stale share output on reload or failure a
     const trickyUrl = 'https://packs.example/a.json" data-injected="1';
     const picker = new AddonPicker({
       catalogUrl: trickyUrl,
-      profileShareParams,
       validateCatalog,
       fetchImpl: async url => responses.get(url) ?? { ok: false, status: 404 },
     });
@@ -263,27 +288,13 @@ test('AddonPicker clears selection and stale share output on reload or failure a
 
     await picker.load('https://packs.example/a.json');
     picker.selected.add('demo/region/sky');
-    const shared = picker.share();
-    assert.match(shared, /pack=demo%2Fregion%2Fsky/);
-    assert.equal(slots['.addon-share-actions'].hidden, false);
-    assert.equal(slots['.addon-share-link'].getAttribute('href'), shared);
 
     await picker.load('https://packs.example/b.json');
     assert.equal(picker.selected.size, 0);
-    assert.equal(slots['.addon-share'].hidden, true);
-    assert.equal(slots['.addon-share-actions'].hidden, true);
-    assert.equal(slots['.addon-share-link'].getAttribute('href'), null);
-    assert.equal(slots['.addon-share-link'].textContent, '');
-    assert.equal(picker.share(), '');
 
     picker.selected.add('demo/aircraft/jet');
-    picker.share();
     await picker.load('https://packs.example/bad.json');
     assert.equal(picker.selected.size, 0);
-    assert.equal(slots['.addon-share'].hidden, true);
-    assert.equal(slots['.addon-share-actions'].hidden, true);
-    assert.equal(slots['.addon-share-link'].getAttribute('href'), null);
-    assert.equal(slots['.addon-share-link'].textContent, '');
   });
 });
 
@@ -297,7 +308,6 @@ test('AddonPicker clear button removes the URL and saved addons', async () => {
     saveSelectedAddons(catalog, ['demo/region/sky'], { storage });
     const picker = new AddonPicker({
       catalogUrl: 'https://packs.example/wrong-long-url.json',
-      profileShareParams,
       validateCatalog,
       storage,
       fetchImpl: async () => ({ ok: true, json: async () => catalog }),
@@ -310,8 +320,6 @@ test('AddonPicker clear button removes the URL and saved addons', async () => {
     assert.equal(slots['.addon-catalog-url'].value, '');
     assert.equal(picker.catalog, null);
     assert.equal(picker.selected.size, 0);
-    assert.equal(slots['.addon-picker-filters'].hidden, true);
-    assert.equal(slots['.addon-share'].hidden, true);
     assert.equal(loadSavedAddonProfile(storage), null);
     assert.equal(storage.getItem(SAVED_ADDON_PROFILE_KEY), null);
     assert.equal(slots['.addon-picker-status'].textContent, picker.labels.urlCleared);
@@ -546,18 +554,16 @@ test('AddonPicker saves, restores, and removes the default-flight addons', async
       storage,
     });
     picker.mount(parent);
-    assert.equal(slots['.addon-remove'].hidden, true);
     await picker.load('https://packs.example/catalog.json');
-    assert.equal(slots['.addon-apply'].hidden, true);
-    assert.equal(slots['.addon-remove'].hidden, true);
+    assert.equal(loadSavedAddonProfile(storage), null);
 
-    picker.selected.add('demo/region/sky');
-    picker.selected.add('demo/aircraft/jet');
-    picker.render();
-    assert.equal(slots['.addon-apply'].hidden, false);
-    assert.equal(picker.apply(), true);
-    assert.match(slots['.addon-picker-status'].textContent, /기본 주소/);
-    assert.equal(slots['.addon-remove'].hidden, false);
+    const skyEntry = { id: 'demo/region/sky', title: 'Sky', version: '1.0.0' };
+    assert.equal(await picker.addEntry(skyEntry), true);
+    assert.match(slots['.addon-picker-status'].textContent, /추가됨/);
+    assert.equal(loadSavedAddonProfile(storage)?.pins.length, 1);
+    slots['.addon-undo-btn'].dispatch('click');
+    assert.equal(loadSavedAddonProfile(storage), null);
+    assert.equal(await picker.addEntry(skyEntry), true);
 
     const reopened = new AddonPicker({
       fetchImpl: async () => ({ ok: true, json: async () => catalog }),
@@ -566,27 +572,21 @@ test('AddonPicker saves, restores, and removes the default-flight addons', async
     });
     reopened.mount(parent);
     await reopened.load('https://packs.example/catalog.json');
-    assert.deepEqual([...reopened.selected], ['demo/region/sky', 'demo/aircraft/jet']);
-    assert.equal(reopened.remove(), true);
-    assert.equal(loadSavedAddonProfile(storage), null);
-    assert.equal(reopened.removeBtn.hidden, true);
+    assert.deepEqual(loadSavedAddonProfile(storage)?.pins.map(pin => pin.id), ['demo/region/sky']);
+    assert.equal(reopened.isSaved('demo/region/sky'), true);
 
-    saveSelectedAddons(catalog, ['demo/region/sky'], { storage });
-    const offline = new AddonPicker({
-      fetchImpl: async () => ({ ok: false, status: 503 }),
-      validateCatalog,
-      storage,
-    });
-    offline.mount(parent);
-    assert.equal(offline.removeBtn.hidden, false);
-    await offline.load('https://packs.example/unavailable.json');
-    assert.equal(offline.removeBtn.hidden, false);
-    assert.equal(offline.remove(), true);
-    assert.equal(offline.removeBtn.hidden, true);
+    const savedBeforeRemove = loadSavedAddonProfile(storage);
+    reopened.lastAction = { entry: { id: 'demo/region/sky', title: 'Sky' } };
+    assert.equal(reopened.removePin('demo/region/sky', '1.0.0'), true);
+    assert.equal(loadSavedAddonProfile(storage), null);
+    assert.equal(slots['.addon-undo'].hidden, false);
+    assert.equal(reopened.undoLastAction(), true);
+    assert.deepEqual(loadSavedAddonProfile(storage)?.pins, savedBeforeRemove.pins);
+    assert.equal(slots['.addon-undo'].hidden, true);
   });
 });
 
-test('AddonPicker notifies the caller after apply and remove', async () => {
+test('AddonPicker notifies the caller after add and remove', async () => {
   const catalog = { schemaVersion: 1, addons: [
     { id: 'med/region/island', version: '1.0.0', url: 'https://packs.example/island.json', sha256: 'a'.repeat(64) },
   ] };
@@ -601,9 +601,8 @@ test('AddonPicker notifies the caller after apply and remove', async () => {
     });
     picker.mount(parent);
     await picker.load('https://packs.example/catalog.json');
-    picker.selected.add('med/region/island');
-    assert.equal(picker.apply(), true);
-    assert.equal(picker.remove(), true);
+    assert.equal(await picker.addEntry({ id: 'med/region/island', title: 'Island' }), true);
+    assert.equal(picker.removePin('med/region/island', '1.0.0'), true);
   });
   assert.equal(applied, 2);
 });
@@ -722,8 +721,7 @@ test('saved catalog URL restores selected addons in the picker after reload', as
     const initial = installAddonPicker(parent, { storage, fetchImpl });
     await initial.load(catalogUrl);
     assert.equal(loadSavedAddonCatalogUrl(storage), null);
-    initial.selected.add('demo/region/sky');
-    assert.equal(initial.apply(), true);
+    assert.equal(await initial.addEntry({ id: 'demo/region/sky', title: 'Sky' }), true);
     assert.equal(loadSavedAddonCatalogUrl(storage), catalogUrl);
 
     // Previewing another catalog without applying must not overwrite the saved catalog URL.
@@ -736,9 +734,7 @@ test('saved catalog URL restores selected addons in the picker after reload', as
     assert.equal(slots['.addon-catalog-url'].value, catalogUrl);
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual([...reloaded.selected], ['demo/region/sky']);
-    assert.equal(slots['.addon-apply'].hidden, false);
-    assert.equal(slots['.addon-share'].hidden, false);
-    assert.equal(slots['.addon-remove'].hidden, false);
+    assert.equal(reloaded.isSaved('demo/region/sky'), true);
 
     slots['.addon-catalog-clear'].dispatch('click');
     assert.equal(storage.getItem(SAVED_ADDON_PROFILE_KEY), null);
@@ -787,7 +783,6 @@ test('AddonPicker.removePin uses globalThis.localStorage when storage option is 
       assert.equal(picker.removePin('demo/aircraft/jet', '2.0.0'), true);
       assert.equal(loadSavedAddonProfile(), null);
       assert.equal(picker.selected.size, 0);
-      assert.equal(slots['.addon-remove'].hidden, true);
     });
 
     saveSelectedAddons(catalog, ['demo/region/sky', 'demo/aircraft/jet']);
@@ -830,15 +825,15 @@ test('AddonPicker shows an active Exclusive Pack with saved status and returns t
     picker.mount(parent);
 
     assert.equal(slots['.addon-pack-deactivate'].hidden, false);
-    assert.match(slots['.addon-current-status'].children[0].textContent, /배타적 팩/);
+    assert.match(slots['.addon-current-status'].children[0].textContent, /교체 팩/);
     assert.match(slots['.addon-current-status'].children[1].children[0].textContent, /Pacific War 1942/);
     assert.match(slots['.addon-current-status'].children[1].children[1].textContent, /자동으로 적용/);
 
     await picker.deactivateExclusivePack(slots['.addon-pack-deactivate']);
     assert.equal(deactivated, 1);
     assert.equal(slots['.addon-pack-deactivate'].hidden, true);
-    assert.match(slots['.addon-current-status'].children[0].textContent, /기본 모드/);
-    assert.match(slots['.addon-picker-status'].textContent, /기본 모드로 돌아왔습니다/);
+    assert.match(slots['.addon-current-status'].children[0].textContent, /Flight3D 기본 팩/);
+    assert.match(slots['.addon-picker-status'].textContent, /Flight3D 기본 팩으로 돌아왔습니다/);
     assert.equal(applied, 0);
   });
 });
@@ -908,7 +903,6 @@ test('AddonPicker ignores stale load responses after clearUrl or a newer load', 
     await pendingCleared;
     assert.equal(picker.catalog, null);
     assert.equal(picker.selected.size, 0);
-    assert.equal(slots['.addon-picker-filters'].hidden, true);
     assert.equal(slots['.addon-picker-status'].textContent, picker.labels.urlCleared);
 
     const slowLoad = picker.load('https://packs.example/slow.json');
@@ -919,12 +913,11 @@ test('AddonPicker ignores stale load responses after clearUrl or a newer load', 
     await slowLoad;
     assert.equal(picker.catalog, catalogB);
     assert.equal(picker.catalogUrl, 'https://packs.example/fast.json');
-    assert.equal(slots['.addon-picker-filters'].hidden, false);
     assert.equal(slots['.addon-picker-status'].textContent, '');
   });
 });
 
-test('AddonPicker.apply keeps saved pins from another catalog while updating current catalog pins', async () => {
+test('AddonPicker.addEntry keeps saved pins from another catalog while adding current catalog pins', async () => {
   const catalogA = {
     schemaVersion: 1,
     addons: [
@@ -953,22 +946,22 @@ test('AddonPicker.apply keeps saved pins from another catalog while updating cur
     picker.mount(parent);
 
     await picker.load(urlA);
-    picker.selected.add('demo/region/sky');
-    picker.selected.add('demo/region/bay');
-    assert.equal(picker.apply(), true);
+    assert.equal(await picker.addEntry({ id: 'demo/region/sky', version: '1.0.0', title: 'Sky' }), true);
+    assert.equal(await picker.addEntry({ id: 'demo/region/bay', version: '1.0.0', title: 'Bay' }), true);
+    assert.deepEqual(
+      loadSavedAddonProfile(storage)?.pins.map(pin => pin.id).sort(),
+      ['demo/region/bay', 'demo/region/sky'],
+    );
 
     await picker.load(urlB);
-    picker.selected.add('demo/aircraft/jet');
-    assert.equal(picker.apply(), true);
+    assert.equal(await picker.addEntry({ id: 'demo/aircraft/jet', version: '2.0.0', title: 'Jet' }), true);
     assert.deepEqual(
       loadSavedAddonProfile(storage)?.pins.map(pin => pin.id).sort(),
       ['demo/aircraft/jet', 'demo/region/bay', 'demo/region/sky'],
     );
     assert.equal(slots['.addon-saved-list'].children.length, 3);
 
-    await picker.load(urlA);
-    picker.selected.delete('demo/region/bay');
-    assert.equal(picker.apply(), true);
+    assert.equal(picker.removePin('demo/region/bay', '1.0.0'), true);
     assert.deepEqual(
       loadSavedAddonProfile(storage)?.pins.map(pin => pin.id).sort(),
       ['demo/aircraft/jet', 'demo/region/sky'],
@@ -1094,11 +1087,11 @@ test('AddonPicker shows a separate source link for each catalog addon', async ()
     picker.applyCatalog(catalog);
     const items = slots['.addon-list'].children;
     assert.equal(items.length, 2);
-    const rawLink = items[0].children[1].children[2];
+    const rawLink = items[0].children[0].children.find(child => child.tagName === 'A');
     assert.equal(rawLink.tagName, 'A');
     assert.match(rawLink.textContent, /소스: demo\/sky-addon@main/);
     assert.equal(rawLink.href, 'https://github.com/demo/sky-addon/blob/main/addons/region/sky/addon.json');
-    const pagesLink = items[1].children[1].children[2];
+    const pagesLink = items[1].children[0].children.find(child => child.tagName === 'A');
     assert.equal(pagesLink.href, 'https://github.com/stlim0727/flight3d-addons/blob/main/addons/demo/aircraft/jet/addon.json');
 
     picker.applyCatalog({
@@ -1110,6 +1103,69 @@ test('AddonPicker shows a separate source link for each catalog addon', async ()
         sha256: 'c'.repeat(64),
       }],
     });
-    assert.equal(slots['.addon-list'].children[0].children[1].children[2], undefined);
+    assert.equal(slots['.addon-list'].children[0].children[0].children.find(child => child.tagName === 'A'), undefined);
+  });
+});
+
+test('AddonPicker pack switch explains 1942 scope and switches through the caller', async () => {
+  const storage = memoryStorage();
+  const pack = {
+    id: 'pacific-war-1942',
+    alias: 'pacific',
+    title: 'Pacific War 1942',
+    catalogUrl: 'https://packs.example/pacific/catalog.json',
+  };
+  let activated = null;
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      storage,
+      registeredPacks: [pack],
+      onActivatePackTarget: async target => {
+        activated = target;
+        return { ok: true, activePack: { pack, catalogUrl: pack.catalogUrl } };
+      },
+    });
+    picker.mount(parent);
+    slots['.addon-switch-pack'].dispatch('click');
+    assert.equal(picker.screen, 'switch');
+    const card = slots['.addon-switch-list'].children.find(child => child.className === 'addon-switch-card' && child.children.length === 4);
+    const notice = card.children[2].textContent;
+    assert.match(notice, /자유 비행이 제공되지 않습니다/);
+    const activate = card.children[3];
+    assert.match(activate.textContent, /1942로 전환/);
+    activate.dispatch('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(activated, pack);
+    assert.equal(picker.screen, 'manage');
+    assert.match(slots['.addon-current-status'].children[1].children[0].textContent, /Pacific War 1942/);
+  });
+});
+
+test('AddonPicker shared-link preview leaves saved content and active pack unchanged', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/aircraft/jet', version: '1.0.0', title: 'P-38 Lightning', url: 'https://packs.example/jet.json', sha256: 'b'.repeat(64) },
+  ] };
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      storage,
+      validateCatalog,
+      fetchImpl: async () => ({ ok: true, json: async () => catalog }),
+      activePack: { pack: { id: 'pacific-war-1942', title: 'Pacific War 1942' }, catalogUrl: 'https://packs.example/pacific/catalog.json' },
+    });
+    picker.mount(parent);
+    slots['.addon-link-input'].value = 'https://packs.example/catalog.json';
+    const preview = await picker.previewLink();
+    assert.equal(preview.entries.length, 1);
+    assert.match(slots['.addon-link-preview-detail'].children[1].textContent, /기체 선택 목록/);
+    assert.equal(loadSavedAddonProfile(storage), null);
+    assert.match(slots['.addon-current-status'].children[0].textContent, /교체 팩/);
+
+    const action = slots['.addon-link-preview-detail'].children.find(child => child.className === 'btn addon-preview-action');
+    action.dispatch('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(loadSavedAddonProfile(storage)?.pins.length, 1);
+    assert.match(slots['.addon-picker-status'].textContent, /기본 팩으로 돌아가면 사용할 수 있습니다/);
+    assert.match(slots['.addon-current-status'].children[0].textContent, /교체 팩/);
   });
 });

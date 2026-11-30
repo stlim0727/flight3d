@@ -1,7 +1,7 @@
 import { AddonPicker } from './AddonPicker.js';
 import { validateCatalog } from '../addons/addonContract.js';
-import { profileShareParams } from '../addons/regionPackBinding.js';
 import { loadSavedAddonCatalogUrl } from '../addons/savedAddonProfile.js';
+import { DEFAULT_EXCLUSIVE_PACKS } from '../addons/packRegistry.js';
 
 export function installAddonPicker(parent, options = {}) {
   if (!parent || typeof document === 'undefined') return null;
@@ -13,11 +13,12 @@ export function installAddonPicker(parent, options = {}) {
     fetchImpl: options.fetchImpl,
     prLoader: options.prLoader,
     storage: options.storage,
-    profileShareParams,
     validateCatalog,
     onApplied: options.onApplied,
     onActivateExclusivePack: options.onActivateExclusivePack,
     onDeactivateExclusivePack: options.onDeactivateExclusivePack,
+    onActivatePackTarget: options.onActivatePackTarget,
+    registeredPacks: options.registeredPacks ?? DEFAULT_EXCLUSIVE_PACKS,
     activePack: options.activePack,
   });
   picker.mount(parent);

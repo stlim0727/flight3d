@@ -483,8 +483,7 @@ test('AddonPicker supports Base default loading, PR #N CI-verified preview, and 
     await picker.loadPr('#77');
     assert.equal(picker.catalog.addons[0].id, 'demo/aircraft/prcraft');
     assert.match(slots['.addon-picker-status'].textContent, /PR #77/);
-    picker.selected.add('demo/aircraft/prcraft');
-    assert.equal(picker.apply(), true);
+    assert.equal(await picker.addEntry({ id: 'demo/aircraft/prcraft', version: '1.2.0', title: 'PR Craft' }), true);
     assert.match(storage.getItem(SAVED_ADDON_PROFILE_KEY), /demo\/aircraft\/prcraft/);
 
     await picker.loadBase();
