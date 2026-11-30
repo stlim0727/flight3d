@@ -17,11 +17,13 @@ export function createPilot() {
       centerlineGain: Number.isFinite(tuning.centerlineGain) ? tuning.centerlineGain : 0.12,
       centerRateGain: Number.isFinite(tuning.centerRateGain) ? tuning.centerRateGain : 0.9,
       headingGain: Number.isFinite(tuning.headingGain) ? tuning.headingGain : 0.08,
+      rampSinkFpm: Number.isFinite(tuning.rampSinkFpm) ? tuning.rampSinkFpm : -60,
       rolloutBrake: Number.isFinite(tuning.rolloutBrake) ? tuning.rolloutBrake : 0.8,
+      throttleBase: Number.isFinite(tuning.throttleBase) ? tuning.throttleBase : 0.5,
     };
     dt = Number.isFinite(briefing.decisionPeriodSeconds) && briefing.decisionPeriodSeconds > 0
       ? briefing.decisionPeriodSeconds : 0.2;
-    command = { elevator: 0, aileron: 0, rudder: 0, throttle: 0.55, brakes: 0 };
+    command = { elevator: 0, aileron: 0, rudder: 0, throttle: config.throttleBase, brakes: 0 };
   }
   reset();
 
@@ -69,12 +71,12 @@ export function createPilot() {
       const glideVz = Number.isFinite(glideError)
         ? -Math.tan((config.glideslopeDeg + glideError) * Math.PI / 180) * ias * 0.514444
         : -3.5;
-      const targetVsi = phase === 'ramp' ? -60 : clamp(glideVz * 196.85, -650, 100);
+      const targetVsi = phase === 'ramp' ? config.rampSinkFpm : clamp(glideVz * 196.85, -650, 100);
       command = {
         elevator: clamp((targetVsi - vsi) * 0.00045 - pitchRate * 0.035, -0.45, 0.55),
         aileron: clamp(centerTargetBank * 0.05 - roll * 0.04 - rollRate * 0.012, -0.3, 0.3),
         rudder: 0,
-        throttle: clamp(0.50 + (config.approachKnots - ias) * 0.02, 0.1, 0.9),
+        throttle: clamp(config.throttleBase + (config.approachKnots - ias) * 0.02, 0.1, 0.9),
         brakes: 0,
       };
       return { ...command };

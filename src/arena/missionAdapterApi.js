@@ -29,7 +29,8 @@ function setAttitude(quaternion, { headingDeg, pitchDeg = 0, rollDeg = 0 }) {
  * check and is safe to replace/clear while a mission is being released.
  */
 export function installVesselDeckSurface(sim, addonVessels) {
-  if (!sim || typeof addonVessels?.wrapTerrainHeight !== 'function') {
+  if (!sim || typeof addonVessels?.wrapTerrainHeight !== 'function'
+    || typeof addonVessels?.deckSurfaceAt !== 'function') {
     throw new TypeError('invalid addon vessel deck surface');
   }
   const heightAt = addonVessels.wrapTerrainHeight((x, z) => sim.currentTerrain?.getHeight(x, z) ?? 0);
@@ -41,7 +42,9 @@ export function installVesselDeckSurface(sim, addonVessels) {
     // A flight deck is flat in the vessel frame; a level unit normal keeps the
     // contact model stable at the deck edge without sampling a moving texture.
     getNormal: () => ({ x: 0, y: 1, z: 0 }),
-    isReady: () => true,
+    // Outside the deck the provider is not authoritative, so paired ground
+    // queries keep the real terrain normal instead of treating slopes as flat.
+    isReady: (x, z) => Boolean(addonVessels.deckSurfaceAt(x, z)),
     update() {},
     dispose() {
       if (sim.terrainProviderOverride === provider) sim.terrainProviderOverride = null;

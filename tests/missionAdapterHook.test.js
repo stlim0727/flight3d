@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { MissionRunner } from '../src/arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../src/arena/PilotMissionAdapter.js';
 import { createMissionManifest } from '../src/arena/missionConfig.js';
+import { installVesselDeckSurface } from '../src/arena/missionAdapterApi.js';
+import { createGroundSurfaceQueries } from '../src/environment/TerrainProvider.js';
 
 const adapterMethods = () => ({
   async prepare() {}, acquire() {}, apply() {}, step() {}, snapshot() {}, pose() {}, release() {},
@@ -65,4 +67,22 @@ test('malformed adapter factories and evaluators fail before flight', async () =
   assert.throws(() => selector.registerMissionAdapter('bad', 42), /invalid mission adapter registration/);
   selector.registerMissionAdapter('bad', () => ({}));
   await assert.rejects(selector.prepare({ missionId: 'bad' }), /invalid mission adapter/);
+});
+
+test('vessel deck provider keeps real terrain normals outside the deck', () => {
+  const terrainNormal = { x: 0.6, y: 0.8, z: 0 };
+  const sim = { currentTerrain: { getHeight: () => 0, getNormal: () => terrainNormal } };
+  const addonVessels = {
+    wrapTerrainHeight: base => (x, z) => (x === 0 ? Math.max(base(x, z), 12) : base(x, z)),
+    deckSurfaceAt: (x, z) => (x === 0 ? { heightM: 12 } : null),
+  };
+  installVesselDeckSurface(sim, addonVessels);
+  const queries = createGroundSurfaceQueries({
+    getTerrain: () => sim.currentTerrain,
+    getOverride: () => sim.terrainProviderOverride,
+  });
+  const deckNormal = queries.getGroundNormal(0, 0);
+  assert.ok(Math.abs(deckNormal.y - 1) < 1e-9);
+  const slope = queries.getGroundNormal(50, 50);
+  assert.ok(Math.abs(slope.y - terrainNormal.y) < 1e-9);
 });
