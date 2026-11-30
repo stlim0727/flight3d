@@ -79,13 +79,14 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       : original(input, init);
   }, { url: adapter.url, source: adapterSource });
 
-  await evaluate(() => {
+  const fullRun = process.env.FULL_CARRIER_RUN === '1';
+  await evaluate(({ seed, playback }) => {
     const sim = window.simulator;
     sim.cameraSystem.setMode(1, true);
-    return sim.startAddonScenarioMission(window.__carrierScenario, { seed: 7 });
-  });
-  const fullRun = process.env.FULL_CARRIER_RUN === '1';
+    return sim.startAddonScenarioMission(window.__carrierScenario, { seed, playback });
+  }, { seed: 7, playback: fullRun ? 'fast' : 'realtime' });
   const targetTick = fullRun ? 12000 : 2200;
+  const wallStart = Date.now();
   let status = 'running';
   let tick = 0;
   for (let i = 0; i < (fullRun ? 1200 : 300) && status === 'running' && tick < targetTick; i++) {
@@ -93,6 +94,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       tick: window.simulator.pilotArena.record?.tick ?? 0 })));
     if (status === 'running' && tick < targetTick) await delay(100);
   }
+  const wallMs = Date.now() - wallStart;
   const result = await evaluate(full => {
     const sim = window.simulator, record = sim.pilotArena.record;
     sim.renderScene?.();
@@ -104,6 +106,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       pilotSourceHasTuning: /rampSinkFpm/.test(record?.source ?? ''),
       sensorSeed: record?.sensorSeed ?? null,
       noiseEnabled: record?.noiseEnabled ?? null,
+      paced: Boolean(sim.pilotArena.paceTick),
       retryInputs: {
         environment: document.querySelector('[data-environment]')?.value ?? null,
         seed: document.querySelector('[data-seed]')?.value ?? null,
@@ -148,7 +151,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     });
   }
   if (fullRun && result.status !== 'succeeded') console.error(JSON.stringify(result.diagnostics, null, 2));
-  console.log(JSON.stringify({ gpuAngle, result, takeover, shots }, null, 2));
+  console.log(JSON.stringify({ gpuAngle, wallMs, result, takeover, shots }, null, 2));
   if (fullRun) {
     assert.equal(result.status, 'succeeded', `${result.reason}: ${result.detail ?? ''}`);
     assert.equal(result.reason, 'trapped');
@@ -157,6 +160,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     assert.ok(['running', 'succeeded'].includes(result.status),
       `${result.reason ?? result.status}: ${result.detail ?? ''}`);
     assert.ok(result.tick >= 2200, `only reached tick ${result.tick}`);
+    assert.ok(wallMs > 12000, `2200 ticks took only ${wallMs} ms wall time`);
   }
   assert.equal(result.aircraftId, 'f6f-hellcat');
   assert.equal(result.vesselId, 'tf16-carrier-recovery');
@@ -166,8 +170,9 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.equal(result.sensorSeed, 7);
   assert.equal(result.noiseEnabled, false);
   assert.deepEqual(result.retryInputs, {
-    environment: 'calm-debug-v1', seed: '7', playback: 'fast',
+    environment: 'calm-debug-v1', seed: '7', playback: fullRun ? 'fast' : 'realtime',
   });
+  assert.equal(result.paced, !fullRun);
   assert.ok(result.observations > 10 && result.commands > 10);
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);

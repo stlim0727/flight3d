@@ -921,7 +921,7 @@ class FlightSimulator {
     return this.pilotMissionStarter.start({ missionId: 'valley-slalom-v1', pilotKind });
   }
 
-  async startAddonScenarioMission(descriptor, { seed } = {}) {
+  async startAddonScenarioMission(descriptor, { seed, playback = 'realtime' } = {}) {
     const missionId = descriptor?.missionAdapter?.missionId;
     if (!missionId) return null;
     if (!this.pilotMissionStarter) {
@@ -932,7 +932,7 @@ class FlightSimulator {
     return this.pilotMissionStarter.start({
       missionId, pilotKind: 'ai', environmentProfile: 'calm-debug-v1',
       seed: Number.isSafeInteger(seed) ? seed : (Number.isSafeInteger(urlSeed) && urlSeed >= 0 ? urlSeed : 7),
-      playback: 'fast',
+      playback,
     });
   }
 
