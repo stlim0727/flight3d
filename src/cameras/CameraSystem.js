@@ -19,6 +19,7 @@ import { initCameraState } from './cameraInitState.js';
 import { snapToTarget, applyMouseDelta } from './cameraMotionHelpers.js';
 import { showTemporaryView, cancelTemporaryView, cycleMode, setMode, applyMode, updateAutoAndTemporary } from './cameraModeTransitions.js';
 import { getViewName, beginPauseView, endPauseView, dispatchActiveMode } from './cameraUpdateDispatcher.js';
+import { removeGazeAssist } from './cameraGazeFraming.js';
 
 export { normalizeAngle };
 
@@ -338,6 +339,8 @@ export class CameraSystem {
   updateCrashView(dt, snap = false) { CrashCameraMode.update(this, dt, snap); }
   update(dt, aircraftMesh, flightState = {}, getTerrainHeight = null) {
     if (this.crashView) {
+      removeGazeAssist(this.camera, this);
+      this._frameDt = dt;
       this.updateCrashView(dt);
       this.applyActiveGaze(this.crashView.target || aircraftMesh?.position);
       return;
@@ -374,7 +377,9 @@ export class CameraSystem {
     this.updatePovButtonState();
     this.updateHeadLook(dt);
 
+    this._frameDt = dt;
     if (this.customViewUpdater && !this.userModeSelected && !this.userLookOverridden) {
+      removeGazeAssist(this.camera, this);
       if (this.customViewUpdater({
         dt, camera: this.camera, planePos, planeQuat: aircraftMesh.quaternion, aircraftMesh, flightState,
         queryGroundHeight: (x, z) => this.queryGroundHeight(x, z)
@@ -384,7 +389,7 @@ export class CameraSystem {
       }
     }
 
-    this._frameDt = dt;
+    removeGazeAssist(this.camera, this);
     dispatchActiveMode(this, dt, aircraftMesh, flightState);
     this.applyActiveGaze(planePos);
 

@@ -126,6 +126,12 @@ export function initCameraState(cs) {
   cs.banditGazeTarget = new THREE.Vector3();
   cs.banditGazeTargetValid = false;
   cs.gazeTarget = null;
+  cs.gazeYaw = 0;
+  cs.gazePitch = 0;
+  cs.gazeAppliedYaw = 0;
+  cs.gazeAppliedPitch = 0;
+  cs.gazeAssistApplied = false;
+  cs.gazeBaseQuaternion = new THREE.Quaternion();
   cs.onGazeClick = null;
   cs.onGazeChange = null;
   cs._mouseDownClient = { x: 0, y: 0, button: -1 };

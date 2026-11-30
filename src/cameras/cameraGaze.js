@@ -1,4 +1,4 @@
-import { constrainDirectionToScreen } from './cameraGazeFraming.js';
+import { applyGazeAssist, applyGazeRelease } from './cameraGazeFraming.js';
 
 export function handleCanvasTap(cs, clientX, clientY) {
   if (typeof cs.onGazeClick === 'function') {
@@ -10,6 +10,7 @@ export function setGazeTarget(cs, target) {
   cs.gazeTarget = target || null;
   cs.banditGaze = false;
   cs.banditGazeTargetValid = false;
+  cs.gazePositionValid = false;
   notifyGazeChange(cs);
   return Boolean(cs.gazeTarget);
 }
@@ -19,6 +20,7 @@ export function clearGaze(cs) {
   cs.gazeTarget = null;
   cs.banditGaze = false;
   cs.banditGazeTargetValid = false;
+  cs.gazePositionValid = false;
   if (hadGaze) notifyGazeChange(cs);
   return hadGaze;
 }
@@ -58,6 +60,10 @@ export function notifyGazeChange(cs) {
 }
 
 export function applyActiveGaze(cs, planePos) {
+  if (!isGazeActive(cs)) {
+    applyGazeRelease(cs.camera, cs, cs._frameDt);
+    return;
+  }
   if (cs.gazeTarget) {
     const targetPos = typeof cs.gazeTarget.getPosition === 'function'
       ? cs.gazeTarget.getPosition()
@@ -65,7 +71,8 @@ export function applyActiveGaze(cs, planePos) {
     if (targetPos) {
       cs.banditGazeTarget.copy(targetPos);
       cs.banditGazeTargetValid = true;
-      constrainDirectionToScreen(cs.camera, cs.banditGazeTarget);
+      cs.gazePositionValid = true;
+      applyGazeAssist(cs.camera, cs, cs.banditGazeTarget, cs._frameDt);
     } else {
       clearGaze(cs);
     }
@@ -74,7 +81,8 @@ export function applyActiveGaze(cs, planePos) {
     if (bandit) {
       cs.banditGazeTarget.copy(bandit.position);
       cs.banditGazeTargetValid = true;
-      constrainDirectionToScreen(cs.camera, cs.banditGazeTarget);
+      cs.gazePositionValid = true;
+      applyGazeAssist(cs.camera, cs, cs.banditGazeTarget, cs._frameDt);
     } else {
       clearGaze(cs);
     }
@@ -89,6 +97,10 @@ export function toggleBanditGaze(cs) {
     cs.banditGaze = !cs.banditGaze;
   }
   cs.banditGazeTargetValid = false;
+  cs.gazeAssistApplied = false;
+  cs.gazeYaw = 0;
+  cs.gazePitch = 0;
+  cs.gazePositionValid = false;
   notifyGazeChange(cs);
   return cs.banditGaze;
 }

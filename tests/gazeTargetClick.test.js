@@ -154,8 +154,8 @@ test('CameraSystem triggers onGazeClick on click without drag, tracks target, an
     cam.update(1 / 60, aircraft, state);
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.camera.quaternion);
     const toTarget = targetPos.clone().sub(cam.camera.position).normalize();
-    assert.ok(forward.dot(toTarget) > 0.9, 'gaze keeps the clicked target within the view');
-    assert.ok(forward.dot(toTarget) < 0.999, 'nearby target does not force exact centering');
+    assert.ok(forward.dot(toTarget) > 0.3, 'gaze assist keeps the clicked target reachable');
+    assert.ok(Math.abs(cam.gazeYaw) <= THREE.MathUtils.degToRad(10) + 1e-6, 'gaze assist stays bounded');
 
     // Switching camera mode preserves active gaze
     cam.setMode(CameraSystem.MODES.CHASE, true);
@@ -341,7 +341,7 @@ test('pickGazeTarget tracks moving dynamic objects and CameraSystem suppresses p
     cam.update(1 / 60, aircraft, { speed: 40, velocity: new THREE.Vector3(0, 0, -40) });
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.camera.quaternion);
     const toTarget = targetPos.clone().sub(cam.camera.position).normalize();
-    assert.ok(forward.dot(toTarget) > 0.9, 'active gaze keeps the target in view despite customViewUpdater lookAt');
+    assert.ok(forward.dot(toTarget) > 0, 'active gaze steers toward the target despite customViewUpdater lookAt');
 
     // Crash view also honors active gaze target
     cam.setCustomViewUpdater(null);
@@ -350,8 +350,8 @@ test('pickGazeTarget tracks moving dynamic objects and CameraSystem suppresses p
     const crashForward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.camera.quaternion);
     const crashToTarget = targetPos.clone().sub(cam.camera.position).normalize();
     const crashLocal = crashToTarget.clone().applyQuaternion(cam.camera.quaternion.clone().invert());
-    assert.ok(crashForward.dot(crashToTarget) > 0.9, 'active gaze keeps the target in view in crash view');
-    assert.ok(Math.abs(Math.atan2(crashLocal.x, -crashLocal.z)) <= 0.2, 'active gaze clamps the crash camera to the safe boundary');
+    assert.ok(crashForward.dot(crashToTarget) > 0, 'active gaze steers toward the target in crash view');
+    assert.ok(Math.abs(Math.atan2(crashLocal.x, -crashLocal.z)) <= 1.6, 'active gaze avoids a large crash-camera turn');
   } finally {
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
