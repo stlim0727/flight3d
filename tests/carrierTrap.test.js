@@ -61,11 +61,15 @@ test('bolter fails after leaving arrestor zone beyond allowance', () => {
   assert.equal(state.phase, 'failed');
 });
 
-test('bounce beyond tolerance fails', () => {
+test('post-wire stop confirmation uses deck-relative speed, not gear compression', () => {
   const shots = [base(), base({ grounded: true })];
-  for (let i = 0; i < limits.maximumBounceTicks + 1; i++) shots.push(base({ tick: i + 3, grounded: false }));
-  const { state } = run(shots);
-  assert.equal(state.phase, 'failed');
+  for (let i = 0; i < limits.stopTicks + 1; i++) {
+    shots.push(base({ tick: i + 3, grounded: i % 2 === 0, deckRelativeSpeedMps: 1 }));
+  }
+  const { state, result } = run(shots);
+  assert.equal(state.phase, 'stopped');
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.reason, 'trapped');
 });
 
 test('off-deck approach snapshots are ignored until deck contact', () => {

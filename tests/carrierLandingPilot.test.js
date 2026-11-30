@@ -80,3 +80,26 @@ test('carrier pilot tuning comes from briefing profile', () => {
   });
   assert.equal(rollout.brakes, 0.4);
 });
+
+test('arena carrier pilot source applies throttle and ramp-sink tuning', () => {
+  assert.ok(carrierLandingPilotSource.includes('config.throttleBase'));
+  assert.ok(carrierLandingPilotSource.includes('config.rampSinkFpm'));
+  const briefing = carrierPilot => createBriefing({
+    id: 'carrier-tuning-v1', type: 'carrier-landing', carrierPilot,
+    recommendedSpeeds: { approachKnots: 135 },
+  });
+  const tunedPilot = createPilot();
+  tunedPilot.reset(briefing({ throttleBase: 0.25, rampSinkFpm: -300 }));
+  const base = observation();
+  const groove = tunedPilot.onTick({ ...base, navigation: { ...base.navigation, rangeToRampM: sensor(200) } });
+  assert.ok(Math.abs(groove.throttle - 0.25) < 1e-9);
+  const rampObservation = { ...base, navigation: {
+    ...base.navigation, rangeToRampM: sensor(40), glideSlopeErrorDeg: { status: 'unavailable' },
+  } };
+  const tunedRamp = tunedPilot.onTick(rampObservation);
+  const defaultPilot = createPilot();
+  defaultPilot.reset(briefing({}));
+  defaultPilot.onTick({ ...base, navigation: { ...base.navigation, rangeToRampM: sensor(200) } });
+  const defaultRamp = defaultPilot.onTick(rampObservation);
+  assert.ok(tunedRamp.elevator < defaultRamp.elevator);
+});

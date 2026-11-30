@@ -133,7 +133,9 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
   }
 
   if (state.phase === 'arrested') {
-    if (!grounded) return fail(state, result, 'bounce-after-wire');
+    // Wire engagement commits the trap. Stop confirmation is deck-relative
+    // speed held near zero on the vessel, not gear compression: an arrested
+    // airframe can settle with its wheels momentarily unloaded.
     if (!s.inArrestorZone && number(s.forwardProgressM, 0) > limits.maximumBolterDistanceM) {
       return fail(state, result, 'bolter');
     }

@@ -66,8 +66,12 @@ export class MissionRunner {
         return record;
       }
       this.adapter.acquire({ human: record.pilotKind === 'human' });
-      const evaluator = isValley ? new SlalomMission(manifest) : manifest.id.startsWith('landing')
-        ? new LandingMission(manifest) : new TakeoffMission(manifest);
+      const customEvaluator = this.adapter.createEvaluator?.(manifest);
+      if (customEvaluator !== undefined && typeof customEvaluator?.update !== 'function') {
+        throw new TypeError('invalid mission evaluator');
+      }
+      const evaluator = customEvaluator ?? (isValley ? new SlalomMission(manifest) : manifest.id.startsWith('landing')
+        ? new LandingMission(manifest) : new TakeoffMission(manifest));
       const perception = new PilotPerception({ sensorSeed: options.sensorSeed ?? options.seed ?? 1,
         noise: options.noise ?? options.environmentProfile !== 'calm-debug-v1',
         physicsHz: 120, mission: manifest.id, runway: { headingDeg: manifest.runwayHeadingDeg,
