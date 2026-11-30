@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
-import { gazeSafeAngles, halfFovAngles } from '../src/cameras/cameraGazeFraming.js';
+
+const MAX_OFFSET = THREE.MathUtils.degToRad(10);
+const MAX_STEP = THREE.MathUtils.degToRad(45) / 60;
 
 function cameraLookingForward(position = new THREE.Vector3()) {
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 10000);
@@ -12,101 +14,109 @@ function cameraLookingForward(position = new THREE.Vector3()) {
   return camera;
 }
 
-function targetAtAngles(origin, yaw, pitch, distance = 500) {
-  const direction = new THREE.Vector3(
-    Math.sin(yaw),
-    Math.sin(pitch),
-    -Math.cos(yaw) * Math.cos(pitch),
-  ).normalize();
-  return origin.clone().addScaledVector(direction, distance);
+function targetAtYaw(origin, yaw, distance = 500) {
+  return origin.clone().add(new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(distance));
 }
 
-function localAngles(camera, targetPos) {
-  const local = targetPos.clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
-  return {
-    yaw: Math.atan2(local.x, -local.z),
-    pitch: Math.atan2(local.y, Math.hypot(local.x, -local.z)),
-  };
+function targetAtPitch(origin, pitch, distance = 500) {
+  return origin.clone().add(new THREE.Vector3(0, Math.sin(pitch), -Math.cos(pitch)).multiplyScalar(distance));
 }
 
-function systemWithTarget(camera, targetPos) {
-  const system = new CameraSystem(camera, null);
-  system.setGazeTarget({ kind: 'tower', label: 'Tower', position: targetPos });
-  return system;
-}
-
-function defaultCameraUpdate(system, camera) {
+function update(system, camera, count = 1, dt = 1 / 60) {
   const aircraft = new THREE.Object3D();
   aircraft.updateMatrixWorld(true);
-  system.setCustomViewUpdater(() => {
-    camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 100);
-    return true;
-  });
-  system.update(1 / 60, aircraft, {});
+  for (let index = 0; index < count; index++) system.update(dt, aircraft, {});
 }
 
-test('gaze leaves a target near the center untouched while the default view evolves', () => {
+test('gaze leaves a target near the center untouched', () => {
   const camera = cameraLookingForward();
-  const system = systemWithTarget(camera, targetAtAngles(camera.position, 0.05, -0.03));
-  const before = localAngles(camera, system.getGazeTargetPosition());
+  const system = new CameraSystem(camera, null);
+  const aircraft = new THREE.Object3D();
+  aircraft.updateMatrixWorld(true);
+  system.setCustomViewUpdater(() => false);
+  for (let frame = 0; frame < 60; frame++) system.update(1 / 60, aircraft, {});
+  const targetPos = targetAtYaw(camera.position, 0.05);
+  system.setGazeTarget({ position: targetPos });
+  const before = camera.quaternion.clone();
 
-  defaultCameraUpdate(system, camera);
-  const after = localAngles(camera, system.getGazeTargetPosition());
-  assert.ok(Math.abs(after.yaw - before.yaw) < 1e-6, 'near-center target does not change horizontal framing');
-  assert.ok(Math.abs(after.pitch - before.pitch) < 1e-6, 'near-center target does not change vertical framing');
+  update(system, camera, 60);
+
+  assert.ok(camera.quaternion.angleTo(before) < 1e-4, 'near-center target leaves the base view unchanged');
+  assert.equal(system.gazeYaw, 0);
+  assert.equal(system.gazePitch, 0);
 });
 
-test('gaze applies only the excess angle when a target crosses the horizontal dead zone', () => {
+test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   const camera = cameraLookingForward();
-  const { x: safeX } = gazeSafeAngles(camera);
-  const targetPos = targetAtAngles(camera.position, safeX + 0.15, 0);
-  const system = systemWithTarget(camera, targetPos);
+  const system = new CameraSystem(camera, null);
+  const halfTanX = Math.tan(THREE.MathUtils.degToRad(30)) * camera.aspect;
+  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 0.95, 0, -1).multiplyScalar(500));
+  system.setGazeTarget({ position: targetPos });
 
-  defaultCameraUpdate(system, camera);
-  const after = localAngles(camera, targetPos);
-  assert.ok(after.yaw > safeX * 0.9 && after.yaw < safeX + 1e-3, 'target rests near the safe boundary');
-  assert.ok(after.yaw < 0.15 + safeX, 'camera moves by the excess angle, not all the way to center');
+  update(system, camera);
+  const firstStep = Math.abs(system.gazeYaw);
+  assert.ok(firstStep > 0 && firstStep <= MAX_STEP + 1e-9, 'first assist step is smooth and rate-limited');
+
+  update(system, camera, 59);
+  assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'assist stays within the offset cap');
+  assert.ok(Math.abs(system.gazeYaw) > firstStep, 'assist ramps up after the first frame');
 });
 
-test('gaze keeps an off-screen target within view and does not recenter when it returns', () => {
+test('a far off-screen target respects both gaze caps', () => {
   const camera = cameraLookingForward();
-  const { x: safeX } = gazeSafeAngles(camera);
-  const { x: halfFovX } = halfFovAngles(camera);
-  const targetPos = targetAtAngles(camera.position, halfFovX * 1.4, 0);
-  const system = systemWithTarget(camera, targetPos);
+  const system = new CameraSystem(camera, null);
+  system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI * 0.9) });
 
-  defaultCameraUpdate(system, camera);
-  const offScreen = localAngles(camera, targetPos);
-  assert.ok(Math.abs(offScreen.yaw) <= safeX + 1e-3, 'off-screen target returns to the safe boundary');
-
-  targetPos.copy(targetAtAngles(camera.position, safeX * 0.5, 0));
-  defaultCameraUpdate(system, camera);
-  const centerQuaternion = camera.quaternion.clone();
-  camera.lookAt(camera.position.x, camera.position.y, camera.position.z - 100);
-  const defaultAngle = camera.quaternion.angleTo(centerQuaternion);
-  assert.ok(defaultAngle < 1e-6, 'target back inside the dead zone leaves the default view untouched');
+  let previous = 0;
+  for (let frame = 0; frame < 90; frame++) {
+    update(system, camera);
+    assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'total offset stays capped');
+    assert.ok(Math.abs(system.gazeYaw - previous) <= MAX_STEP + 1e-9, 'per-frame step stays rate-limited');
+    previous = system.gazeYaw;
+  }
 });
 
-test('gaze clamps vertical drift to the safe boundary without centering it', () => {
+test('a target behind the camera releases the assist instead of flipping', () => {
   const camera = cameraLookingForward();
-  const { y: safeY } = gazeSafeAngles(camera);
-  const targetPos = targetAtAngles(camera.position, 0, safeY * 0.5);
-  const system = systemWithTarget(camera, targetPos);
+  const system = new CameraSystem(camera, null);
+  system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI * 0.9) });
+  update(system, camera, 20);
+  const beforeBehind = Math.abs(system.gazeYaw);
 
-  defaultCameraUpdate(system, camera);
-  const inside = localAngles(camera, targetPos);
-  assert.ok(Math.abs(inside.pitch - safeY * 0.5) < 1e-6, 'near-center vertical drift leaves the view unchanged');
-
-  targetPos.copy(targetAtAngles(camera.position, 0, -safeY * 1.5));
-  defaultCameraUpdate(system, camera);
-  const clamped = localAngles(camera, targetPos);
-  assert.ok(Math.abs(clamped.pitch) <= safeY + 1e-3, 'off-screen vertical target returns to the safe boundary');
+  system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI) });
+  update(system, camera, 20);
+  assert.ok(Math.abs(system.gazeYaw) <= beforeBehind + MAX_STEP, 'behind-camera target does not cause a large turn');
 });
 
-test('bandit gaze preserves the default view until the nearest bandit reaches the edge', () => {
+test('clearing gaze eases the offset back to the base view', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  system.setGazeTarget({ position: targetAtYaw(camera.position, 0.9) });
+  update(system, camera, 20);
+  const offset = Math.abs(system.gazeYaw);
+  assert.ok(offset > 0);
+
+  system.clearGaze();
+  const aircraft = new THREE.Object3D();
+  aircraft.updateMatrixWorld(true);
+  let previous = offset;
+  for (let frame = 0; frame < 60; frame++) {
+    const before = camera.quaternion.clone();
+    system.update(1 / 60, aircraft, {});
+    if (frame > 0) {
+      const step = camera.quaternion.angleTo(before);
+      assert.ok(step <= MAX_STEP + 1e-9 || step < 0.01, 'release is rate-limited');
+    }
+    previous = Math.abs(system.gazeYaw);
+  }
+  assert.ok(Math.abs(system.gazeYaw) < offset, 'offset starts easing back');
+});
+
+test('bandit gaze follows the bounded assist rules', () => {
   const camera = cameraLookingForward(new THREE.Vector3(0, 1000, 0));
   const system = new CameraSystem(camera, null);
-  const bandit = { alive: true, position: targetAtAngles(camera.position, -0.05, 0.02, 300) };
+  const bandit = { alive: true, position: targetAtYaw(camera.position, -0.05, 300) };
   system.setCombatStateProvider(() => ({ targets: [bandit] }));
   system.setMode(CameraSystem.MODES.CHASE, true);
   const aircraft = new THREE.Object3D();
@@ -119,15 +129,23 @@ test('bandit gaze preserves the default view until the nearest bandit reaches th
   });
 
   system.toggleBanditGaze();
-  system.update(1 / 60, aircraft, {});
-  const nearCenter = localAngles(camera, bandit.position);
-  assert.ok(Math.abs(nearCenter.yaw) < 0.1, 'nearby bandit stays off-center in chase view');
+  update(system, camera, 20);
+  assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'nearby bandit does not force a large turn');
 
-  const { x: halfFovX } = halfFovAngles(camera);
-  bandit.position.copy(targetAtAngles(camera.position, halfFovX * 1.2, 0, 300));
-  system.update(1 / 60, aircraft, {});
-  const nearEdge = localAngles(camera, bandit.position);
-  const defaultDirection = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  const banditDirection = bandit.position.clone().sub(camera.position).normalize();
-  assert.ok(defaultDirection.dot(banditDirection) > 0.6, 'distant bandit is pulled back toward the viewport');
+  bandit.position.copy(targetAtYaw(camera.position, 0.9, 300));
+  update(system, camera, 20);
+  assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'edge bandit stays within the offset cap');
+});
+
+test('gaze response settles similarly at 30, 60 and 120 FPS', () => {
+  const offsets = [];
+  for (const fps of [30, 60, 120]) {
+    const camera = cameraLookingForward();
+    const system = new CameraSystem(camera, null);
+    system.setCustomViewUpdater(() => false);
+    system.setGazeTarget({ position: targetAtYaw(camera.position, 0.9) });
+    update(system, camera, fps, 1 / fps);
+    offsets.push(Math.abs(system.gazeYaw));
+  }
+  assert.ok(Math.max(...offsets) - Math.min(...offsets) < THREE.MathUtils.degToRad(1), 'one-second offset is frame-rate independent');
 });

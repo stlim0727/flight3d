@@ -28,8 +28,11 @@ export function loadAircraftConfig(cs, config = {}) {
   cs.loadCockpitUserOffset();
 }
 
+import { removeGazeAssist } from './cameraGazeFraming.js';
+
 export function resetLook(cs, options = {}) {
   if (!options?.keepGaze) cs.clearGaze();
+  removeGazeAssist(cs.camera, cs);
   cs.povChangedByDrag = false;
   cs.povChangedByHat = false;
   cs.isHatLooking = false;
@@ -58,6 +61,11 @@ export function resetLook(cs, options = {}) {
   cs.targetCursorNormY = 0;
   cs.cursorNormX = 0;
   cs.cursorNormY = 0;
+  cs.gazeYaw = 0;
+  cs.gazePitch = 0;
+  cs.gazeAppliedYaw = 0;
+  cs.gazeAppliedPitch = 0;
+  cs.gazeAssistApplied = false;
   cs.cinematicDirector?.reset?.();
   cs.updatePovButtonState();
 }
