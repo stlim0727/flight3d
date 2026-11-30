@@ -197,3 +197,32 @@ test('toggling bandit gaze off eases the assist back instead of clearing it', ()
   const after = Math.hypot(system.gazeYaw, system.gazePitch);
   assert.ok(after < before, 'assist starts easing back after H-key release');
 });
+
+test('gaze turn-rate cap applies when the target jumps to the opposite side', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
+  update(system, camera, 90);
+  const before = { yaw: system.gazeYaw, pitch: system.gazePitch };
+
+  system.setGazeTarget({ position: targetAtCorner(camera.position, -2, -2) });
+  update(system, camera);
+  const delta = Math.hypot(system.gazeYaw - before.yaw, system.gazePitch - before.pitch);
+  assert.ok(delta <= MAX_STEP + 1e-9, 'opposite-side jump respects the combined 45 deg/s rate cap');
+});
+
+test('gaze release rate cap applies from a settled diagonal offset', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
+  update(system, camera, 90);
+  const before = Math.hypot(system.gazeYaw, system.gazePitch);
+  assert.ok(before > MAX_STEP);
+
+  system.clearGaze();
+  update(system, camera);
+  const after = Math.hypot(system.gazeYaw, system.gazePitch);
+  assert.ok(before - after <= MAX_STEP + 1e-9, 'release respects the combined 45 deg/s rate cap');
+});
