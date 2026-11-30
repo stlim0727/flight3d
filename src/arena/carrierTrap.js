@@ -72,6 +72,8 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
     return fail(state, result, 'invalid-trap-snapshot');
   }
   state.lastTick = s.tick;
+  const requiredMetrics = ['deckRelativeSpeedMps', 'sinkRateMps', 'headingDeg', 'deckHeadingDeg', 'rollDeg', 'localX', 'localZ'];
+  if (requiredMetrics.some(key => !Number.isFinite(s[key]))) return fail(state, result, 'invalid-trap-snapshot');
   if (s.crashed || s.damaged || s.bodyContact) return fail(state, result, s.crashed ? 'crash' : s.bodyContact ? 'body-strike' : 'damage');
   if (!s.onDeck || !s.vesselId) {
     if (state.phase === 'approach') return result;
@@ -79,12 +81,12 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
   }
 
   const grounded = Boolean(s.grounded);
+  const justTouched = grounded && !state.lastGrounded;
+  state.lastGrounded = grounded;
   const speed = number(s.deckRelativeSpeedMps, Infinity);
   const sink = number(s.sinkRateMps, 0);
   const headingError = wrapSignedDegrees(number(s.headingDeg, 0) - number(s.deckHeadingDeg, 0));
   const lateral = Math.abs(number(s.localX, Infinity));
-  const justTouched = grounded && !state.lastGrounded;
-  state.lastGrounded = grounded;
 
   if (state.phase === 'approach') {
     if (!justTouched) return result;
@@ -113,7 +115,13 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
     }
     const forward = number(s.forwardProgressM, 0);
     if (!s.inArrestorZone && forward > limits.maximumBolterDistanceM) return fail(state, result, 'bolter');
-    if (state.wireTick === null && s.inArrestorZone) {
+    const recontact = justTouched;
+    if (recontact) {
+      if (sink > limits.maximumSinkRateMps) return fail(state, result, 'hard-touchdown');
+      if (Math.abs(headingError) > limits.maximumHeadingErrorDeg) return fail(state, result, 'unstable-touchdown');
+      if (Math.abs(number(s.rollDeg, 0)) > limits.maximumRollDeg) return fail(state, result, 'unstable-touchdown');
+    }
+    if (state.wireTick === null && grounded && s.inArrestorZone) {
       state.wireTick = s.tick;
       state.phase = 'arrested';
     }
@@ -128,7 +136,7 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
     state.stopTicks = speed <= limits.stopSpeedMps ? state.stopTicks + 1 : 0;
     if (state.stopTicks >= limits.stopTicks) {
       state.phase = 'stopped';
-      return { ...result, status: 'succeeded', reason: 'trapped' };
+      return { ...result, status: 'succeeded', reason: 'trapped', vesselId: s.vesselId };
     }
   }
   return result;

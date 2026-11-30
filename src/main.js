@@ -95,6 +95,7 @@ import { PackModeController } from './addons/packModeController.js';
 import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
 import { applyRegionPalette, regionPackForOrigin } from './addons/regionVisuals.js';
 import { AddonVesselLayer } from './environment/AddonVessels.js';
+import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
 import { applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
@@ -2059,6 +2060,11 @@ class FlightSimulator {
         if (descriptor) this.addonVessels.spawnVessel(placement, descriptor, { origin });
       }
     }
+    const trapObjective = Array.isArray(scenarioDescriptor?.objectives)
+      ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
+    this._carrierTrapState = trapObjective ? createCarrierTrapState(this.tickCount ?? 0) : null;
+    this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
+    this._carrierTrapResult = null;
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
     this.showToast?.(() => scenarioDescriptor.title ?? scenarioDescriptor.id);
     return state;
@@ -2104,6 +2110,37 @@ class FlightSimulator {
     if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {
       ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
     }
+    let carrierTrapResult = null;
+    if (this._carrierTrapState && this.addonVessels && this.position) {
+      const deck = this.addonVessels.deckSurfaceAt(this.position.x, this.position.z);
+      const targetId = this.addonScenarioRunner.scenario?.objectives
+        ?.find(objective => objective?.type === 'land-on-vessel')?.vesselId ?? null;
+      const vessel = (targetId && this.addonVessels.vessels.find(item => item.id === targetId)) || null;
+      const telemetry = this.telemetry ?? {};
+      const sinkRate = Math.max(0, -(this.linearVelocity?.y ?? 0) + (deck?.deckVelocity?.y ?? 0));
+      const deckVelocity = deck?.deckVelocity ?? { x: 0, y: 0, z: 0 };
+      const relVx = (this.linearVelocity?.x ?? NaN) - deckVelocity.x;
+      const relVz = (this.linearVelocity?.z ?? NaN) - deckVelocity.z;
+      carrierTrapResult = updateCarrierTrap(this._carrierTrapState, {
+        tick: (this.tickCount ?? 0) + 1,
+        vesselId: targetId,
+        onDeck: Boolean(deck),
+        inArrestorZone: Boolean(deck?.inArrestorZone),
+        localX: deck?.localX ?? NaN,
+        localZ: deck?.localZ ?? NaN,
+        deckRelativeSpeedMps: Number.isFinite(relVx) && Number.isFinite(relVz) ? Math.hypot(relVx, relVz) : NaN,
+        sinkRateMps: Number.isFinite(sinkRate) ? sinkRate : NaN,
+        headingDeg: telemetry.headingDeg,
+        deckHeadingDeg: vessel?.headingDeg ?? NaN,
+        rollDeg: telemetry.rollDeg,
+        grounded: Boolean(telemetry.onGround),
+        crashed: Boolean(this.isCrashed),
+        damaged: Boolean(telemetry.damaged),
+        bodyContact: Boolean(telemetry.bodyContact),
+        forwardProgressM: Number.isFinite(deck?.localZ) ? Math.max(0, deck.localZ - (this._carrierTrapState.touchdown?.localZ ?? deck.localZ)) : NaN,
+      }, this._carrierTrapLimits, this._carrierTrapResult ?? {}) ?? this._carrierTrapResult;
+      this._carrierTrapResult = carrierTrapResult;
+    }
     const hostileTargets = this.missileCombat?.targets?.filter(target => target.hostile !== false) ?? [];
     const aliveHostiles = hostileTargets.filter(target => target.alive);
     const destroyedGroups = typeof this.missileCombat?.destroyedGroups === 'function'
@@ -2114,6 +2151,7 @@ class FlightSimulator {
       longitude,
       altitudeM: this.position?.y ?? 0,
       onGround: Boolean(this.telemetry?.onGround),
+      carrierTrapResult,
       groundSpeedMps: this.linearVelocity?.length?.() ?? 0,
       airportId: this.activeMapPlace?.code ?? this.activeAirport ?? null,
       crashed: Boolean(this.isCrashed),

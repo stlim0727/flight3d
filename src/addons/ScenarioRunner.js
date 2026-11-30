@@ -173,7 +173,8 @@ export class AddonScenarioRunner {
         const judgeResult = telemetry?.carrierTrapResult;
         if (!judgeResult || judgeResult.status !== 'succeeded') return false;
         const judgedVessel = judgeResult.vesselId ?? judgeResult.vessel;
-        if (objective.vesselId && judgedVessel && judgedVessel !== objective.vesselId
+        if (!judgedVessel) return false;
+        if (objective.vesselId && judgedVessel !== objective.vesselId
           && judgedVessel !== objective.resolvedVesselId) return false;
         return true;
       }

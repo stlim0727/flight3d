@@ -68,6 +68,21 @@ test('bounce beyond tolerance fails', () => {
   assert.equal(state.phase, 'failed');
 });
 
+test('invalid finite metrics fail the trap', () => {
+  const shots = [base(), base({ grounded: true, sinkRateMps: NaN })];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
+test('hard bounce recontact fails', () => {
+  const shots = [
+    base(), base({ grounded: true }), base({ tick: 3, grounded: false }),
+    base({ tick: 4, grounded: true, sinkRateMps: 12 }),
+  ];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
 test('water or body impact fails', () => {
   const { state } = run([base({ bodyContact: true })]);
   assert.equal(state.phase, 'failed');
