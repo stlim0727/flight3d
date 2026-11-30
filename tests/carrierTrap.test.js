@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CARRIER_TRAP_LIMITS, createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap,
+} from '../src/arena/carrierTrap.js';
+
+const limits = CARRIER_TRAP_LIMITS;
+const base = (overrides = {}) => ({
+  tick: 1, vesselId: 'cv6', onDeck: true, inArrestorZone: true, localX: 0, localZ: 70,
+  deckRelativeSpeedMps: 60, sinkRateMps: 2, headingDeg: 270, deckHeadingDeg: 270,
+  rollDeg: 0, grounded: false, crashed: false, damaged: false, bodyContact: false,
+  forwardProgressM: 0, ...overrides,
+});
+
+function run(snapshots, effective = limits) {
+  const state = createCarrierTrapState(0);
+  let result = {};
+  snapshots.forEach((snapshot, index) => {
+    result = updateCarrierTrap(state, { ...snapshot, tick: index + 1 }, effective, result) ?? result;
+  });
+  return { state, result };
+}
+
+test('carrier trap limits have one effective source with overrides', () => {
+  const effective = effectiveCarrierTrapLimits({ carrierTrap: { maximumSinkRateMps: 5, stopTicks: 12 } });
+  assert.equal(effective.maximumSinkRateMps, 5);
+  assert.equal(effective.stopTicks, 12);
+  assert.equal(effective.rulesVersion, limits.rulesVersion);
+});
+
+test('valid trap starts on first main contact and stops on moving deck', () => {
+  const contact = base({ grounded: true });
+  const after = Array.from({ length: limits.stopTicks + 1 }, (_, i) => base({
+    tick: i + 2, grounded: true, deckRelativeSpeedMps: 1,
+    inArrestorZone: true, forwardProgressM: i * 0.1,
+  }));
+  const { state, result } = run([base(), contact, ...after]);
+  assert.equal(state.phase, 'stopped');
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.reason, 'trapped');
+  assert.equal(state.touchdown.sinkRateMps, 2);
+  assert.ok(state.wireTick !== null);
+});
+
+test('touchdown outside arrestor zone fails', () => {
+  const { state } = run([base(), base({ grounded: true, inArrestorZone: false })]);
+  assert.equal(state.phase, 'failed');
+});
+
+test('hard touchdown fails', () => {
+  const { state } = run([base(), base({ grounded: true, sinkRateMps: limits.maximumSinkRateMps + 1 })]);
+  assert.equal(state.phase, 'failed');
+});
+
+test('bolter fails after leaving arrestor zone beyond allowance', () => {
+  const shots = [
+    base(), base({ grounded: true }),
+    base({ tick: 3, grounded: true, inArrestorZone: false, forwardProgressM: limits.maximumBolterDistanceM + 1 }),
+  ];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
+test('bounce beyond tolerance fails', () => {
+  const shots = [base(), base({ grounded: true })];
+  for (let i = 0; i < limits.maximumBounceTicks + 1; i++) shots.push(base({ tick: i + 3, grounded: false }));
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
+test('invalid finite metrics fail the trap', () => {
+  const shots = [base(), base({ grounded: true, sinkRateMps: NaN })];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
+test('hard bounce recontact fails', () => {
+  const shots = [
+    base(), base({ grounded: true }), base({ tick: 3, grounded: false }),
+    base({ tick: 4, grounded: true, sinkRateMps: 12 }),
+  ];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
+test('water or body impact fails', () => {
+  const { state } = run([base({ bodyContact: true })]);
+  assert.equal(state.phase, 'failed');
+});

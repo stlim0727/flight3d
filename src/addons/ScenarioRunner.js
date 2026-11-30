@@ -167,6 +167,17 @@ export class AddonScenarioRunner {
         }
         return true;
       }
+      case 'land-on-vessel': {
+        // Completion is owned by the trusted CarrierLandingMission judge.
+        // The runner only consumes its terminal result; it does not re-judge trap physics.
+        const judgeResult = telemetry?.carrierTrapResult;
+        if (!judgeResult || judgeResult.status !== 'succeeded') return false;
+        const judgedVessel = judgeResult.vesselId ?? judgeResult.vessel;
+        if (!judgedVessel) return false;
+        if (objective.vesselId && judgedVessel !== objective.vesselId
+          && judgedVessel !== objective.resolvedVesselId) return false;
+        return true;
+      }
       case 'photograph-landmark': {
         const landmark = this.scenario?.landmarks?.[objective.landmarkId];
         if (!landmark || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;

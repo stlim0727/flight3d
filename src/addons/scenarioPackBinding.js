@@ -56,6 +56,16 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     }
   }
 
+  const vesselPlacements = new Map((scenario.vessels ?? []).map(vessel => [vessel?.id, vessel?.vesselId]));
+  for (const objective of scenario.objectives ?? []) {
+    if (objective?.type !== 'land-on-vessel') continue;
+    const placementId = objective.vesselId;
+    if (!vesselPlacements.has(placementId)) {
+      throw new Error(`land-on-vessel objective ${objective.id} references unresolved vessel ${placementId}`);
+    }
+    objective.resolvedVesselId = vesselPlacements.get(placementId);
+  }
+
   return Object.freeze({
     id: scenario.id,
     packId,

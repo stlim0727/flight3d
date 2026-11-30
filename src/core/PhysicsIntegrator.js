@@ -228,6 +228,13 @@ export class PhysicsIntegratorMethods {
     this.telemetry.selectedSpeed = this.autopilot.master && this.autopilot.speedMode ? Math.round(this.autopilot.targets.iasKnots) : previousTelemetry?.selectedSpeed;
     this.telemetry.demoActive = isAutonomousDemo;
     this.telemetry.parkBrake = Boolean(this.controls.parkingBrake || result.telemetry.parkBrake);
+    this.telemetry.rollDeg ??= result.rollDeg;
+    this.telemetry.pitchDeg ??= result.pitchDeg;
+    this.telemetry.deckRelativeSpeedMps ??= null;
+    this.telemetry.deckSinkRateMps ??= null;
+    this.telemetry.deckLocalX ??= null;
+    this.telemetry.deckLocalZ ??= null;
+    this.telemetry.deckVesselId ??= null;
     const terrainHeightSource = this.currentTerrain || this.terrainProviderOverride
       ? (this._terrainHeightSource ??= { getHeight: groundSurface.getGroundHeight })
       : null;
