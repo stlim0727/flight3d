@@ -21,14 +21,14 @@ export class AutopilotControlSession {
     this.acquired = false;
   }
 
-  acquire({ human = false } = {}) {
+  acquire({ human = false, blockInput = true } = {}) {
     if (this.acquired) throw new Error('pilot controls already acquired');
     const { controls } = this;
     this.savedFlags = { disabled: Boolean(controls.aircraftControlsDisabled), blocked: Boolean(controls.inputBlocked) };
     this.human = Boolean(human);
     controls.setAircraftControlsDisabled?.(!this.human);
     controls.aircraftControlsDisabled = !this.human;
-    controls.inputBlocked = !this.human;
+    if (blockInput && !this.human) controls.inputBlocked = true;
     this.autopilot?.disengage?.();
     this.acquired = true;
     return { ...this.savedFlags };

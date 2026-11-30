@@ -42,3 +42,14 @@ test('human acquire keeps input flags unblocked and rejects out-of-range command
   assert.throws(() => session.apply({ elevator: 2 }), /invalid-command: elevator/);
   assert.throws(() => session.apply({}), /invalid-command/);
 });
+
+test('demo acquire disables flight controls without blocking global shortcuts', () => {
+  const input = controls();
+  const session = new AutopilotControlSession(input);
+  session.acquire({ blockInput: false });
+  assert.equal(input.aircraftControlsDisabled, true);
+  assert.equal(input.inputBlocked, false);
+  assert.equal(session.release(), true);
+  assert.equal(input.aircraftControlsDisabled, false);
+  assert.equal(input.inputBlocked, false);
+});

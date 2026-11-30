@@ -358,7 +358,7 @@ export class DemoFlightDirector {
     this.isActive = true;
     if (this.sim.controls) {
       this.controlSession ??= new AutopilotControlSession(this.sim.controls, this.sim.autopilot);
-      this.controlSession.acquire({ human: false });
+      this.controlSession.acquire({ human: false, blockInput: false });
     }
     if (typeof document !== 'undefined') {
       document.body?.classList?.add('demo-active');

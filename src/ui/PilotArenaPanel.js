@@ -156,12 +156,17 @@ export function installPilotArena(sim) {
   window.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     if (!scoreOverlay.hidden) {
+      event.stopImmediatePropagation();
       returnToLobbyMenu();
       return;
     }
     if (event.target?.matches?.('input, textarea, select')) return;
-    if (starter.requestManualControl()) event.preventDefault();
-  });
+    if (starter.runner.record?.pilotKind !== 'ai') return;
+    if (starter.requestManualControl()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
   find('score-banner').addEventListener('click', event => {
     if (event.target.closest('[data-banner-retry]')) launchMissionFromUi();
   });
