@@ -155,7 +155,7 @@ test('CameraSystem triggers onGazeClick on click without drag, tracks target, an
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.camera.quaternion);
     const toTarget = targetPos.clone().sub(cam.camera.position).normalize();
     assert.ok(forward.dot(toTarget) > 0.3, 'gaze assist keeps the clicked target reachable');
-    assert.ok(Math.abs(cam.gazeYaw) <= THREE.MathUtils.degToRad(10) + 1e-6, 'gaze assist stays bounded');
+    assert.ok(cam.gazeOffset.angleTo(new THREE.Quaternion()) <= THREE.MathUtils.degToRad(10) + 1e-6, 'gaze assist stays bounded');
 
     // Switching camera mode preserves active gaze
     cam.setMode(CameraSystem.MODES.CHASE, true);

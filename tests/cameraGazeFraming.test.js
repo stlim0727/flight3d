@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
 
 const MAX_OFFSET = THREE.MathUtils.degToRad(25);
+const identity = new THREE.Quaternion();
 const MAX_STEP = THREE.MathUtils.degToRad(45) / 60;
 
 function cameraLookingForward(position = new THREE.Vector3()) {
@@ -52,8 +53,7 @@ test('gaze leaves a target near the center untouched', () => {
   update(system, camera, 60);
 
   assert.ok(camera.quaternion.angleTo(before) < 1e-4, 'near-center target leaves the base view unchanged');
-  assert.equal(system.gazeYaw, 0);
-  assert.equal(system.gazePitch, 0);
+  assert.equal(system.gazeOffset.angleTo(identity), 0);
 });
 
 test('gaze starts assisting near the screen edge and ramps smoothly', () => {
@@ -65,12 +65,12 @@ test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   system.setGazeTarget({ position: targetPos });
 
   update(system, camera);
-  const firstStep = Math.abs(system.gazeYaw);
+  const firstStep = system.gazeOffset.angleTo(identity);
   assert.ok(firstStep > 0 && firstStep <= MAX_STEP + 1e-9, 'first assist step is smooth and rate-limited');
 
   update(system, camera, 59);
-  assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'assist stays within the offset cap');
-  assert.ok(Math.abs(system.gazeYaw) > firstStep, 'assist ramps up after the first frame');
+  assert.ok(system.gazeOffset.angleTo(identity) <= MAX_OFFSET + 1e-6, 'assist stays within the offset cap');
+  assert.ok(system.gazeOffset.angleTo(identity) > firstStep, 'assist ramps up after the first frame');
 });
 
 test('a rear target respects both gaze caps', () => {
@@ -78,12 +78,12 @@ test('a rear target respects both gaze caps', () => {
   const system = new CameraSystem(camera, null);
   system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI * 0.9) });
 
-  let previous = 0;
+  const previous = new THREE.Quaternion();
   for (let frame = 0; frame < 90; frame++) {
     update(system, camera);
-    assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'total offset stays capped');
-    assert.ok(Math.abs(system.gazeYaw - previous) <= MAX_STEP + 1e-9, 'per-frame step stays rate-limited');
-    previous = system.gazeYaw;
+    assert.ok(system.gazeOffset.angleTo(identity) <= MAX_OFFSET + 1e-6, 'total offset stays capped');
+    assert.ok(system.gazeOffset.angleTo(previous) <= MAX_STEP + 1e-9, 'per-frame step stays rate-limited');
+    previous.copy(system.gazeOffset);
   }
 });
 
@@ -92,11 +92,11 @@ test('a target behind the camera releases the assist instead of flipping', () =>
   const system = new CameraSystem(camera, null);
   system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI * 0.9) });
   update(system, camera, 20);
-  const beforeBehind = Math.abs(system.gazeYaw);
+  const beforeBehind = system.gazeOffset.angleTo(identity);
 
   system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI) });
   update(system, camera, 20);
-  assert.ok(Math.abs(system.gazeYaw) <= beforeBehind + MAX_STEP, 'behind-camera target does not cause a large turn');
+  assert.ok(system.gazeOffset.angleTo(identity) <= beforeBehind + MAX_STEP, 'behind-camera target does not cause a large turn');
 });
 
 test('clearing gaze eases the offset back to the base view', () => {
@@ -105,7 +105,7 @@ test('clearing gaze eases the offset back to the base view', () => {
   system.setCustomViewUpdater(() => false);
   system.setGazeTarget({ position: targetAtYaw(camera.position, 0.9) });
   update(system, camera, 20);
-  const offset = Math.abs(system.gazeYaw);
+  const offset = system.gazeOffset.angleTo(identity);
   assert.ok(offset > 0);
 
   system.clearGaze();
@@ -119,7 +119,7 @@ test('clearing gaze eases the offset back to the base view', () => {
       assert.ok(step <= MAX_STEP + 1e-9 || step < 0.05, 'release is rate-limited');
     }
   }
-  assert.ok(Math.abs(system.gazeYaw) < offset, 'offset starts easing back');
+  assert.ok(system.gazeOffset.angleTo(identity) < offset, 'offset starts easing back');
 });
 
 test('bandit gaze follows the bounded assist rules', () => {
@@ -127,7 +127,6 @@ test('bandit gaze follows the bounded assist rules', () => {
   const system = new CameraSystem(camera, null);
   const bandit = { alive: true, position: targetAtYaw(camera.position, -0.05, 300) };
   system.setCombatStateProvider(() => ({ targets: [bandit] }));
-  system.setMode(CameraSystem.MODES.CHASE, true);
   const aircraft = new THREE.Object3D();
   aircraft.position.copy(camera.position);
   aircraft.updateMatrixWorld(true);
@@ -139,11 +138,11 @@ test('bandit gaze follows the bounded assist rules', () => {
 
   system.toggleBanditGaze();
   update(system, camera, 20);
-  assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'nearby bandit does not force a large turn');
+  assert.ok(system.gazeOffset.angleTo(identity) <= MAX_OFFSET + 1e-6, 'nearby bandit does not force a large turn');
 
   bandit.position.copy(targetAtYaw(camera.position, 0.9, 300));
   update(system, camera, 20);
-  assert.ok(Math.abs(system.gazeYaw) <= MAX_OFFSET + 1e-6, 'edge bandit stays within the offset cap');
+  assert.ok(system.gazeOffset.angleTo(identity) <= MAX_OFFSET + 1e-6, 'edge bandit stays within the offset cap');
 });
 
 test('gaze response settles similarly at 30, 60 and 120 FPS', () => {
@@ -154,7 +153,7 @@ test('gaze response settles similarly at 30, 60 and 120 FPS', () => {
     system.setCustomViewUpdater(() => false);
     system.setGazeTarget({ position: targetAtYaw(camera.position, 0.9) });
     update(system, camera, fps, 1 / fps);
-    offsets.push(Math.abs(system.gazeYaw));
+    offsets.push(system.gazeOffset.angleTo(identity));
   }
   assert.ok(Math.max(...offsets) - Math.min(...offsets) < THREE.MathUtils.degToRad(1), 'one-second offset is frame-rate independent');
 });
@@ -168,7 +167,7 @@ test('diagonal gaze inside the viewport respects the soft assist caps', () => {
   let previousMagnitude = 0;
   for (let frame = 0; frame < 90; frame++) {
     update(system, camera);
-    const magnitude = Math.hypot(system.gazeYaw, system.gazePitch);
+    const magnitude = system.gazeOffset.angleTo(identity);
     assert.ok(magnitude <= MAX_OFFSET + 1e-6, 'combined yaw/pitch stays within 25 degrees');
     assert.ok(magnitude - previousMagnitude <= MAX_STEP + 1e-9, 'combined turn step stays within 0.75 degrees at 60 FPS');
     previousMagnitude = magnitude;
@@ -187,13 +186,13 @@ test('toggling bandit gaze off eases the assist back instead of clearing it', ()
   aircraft.updateMatrixWorld(true);
   system.toggleBanditGaze();
   for (let frame = 0; frame < 20; frame++) system.update(1 / 60, aircraft, {});
-  const before = Math.hypot(system.gazeYaw, system.gazePitch);
+  const before = system.gazeOffset.angleTo(identity);
   assert.ok(before > 0);
 
   system.toggleBanditGaze();
-  assert.ok(Math.hypot(system.gazeYaw, system.gazePitch) > 0, 'toggle preserves the assist state for release');
+  assert.ok(system.gazeOffset.angleTo(identity) > 0, 'toggle preserves the assist state for release');
   system.update(1 / 60, aircraft, {});
-  const after = Math.hypot(system.gazeYaw, system.gazePitch);
+  const after = system.gazeOffset.angleTo(identity);
   assert.ok(after < before, 'assist starts easing back after H-key release');
 });
 
@@ -217,12 +216,12 @@ test('gaze release rate cap applies from a settled diagonal offset', () => {
   system.setCustomViewUpdater(() => false);
   system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
   update(system, camera, 90);
-  const before = Math.hypot(system.gazeYaw, system.gazePitch);
+  const before = system.gazeOffset.angleTo(identity);
   assert.ok(before > MAX_STEP);
 
   system.clearGaze();
   update(system, camera);
-  const after = Math.hypot(system.gazeYaw, system.gazePitch);
+  const after = system.gazeOffset.angleTo(identity);
   assert.ok(before - after <= MAX_STEP + 1e-9, 'release respects the combined 45 deg/s rate cap');
 });
 
@@ -276,12 +275,12 @@ test('gaze keeps a moving target visible on every frame past the soft offset cap
       const projected = target.clone().project(camera);
       assert.ok(projected.x > 0 && projected.x < 1, `target stays visible at ${degrees}° and ${fps} FPS`);
     }
-    assert.ok(Math.abs(system.gazeYaw) > MAX_OFFSET, 'visibility takes priority over the soft offset cap');
+    assert.ok(system.gazeOffset.angleTo(identity) > MAX_OFFSET, 'visibility takes priority over the soft offset cap');
 
     system.clearGaze();
-    const before = Math.abs(system.gazeYaw);
+    const before = system.gazeOffset.angleTo(identity);
     update(system, camera, 1, 1 / fps);
-    const releaseStep = before - Math.abs(system.gazeYaw);
+    const releaseStep = before - system.gazeOffset.angleTo(identity);
     assert.ok(releaseStep > 0 && releaseStep <= MAX_STEP * 60 / fps + 1e-9);
   }
 });
@@ -325,5 +324,26 @@ test('an acquired gaze target stays visible without a snap through a vertical lo
       `target remains visible at ${degrees}°`);
     assert.ok(camera.quaternion.angleTo(previous) < THREE.MathUtils.degToRad(2),
       `camera does not snap at ${degrees}°`);
+  }
+});
+
+test('an acquired gaze target stays visible without a snap through a diagonal loop', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  const target = new THREE.Vector3();
+  system.setCustomViewUpdater(() => true);
+  system.setGazeTarget({ position: target });
+
+  for (let degrees = 0; degrees <= 360; degrees++) {
+    const angle = THREE.MathUtils.degToRad(degrees);
+    const diagonal = Math.sin(angle) / Math.SQRT2;
+    target.set(diagonal, diagonal, -Math.cos(angle)).multiplyScalar(500);
+    const previous = camera.quaternion.clone();
+    update(system, camera);
+    const projected = target.clone().project(camera);
+    assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1,
+      `target remains visible at ${degrees}°`);
+    const step = THREE.MathUtils.radToDeg(camera.quaternion.angleTo(previous));
+    assert.ok(step < 3, `camera moves ${step}° at ${degrees}°`);
   }
 });
