@@ -96,6 +96,7 @@ import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegist
 import { applyRegionPalette, regionPackForOrigin } from './addons/regionVisuals.js';
 import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
+import { installVesselDeckSurface, clearVesselDeckSurface } from './arena/missionAdapterApi.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
 import { applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
@@ -918,6 +919,21 @@ class FlightSimulator {
       installPilotArena(this);
     }
     return this.pilotMissionStarter.start({ missionId: 'valley-slalom-v1', pilotKind });
+  }
+
+  async startAddonScenarioMission(descriptor, { seed } = {}) {
+    const missionId = descriptor?.missionAdapter?.missionId;
+    if (!missionId) return null;
+    if (!this.pilotMissionStarter) {
+      const { installPilotArena } = await import('./ui/PilotArenaPanel.js');
+      installPilotArena(this);
+    }
+    const urlSeed = Number(new URLSearchParams(location.search).get('seed'));
+    return this.pilotMissionStarter.start({
+      missionId, pilotKind: 'ai', environmentProfile: 'calm-debug-v1',
+      seed: Number.isSafeInteger(seed) ? seed : (Number.isSafeInteger(urlSeed) && urlSeed >= 0 ? urlSeed : 7),
+      playback: 'fast',
+    });
   }
 
   /**
@@ -2063,6 +2079,11 @@ class FlightSimulator {
     }
     const trapObjective = Array.isArray(scenarioDescriptor?.objectives)
       ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
+    clearVesselDeckSurface(this, this._scenarioDeckProvider);
+    this._scenarioDeckProvider = null;
+    if (trapObjective && this.addonVessels) {
+      this._scenarioDeckProvider = installVesselDeckSurface(this, this.addonVessels);
+    }
     this._carrierTrapState = trapObjective ? createCarrierTrapState(this.tickCount ?? 0) : null;
     this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     this._carrierTrapResult = null;
@@ -2098,6 +2119,8 @@ class FlightSimulator {
 
   stopAddonScenario() {
     this.addonScenarioRunner?.stop?.();
+    clearVesselDeckSurface(this, this._scenarioDeckProvider);
+    this._scenarioDeckProvider = null;
     this.addonVessels?.clear?.();
     this.missileCombat?.reset?.();
     this.updateTacticalHud?.();
