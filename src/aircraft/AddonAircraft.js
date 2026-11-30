@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyAircraftLivery } from './applyAircraftLivery.js';
 import { pistonRpmFromN1, rpmToDegPerSec } from '../physics/visualRpm.js';
+import { createPropBlurDisc, disposePropBlur, updatePropBlur } from './propBlur.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -30,6 +31,7 @@ export class AddonAircraft {
       idleRpm: audio.idleRpm ?? 700,
       maxRpm: audio.maxRpm ?? 2700,
     };
+    this.blurDiscs = new Map();
     this.group = new THREE.Group();
     this.group.name = `Aircraft_Addon_${descriptor.id}`;
     this.gltfGroup = new THREE.Group();
@@ -99,6 +101,8 @@ export class AddonAircraft {
         if (sanitized !== node.name) nodes.set(sanitized, node);
       });
       this.surfaceNodes = nodes;
+      for (const disc of this.blurDiscs.values()) disposePropBlur(disc);
+      this.blurDiscs.clear();
       gltf.scene.traverse(node => {
         if (!node.isMesh) return;
         node.castShadow = true;
@@ -151,6 +155,7 @@ export class AddonAircraft {
     if (!node) return;
     const range = binding.rangeDeg ?? [0, 0];
     const value = this.inputValue(binding.input, telemetry);
+    let blurRpm = null;
     const signed = ['elevator', 'aileron', 'rudder', 'normalized'].includes(binding.input);
     let target = signed
       ? (clamp(value, -1, 1) + 1) / 2
@@ -160,10 +165,13 @@ export class AddonAircraft {
       target = clamp(value / maxFlap, 0, 1);
     } else if (binding.input === 'rpm') {
       const [minimum, maximum] = binding.rpmRange ?? [0, 100];
-      const n1 = clamp(value, minimum, maximum);
-      target = binding.continuous
-        ? rpmToDegPerSec(pistonRpmFromN1(n1, this.rpmProfile))
-        : (n1 - minimum) / (maximum - minimum || 1);
+      if (binding.continuous) {
+        // Preserve shutdown: telemetry N1=0 must stay 0 instead of clamping to idle.
+        blurRpm = pistonRpmFromN1(value, this.rpmProfile);
+        target = rpmToDegPerSec(blurRpm);
+      } else {
+        target = (clamp(value, minimum, maximum) - minimum) / (maximum - minimum || 1);
+      }
     }
     if (binding.invert) target = 1 - target;
     let degrees = binding.neutralDeg ?? 0;
@@ -176,6 +184,14 @@ export class AddonAircraft {
     }
     const smoothed = this.smooth(control, degrees, binding.smoothingSec ?? 0, dt);
     node.rotation[binding.axis ?? 'x'] = smoothed * DEG_TO_RAD;
+    if (binding.continuous && binding.input === 'rpm') {
+      let disc = this.blurDiscs.get(control);
+      if (!disc) {
+        disc = createPropBlurDisc(node, binding.axis ?? 'x');
+        if (disc) this.blurDiscs.set(control, disc);
+      }
+      updatePropBlur(disc, blurRpm ?? 0);
+    }
   }
 
   ensureCockpitModel() {
@@ -225,7 +241,10 @@ export class AddonAircraft {
     this.proceduralGroup.visible = !this.modelLoaded && !this.cockpitMode;
   }
 
-  triggerCrashVisuals() { this.isCrashed = true; }
+  triggerCrashVisuals() {
+    this.isCrashed = true;
+    for (const disc of this.blurDiscs.values()) disc.visible = false;
+  }
   resetCrashVisuals() {
     this.isCrashed = false;
     this.gltfGroup.visible = this.modelLoaded;
