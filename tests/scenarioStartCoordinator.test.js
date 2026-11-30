@@ -80,6 +80,18 @@ test('asynchronous commit failures reject the scenario start', async () => {
   await assert.rejects(pending, /commit failed/);
 });
 
+test('addon scenario missions start autonomously during flight-start commit', () => withStorage(async () => {
+  const { sim } = simulator();
+  const descriptor = { missionAdapter: { missionId: 'carrier-landing-v1' } };
+  sim.pendingAddonScenarioPilot = descriptor;
+  const started = [];
+  sim.startAddonScenarioMission = async mission => { started.push(mission); return { status: 'running' }; };
+  await createSimulatorScenarioStart(sim).commit({
+    airport: 'coastal', aircraft: 'F16', scenario: 'cruise', demoProfile: 'standard', pilotMode: 'human',
+  });
+  assert.deepEqual(started, [descriptor]);
+}));
+
 test('pending menu edits during lazy preparation cannot replace the launched selection', () => withStorage(async () => {
   const { sim, events } = simulator();
   const gate = deferred();
