@@ -489,6 +489,7 @@ const ANIMATION_CONTROLS = new Set([
   'azimuth', 'elevator', 'rudder', 'flaps', 'gear', 'ailerons',
   'elevatorLeft', 'elevatorRight', 'flapsLeft', 'flapsRight',
   'gearLeft', 'gearRight', 'gearTail', 'aileronLeft', 'aileronRight',
+  'gearDoorLeft', 'gearDoorRight', 'gearDoorTail', 'gearWheelLeft', 'gearWheelRight',
 ]);
 const ANIMATION_INPUTS = new Set(['elevator', 'aileron', 'rudder', 'normalized', 'rpm', 'gearState', 'flapsIndex', 'compressions']);
 
