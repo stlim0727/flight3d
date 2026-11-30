@@ -619,11 +619,14 @@ it('blocks direct demo starts and stale restart confirmations until the room is 
 it('clears custom world origin and map place when demo starts directly', () => {
   const sim = createMockSimulator('coastal');
   const origins = [];
+  let cleanups = 0;
   sim.setCustomWorldOrigin = origin => { origins.push(origin); };
+  sim.stopAddonScenario = () => { cleanups++; };
   sim.activeMapPlace = { label: '21.78°N, 19.20°E', code: null };
   const director = new DemoFlightDirector(sim);
   director.setStage = () => {};
   director.start('coastal');
   assert.deepStrictEqual(origins, [null]);
   assert.strictEqual(sim.activeMapPlace, null);
+  assert.strictEqual(cleanups, 1, 'demo start must tear down addon scenario state');
 });
