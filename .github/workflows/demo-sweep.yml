@@ -1,13 +1,13 @@
 name: Demo sweep
 
-# Fast-plays every cinematic demo route through deterministic 120 Hz physics and
-# judges the flight, not just the code path: a crash, stall, terrain scrape, gear
-# damage, stuck stage or broken control handoff fails the run. Core routes gate a
-# pull request; the full matrix runs nightly and on demand.
+# PR gate: every core cinematic demo route is flown in rendererless Node through
+# the production director and 120 Hz physics, then judged by the same flight rules
+# as the browser sweep. Schedule/dispatch keeps the browser sweep for rendering,
+# asset, console and screenshot evidence; flight-quality failures are still fatal.
 on:
   pull_request:
   schedule:
-    - cron: '30 4 * * *'
+    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       tier:
@@ -56,23 +56,46 @@ jobs:
         env:
           TIER: ${{ github.event_name == 'pull_request' && 'core' || github.event.inputs.tier || 'all' }}
 
+  headless-sweep:
+    if: github.event_name == 'pull_request'
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: node scripts/demo-sweep-headless.mjs --tier core
+      - name: Summarize the sweep
+        if: always()
+        run: node scripts/demo-sweep-summary.mjs .cache/demo-sweep/demo-sweep-report.json
+      - name: Upload the flight report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-headless-core-${{ github.run_id }}
+          path: .cache/demo-sweep
+          retention-days: 14
+
   sweep:
+    if: github.event_name != 'pull_request'
     needs: plan
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         route: ${{ fromJson(needs.plan.outputs.matrix) }}
-    # Each route runs in parallel on its own runner. A single route in core takes
-    # ~35–66 s on SwiftShader, dropping the PR gate from ~4 min to ~1 min.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 20 }}
+    timeout-minutes: 20
     env:
       ONLY: ${{ matrix.route }}
-      # Screenshots are evidence for a human, and only worth the wall clock on a
-      # scheduled or dispatched run; a PR wants the fastest possible verdict.
-      SHOTS: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # No /dev/dri on the hosted runner, so the driver selects SwiftShader itself.
-      # FORCE_GPU=0 only pins that choice down for the gate.
+      SHOTS: '1'
+      # No /dev/dri on the hosted runner, so the browser selects SwiftShader for
+      # the daily visual evidence. This is never the PR flight-quality gate.
       FORCE_GPU: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -83,7 +106,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      # The sweep serves dist/ through `vite preview`, so the bundle is part of the test.
+      # The browser sweep serves dist/ through `vite preview`, so the bundle is part of the visual check.
       - run: npm run build
       - run: node scripts/demo-sweep.mjs --only ${{ matrix.route }}
       - name: Summarize the sweep
