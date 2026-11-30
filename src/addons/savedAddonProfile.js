@@ -59,6 +59,18 @@ export function mergeSelectedAddons(catalog, selectedIds, { coreVersion = null, 
   }, storage);
 }
 
+/** Add or update a single pin without disturbing pins already saved from the same catalog. */
+export function addSavedAddonPin(catalog, selectedId, { coreVersion = null, storage } = {}) {
+  const [pin] = buildCatalogPins(catalog, [selectedId]);
+  const saved = loadSavedAddonProfile(storage);
+  const pins = [...(saved?.pins ?? []).filter(item => item.id !== pin.id), pin];
+  return writeSavedAddonProfile({
+    schemaVersion: 1,
+    coreVersion: coreVersion ?? saved?.coreVersion ?? null,
+    pins,
+  }, storage);
+}
+
 export function removeSavedAddonPin(id, version, { storage } = {}) {
   const saved = loadSavedAddonProfile(storage);
   const pins = saved?.pins?.filter(pin => pin.id !== id || pin.version !== version) ?? [];
