@@ -97,10 +97,6 @@ export function toggleBanditGaze(cs) {
     cs.banditGaze = !cs.banditGaze;
   }
   cs.banditGazeTargetValid = false;
-  cs.gazeAssistApplied = false;
-  cs.gazeYaw = 0;
-  cs.gazePitch = 0;
-  cs.gazePositionValid = false;
   notifyGazeChange(cs);
   return cs.banditGaze;
 }

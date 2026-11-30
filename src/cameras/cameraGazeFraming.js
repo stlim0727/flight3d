@@ -43,7 +43,24 @@ function screenOffset(camera, targetPos) {
   const screenY = localDirection.y / (forward * halfTanY);
   const x = -Math.sign(screenX) * ramp(Math.abs(screenX), SCREEN_EDGE_START, SCREEN_EDGE_END) * MAX_OFFSET;
   const y = Math.sign(screenY) * ramp(Math.abs(screenY), SCREEN_EDGE_START, SCREEN_EDGE_END) * MAX_OFFSET;
-  return { x: x * fade, y: y * fade, fade };
+  const magnitude = Math.hypot(x, y);
+  const scale = magnitude > MAX_OFFSET ? MAX_OFFSET / magnitude : 1;
+  return { x: x * scale * fade, y: y * scale * fade, fade };
+}
+
+function offsetMagnitude(state) {
+  return Math.hypot(state.gazeYaw || 0, state.gazePitch || 0);
+}
+
+function limitOffset(state, targetYaw, targetPitch, dt) {
+  if (!Number.isFinite(dt) || dt <= 0) return { yaw: targetYaw, pitch: targetPitch };
+  const smoothFactor = 1 - Math.exp(-FOLLOW_RATE * dt);
+  const desiredYaw = (state.gazeYaw || 0) + (targetYaw - (state.gazeYaw || 0)) * smoothFactor;
+  const desiredPitch = (state.gazePitch || 0) + (targetPitch - (state.gazePitch || 0)) * smoothFactor;
+  const desiredMagnitude = Math.hypot(desiredYaw, desiredPitch);
+  const maxMagnitude = Math.min(MAX_OFFSET, offsetMagnitude(state) + MAX_TURN_RATE * dt);
+  const scale = desiredMagnitude > maxMagnitude ? maxMagnitude / desiredMagnitude : 1;
+  return { yaw: desiredYaw * scale, pitch: desiredPitch * scale };
 }
 
 function limitStep(current, target, dt) {
@@ -74,8 +91,9 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0) {
   }
 
   const desired = screenOffset(camera, targetPos) || { x: 0, y: 0, fade: 0 };
-  state.gazeYaw = limitStep(state.gazeYaw || 0, desired.x, dt);
-  state.gazePitch = limitStep(state.gazePitch || 0, desired.y, dt);
+  const offset = limitOffset(state, desired.x, desired.y, dt);
+  state.gazeYaw = offset.yaw;
+  state.gazePitch = offset.pitch;
 
   euler.set(state.gazePitch, state.gazeYaw, 0, 'YXZ');
   camera.quaternion.copy(baseQuaternion).multiply(new THREE.Quaternion().setFromEuler(euler)).normalize();
@@ -89,8 +107,9 @@ export function applyGazeRelease(camera, state, dt = 0) {
   if (!state) return;
   if (Math.abs(state.gazeYaw || 0) < 1e-6 && Math.abs(state.gazePitch || 0) < 1e-6) return;
   baseQuaternion.copy(camera.quaternion);
-  state.gazeYaw = limitStep(state.gazeYaw || 0, 0, dt);
-  state.gazePitch = limitStep(state.gazePitch || 0, 0, dt);
+  const offset = limitOffset(state, 0, 0, dt);
+  state.gazeYaw = offset.yaw;
+  state.gazePitch = offset.pitch;
   if (Math.abs(state.gazeYaw) < 1e-6 && Math.abs(state.gazePitch) < 1e-6) {
     camera.quaternion.copy(baseQuaternion);
     state.gazeYaw = 0;
