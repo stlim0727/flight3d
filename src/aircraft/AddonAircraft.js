@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyAircraftLivery } from './applyAircraftLivery.js';
+import { pistonRpmFromN1, rpmToDegPerSec } from '../physics/visualRpm.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -21,6 +22,14 @@ function box(group, name, size, position, material) {
 export class AddonAircraft {
   constructor(descriptor, { pfdCanvas, ndCanvas } = {}) {
     this.descriptor = descriptor;
+    const propulsion = descriptor.config?.propulsion ?? {};
+    const audio = descriptor.config?.audio ?? {};
+    this.rpmProfile = {
+      idleN1: propulsion.idleN1Percent ?? 25,
+      maxN1: propulsion.togaN1Percent ?? 100,
+      idleRpm: audio.idleRpm ?? 700,
+      maxRpm: audio.maxRpm ?? 2700,
+    };
     this.group = new THREE.Group();
     this.group.name = `Aircraft_Addon_${descriptor.id}`;
     this.gltfGroup = new THREE.Group();
@@ -46,7 +55,6 @@ export class AddonAircraft {
     this.modelLoaded = false;
     this.isCrashed = false;
     this.flatShading = false;
-    this.propAngle = 0;
     this.surfaceNodes = new Map();
     this.surfaceState = new Map();
     this.ready = Promise.resolve();
@@ -152,12 +160,15 @@ export class AddonAircraft {
       target = clamp(value / maxFlap, 0, 1);
     } else if (binding.input === 'rpm') {
       const [minimum, maximum] = binding.rpmRange ?? [0, 100];
-      target = clamp((clamp(value, minimum, maximum) - minimum) / (maximum - minimum || 1), 0, 1);
+      const n1 = clamp(value, minimum, maximum);
+      target = binding.continuous
+        ? rpmToDegPerSec(pistonRpmFromN1(n1, this.rpmProfile))
+        : (n1 - minimum) / (maximum - minimum || 1);
     }
     if (binding.invert) target = 1 - target;
     let degrees = binding.neutralDeg ?? 0;
     if (binding.continuous) {
-      const next = (((this.surfaceState.get(control) ?? 0) + target * dt * 900) % 360 + 360) % 360;
+      const next = (((this.surfaceState.get(control) ?? 0) + target * dt) % 360 + 360) % 360;
       this.surfaceState.set(control, next);
       degrees += next;
     } else {

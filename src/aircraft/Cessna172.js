@@ -9,6 +9,14 @@ import { applyFlatShading } from '../config/renderQuality.js';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 import { createC172Pilot, setCivilPilotView } from './civilPilotGeometry.js';
 import { updatePilotDynamics } from './pilotGeometry.js';
+import { pistonRpmFromN1, rpmToRadPerSec } from '../physics/visualRpm.js';
+
+const PROP_RPM_PROFILE = {
+  idleN1: CESSNA_172.propulsion.idleN1Percent,
+  maxN1: CESSNA_172.propulsion.togaN1Percent,
+  idleRpm: CESSNA_172.audio.idleRpm,
+  maxRpm: CESSNA_172.audio.maxRpm,
+};
 
 // Ground-handling assembly baked into c172.glb, which must never travel with the
 // aircraft: tie-down straps, their metal spreader bars and cables, the chock bar,
@@ -361,12 +369,10 @@ export class Cessna172 {
     this.updateVisualGear(flightState.compressions);
     updatePilotDynamics(this.pilot, flightState, dt);
 
-    const n1 = flightState.engine1?.n1 ?? flightState.engine1N1 ?? 25.0; // Piston engine RPM indicator
+    const n1 = flightState.engine1?.n1 ?? flightState.engine1N1 ?? 25.0;
 
-    // 1. Propeller Rotation
-    // Idle (~650 RPM) to TOGA (~2700 RPM) -> angular speed ~68 to 282 rad/s
-    const rpmFraction = Math.max(0.2, n1 / 100.0);
-    const angularSpeed = 70.0 + rpmFraction * 200.0;
+    // Idle 700 rpm to redline 2700 rpm, from the C172's own engine/audio profile.
+    const angularSpeed = rpmToRadPerSec(pistonRpmFromN1(n1, PROP_RPM_PROFILE));
     this.propAngle += angularSpeed * dt;
 
     for (const prop of this.gltfPropellers) {
