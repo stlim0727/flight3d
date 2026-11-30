@@ -34,7 +34,7 @@ export function createPilot() {
 
       if (wow?.status === 'available' && wow.value === true) phase = 'rollout';
       if ([ias, vsi, radioAltFt, roll, pitch, centerline].some(value => value === null)) {
-        return { ...command, brakes: phase === 'rollout' ? 0.8 : 0 };
+        return { ...command, throttle: phase === 'rollout' ? 0 : command.throttle, brakes: phase === 'rollout' ? 0.8 : 0 };
       }
 
       const measuredCenterRate = previousCenterline === null ? 0 : clamp((centerline - previousCenterline) / dt, -12, 12);

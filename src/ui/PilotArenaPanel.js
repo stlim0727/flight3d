@@ -27,7 +27,7 @@ export function installPilotArena(sim) {
   shell.innerHTML = `<summary><span>Pilot · <span data-compact-status>대기 중</span></span><span data-toggle-label>최소화</span></summary>
     <div data-score-banner class="pilot-score-banner" hidden></div>
     <p>본인이 신뢰하는 코드만 실행하세요. 예제는 제한된 물리 테스트를 통과한 실험용이며 결과는 로컬 비랭킹입니다.</p>
-    <label>미션 <select data-mission><option value="takeoff-basic-v1">이륙</option><option value="landing-basic-v1">착륙</option><option value="carrier-landing-v1">F6F CV-6 착함</option><option value="valley-slalom-v1">F-16 가상 계곡 슬라롬 (시드 기반 저공)</option></select></label>
+    <label>미션 <select data-mission><option value="takeoff-basic-v1">이륙</option><option value="landing-basic-v1">착륙</option><option value="valley-slalom-v1">F-16 가상 계곡 슬라롬 (시드 기반 저공)</option></select></label>
     <label>조종 <select data-kind><option value="ai">AI</option><option value="human">사람 · F-16 가상 계곡 슬라롬</option></select></label>
     <details data-briefing hidden><summary>미션 브리핑 · 항로 지도</summary>${valleyBriefingMarkup()}</details>
     <label>환경 <select data-environment><option value="mild-disturbance-v1">약한 측풍·돌풍</option><option value="calm-debug-v1">무풍 · 디버깅</option></select></label>
@@ -315,7 +315,12 @@ export function installPilotArena(sim) {
     },
   });
   const isValleyMission = val => val === 'valley-slalom-v1' || val === 'valley-low-v1' || val === 'valley';
-  const loadExample = () => { source.value = isValleyMission(find('mission').value) ? valleySlalomSource : find('mission').value.startsWith('landing') ? landingSource : takeoffSource; };
+  const loadExample = () => {
+    const missionId = find('mission').value;
+    source.value = missionId === 'carrier-landing-v1' ? carrierLandingSource
+      : isValleyMission(missionId) ? valleySlalomSource
+        : missionId.startsWith('landing') ? landingSource : takeoffSource;
+  };
   const syncMode = () => {
     const human = find('kind').value === 'human';
     if (human) find('mission').value = 'valley-slalom-v1';
