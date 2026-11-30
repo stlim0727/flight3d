@@ -28,7 +28,7 @@
   content: attr(data-ap-status);
 }
 .flight-strip-v2 .hud-top-actions .ap-toggle-btn.ap-armed {
-  background: rgba(75, 53, 23, .55);
+  background: rgba(75, 53, 23, .35);
   border: 1px dashed #fbbf24;
   color: #fef3c7;
 }
@@ -67,7 +67,7 @@
 }
 .flight-strip-v2 .flight-toolbar > .btn[aria-pressed="true"],
 .flight-strip-v2 .flight-toolbar > .btn[aria-expanded="true"] {
-  background: rgba(37, 70, 89, .55);
+  background: rgba(37, 70, 89, .35);
   border-color: #7dd3fc;
 }
 .flight-strip-v2 .flight-toolbar #btn-flaps-ret { margin-inline-end: calc(-1 * var(--strip-gap)); border-radius: 6px 0 0 6px; }
