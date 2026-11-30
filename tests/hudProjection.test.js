@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Object3D, Euler, Vector3 } from 'three';
+import { PerspectiveCamera, Object3D, Euler, Quaternion, Vector3 } from 'three';
 import { projectHudDirection, hudDirection } from '../src/ui/HudProjection.js';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
 import { HudView } from '../src/ui/HudView.js';
@@ -114,4 +114,31 @@ test('conformal HUD stays visible only while looking forward', () => {
     globalThis.document = originalDocument;
     globalThis.devicePixelRatio = originalPixelRatio;
   }
+});
+
+test('boresight reticles vanish when the view turns away instead of sticking to the frame', () => {
+  const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 10000);
+  camera.quaternion.identity();
+  const view = Object.create(HudView.prototype);
+  view.sim = { camera, quaternion: new Quaternion() };
+  view._hudForward = new Vector3();
+  let lines = [];
+  view.ctx = {
+    save() {}, restore() {}, beginPath() {}, arc() {}, fill() {}, setLineDash() {},
+    moveTo(x, y) { lines.push([x, y]); }, lineTo(x, y) { lines.push([x, y]); },
+    stroke() {}, fillText() {},
+  };
+  assert.ok(view.projectBoresight(800, 600, 6), 'forward boresight is visible');
+  lines = [];
+  camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2 + 0.2);
+  assert.equal(view.projectBoresight(800, 600, 6), null, 'behind-eye boresight is hidden');
+  view.drawReflectorReticle(800, 600, 1, null);
+  view.drawGunSight(800, 600, 1, { rounds: 100, aim: null });
+  assert.equal(lines.length, 0, 'off-view reticles are not drawn');
+  camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), 0.5);
+  assert.ok(view.projectBoresight(800, 600, 6), 'boresight inside the frame stays conformal');
+  lines = [];
+  view.drawReflectorReticle(800, 600, 1, null);
+  view.drawGunSight(800, 600, 1, { rounds: 100, aim: null });
+  assert.ok(lines.length > 0, 'off-center boresight is not pinned to screen center');
 });

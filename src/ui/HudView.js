@@ -343,6 +343,15 @@ export class HudView {
     };
   }
 
+  /** Boresight pixel only while its projected symbol is fully inside the frame. */
+  projectBoresight(width, height, inset) {
+    this._hudForward.set(0, 0, -1).applyQuaternion(this.sim.quaternion);
+    const bore = projectHudDirection(this._hudForward, this.sim.camera, width, height);
+    if (!bore || bore.x < inset || bore.x > width - inset
+      || bore.y < inset || bore.y > height - inset) return null;
+    return bore;
+  }
+
   /** Minimal WWII HUD-only view: reflector sight, military heading tape with carrier bearings, and compact flight readouts. */
   drawWw2Hud(width, height, scale, data, heading, combat) {
     const ctx = this.ctx;
@@ -432,13 +441,13 @@ export class HudView {
     const ctx = this.ctx;
     const amber = '#ffaa44';
     const dimAmber = '#c97a28';
-    this._hudForward.set(0, 0, -1).applyQuaternion(this.sim.quaternion);
-    const bore = projectHudDirection(this._hudForward, this.sim.camera, width, height);
-    const bx = bore ? MathUtils.clamp(bore.x, 36, width - 36) : width / 2;
-    const by = bore ? MathUtils.clamp(bore.y, 36, height - 36) : height / 2;
     const outerR = Math.max(26, 38 * scale);
     const innerR = outerR * 0.45;
     const hasAmmo = !gun || gun.rounds > 0;
+    const bore = this.projectBoresight(width, height,
+      outerR + Math.max(8, 12 * scale));
+    if (!bore) return;
+    const bx = bore.x, by = bore.y;
 
     ctx.save();
     ctx.strokeStyle = hasAmmo ? amber : dimAmber;
@@ -618,10 +627,9 @@ export class HudView {
     const amber = '#ffcc66';
     // The fixed cross follows the aircraft boresight, not the camera centre,
     // so cockpit head turns do not move the gun line.
-    this._hudForward.set(0, 0, -1).applyQuaternion(this.sim.quaternion);
-    const bore = projectHudDirection(this._hudForward, this.sim.camera, width, height);
-    const bx = bore ? MathUtils.clamp(bore.x, 24, width - 24) : width / 2;
-    const by = bore ? MathUtils.clamp(bore.y, 24, height - 24) : height / 2;
+    const bore = this.projectBoresight(width, height, Math.max(5, 6 * scale));
+    if (!bore) return;
+    const bx = bore.x, by = bore.y;
     ctx.save();
     ctx.lineWidth = 1.4;
     ctx.strokeStyle = gun.rounds > 0 ? green : amber;
