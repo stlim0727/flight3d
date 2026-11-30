@@ -1100,5 +1100,16 @@ test('AddonPicker shows a separate source link for each catalog addon', async ()
     assert.equal(rawLink.href, 'https://github.com/demo/sky-addon/blob/main/addons/region/sky/addon.json');
     const pagesLink = items[1].children[1].children[2];
     assert.equal(pagesLink.href, 'https://github.com/stlim0727/flight3d-addons/blob/main/addons/demo/aircraft/jet/addon.json');
+
+    picker.applyCatalog({
+      schemaVersion: 1,
+      addons: [{
+        id: 'demo/aircraft/preview',
+        version: '1.0.0',
+        url: 'https://stlim0727.github.io/flight3d-addons/previews/pr-77/prcraft.json',
+        sha256: 'c'.repeat(64),
+      }],
+    });
+    assert.equal(slots['.addon-list'].children[0].children[1].children[2], undefined);
   });
 });

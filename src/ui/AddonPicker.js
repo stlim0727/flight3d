@@ -99,6 +99,7 @@ function addonSourceInfo(url) {
       const owner = pages[1];
       const [, repo, filePath] = parsed.pathname.match(/^\/([^/]+)\/(.+)$/) ?? [];
       if (!repo || !filePath) return null;
+      if (filePath.startsWith('previews/')) return null;
       return {
         title: `${owner}/${repo}@main`,
         href: `https://github.com/${owner}/${repo}/blob/main/${filePath}`,
