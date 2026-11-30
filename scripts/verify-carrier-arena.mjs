@@ -170,9 +170,9 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.equal(result.sensorSeed, 7);
   assert.equal(result.noiseEnabled, false);
   assert.deepEqual(result.retryInputs, {
-    environment: 'calm-debug-v1', seed: '7', playback: 'realtime',
+    environment: 'calm-debug-v1', seed: '7', playback: fullRun ? 'fast' : 'realtime',
   });
-  assert.equal(result.paced, true);
+  assert.equal(result.paced, !fullRun);
   assert.ok(result.observations > 10 && result.commands > 10);
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);
