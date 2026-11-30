@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 
 const localDirection = new THREE.Vector3();
+const assistedDirection = new THREE.Vector3();
 const inverseBase = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const baseQuaternion = new THREE.Quaternion();
 
-const SCREEN_ASSIST_INSET = 0.95;
+const SCREEN_ASSIST_INSET = 0.90;
+const VIEWPORT_INSET = 0.995;
 const MAX_OFFSET = THREE.MathUtils.degToRad(25);
 const MAX_TURN_RATE = THREE.MathUtils.degToRad(45);
 const FOLLOW_RATE = 6;
@@ -22,9 +24,7 @@ function behindFade(forward) {
   return (forward - BEHIND_FADE_END) / (BEHIND_FADE_START - BEHIND_FADE_END);
 }
 
-function screenOffset(camera, targetPos) {
-  const halfTanY = Math.tan(THREE.MathUtils.degToRad(camera.fov ?? 60) * 0.5);
-  const halfTanX = halfTanY * (camera.aspect || 16 / 9);
+function screenOffset(camera, targetPos, halfTanX, halfTanY) {
   localDirection.copy(targetPos).sub(camera.position);
   if (localDirection.lengthSq() < 1e-8) return null;
   localDirection.applyQuaternion(inverseBase.copy(baseQuaternion).invert()).normalize();
@@ -60,11 +60,32 @@ function limitOffset(state, targetYaw, targetPitch, dt) {
   const deltaMagnitude = Math.hypot(deltaYaw, deltaPitch);
   const maxStep = MAX_TURN_RATE * dt;
   const stepScale = deltaMagnitude > maxStep ? maxStep / deltaMagnitude : 1;
-  const yaw = currentYaw + deltaYaw * stepScale;
-  const pitch = currentPitch + deltaPitch * stepScale;
-  const magnitude = Math.hypot(yaw, pitch);
-  const magnitudeScale = magnitude > MAX_OFFSET ? MAX_OFFSET / magnitude : 1;
-  return { yaw: yaw * magnitudeScale, pitch: pitch * magnitudeScale };
+  return {
+    yaw: currentYaw + deltaYaw * stepScale,
+    pitch: currentPitch + deltaPitch * stepScale,
+  };
+}
+
+function keepTargetInViewport(offset, halfTanX, halfTanY) {
+  const yawToTarget = -Math.atan2(localDirection.x, -localDirection.z);
+  const horizontalEdge = halfTanX * VIEWPORT_INSET;
+  const yawLimit = Math.atan(horizontalEdge);
+  const yaw = clamp(offset.yaw, yawToTarget - yawLimit, yawToTarget + yawLimit);
+  const relativeYaw = yaw - yawToTarget;
+  const horizontalLength = Math.hypot(localDirection.x, localDirection.z);
+  const x = horizontalLength * Math.sin(relativeYaw);
+  const depth = horizontalLength * Math.cos(relativeYaw);
+  const pitchToTarget = Math.atan2(localDirection.y, depth);
+
+  // Pitch changes both projected axes. Keep enough forward depth for x
+  // to stay inside the horizontal edge while also constraining y.
+  const minDepth = Math.abs(x) / horizontalEdge;
+  const pitchLimitX = Math.acos(clamp(minDepth / Math.hypot(depth, localDirection.y), 0, 1));
+  const pitchLimit = Math.min(pitchLimitX, Math.atan(halfTanY * VIEWPORT_INSET));
+  return {
+    yaw,
+    pitch: clamp(offset.pitch, pitchToTarget - pitchLimit, pitchToTarget + pitchLimit),
+  };
 }
 
 export function removeGazeAssist(camera, state) {
@@ -86,8 +107,19 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0) {
     baseQuaternion.copy(state.gazeBaseQuaternion);
   }
 
-  const desired = screenOffset(camera, targetPos) || { x: 0, y: 0, fade: 0 };
-  const offset = limitOffset(state, desired.x, desired.y, dt);
+  const halfTanY = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV() * 0.5));
+  const halfTanX = halfTanY * camera.aspect;
+  const desired = screenOffset(camera, targetPos, halfTanX, halfTanY);
+  let offset = limitOffset(state, desired?.x ?? 0, desired?.y ?? 0, dt);
+  // The soft assist handles ordinary motion. Visibility takes priority once
+  // its result would put a forward target outside the viewport.
+  if (desired && localDirection.z < -1e-4) {
+    euler.set(offset.pitch, offset.yaw, 0, 'YXZ');
+    const direction = assistedDirection.copy(localDirection).applyQuaternion(inverseBase.setFromEuler(euler).invert());
+    if (-direction.z * halfTanX < Math.abs(direction.x) || -direction.z * halfTanY < Math.abs(direction.y)) {
+      offset = keepTargetInViewport(offset, halfTanX, halfTanY);
+    }
+  }
   state.gazeYaw = offset.yaw;
   state.gazePitch = offset.pitch;
 

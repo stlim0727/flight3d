@@ -391,7 +391,6 @@ export class CameraSystem {
 
     removeGazeAssist(this.camera, this);
     dispatchActiveMode(this, dt, aircraftMesh, flightState);
-    this.applyActiveGaze(planePos);
 
     if (this.trauma > 0) {
       this.trauma = Math.max(0.0, this.trauma - dt * 0.55);
@@ -400,6 +399,7 @@ export class CameraSystem {
         (Math.random() - 0.5) * 3.2 * shakePower, (Math.random() - 0.5) * 2.5 * shakePower, (Math.random() - 0.5) * 3.2 * shakePower
       ));
     }
+    this.applyActiveGaze(planePos);
     this.isHatLooking = false;
   }
   addTrauma(amount = 1.0) { this.trauma = Math.min(1.0, (this.trauma || 0) + amount); }
