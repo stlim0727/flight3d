@@ -347,3 +347,27 @@ test('an acquired gaze target stays visible without a snap through a diagonal lo
     assert.ok(step < 3, `camera moves ${step}° at ${degrees}°`);
   }
 });
+
+test('gaze acquires a newly selected target visible in the assisted rear view', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  const target = new THREE.Vector3();
+  system.setCustomViewUpdater(() => true);
+  system.setGazeTarget({ position: target });
+
+  for (let degrees = 0; degrees <= 150; degrees++) {
+    target.copy(targetAtYaw(camera.position, THREE.MathUtils.degToRad(degrees)));
+    update(system, camera);
+  }
+  const nearbyTarget = targetAtYaw(camera.position, THREE.MathUtils.degToRad(149.9));
+  for (const position of [target, nearbyTarget]) {
+    assert.ok(position.clone().project(camera).x < 1, 'target is visible when selected');
+    system.setGazeTarget({ position });
+    for (let frame = 0; frame < 30; frame++) {
+      update(system, camera);
+      const projected = position.clone().project(camera);
+      assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1,
+        'the newly selected target stays visible');
+    }
+  }
+});

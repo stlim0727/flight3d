@@ -59,17 +59,25 @@ function easeOffset(current, desired, dt) {
   return smoothedOffset.copy(current).slerp(desired, Math.min(smoothing, maxFraction));
 }
 
-function keepTargetInViewport(offset, halfTanX, halfTanY) {
-  const direction = assistedDirection.copy(localDirection).applyQuaternion(inverseBase.copy(offset).invert());
+function directionWithOffset(offset) {
+  return assistedDirection.copy(localDirection).applyQuaternion(inverseBase.copy(offset).invert());
+}
+
+function isInsideViewport(direction, halfTanX, halfTanY) {
   const depth = -direction.z;
-  if (Math.abs(direction.x) <= depth * halfTanX && Math.abs(direction.y) <= depth * halfTanY) return;
+  return depth > 0 && Math.abs(direction.x) <= depth * halfTanX && Math.abs(direction.y) <= depth * halfTanY;
+}
+
+function keepTargetInViewport(offset, halfTanX, halfTanY) {
+  const direction = directionWithOffset(offset);
+  if (isInsideViewport(direction, halfTanX, halfTanY)) return;
 
   // Clamp the target ray to the viewport in the current view's coordinates.
   // A shortest-arc correction carries the current orientation through the
   // edge, without switching between yaw and pitch solutions.
   const horizontalEdge = halfTanX * VIEWPORT_INSET;
   const verticalEdge = halfTanY * VIEWPORT_INSET;
-  const safeDepth = Math.max(depth, 1e-4);
+  const safeDepth = Math.max(-direction.z, 1e-4);
   viewportDirection.set(
     clamp(direction.x / safeDepth, -horizontalEdge, horizontalEdge),
     clamp(direction.y / safeDepth, -verticalEdge, verticalEdge),
@@ -104,7 +112,12 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0, target = targe
   euler.set(desired?.y ?? 0, desired?.x ?? 0, 0, 'YXZ');
   const offset = easeOffset(state.gazeOffset, desiredOffset.setFromEuler(euler), dt);
   if (state.gazeTrackedTarget !== target) state.gazeTrackedTarget = null;
-  if (desired && localDirection.z < -1e-4) state.gazeTrackedTarget = target;
+  // Check the previous assist before easing toward the new target. A target
+  // selected in the assisted view can be behind the unassisted camera.
+  if (desired && state.gazeTrackedTarget !== target &&
+      (localDirection.z < -1e-4 || isInsideViewport(directionWithOffset(state.gazeOffset), halfTanX, halfTanY))) {
+    state.gazeTrackedTarget = target;
+  }
   if (desired && state.gazeTrackedTarget === target) keepTargetInViewport(offset, halfTanX, halfTanY);
   applyOffset(camera, state, offset);
 }
