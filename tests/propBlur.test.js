@@ -40,6 +40,30 @@ test('blur disc inherits a non-unit propeller node scale', () => {
   assert.ok(Math.abs(discRadius - bladeRadius) < 1e-6, `disc=${discRadius}, blades=${bladeRadius}`);
 });
 
+test('non-uniform scale is remapped for X-axis propellers', () => {
+  const parent = new THREE.Group();
+  const node = new THREE.Group();
+  node.name = 'x_axis_propeller';
+  node.scale.set(0.01, 1, 1);
+  parent.add(node);
+  const geometry = new THREE.BufferGeometry();
+  // Blades lie in the YZ plane: X is the rotation axis.
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, -2, 0, 0, 2, 0, 0, 0, -2, 0, 0, 2], 3));
+  node.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+
+  const disc = createPropBlurDisc(node, 'x');
+  assert.ok(disc);
+  assert.ok(Math.abs(disc.scale.x - 2) < 1e-9, `disc x=${disc.scale.x}`);
+  assert.ok(Math.abs(disc.scale.y - 2) < 1e-9, `disc y=${disc.scale.y}`);
+  assert.ok(Math.abs(disc.scale.z - 0.02) < 1e-9, `disc z=${disc.scale.z}`);
+
+  parent.updateMatrixWorld(true);
+  const discSize = new THREE.Box3().setFromObject(disc).getSize(new THREE.Vector3());
+  const bladeSize = new THREE.Box3().setFromObject(node).getSize(new THREE.Vector3());
+  assert.ok(Math.abs(discSize.y - bladeSize.y) < 1e-6, `y: ${discSize.y} vs ${bladeSize.y}`);
+  assert.ok(Math.abs(discSize.z - bladeSize.z) < 1e-6, `z: ${discSize.z} vs ${bladeSize.z}`);
+});
+
 test('blur opacity follows RPM and clears at shutdown', () => {
   const { node } = propeller(1);
   const disc = createPropBlurDisc(node, 'z');
