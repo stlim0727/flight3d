@@ -6,6 +6,7 @@ import { PilotMissionAdapter } from '../arena/PilotMissionAdapter.js';
 import takeoffSource from '../pilot/examples/takeoff.js?raw';
 import landingSource from '../pilot/examples/landing.js?raw';
 import valleySlalomSource from '../pilot/examples/valleySlalom.js?raw';
+import carrierLandingSource from '../pilot/examples/carrierLanding.js?raw';
 import { resolvePilotCase } from '../config/pilotCases.js';
 import { createRealtimePacer } from '../arena/realtimePacer.js';
 import { ValleyScoreboard } from '../arena/ValleyScoreboard.js';
@@ -314,7 +315,12 @@ export function installPilotArena(sim) {
     },
   });
   const isValleyMission = val => val === 'valley-slalom-v1' || val === 'valley-low-v1' || val === 'valley';
-  const loadExample = () => { source.value = isValleyMission(find('mission').value) ? valleySlalomSource : find('mission').value.startsWith('landing') ? landingSource : takeoffSource; };
+  const loadExample = () => {
+    const missionId = find('mission').value;
+    source.value = missionId === 'carrier-landing-v1' ? carrierLandingSource
+      : isValleyMission(missionId) ? valleySlalomSource
+        : missionId.startsWith('landing') ? landingSource : takeoffSource;
+  };
   const syncMode = () => {
     const human = find('kind').value === 'human';
     if (human) find('mission').value = 'valley-slalom-v1';
@@ -346,8 +352,9 @@ export function installPilotArena(sim) {
       const pilotKind = overrides.pilotKind ?? find('kind').value;
       // An explicit scenario/mode command chooses its own example, as the former
       // selection change handler did. A lab Run preserves the user's edited code.
-      const example = isValleyMission(missionId) ? valleySlalomSource
-        : missionId.startsWith('landing') ? landingSource : takeoffSource;
+      const example = missionId === 'carrier-landing-v1' ? carrierLandingSource
+        : isValleyMission(missionId) ? valleySlalomSource
+          : missionId.startsWith('landing') ? landingSource : takeoffSource;
       return { missionId, pilotKind, environmentProfile: find('environment').value,
         seed: Number(find('seed').value), playback: find('playback').value,
         source: overrides.missionId || overrides.pilotKind ? example : source.value || example };
