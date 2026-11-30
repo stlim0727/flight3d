@@ -160,3 +160,86 @@ test('AirToAirMissileSystem.spawnFormation supports friendly/hostile groups and 
   assert.equal(system.destroyedGroups().has('ijn-red'), true);
   assert.equal(system.destroyedGroups().has('usn-blue'), false);
 });
+
+test('gun hit radius can grade damage by distance from a smaller target body', () => {
+  const buildGun = overrides => buildGunSpec([{
+    id: 'wing-guns',
+    caliberMm: 12.7,
+    capacity: 100,
+    roundsPerSecond: 10,
+    muzzleVelocityMps: 800,
+    damagePerHit: 0.16,
+    ...overrides,
+  }]);
+  const legacy = buildGun({ muzzleOffsets: [[0, 0, -1]], hitRadiusM: 3.4, targetRadiusM: 3.4 });
+  const graded = buildGun({
+    muzzleOffsets: [[0, 0, -1]],
+    hitRadiusM: 3.4,
+    targetRadiusM: 1.5,
+    damageRangeM: 3.4,
+  });
+  const world = {
+    active: true,
+    onGround: false,
+    position: new THREE.Vector3(0, 1000, 0),
+    velocity: new THREE.Vector3(0, 0, -100),
+    quaternion: new THREE.Quaternion(),
+  };
+  const target = { alive: true, hostile: true, position: new THREE.Vector3(1.6, 1000, -20) };
+
+  const legacyGun = new VulcanCannon(legacy);
+  legacyGun.setTrigger(true);
+  const legacyHit = legacyGun.update(0.11, world, [target]).find(event => event.type === 'bulletHit');
+  assert.ok(legacyHit);
+  assert.equal(legacyHit.damage, 0.16, 'legacy target radius keeps full damage at the hit radius');
+
+  const gradedGun = new VulcanCannon(graded);
+  gradedGun.setTrigger(true);
+  const gradedHit = gradedGun.update(0.11, world, [target]).find(event => event.type === 'bulletHit');
+  assert.ok(gradedHit);
+  assert.ok(gradedHit.damage > 0 && gradedHit.damage < 0.16, 'grazing hits are weakened');
+  assert.ok(Math.abs(gradedHit.distanceM - 1.6) < 0.01, 'hit distance uses the closest segment point');
+});
+
+test('addonContract validates optional gun lethality tuning fields', () => {
+  const manifest = {
+    schemaVersion: 1,
+    id: 'pacific/aircraft/test-gun',
+    publisher: 'pacific',
+    version: '1.0.0',
+    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    dependencies: [],
+    license: 'CC0-1.0',
+    attribution: 'Test',
+    aircraft: {
+      id: 'test-gun',
+      physics: { profile: 'flight-model-v1', massKg: 5700, wingAreaM2: 31, wingspanM: 13, lengthM: 10 },
+      model: { url: 'https://packs.example/test.glb', sha256: SHA },
+      controlBindings: { azimuth: 'Test_Propeller' },
+      weapons: {
+        guns: [{
+          id: 'test-gun-cannon',
+          caliberMm: 12.7,
+          capacity: 100,
+          roundsPerSecond: 10,
+          muzzleVelocityMps: 800,
+          projectileMassKg: 0.045,
+          targetRadiusM: 1.5,
+          damageRangeM: 3.4,
+          integrity: 1000,
+          muzzleOffsets: [[0, 0, -1]],
+        }],
+      },
+    },
+    assets: [{ url: 'https://packs.example/test.glb', sha256: SHA }],
+  };
+  assert.equal(validateAddonManifest(manifest).ok, true);
+
+  for (const [field, value] of [['targetRadiusM', 0], ['damageRangeM', -1], ['damageRangeM', 1.4], ['integrity', 0]]) {
+    const invalid = structuredClone(manifest);
+    invalid.aircraft.weapons.guns[0][field] = value;
+    const result = validateAddonManifest(invalid);
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some(message => message.includes(field)), `${field} error expected`);
+  }
+});

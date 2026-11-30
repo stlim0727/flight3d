@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
-import { VulcanCannon, M61A1_VULCAN } from '../src/weapons/VulcanCannon.js';
+import { VulcanCannon, M61A1_VULCAN, buildGunSpec } from '../src/weapons/VulcanCannon.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { addDamage, blastDamage, combatDamageState } from '../src/physics/combatDamage.js';
 import { RearmSystem, REARM_SECONDS } from '../src/systems/RearmSystem.js';
@@ -88,6 +88,27 @@ test('bullets inherit aircraft velocity, decelerate under drag, fall and expire'
 
   stepCannon(cannon, pose, 2.6);
   assert.equal(cannon.bullets.length, 0, 'unexpired rounds are bounded by projectile life');
+});
+
+test('a grazing hit is scored at closest approach, not at outer-sphere entry', () => {
+  const cannon = new VulcanCannon(buildGunSpec([{
+    id: 'graded',
+    caliberMm: 12.7,
+    capacity: 100,
+    roundsPerSecond: 10,
+    muzzleVelocityMps: 800,
+    projectileMassKg: 0.045,
+    damagePerHit: 0.16,
+    hitRadiusM: 3.4,
+    targetRadiusM: 1.5,
+    muzzleOffsets: [[0, 0, -1]],
+  }]));
+  const pose = world({ velocity: new Vector3(0, 0, -100) });
+  const target = { alive: true, hostile: true, position: new Vector3(0, 3000, -20) };
+  cannon.setTrigger(true);
+  const hits = stepCannon(cannon, pose, 1, [target]).filter(event => event.type === 'bulletHit');
+  assert.ok(hits.length > 0, 'a centered shot must eventually be scored');
+  assert.ok(hits.every(hit => hit.damage === 0.16), 'centered hits are not downgraded by segment phase');
 });
 
 test('LCOS pipper leads a crossing target and compensates ballistic drop', () => {

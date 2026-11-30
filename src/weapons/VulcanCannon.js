@@ -42,7 +42,10 @@ function normalizeGunMount(gun) {
     dragCoefficient: Number.isFinite(gun.dragCoefficient) && gun.dragCoefficient >= 0 ? gun.dragCoefficient : 0.30,
     lifeSeconds: Number.isFinite(gun.lifeSeconds) && gun.lifeSeconds > 0 ? gun.lifeSeconds : 3.0,
     hitRadiusM: Number.isFinite(gun.hitRadiusM) && gun.hitRadiusM > 0 ? gun.hitRadiusM : 3.4,
+    targetRadiusM: Number.isFinite(gun.targetRadiusM) && gun.targetRadiusM > 0 ? gun.targetRadiusM : 0,
     damagePerHit: Number.isFinite(gun.damagePerHit) && gun.damagePerHit > 0 ? gun.damagePerHit : 0.14,
+    damageRangeM: Number.isFinite(gun.damageRangeM) && gun.damageRangeM >= 0 ? gun.damageRangeM : 0,
+    integrity: Number.isFinite(gun.integrity) && gun.integrity > 0 ? gun.integrity : 0,
     gunRangeM: Number.isFinite(gun.gunRangeM) && gun.gunRangeM > 0 ? gun.gunRangeM : 1000,
     muzzleOffset: offsets[0],
     muzzleOffsets: offsets,
@@ -231,14 +234,23 @@ export class VulcanCannon {
 
       for (const target of targets) {
         if (!target?.alive || target.hostile === false) continue;
-        if (this._segmentDistance(bullet, target.position) <= bSpec.hitRadiusM) {
+        const approach = this._closestApproach(bullet, target.position);
+        const missDistanceM = approach.distanceM;
+        if (missDistanceM <= bSpec.hitRadiusM) {
+          if (!approach.passed && missDistanceM > bSpec.targetRadiusM) continue;
           bullet.alive = false;
+          const damageRangeM = bSpec.damageRangeM || bSpec.hitRadiusM;
+          const damage = !bSpec.targetRadiusM || missDistanceM <= bSpec.targetRadiusM
+            ? bSpec.damagePerHit
+            : bSpec.damagePerHit * Math.max(0, 1
+              - (missDistanceM - bSpec.targetRadiusM) / (damageRangeM - bSpec.targetRadiusM));
           events.push({
             type: 'bulletHit',
             target,
-            damage: bSpec.damagePerHit,
+            damage,
             position: this._closest.clone(),
-            distanceM: this._closest.distanceTo(target.position),
+            distanceM: missDistanceM,
+            integrity: bSpec.integrity || 1,
           });
           break;
         }
@@ -291,16 +303,15 @@ export class VulcanCannon {
     this.muzzleDirection.copy(this._forward);
   }
 
-  /** Closest distance from a moving segment to a sphere centre. */
-  _segmentDistance(bullet, centre) {
+  /** Closest approach of a moving segment to a sphere centre. */
+  _closestApproach(bullet, centre) {
     this._r0.copy(centre).sub(bullet.prevPosition);
     this._rv.copy(bullet.position).sub(bullet.prevPosition);
     const lengthSq = this._rv.lengthSq();
-    const t = lengthSq > 1e-9
-      ? THREE.MathUtils.clamp(this._r0.dot(this._rv) / lengthSq, 0, 1)
-      : 0;
+    const projection = lengthSq > 1e-9 ? this._r0.dot(this._rv) / lengthSq : 0;
+    const t = THREE.MathUtils.clamp(projection, 0, 1);
     this._closest.copy(this._rv).multiplyScalar(t).add(bullet.prevPosition);
-    return this._closest.distanceTo(centre);
+    return { distanceM: this._closest.distanceTo(centre), passed: projection < 1 };
   }
 
   /**

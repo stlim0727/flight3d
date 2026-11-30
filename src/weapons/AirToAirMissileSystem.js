@@ -1035,7 +1035,8 @@ export class AirToAirMissileSystem {
         events.push(event);
         continue;
       }
-      this._damageTarget(event.target, event.damage, events, {
+      const damageScale = event.integrity || 1;
+      this._damageTarget(event.target, event.damage / damageScale, events, {
         source: 'gun',
         position: event.position,
         velocity: event.target.velocity,
