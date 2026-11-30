@@ -167,7 +167,7 @@ try {
   await click('#debrief-lobby');
   assert.equal(await ev('s.gameFlow.canResumeFromLobby()'), false);
   // A completed sortie must never leak samples into the next one, including crash exits.
-  await ev(`s.lobby.preset='cruise';s.startFlight();s.triggerCrash({type:'TERRAIN',name:'Terrain',description:'Verification impact',point:s.position.clone(),speedKnots:100});s.stepSimulation(.02);`);
+  await ev(`s.lobby.preset='cruise';await s.startFlight();s.triggerCrash({type:'TERRAIN',name:'Terrain',description:'Verification impact',point:s.position.clone(),speedKnots:100});s.stepSimulation(.02);`);
   assert.equal(await ev('s.gameFlow.state'), 'flight', 'show crash scene before debrief');
   assert.equal(await ev('s.debriefReport.reason'), 'crash');
   const crashReport = await ev('JSON.stringify(s.debriefReport)');
@@ -287,12 +287,16 @@ try {
   await ev('s.gameFlow.pause()');
   await click('#btn-pause-end');
   assert.equal(await ev('s.gameFlow.state'), 'debrief');
+  await ev('window.__returnReport=s.debriefReport;window.__returnReplay=s.debriefReplay;');
   await click('#debrief-continue');
   assert.equal(await ev('s.gameFlow.state'), 'flight');
   assert.equal(await ev('getComputedStyle(document.querySelector("#debrief-overlay")).display'), 'none');
   assert.equal(await ev('s.flightRecorder.active && !s.isCrashed'), true);
   assert.equal(await ev('s.debriefReport === null && s.debriefReplay === null'), true);
   await shot('continued-flight');
+  await ev('s.gameFlow.enterFlight();s.returnToDebrief(window.__returnReport,window.__returnReplay);');
+  assert.equal(await ev('document.querySelector("#debrief-continue").hidden'), true, 'a debrief restored from replay cannot resume the host flight');
+  assert.equal(await ev('s.continueDebriefFlight()'), false);
   assert.deepEqual(exceptions, [], 'no browser exceptions');
   await writeFile(resolve(output, 'results.json'), JSON.stringify({ gpu, durationSec: duration,
     scenarios: ['manual end', 'pause exclusion', 'record section', 'scrub', 'clipboard success/failure', 'JSON download', 'responsive', 'retry', 'insufficient data', 'main menu', 'crash observation', 'moving wreckage', 'crash pause exclusion', 'immutable impact report', 'delayed debrief', 'crash report in debrief', 'crash menu cancellation', 'crash relaunch', 'long headline ellipsis and tooltip', 'continue after debrief'], exceptions }, null, 2));

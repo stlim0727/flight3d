@@ -12,7 +12,7 @@ function debriefedSimulator() {
     gameFlow: flow,
     isCrashed: false,
     waterDitching: { submerged: false },
-    demoDirector: { isActive: false, stops: 0, stop() { this.stops += 1; } },
+    demoDirector: { isActive: false, stops: 0, args: null, stop(...args) { this.stops += 1; this.args = args; } },
     flightRecorder: { active: false, metadata: null, start(metadata) { this.active = true; this.metadata = metadata; } },
     replayRecorder: { active: false, metadata: null, start(metadata) { this.active = true; this.metadata = metadata; } },
     debriefReport: { reason: 'manual' },
@@ -35,7 +35,7 @@ test('continuing from a debrief resumes live flight and starts a fresh sortie re
   assert.equal(sim.gameFlow.state, FLOW.FLIGHT);
   assert.equal(sim.gameFlow.blocksFlightInput(), false);
   assert.equal(sim.gameFlow.isPhysicsFrozen(), false);
-  assert.equal(sim.demoDirector.stops, 1);
+  assert.deepEqual(sim.demoDirector.args, [null, false, { preserveThrottle: true }]);
   assert.equal(sim.flightRecorder.active, true);
   assert.deepEqual(sim.flightRecorder.metadata, {
     airport: 'coastal', aircraft: 'C172', scenario: 'runway', demoProfile: 'classic',
@@ -61,4 +61,28 @@ test('continuing is refused for a wreck, a ditched aircraft and a non-debrief st
     assert.equal(sim.replayRecorder.active, false);
     assert.equal(sim.demoDirector.stops, 0);
   }
+});
+
+test('a debrief restored from replay cannot resume the replay host flight', () => {
+  const sim = debriefedSimulator();
+  sim._debriefCanContinue = false;
+  assert.equal(sim.continueDebriefFlight(), false);
+  assert.equal(sim.gameFlow.state, FLOW.DEBRIEF);
+  assert.equal(sim.flightRecorder.active, false);
+  assert.equal(sim.demoDirector.stops, 0);
+});
+
+test('returning from a replay marks the restored debrief as non-continuable', () => {
+  const sim = debriefedSimulator();
+  sim.gameFlow.enterFlight();
+  const shown = [];
+  sim.replayDirector = { stopped: false, stop() { this.stopped = true; } };
+  sim.debriefOverlay = { show(...args) { shown.push(args); } };
+  const report = { reason: 'manual' };
+  const replay = { durationSec: 3 };
+  assert.equal(sim.returnToDebrief(report, replay), true);
+  assert.equal(sim.replayDirector.stopped, true);
+  assert.equal(sim._debriefCanContinue, false);
+  assert.deepEqual(shown, [[report, replay, { canContinue: false }]]);
+  assert.equal(sim.continueDebriefFlight(), false);
 });

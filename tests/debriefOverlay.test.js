@@ -127,7 +127,7 @@ test('pilot arena score modal provides prominent top-left return to main menu bu
 
 test('debrief offers save replay only when the sortie produced a pose track', () => {
   const debriefSource = readFileSync(resolve('src/ui/DebriefOverlay.js'), 'utf8');
-  assert.match(debriefSource, /show\(report, replay = null\)/, 'show must accept the recorded track');
+  assert.match(debriefSource, /show\(report, replay = null, \{ canContinue = true \} = \{\}\)/, 'show must accept the recorded track');
   assert.match(debriefSource, /id="debrief-save-replay"[^>]*hidden/);
   assert.match(debriefSource, /<button class="btn" id="debrief-save-replay"[\s\S]*?data-i18n="debrief\.saveReplay"/,
     'save replay caption must use debrief.saveReplay');
@@ -194,7 +194,8 @@ test('debrief footer offers a localized continue-flight action for flyable outco
   assert.match(source, /id="debrief-continue"[^>]*data-i18n-title="debrief\.continue"/);
   assert.match(source, /id="debrief-continue"[\s\S]*?data-i18n="debrief\.continue"/);
   assert.match(source, /this\.el\('continue'\)\.addEventListener\('click', onContinue\)/);
-  assert.match(source, /this\.el\('continue'\)\.hidden = Boolean\(crash\) \|\| report\.reason === 'ditching'/);
+  assert.match(source, /show\(report, replay = null, \{ canContinue = true \} = \{\}\)/);
+  assert.match(source, /this\.el\('continue'\)\.hidden = !canContinue \|\| Boolean\(crash\) \|\| report\.reason === 'ditching'/);
   assert.equal(DEBRIEF_ACTIONS.continue, 'continue');
   assert.match(enDebrief['debrief.continue'], /Continue flight/i);
   assert.match(koDebrief['debrief.continue'], /비행 계속/);
