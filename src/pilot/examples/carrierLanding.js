@@ -1,15 +1,24 @@
-/** Human-limited F6F carrier recovery pilot. Self-contained for Arena Blob loading. */
+/** Generic human-limited carrier approach pilot. Aircraft/vessel tuning comes from briefing.carrierPilot. */
 export function createPilot() {
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const read = sensor => sensor?.status === 'available' && Number.isFinite(sensor.mean) ? sensor.mean : null;
-  let phase, previousCenterline, previousRoll, previousPitch, centerRate, approachKnots, dt, command;
+  let phase, previousCenterline, previousRoll, previousPitch, centerRate, config, dt, command;
 
   function reset(briefing = {}) {
-    phase = 'groove';
+    phase = 'approach';
     previousCenterline = previousRoll = previousPitch = null;
     centerRate = 0;
-    approachKnots = Number.isFinite(briefing.recommendedSpeeds?.approachKnots)
-      ? briefing.recommendedSpeeds.approachKnots : 135;
+    const tuning = briefing.carrierPilot ?? {};
+    config = {
+      approachKnots: Number.isFinite(briefing.recommendedSpeeds?.approachKnots) ? briefing.recommendedSpeeds.approachKnots : 140,
+      rampRangeM: Number.isFinite(tuning.rampRangeM) ? tuning.rampRangeM : 120,
+      glideslopeDeg: Number.isFinite(tuning.glideslopeDeg) ? tuning.glideslopeDeg : 3.5,
+      maxBankDeg: Number.isFinite(tuning.maxBankDeg) ? tuning.maxBankDeg : 7,
+      centerlineGain: Number.isFinite(tuning.centerlineGain) ? tuning.centerlineGain : 0.12,
+      centerRateGain: Number.isFinite(tuning.centerRateGain) ? tuning.centerRateGain : 0.9,
+      headingGain: Number.isFinite(tuning.headingGain) ? tuning.headingGain : 0.08,
+      rolloutBrake: Number.isFinite(tuning.rolloutBrake) ? tuning.rolloutBrake : 0.8,
+    };
     dt = Number.isFinite(briefing.decisionPeriodSeconds) && briefing.decisionPeriodSeconds > 0
       ? briefing.decisionPeriodSeconds : 0.2;
     command = { elevator: 0, aileron: 0, rudder: 0, throttle: 0.55, brakes: 0 };
@@ -34,7 +43,7 @@ export function createPilot() {
 
       if (wow?.status === 'available' && wow.value === true) phase = 'rollout';
       if ([ias, vsi, radioAltFt, roll, pitch, centerline].some(value => value === null)) {
-        return { ...command, throttle: phase === 'rollout' ? 0 : command.throttle, brakes: phase === 'rollout' ? 0.8 : 0 };
+        return { ...command, throttle: phase === 'rollout' ? 0 : command.throttle, brakes: phase === 'rollout' ? config.rolloutBrake : 0 };
       }
 
       const measuredCenterRate = previousCenterline === null ? 0 : clamp((centerline - previousCenterline) / dt, -12, 12);
@@ -50,22 +59,22 @@ export function createPilot() {
           aileron: clamp(-roll * 0.05 - rollRate * 0.01, -0.25, 0.25),
           rudder: clamp(-headingError * 0.02, -0.25, 0.25),
           throttle: 0,
-          brakes: 0.8,
+          brakes: config.rolloutBrake,
         };
         return { ...command };
       }
 
-      if (Number.isFinite(rangeToRamp) && rangeToRamp < 120) phase = 'ramp';
-      const centerTargetBank = clamp(-centerline * 0.12 - centerRate * 0.9 - headingError * 0.08, -7, 7);
+      if (Number.isFinite(rangeToRamp) && rangeToRamp < config.rampRangeM) phase = 'ramp';
+      const centerTargetBank = clamp(-centerline * config.centerlineGain - centerRate * config.centerRateGain - headingError * config.headingGain, -config.maxBankDeg, config.maxBankDeg);
       const glideVz = Number.isFinite(glideError)
-        ? -Math.tan((3 + glideError) * Math.PI / 180) * ias * 0.514444
+        ? -Math.tan((config.glideslopeDeg + glideError) * Math.PI / 180) * ias * 0.514444
         : -3.5;
       const targetVsi = phase === 'ramp' ? -60 : clamp(glideVz * 196.85, -650, 100);
       command = {
         elevator: clamp((targetVsi - vsi) * 0.00045 - pitchRate * 0.035, -0.45, 0.55),
         aileron: clamp(centerTargetBank * 0.05 - roll * 0.04 - rollRate * 0.012, -0.3, 0.3),
         rudder: 0,
-        throttle: clamp(0.50 + (approachKnots - ias) * 0.02, 0.1, 0.9),
+        throttle: clamp(0.50 + (config.approachKnots - ias) * 0.02, 0.1, 0.9),
         brakes: 0,
       };
       return { ...command };
@@ -73,4 +82,5 @@ export function createPilot() {
   };
 }
 
-export const carrierLandingPilotSource = `// Human-limited F6F carrier recovery pilot.\nexport ${createPilot.toString()}\n`;
+export const carrierApproachPilotSource = `// Generic human-limited carrier approach pilot.\nexport ${createPilot.toString()}\n`;
+export const carrierLandingPilotSource = carrierApproachPilotSource;
