@@ -13,6 +13,7 @@ import { CessnaProximityScenario } from './scenarios/CessnaProximityScenario.js'
 import { resolveDemoProfile } from './demoProfiles.js';
 import { CoastalDemoScenario } from './scenarios/CoastalDemoScenario.js';
 import { NeonDepartureScenario } from './scenarios/NeonDepartureScenario.js';
+import { AutopilotControlSession } from '../controls/AutopilotControlSession.js';
 import { F16GimpoScenario } from './scenarios/F16GimpoScenario.js';
 
 /**
@@ -46,6 +47,7 @@ export class DemoFlightDirector {
 
   constructor(simulator) {
     this.sim = simulator;
+    this.controlSession = null;
     this.isActive = false;
     this.waitingForTerrain = false;
     this.activeDemoAirport = this.sim?.activeAirport || 'coastal';
@@ -354,12 +356,9 @@ export class DemoFlightDirector {
     this.activeDemoAirport = airport;
     this.profile = resolveDemoProfile(this.activeDemoAircraft, airport, requestedProfile).id;
     this.isActive = true;
-    if (this.sim?.controls) {
-      if (typeof this.sim.controls.setAircraftControlsDisabled === 'function') {
-        this.sim.controls.setAircraftControlsDisabled(true);
-      } else {
-        this.sim.controls.aircraftControlsDisabled = true;
-      }
+    if (this.sim.controls) {
+      this.controlSession ??= new AutopilotControlSession(this.sim.controls, this.sim.autopilot);
+      this.controlSession.acquire({ human: false, blockInput: false });
     }
     if (typeof document !== 'undefined') {
       document.body?.classList?.add('demo-active');
@@ -367,8 +366,7 @@ export class DemoFlightDirector {
     if (typeof this.sim?.updateHUD === 'function') {
       this.sim.updateHUD();
     }
-    // The demo flies via virtual inputs; an engaged AP would fight them.
-    this.sim.autopilot?.disengage();
+
     this.totalTimer = 0;
     this.approachFlarInitiated = false;
     this.touchdownConfirmed = false;
@@ -509,13 +507,8 @@ export class DemoFlightDirector {
     this._releaseLuklaStream();
     this.waitingForTerrain = false;
     this.isActive = false;
-    if (this.sim?.controls) {
-      if (typeof this.sim.controls.setAircraftControlsDisabled === 'function') {
-        this.sim.controls.setAircraftControlsDisabled(false);
-      } else {
-        this.sim.controls.aircraftControlsDisabled = false;
-      }
-    }
+    this.controlSession?.release();
+    this.sim.controls?.clearVirtualInputs?.();
     if (typeof document !== 'undefined') {
       document.body?.classList?.remove('demo-active');
     }
@@ -530,11 +523,6 @@ export class DemoFlightDirector {
     }
     this.currentStage = DemoFlightDirector.STAGES.IDLE;
     this.isBannerMinimized = false;
-
-    // Clear programmatic virtual inputs
-    if (this.sim.controls?.clearVirtualInputs) {
-      this.sim.controls.clearVirtualInputs();
-    }
 
     const handoffThrottle = preserveThrottle ? (this.sim.controls?.throttle ?? 0) : 0;
 

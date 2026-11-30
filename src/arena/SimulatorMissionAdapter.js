@@ -3,9 +3,9 @@ import { Atmosphere } from '../physics/Atmosphere.js';
 import { solveTrim } from '../physics/TrimSolver.js';
 import { createMissionManifest } from './missionConfig.js';
 import { WindField } from '../physics/WindField.js';
+import { AutopilotControlSession, PILOT_CONTROL_AXES as AXES } from '../controls/AutopilotControlSession.js';
 
 const RAD = Math.PI / 180;
-const AXES = ['elevator', 'aileron', 'rudder', 'throttle', 'brakes'];
 const requireFinite = (value, name) => {
   if (!Number.isFinite(value)) throw new Error(`invalid-scenario: ${name}`);
   return value;
@@ -21,7 +21,7 @@ export class SimulatorMissionAdapter {
     this.windFactory = windFactory;
     this.manifest = null;
     this.acquired = false;
-    this.savedFlags = null;
+    this.controlSession = null;
     this.initialControls = null;
   }
 
@@ -207,26 +207,16 @@ export class SimulatorMissionAdapter {
 
   acquire({ human = false } = {}) {
     if (!this.manifest || this.acquired) throw new Error('pilot-owner-unavailable');
-    const { controls } = this.sim;
-    this.savedFlags = { disabled: controls.aircraftControlsDisabled, blocked: controls.inputBlocked };
+    this.controlSession ??= new AutopilotControlSession(this.sim.controls, this.sim.autopilot);
+    this.controlSession.acquire({ human });
     this.human = human;
-    controls.setAircraftControlsDisabled(!human);
-    controls.inputBlocked = !human;
     if (this.sim.touchControls) this.sim.touchControls.throttleActive = false;
-    this.sim.autopilot.disengage();
     this.acquired = true;
     if (!human) this.apply(this.initialControls);
   }
 
   apply(command) {
-    if (!this.acquired) throw new Error('pilot-does-not-own-controls');
-    for (const axis of AXES) {
-      const value = command?.[axis];
-      if (!Number.isFinite(value) || value < (['throttle', 'brakes'].includes(axis) ? 0 : -1) || value > 1) {
-        throw new Error('invalid-command');
-      }
-    }
-    for (const axis of AXES) this.sim.controls.setVirtualInput(axis, command[axis]);
+    this.controlSession.apply(command);
     this.command = { ...command };
   }
 
@@ -303,14 +293,8 @@ export class SimulatorMissionAdapter {
       this.sim.syncFlowUi?.();
       return;
     }
-    const controls = this.sim.controls;
-    controls.clearVirtualInputs();
-    controls.virtualBrakes = null;
-    controls.brakes = 0;
-    controls.setAircraftControlsDisabled(this.savedFlags.disabled);
-    controls.inputBlocked = this.savedFlags.blocked;
+    this.controlSession?.release();
     this.acquired = false;
-    this.savedFlags = null;
     // Preparation/UI synchronization may have blocked inputs for this arena.
     // Restore ownership flags, then derive blocking from the current flow.
     this.sim.syncFlowUi?.();

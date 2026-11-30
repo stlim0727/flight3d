@@ -18,6 +18,8 @@ export function describeScenarioObjective(objective, index = 0) {
       return `${step}. Hold altitude band for ${Math.round(objective.durationSec ?? 5)}s`;
     case 'land-at':
       return `${step}. Land at ${objective.airportId ?? 'target airfield'}`;
+    case 'land-on-vessel':
+      return `${step}. Trap on ${objective.vesselId ?? 'carrier deck'}`;
     case 'photograph-landmark':
       return `${step}. Recon landmark (${objective.landmarkId ?? 'target'})`;
     default:

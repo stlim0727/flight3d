@@ -17,6 +17,7 @@ import { valleyBriefingMarkup, valleyNavigationText } from './valleyNavigationVi
 import { bindPilotPanelInput } from './pilotPanelInput.js';
 import { formatPilotScoreData, scoreBannerMarkup, scoreOverlayMarkup, koreanReason } from './pilotScoreView.js';
 import { trackPilotModeChange, trackMissionEnd, trackScoreSubmitted } from '../analytics/posthog.js';
+import { hasActiveModal } from './SimulatorHudAndBindings.js';
 
 /** Opt-in local pilot lab. No remote upload and no security sandbox claims. */
 export function installPilotArena(sim) {
@@ -154,10 +155,23 @@ export function installPilotArena(sim) {
     }
   });
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !scoreOverlay.hidden) {
+    if (event.key !== 'Escape') return;
+    if (!scoreOverlay.hidden) {
+      event.stopImmediatePropagation();
       returnToLobbyMenu();
+      return;
     }
-  });
+    if (event.target?.matches?.('input, textarea, select, [contenteditable]')) return;
+    if (document.getElementById('help-modal')?.classList.contains('visible')) return;
+    if (document.getElementById('hud-overlay')?.classList.contains('panel-open')) return;
+    if (document.getElementById('ap-panel') && !document.getElementById('ap-panel').hidden) return;
+    if (hasActiveModal()) return;
+    if (starter.runner.record?.pilotKind !== 'ai') return;
+    if (starter.requestManualControl()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
   find('score-banner').addEventListener('click', event => {
     if (event.target.closest('[data-banner-retry]')) launchMissionFromUi();
   });
@@ -398,10 +412,13 @@ export function installPilotArena(sim) {
     },
   });
   function launchMissionFromUi() {
-    void starter.start().catch(error => { find('status').textContent = error.message; });
+    void starter.start().catch(error => {
+      if (error.message === starter.cancelReason) return;
+      find('status').textContent = error.message;
+    });
   }
   find('run').addEventListener('click', launchMissionFromUi);
-  find('stop').addEventListener('click', () => { hideScoreOverlay(); starter.cancel('manual-takeover'); runner.stop(); });
+  find('stop').addEventListener('click', () => { hideScoreOverlay(); starter.requestManualControl(); });
   find('save').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(runner.record, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
