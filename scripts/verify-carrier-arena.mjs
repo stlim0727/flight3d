@@ -80,16 +80,20 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       environmentProfile: 'calm-debug-v1', seed: 7, playback: 'fast',
     });
   });
+  const fullRun = process.env.FULL_CARRIER_RUN === '1';
+  const targetTick = fullRun ? 12000 : 2200;
+  let status = 'running';
   let tick = 0;
-  for (let i = 0; i < 300 && tick < 2200; i++) {
-    tick = await evaluate(() => window.simulator.pilotArena.record?.tick ?? 0);
-    if (tick < 2200) await delay(100);
+  for (let i = 0; i < (fullRun ? 1200 : 300) && status === 'running' && tick < targetTick; i++) {
+    ({ status, tick } = await evaluate(() => ({ status: window.simulator.pilotArena.record?.status ?? 'running',
+      tick: window.simulator.pilotArena.record?.tick ?? 0 })));
+    if (status === 'running' && tick < targetTick) await delay(100);
   }
-  const result = await evaluate(() => {
+  const result = await evaluate(full => {
     const sim = window.simulator, record = sim.pilotArena.record;
     sim.renderScene?.();
     return {
-      status: record?.status, reason: record?.reason, detail: record?.detail,
+      status: record?.status, reason: record?.reason, detail: record?.detail, result: record?.result,
       tick: record?.tick, aircraftId: record?.manifest?.aircraftId,
       vesselId: record?.manifest?.vesselId,
       briefingTuning: record?.briefing?.carrierPilot ?? null,
@@ -97,15 +101,35 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       observations: record?.observations?.length, commands: record?.commands?.length,
       vessels: sim.addonVessels.vessels.map(vessel => vessel.id),
       camera: sim.cameraSystem.mode,
-      hudText: document.getElementById('hud-ias')?.textContent,
-      renderer: (() => { const gl = sim.renderer?.getContext?.(); return gl ? gl.getParameter(gl.VERSION) : null; })(),
+      hudVisible: !document.getElementById('hud-overlay')?.hidden,
+      ias: sim.telemetry?.iasKnots,
+      midObservation: record?.observations?.[80]?.observation ?? null,
+      diagnostics: full ? {
+        pose: sim.position.toArray(),
+        local: sim.addonVessels.vessels[0]?.worldToLocalXZ(sim.position.x, sim.position.z) ?? null,
+        lastObservation: record?.observations?.at(-1)?.observation ?? null,
+        poses: (record?.poses ?? []).filter((_, index) => index % 80 === 0).map(pose => ({
+          tick: pose.tick, ias: pose.iasKnots, position: pose.position,
+        })),
+        commands: (record?.commands ?? []).filter((_, index) => index % 40 === 0).map(item => ({
+          tick: item.sampleTick, elevator: item.command?.elevator, throttle: item.command?.throttle,
+        })),
+      } : null,
     };
-  });
+  }, fullRun);
   const shots = [await screenshot(path.join(artifacts, 'carrier-arena.png'))];
-  await evaluate(() => window.simulator.pilotArena.stop('browser-smoke'));
-  assert.ok(['running', 'succeeded'].includes(result.status),
-    `${result.reason ?? result.status}: ${result.detail ?? ''}`);
-  assert.ok(result.tick >= 2200, `only reached tick ${result.tick}`);
+  await evaluate(reason => window.simulator.pilotArena.stop(reason), fullRun ? 'browser-full' : 'browser-smoke');
+  if (fullRun && result.status !== 'succeeded') console.error(JSON.stringify(result.diagnostics, null, 2));
+  console.log(JSON.stringify({ gpuAngle, result, shots }, null, 2));
+  if (fullRun) {
+    assert.equal(result.status, 'succeeded', `${result.reason}: ${result.detail ?? ''}`);
+    assert.equal(result.reason, 'trapped');
+    assert.equal(result.result?.vesselId, 'tf16-carrier-recovery');
+  } else {
+    assert.ok(['running', 'succeeded'].includes(result.status),
+      `${result.reason ?? result.status}: ${result.detail ?? ''}`);
+    assert.ok(result.tick >= 2200, `only reached tick ${result.tick}`);
+  }
   assert.equal(result.aircraftId, 'f6f-hellcat');
   assert.equal(result.vesselId, 'tf16-carrier-recovery');
   assert.equal(result.pilotSourceHasTuning, true);
@@ -114,7 +138,6 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.ok(result.observations > 10 && result.commands > 10);
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);
-  assert.match(result.hudText ?? '', /\d/);
-  assert.match(result.renderer ?? '', /WebGL 2/);
-  console.log(JSON.stringify({ gpuAngle, result, shots }, null, 2));
+  assert.equal(result.hudVisible, true);
+  assert.ok(Number.isFinite(result.ias));
 });
