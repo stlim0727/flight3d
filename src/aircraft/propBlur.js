@@ -55,6 +55,23 @@ function blurCanvasTexture() {
   return blurTexture;
 }
 
+const planeRadius = (point, axis) => axis === 'x' ? Math.hypot(point.y, point.z)
+  : axis === 'y' ? Math.hypot(point.x, point.z)
+    : Math.hypot(point.x, point.y);
+
+function meshPlaneRadius(mesh, node, axis) {
+  const positions = mesh.geometry?.getAttribute('position');
+  if (!positions) return 0;
+  const inverse = new THREE.Matrix4().copy(node.matrixWorld).invert();
+  const point = new THREE.Vector3();
+  let radius = 0;
+  for (let i = 0; i < positions.count; i++) {
+    point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+    radius = Math.max(radius, planeRadius(point, axis));
+  }
+  return radius;
+}
+
 function propellerRadius(node, axis) {
   node.updateWorldMatrix(true, true);
   const inverse = new THREE.Matrix4().copy(node.matrixWorld).invert();
@@ -66,9 +83,7 @@ function propellerRadius(node, axis) {
     if (!positions) return;
     for (let i = 0; i < positions.count; i++) {
       point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
-      const distance = axis === 'x' ? Math.hypot(point.y, point.z)
-        : axis === 'y' ? Math.hypot(point.x, point.z)
-          : Math.hypot(point.x, point.y);
+      const distance = planeRadius(point, axis);
       if (distance > radius) radius = distance;
     }
   });
@@ -79,10 +94,13 @@ function propellerRadius(node, axis) {
  * Fade the actual blades out as the disc takes over. Materials are cloned so
  * other airframe meshes sharing them are never affected.
  */
-function collectBladeMaterials(propNode) {
+function collectBladeMaterials(propNode, axis, propRadius) {
   const targets = [];
   propNode.traverse(mesh => {
     if (!mesh.isMesh || !mesh.material || mesh.userData.blurSourceMaterial) return;
+    // Compact hub/spinner meshes stay opaque; only blades extending across
+    // the disc radius are faded.
+    if (meshPlaneRadius(mesh, propNode, axis) < propRadius * 0.35) return;
     const source = mesh.material;
     const clone = Array.isArray(source) ? source.map(material => material?.clone()) : source.clone();
     mesh.userData.blurSourceMaterial = source;
@@ -129,7 +147,7 @@ export function createPropBlurDisc(propNode, axis = 'z') {
   disc.visible = false;
   propNode.parent.add(disc);
   disc.userData.blurPropNode = propNode;
-  disc.userData.blurBlades = collectBladeMaterials(propNode);
+  disc.userData.blurBlades = collectBladeMaterials(propNode, axis, radius);
   return disc;
 }
 

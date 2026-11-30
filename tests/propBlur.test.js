@@ -102,6 +102,21 @@ test('blade materials fade with blur without touching shared materials', () => {
   assert.equal(node.children[0].material, shared, 'dispose must restore the source material');
 });
 
+test('compact spinner stays opaque while blades fade', () => {
+  const { node } = propeller(2);
+  const blade = node.children[0];
+  const spinnerGeometry = new THREE.BufferGeometry();
+  spinnerGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0], 3));
+  const spinner = new THREE.Mesh(spinnerGeometry, new THREE.MeshBasicMaterial());
+  node.add(spinner);
+
+  const disc = createPropBlurDisc(node, 'z');
+  updatePropBlur(disc, 2700);
+  assert.ok(blade.material.opacity < 0.15, 'blades must fade');
+  assert.equal(spinner.material.opacity, 1, 'spinner must stay opaque');
+  assert.equal(spinner.material.transparent, false, 'spinner material must not be cloned for fading');
+});
+
 test('disc plane follows the declared rotation axis', () => {
   const { node } = propeller(2);
   const disc = createPropBlurDisc(node, 'x');
