@@ -1169,3 +1169,95 @@ test('AddonPicker shared-link preview leaves saved content and active pack uncha
     assert.match(slots['.addon-current-status'].children[0].textContent, /교체 팩/);
   });
 });
+
+test('AddonPicker installs every entry shown in a shared catalog preview', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/region/sky', version: '1.0.0', title: 'Sky', url: 'https://packs.example/sky.json', sha256: 'a'.repeat(64) },
+    { id: 'demo/aircraft/jet', version: '2.0.0', title: 'Jet', url: 'https://packs.example/jet.json', sha256: 'b'.repeat(64) },
+  ] };
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, json: async () => catalog }) });
+    picker.mount(parent);
+    slots['.addon-link-input'].value = 'https://packs.example/catalog.json';
+    const preview = await picker.previewLink();
+    assert.equal(preview.entries.length, 2);
+    const action = slots['.addon-link-preview-detail'].children.find(child => child.className === 'btn addon-preview-action');
+    action.dispatch('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(loadSavedAddonProfile(storage)?.pins.map(pin => pin.id).sort(), ['demo/aircraft/jet', 'demo/region/sky']);
+    assert.equal(slots['.addon-undo-btn'].hidden, false);
+  });
+});
+
+test('AddonPicker enables the add button when a newer version is available', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/region/sky', version: '2.0.0', title: 'Sky', url: 'https://packs.example/sky2.json', sha256: 'c'.repeat(64) },
+  ] };
+  saveSelectedAddons({ schemaVersion: 1, addons: [
+    { id: 'demo/region/sky', version: '1.0.0', title: 'Sky', url: 'https://packs.example/sky.json', sha256: 'a'.repeat(64) },
+  ] }, ['demo/region/sky'], { storage });
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, json: async () => catalog }) });
+    picker.mount(parent);
+    picker.applyCatalog(catalog);
+    picker.showDetail({ id: 'demo/region/sky', version: '2.0.0', title: 'Sky', kind: 'region' });
+    const add = slots['.addon-detail-body'].children.find(child => child.className === 'btn addon-detail-add');
+    assert.equal(add.disabled, false);
+    assert.equal(add.textContent, picker.labels.apply);
+    assert.equal(await picker.addEntry({ id: 'demo/region/sky', version: '2.0.0', title: 'Sky' }), true);
+    assert.equal(loadSavedAddonProfile(storage)?.pins[0].version, '2.0.0');
+  });
+});
+
+test('AddonPicker replaces the displayed undo action after adding new content', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/region/a', version: '1.0.0', title: 'A', url: 'https://packs.example/a.json', sha256: 'a'.repeat(64) },
+    { id: 'demo/region/b', version: '1.0.0', title: 'B', url: 'https://packs.example/b.json', sha256: 'b'.repeat(64) },
+  ] };
+  saveSelectedAddons(catalog, ['demo/region/a', 'demo/region/b'], { storage });
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, json: async () => catalog }) });
+    picker.mount(parent);
+    picker.applyCatalog(catalog);
+    assert.equal(picker.removePin('demo/region/a', '1.0.0'), true);
+    assert.match(slots['.addon-undo-message'].textContent, /A을 제거했습니다/);
+    assert.equal(await picker.addEntry({ id: 'demo/region/a', version: '1.0.0', title: 'A' }), true);
+    assert.match(slots['.addon-undo-message'].textContent, /추가됨/);
+  });
+});
+
+test('AddonPicker previews a shared app URL without fetching its page as a catalog', async () => {
+  const storage = memoryStorage();
+  globalThis.atob ??= value => Buffer.from(value, 'base64').toString('binary');
+  globalThis.btoa ??= value => Buffer.from(value, 'binary').toString('base64');
+  const manifest = buildAddonStarter({
+    publisher: 'demo', name: 'jet', kind: 'aircraft',
+    version: '1.2.0', coreVersion: '1.0.0', title: 'Jet',
+  }).files['addon.json'];
+  const manifestBytes = Buffer.from(JSON.stringify(manifest));
+  const manifestSha = createHash('sha256').update(manifestBytes).digest('hex');
+  const encodedManifest = bytes => bytes.toString('base64').replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  const profile = { schemaVersion: 1, coreVersion: '1.0.0', pins: [
+    { id: 'demo/aircraft/jet', version: '1.2.0', url: encodedManifest(manifestBytes), sha256: manifestSha },
+  ] };
+  const encoded = Buffer.from(JSON.stringify(profile)).toString('base64').replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  const sharedUrl = `https://flight.example/?pack=demo%2Faircraft%2Fjet&version=1.2.0&profile=${encoded}`;
+  let fetched = 0;
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({
+      storage,
+      validateCatalog,
+      fetchImpl: async () => { fetched += 1; return { ok: true, arrayBuffer: async () => manifestBytes }; },
+    });
+    picker.mount(parent);
+    slots['.addon-link-input'].value = sharedUrl;
+    const preview = await picker.previewLink();
+    assert.equal(preview.entries.length, 1);
+    assert.equal(preview.entries[0].id, 'demo/aircraft/jet');
+    assert.equal(fetched, 1);
+    assert.equal(loadSavedAddonProfile(storage), null);
+  });
+});

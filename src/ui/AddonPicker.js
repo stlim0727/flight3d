@@ -1,10 +1,12 @@
-import { listAddons, loadAddonCatalog, resolveCatalogUrl } from '../addons/addonCatalogBrowser.js';
+import { listAddons, loadAddonCatalog, resolveCatalogUrl, resolveSharedAddonPack } from '../addons/addonCatalogBrowser.js';
+import { readProfileShareParams } from '../addons/regionPackBinding.js';
 import { loadBaseAddonPrCatalog } from '../addons/baseAddonRegistry.js';
 import {
   SAVED_ADDON_PROFILE_KEY,
   addSavedAddonPin, clearSavedAddonProfile, loadSavedAddonProfile,
   clearSavedPackMode, loadSavedPackMode, removeSavedAddonPin, saveAddonCatalogUrl,
 } from '../addons/savedAddonProfile.js';
+import { DEFAULT_EXCLUSIVE_PACKS, findRegisteredPack, resolvePackTarget } from '../addons/packRegistry.js';
 import { serializeProfile } from '../addons/addonContract.js';
 
 const LABELS = {
@@ -413,15 +415,16 @@ export class AddonPicker {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'btn addon-detail-add';
-    const isSaved = this.isSaved(entry.id);
+    const isSaved = this.isSaved(entry.id, entry.version);
     addBtn.textContent = isSaved ? this.labels.applied : this.labels.apply;
     addBtn.disabled = isSaved;
     addBtn.addEventListener('click', () => this.addEntry(entry, addBtn));
     this.detailBody.append(title, meta, scope, addBtn);
   }
 
-  isSaved(id) {
-    return Boolean(this.savedPin(id));
+  isSaved(id, version = null) {
+    const pin = this.savedPin(id);
+    return Boolean(pin && (version === null || pin.version === version));
   }
 
   savedPin(id) {
@@ -429,17 +432,24 @@ export class AddonPicker {
   }
 
   async addEntry(entry, button = null) {
-    if (!this.catalog || !entry?.id) return false;
-    const knownEntry = this.catalog.addons.find(item => item.id === entry.id);
-    if (this.savedPin(entry.id)?.version === knownEntry?.version) {
+    return this.addEntries(entry ? [entry] : [], button);
+  }
+
+  async addEntries(entries, button = null) {
+    const validEntries = (entries ?? []).filter(entry => entry?.id);
+    if (!this.catalog || validEntries.length === 0) return false;
+    const knownEntries = validEntries
+      .map(entry => this.catalog.addons.find(item => item.id === entry.id))
+      .filter(Boolean);
+    if (knownEntries.length === 0) {
+      this.status.textContent = `${this.labels.applyError} ${validEntries[0].id}`;
+      return false;
+    }
+    if (knownEntries.every(entry => this.isSaved(entry.id, entry.version))) {
       if (button) {
         button.textContent = this.labels.applied;
         button.disabled = true;
       }
-      return false;
-    }
-    if (!knownEntry) {
-      this.status.textContent = `${this.labels.applyError} ${entry.id}`;
       return false;
     }
     if (button) {
@@ -447,7 +457,7 @@ export class AddonPicker {
       button.textContent = this.labels.adding;
     }
     try {
-      addSavedAddonPin(this.catalog, entry.id, {
+      for (const entry of knownEntries) addSavedAddonPin(this.catalog, entry.id, {
         coreVersion: this.coreVersion ?? null,
         storage: this.storage,
       });
@@ -461,8 +471,12 @@ export class AddonPicker {
         button.disabled = true;
       }
       this.lastAction = {
-        entry: { id: entry.id, title: entry.title ?? entry.id },
+        entry: knownEntries.length === 1
+          ? { id: knownEntries[0].id, title: knownEntries[0].title ?? knownEntries[0].id }
+          : { ids: knownEntries.map(entry => entry.id), title: knownEntries.map(entry => entry.title ?? entry.id).join(', ') },
+        saved: null,
       };
+      this.syncUndoBar(this.labels.applied);
       this.syncRemoveButton();
       return true;
     } catch (error) {
@@ -471,10 +485,16 @@ export class AddonPicker {
         button.disabled = false;
       }
       this.status.textContent = `${this.labels.applyError} ${error.message}`;
-      const retry = this.makeRetryButton(() => this.addEntry(entry, button));
+      const retry = this.makeRetryButton(() => this.addEntries(knownEntries, button));
       this.status.appendChild(retry);
       return false;
     }
+  }
+
+  syncUndoBar(message) {
+    if (!this.undoBar) return;
+    this.undoMessage.textContent = message;
+    this.undoBar.hidden = false;
   }
 
   makeRetryButton(action) {
@@ -503,6 +523,61 @@ export class AddonPicker {
       if (!/^https?:$/.test(url.protocol)) {
         this.linkPreview.textContent = this.labels.previewBadRequest;
         return null;
+      }
+      const hasProfile = readProfileShareParams(url.search);
+      const packParam = url.searchParams.get('pack');
+      if (hasProfile || (packParam && !/\.json(?:$|\?)/i.test(url.pathname))) {
+        try {
+          const resolved = await resolveSharedAddonPack(url.search, {
+            coreVersion: this.coreVersion ?? null,
+            fetchImpl: this.fetchImpl ?? globalThis.fetch,
+          });
+          const resolvedEntries = (resolved.profile?.pins ?? []).map(pin => ({
+            id: pin.id,
+            version: pin.version,
+            title: pin.id.split('/').at(-1),
+            kind: pin.id.split('/')[1],
+            compatible: true,
+          }));
+          const resolvedPack = resolved.pack ? { ...resolved.pack, mode: 'exclusive' } : null;
+          const catalog = { schemaVersion: 1, pack: resolvedPack, addons: resolvedEntries };
+          this.linkPreview.replaceChildren();
+          const title = document.createElement('strong');
+          title.textContent = resolvedPack?.title ?? resolvedEntries[0]?.title ?? packParam ?? input;
+          const scope = document.createElement('p');
+          scope.textContent = resolvedPack ? this.labels.detailScopeExclusive : this.labels.detailScopeBase.replace('{kind}', addonKindLabel(this.labels, resolvedEntries[0]?.id));
+          const itemsTitle = document.createElement('p');
+          itemsTitle.textContent = this.labels.previewItems;
+          const items = document.createElement('ul');
+          for (const entry of resolvedEntries) {
+            const item = document.createElement('li');
+            item.textContent = `${entry.title} · ${addonKindLabel(this.labels, entry.id)}`;
+            items.appendChild(item);
+          }
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'btn addon-preview-action';
+          action.textContent = resolvedPack ? `${title.textContent}로 전환` : this.labels.apply;
+          const everySaved = resolvedEntries.length > 0 && resolvedEntries.every(entry => this.isSaved(entry.id, entry.version));
+          action.disabled = !resolvedPack && everySaved;
+          if (everySaved) action.textContent = this.labels.applied;
+          action.addEventListener('click', async () => {
+            action.disabled = true;
+            if (resolvedPack) await this.activatePackTarget(resolvedPack, action);
+            else {
+              this.catalog = catalog;
+              this.catalogUrl = '';
+              await this.addEntries(resolvedEntries, action);
+            }
+          });
+          this.linkPreview.append(title, scope, itemsTitle, items, action);
+          this.status.textContent = '';
+          return { catalog, catalogUrl: '', pack: resolvedPack, entries: resolvedEntries };
+        } catch (error) {
+          const message = /fetch|network|timeout/i.test(error.message) ? this.labels.previewTemporary : this.labels.previewNotFound;
+          this.linkPreview.textContent = `${message} ${error.message}`;
+          return null;
+        }
       }
       const target = resolveCatalogUrl(input);
       const catalog = await loadAddonCatalog(target, {
@@ -533,15 +608,16 @@ export class AddonPicker {
       const action = document.createElement('button');
       action.type = 'button';
       action.className = 'btn addon-preview-action';
-      action.textContent = pack ? `${pack.title}로 전환` : (this.isSaved(entries[0]?.id) ? this.labels.applied : this.labels.apply);
-      action.disabled = !pack && this.isSaved(entries[0]?.id);
+      const everySaved = entries.length > 0 && entries.every(entry => this.isSaved(entry.id, entry.version));
+      action.textContent = pack ? `${pack.title}로 전환` : (everySaved ? this.labels.applied : this.labels.apply);
+      action.disabled = !pack && everySaved;
       action.addEventListener('click', async () => {
         action.disabled = true;
         if (pack) await this.activateExclusivePack(action, catalog, target);
         else {
           this.catalog = catalog;
           this.catalogUrl = target;
-          await this.addEntry(entries[0], action);
+          await this.addEntries(entries, action);
         }
       });
       this.linkPreview.append(title, scope, itemsTitle, items, action);
@@ -567,7 +643,8 @@ export class AddonPicker {
       } else {
         const saved = loadSavedAddonProfile(this.storage);
         if (saved) {
-          const pins = saved.pins.filter(pin => pin.id !== action.entry?.id);
+          const removedIds = action.entry?.ids ?? [action.entry?.id].filter(Boolean);
+          const pins = saved.pins.filter(pin => !removedIds.includes(pin.id));
           if (pins.length) restoreSavedProfile({ ...saved, pins }, this.storage);
           else clearSavedAddonProfile(this.storage);
         }
