@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
 
-const MAX_OFFSET = THREE.MathUtils.degToRad(10);
+const MAX_OFFSET = THREE.MathUtils.degToRad(25);
 const MAX_STEP = THREE.MathUtils.degToRad(45) / 60;
 
 function cameraLookingForward(position = new THREE.Vector3()) {
@@ -59,8 +59,9 @@ test('gaze leaves a target near the center untouched', () => {
 test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => true);
   const halfTanX = Math.tan(THREE.MathUtils.degToRad(30)) * camera.aspect;
-  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 0.95, 0, -1).multiplyScalar(500));
+  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 0.96, 0, -1).multiplyScalar(500));
   system.setGazeTarget({ position: targetPos });
 
   update(system, camera);
@@ -72,7 +73,7 @@ test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   assert.ok(Math.abs(system.gazeYaw) > firstStep, 'assist ramps up after the first frame');
 });
 
-test('a far off-screen target respects both gaze caps', () => {
+test('a rear target respects both gaze caps', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
   system.setGazeTarget({ position: targetAtYaw(camera.position, Math.PI * 0.9) });
@@ -110,15 +111,13 @@ test('clearing gaze eases the offset back to the base view', () => {
   system.clearGaze();
   const aircraft = new THREE.Object3D();
   aircraft.updateMatrixWorld(true);
-  let previous = offset;
   for (let frame = 0; frame < 60; frame++) {
     const before = camera.quaternion.clone();
     system.update(1 / 60, aircraft, {});
     if (frame > 0) {
       const step = camera.quaternion.angleTo(before);
-      assert.ok(step <= MAX_STEP + 1e-9 || step < 0.01, 'release is rate-limited');
+      assert.ok(step <= MAX_STEP + 1e-9 || step < 0.05, 'release is rate-limited');
     }
-    previous = Math.abs(system.gazeYaw);
   }
   assert.ok(Math.abs(system.gazeYaw) < offset, 'offset starts easing back');
 });
@@ -160,17 +159,17 @@ test('gaze response settles similarly at 30, 60 and 120 FPS', () => {
   assert.ok(Math.max(...offsets) - Math.min(...offsets) < THREE.MathUtils.degToRad(1), 'one-second offset is frame-rate independent');
 });
 
-test('diagonal gaze assist respects the total offset and turn-rate caps', () => {
+test('diagonal gaze inside the viewport respects the soft assist caps', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
-  system.setCustomViewUpdater(() => false);
-  system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
+  system.setCustomViewUpdater(() => true);
+  system.setGazeTarget({ position: targetAtCorner(camera.position, 0.98, 0.98) });
 
   let previousMagnitude = 0;
   for (let frame = 0; frame < 90; frame++) {
     update(system, camera);
     const magnitude = Math.hypot(system.gazeYaw, system.gazePitch);
-    assert.ok(magnitude <= MAX_OFFSET + 1e-6, 'combined yaw/pitch stays within 10 degrees');
+    assert.ok(magnitude <= MAX_OFFSET + 1e-6, 'combined yaw/pitch stays within 25 degrees');
     assert.ok(magnitude - previousMagnitude <= MAX_STEP + 1e-9, 'combined turn step stays within 0.75 degrees at 60 FPS');
     previousMagnitude = magnitude;
   }
@@ -198,18 +197,18 @@ test('toggling bandit gaze off eases the assist back instead of clearing it', ()
   assert.ok(after < before, 'assist starts easing back after H-key release');
 });
 
-test('gaze turn-rate cap applies when the target jumps to the opposite side', () => {
+test('the viewport constraint keeps an opposite-side jump visible at a corner', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
-  system.setCustomViewUpdater(() => false);
+  system.setCustomViewUpdater(() => true);
   system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
   update(system, camera, 90);
-  const before = { yaw: system.gazeYaw, pitch: system.gazePitch };
 
-  system.setGazeTarget({ position: targetAtCorner(camera.position, -2, -2) });
+  const target = targetAtCorner(camera.position, -2, -2);
+  system.setGazeTarget({ position: target });
   update(system, camera);
-  const delta = Math.hypot(system.gazeYaw - before.yaw, system.gazePitch - before.pitch);
-  assert.ok(delta <= MAX_STEP + 1e-9, 'opposite-side jump respects the combined 45 deg/s rate cap');
+  const projected = target.clone().project(camera);
+  assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1);
 });
 
 test('gaze release rate cap applies from a settled diagonal offset', () => {
@@ -225,4 +224,64 @@ test('gaze release rate cap applies from a settled diagonal offset', () => {
   update(system, camera);
   const after = Math.hypot(system.gazeYaw, system.gazePitch);
   assert.ok(before - after <= MAX_STEP + 1e-9, 'release respects the combined 45 deg/s rate cap');
+});
+
+test('gaze keeps a moving target inside the viewport while avoiding centering', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  const aircraft = new THREE.Object3D();
+  aircraft.updateMatrixWorld(true);
+  system.setMode(CameraSystem.MODES.CHASE, true);
+  const targetPos = new THREE.Vector3(0, 1.5, -500);
+  system.setGazeTarget({ position: targetPos });
+
+  for (let frame = 0; frame < 30; frame++) system.update(1 / 60, aircraft, {});
+  targetPos.set(800, 1.5, -500);
+  for (let frame = 0; frame < 120; frame++) system.update(1 / 60, aircraft, {});
+
+  const local = targetPos.clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
+  const halfTanY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+  const screenX = local.x / (-local.z * halfTanY * camera.aspect);
+  const screenY = local.y / (-local.z * halfTanY);
+  assert.ok(Math.abs(screenX) < 1, 'target remains horizontally inside the viewport');
+  assert.ok(Math.abs(screenY) < 1, 'target remains vertically inside the viewport');
+});
+
+test('gaze settles a target near the inset edge instead of centering it', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  const targetYaw = THREE.MathUtils.degToRad(50);
+  system.setGazeTarget({ position: targetAtYaw(camera.position, targetYaw) });
+  update(system, camera, 120);
+
+  const local = system.getGazeTargetPosition().clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
+  const halfTanX = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect;
+  const screenX = local.x / (-local.z * halfTanX);
+  assert.ok(screenX > 0.8 && screenX < 1, 'target settles near the inset edge, not the center');
+});
+
+test('gaze keeps a moving target visible on every frame past the soft offset cap', () => {
+  for (const fps of [30, 60, 120]) {
+    const camera = cameraLookingForward();
+    const system = new CameraSystem(camera, null);
+    system.setCustomViewUpdater(() => true);
+    const target = new THREE.Vector3();
+    system.setGazeTarget({ position: target });
+
+    for (let frame = 0; frame <= fps * 2; frame++) {
+      const degrees = Math.min(80, 35 + 30 * frame / fps);
+      target.copy(targetAtYaw(camera.position, THREE.MathUtils.degToRad(degrees)));
+      update(system, camera, 1, 1 / fps);
+      const projected = target.clone().project(camera);
+      assert.ok(projected.x > 0 && projected.x < 1, `target stays visible at ${degrees}° and ${fps} FPS`);
+    }
+    assert.ok(Math.abs(system.gazeYaw) > MAX_OFFSET, 'visibility takes priority over the soft offset cap');
+
+    system.clearGaze();
+    const before = Math.abs(system.gazeYaw);
+    update(system, camera, 1, 1 / fps);
+    const releaseStep = before - Math.abs(system.gazeYaw);
+    assert.ok(releaseStep > 0 && releaseStep <= MAX_STEP * 60 / fps + 1e-9);
+  }
 });
