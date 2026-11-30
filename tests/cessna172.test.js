@@ -27,14 +27,25 @@ describe('Cessna 172 Skyhawk Aircraft Model', () => {
       'Main-loop lighting updates must remain compatible with aircraft without an interior');
   });
 
-  it('should spin the GLB propeller without a procedural blur disk', () => {
+  it('should spin the GLB propeller and fade its blur disc with RPM', () => {
     const c172 = new Cessna172();
+    const parent = new THREE.Group();
     const prop = new THREE.Group();
+    parent.add(prop);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3));
+    prop.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
     c172.gltfPropellers = [prop];
     c172.update(0.1, { engine1: { n1: 30.0 } });
     const expectedAngle = (700 + (30 - 25) / 75 * 2000) * Math.PI / 30 * 0.1;
     assert.ok(Math.abs(prop.rotation.z - expectedAngle) < 1e-9, 'GLB propeller must spin at the configured engine RPM');
-    assert.strictEqual(c172.propBlurDisk, undefined, 'No procedural blur disk may exist');
+    const disc = c172.propBlurDiscs[0];
+    assert.ok(disc, 'propeller must carry a blur disc');
+    const idleOpacity = disc.material.opacity;
+    c172.update(0.1, { engine1: { n1: 100 } });
+    assert.ok(disc.material.opacity > idleOpacity, 'blur must strengthen with RPM');
+    c172.update(0.1, { engine1: { n1: 0 } });
+    assert.equal(disc.visible, false, 'blur must clear at shutdown');
   });
 
   it('should toggle cockpit mode while keeping the unified GLB visible', () => {

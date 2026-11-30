@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createPropBlurDisc, disposePropBlur, updatePropBlur } from '../src/aircraft/propBlur.js';
+
+function propeller(radius = 2) {
+  const parent = new THREE.Group();
+  const node = new THREE.Group();
+  node.name = 'test_propeller';
+  parent.add(node);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-radius, 0, 0, radius, 0, 0, 0, radius, 0], 3));
+  node.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+  return { parent, node };
+}
+
+test('blur disc is sized from the propeller and stays out of shadow passes', () => {
+  const { parent, node } = propeller(2);
+  const disc = createPropBlurDisc(node, 'z');
+  assert.ok(disc);
+  assert.equal(disc.parent, parent);
+  assert.ok(Math.abs(disc.scale.x - 2) < 1e-9);
+  assert.equal(disc.castShadow, false);
+  assert.equal(disc.receiveShadow, false);
+  assert.equal(disc.material.transparent, true);
+  assert.equal(disc.material.depthWrite, false);
+  assert.equal(disc.visible, false);
+});
+
+test('blur opacity follows RPM and clears at shutdown', () => {
+  const { node } = propeller(1);
+  const disc = createPropBlurDisc(node, 'z');
+  updatePropBlur(disc, 0);
+  assert.equal(disc.visible, false);
+  assert.equal(disc.material.opacity, 0);
+
+  updatePropBlur(disc, 700);
+  const idleOpacity = disc.material.opacity;
+  updatePropBlur(disc, 2700);
+  assert.ok(disc.visible);
+  assert.ok(disc.material.opacity > idleOpacity);
+  assert.ok(Math.abs(disc.material.opacity - 0.62) < 1e-9);
+
+  disposePropBlur(disc);
+  assert.equal(disc.parent, null);
+});
+
+test('disc plane follows the declared rotation axis', () => {
+  const { node } = propeller(2);
+  const disc = createPropBlurDisc(node, 'x');
+  assert.ok(Math.abs(disc.quaternion.y - Math.SQRT1_2) < 1e-9);
+  assert.ok(Math.abs(disc.scale.x - 2) < 1e-9);
+});

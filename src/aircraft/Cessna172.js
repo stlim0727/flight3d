@@ -9,6 +9,7 @@ import { applyFlatShading } from '../config/renderQuality.js';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 import { createC172Pilot, setCivilPilotView } from './civilPilotGeometry.js';
 import { updatePilotDynamics } from './pilotGeometry.js';
+import { createPropBlurDisc, disposePropBlur, updatePropBlur } from './propBlur.js';
 import { pistonRpmFromN1, rpmToRadPerSec } from '../physics/visualRpm.js';
 
 const PROP_RPM_PROFILE = {
@@ -73,6 +74,7 @@ export class Cessna172 {
     this.gltfControlSurfaces = [];
     this.gltfPropellers = [];
     this.propAngle = 0;
+    this.propBlurDiscs = [];
 
     this.lightsGroup = new THREE.Group();
     this.group.add(this.lightsGroup);
@@ -182,6 +184,8 @@ export class Cessna172 {
           this.gltfModel.rotation.y = Math.PI;
           this.gltfModel.position.set(0, -1.05, 0.45);
 
+          for (const disc of this.propBlurDiscs) disposePropBlur(disc);
+          this.propBlurDiscs = [];
           this.gltfPropellers = [];
           this.gltfYokes = [];
 
@@ -370,14 +374,16 @@ export class Cessna172 {
     updatePilotDynamics(this.pilot, flightState, dt);
 
     const n1 = flightState.engine1?.n1 ?? flightState.engine1N1 ?? 25.0;
+    const rpm = pistonRpmFromN1(n1, PROP_RPM_PROFILE);
+    this.propAngle += rpmToRadPerSec(rpm) * dt;
 
-    // Idle 700 rpm to redline 2700 rpm, from the C172's own engine/audio profile.
-    const angularSpeed = rpmToRadPerSec(pistonRpmFromN1(n1, PROP_RPM_PROFILE));
-    this.propAngle += angularSpeed * dt;
-
+    if (this.gltfPropellers.length && this.propBlurDiscs.length === 0) {
+      this.propBlurDiscs = this.gltfPropellers.map(prop => createPropBlurDisc(prop, 'z')).filter(Boolean);
+    }
     for (const prop of this.gltfPropellers) {
       prop.rotation.z = (prop.userData.initialRotZ ?? 0) + this.propAngle;
     }
+    for (const disc of this.propBlurDiscs) updatePropBlur(disc, rpm);
 
     // 2. Flashing Beacon & Strobes
     this.beaconTimer += dt;
@@ -408,6 +414,7 @@ export class Cessna172 {
   triggerCrashVisuals(collisionType) {
     this.isCrashed = true;
     if (this.lightsGroup) this.lightsGroup.visible = false;
+    for (const disc of this.propBlurDiscs) disc.visible = false;
   }
 
   resetCrashVisuals() {

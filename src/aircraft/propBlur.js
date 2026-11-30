@@ -1,0 +1,120 @@
+import * as THREE from 'three';
+
+// Blur fades in above a slow-idle shaft speed and is fully established by
+// cruise RPM, so blades remain visible during start-up and shutdown.
+const BLUR_START_RPM = 500;
+const BLUR_FULL_RPM = 1600;
+const MAX_BLUR_OPACITY = 0.62;
+
+const discGeometry = new THREE.CircleGeometry(1, 64);
+const zAxis = new THREE.Vector3(0, 0, 1);
+const axisQuaternions = {
+  x: new THREE.Quaternion().setFromUnitVectors(zAxis, new THREE.Vector3(1, 0, 0)),
+  y: new THREE.Quaternion().setFromUnitVectors(zAxis, new THREE.Vector3(0, 1, 0)),
+  z: new THREE.Quaternion(),
+};
+let blurTexture;
+
+function blurCanvasTexture() {
+  if (blurTexture !== undefined) return blurTexture;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const center = 128;
+  const inner = 24;
+  const outer = 124;
+  const gradient = ctx.createRadialGradient(center, center, inner, center, center, outer);
+  gradient.addColorStop(0, 'rgba(255,255,255,0)');
+  gradient.addColorStop(0.2, 'rgba(255,255,255,0.22)');
+  gradient.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+  gradient.addColorStop(0.88, 'rgba(255,255,255,0.32)');
+  gradient.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(center, center, outer, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 64; i++) {
+    const angle = i / 64 * Math.PI * 2 + Math.sin(i * 12.9898) * 0.35;
+    const start = inner + (i % 5) * 4;
+    const end = outer - (i % 7) * 3;
+    ctx.strokeStyle = `rgba(255,255,255,${0.04 + (i % 4) * 0.02})`;
+    ctx.lineWidth = 1 + (i % 3);
+    ctx.beginPath();
+    ctx.moveTo(center + Math.cos(angle) * start, center + Math.sin(angle) * start);
+    ctx.lineTo(center + Math.cos(angle + 0.12) * end, center + Math.sin(angle + 0.12) * end);
+    ctx.stroke();
+  }
+
+  blurTexture = new THREE.CanvasTexture(canvas);
+  blurTexture.colorSpace = THREE.SRGBColorSpace;
+  return blurTexture;
+}
+
+function propellerRadius(node, axis) {
+  node.updateWorldMatrix(true, true);
+  const inverse = new THREE.Matrix4().copy(node.matrixWorld).invert();
+  const point = new THREE.Vector3();
+  let radius = 0;
+  node.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const positions = mesh.geometry?.getAttribute('position');
+    if (!positions) return;
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+      const distance = axis === 'x' ? Math.hypot(point.y, point.z)
+        : axis === 'y' ? Math.hypot(point.x, point.z)
+          : Math.hypot(point.x, point.y);
+      if (distance > radius) radius = distance;
+    }
+  });
+  return radius;
+}
+
+/**
+ * Attach a static blur disc beside the animated propeller node. The discs do
+ * not spin with the blades: at real prop RPM a rotating texture would strobe
+ * just as the blades do.
+ */
+export function createPropBlurDisc(propNode, axis = 'z') {
+  if (!propNode?.parent) return null;
+  const radius = propellerRadius(propNode, axis);
+  if (!Number.isFinite(radius) || radius <= 0) return null;
+
+  const disc = new THREE.Mesh(discGeometry, new THREE.MeshBasicMaterial({
+    map: blurCanvasTexture(),
+    color: 0xaeb6bf,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  }));
+  disc.name = `${propNode.name || 'propeller'}_blur`;
+  disc.position.copy(propNode.position);
+  disc.quaternion.copy(propNode.quaternion).multiply(axisQuaternions[axis] ?? axisQuaternions.z);
+  disc.scale.setScalar(radius);
+  disc.renderOrder = 1;
+  disc.castShadow = false;
+  disc.receiveShadow = false;
+  disc.visible = false;
+  propNode.parent.add(disc);
+  return disc;
+}
+
+export function updatePropBlur(disc, rpm) {
+  if (!disc) return;
+  const strength = THREE.MathUtils.clamp((rpm - BLUR_START_RPM) / (BLUR_FULL_RPM - BLUR_START_RPM), 0, 1);
+  disc.visible = strength > 0.02;
+  disc.material.opacity = strength * MAX_BLUR_OPACITY;
+}
+
+export function disposePropBlur(disc) {
+  if (!disc) return;
+  disc.parent?.remove(disc);
+  disc.material?.dispose();
+}
