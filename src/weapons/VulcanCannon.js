@@ -239,10 +239,11 @@ export class VulcanCannon {
         if (missDistanceM <= bSpec.hitRadiusM) {
           if (!approach.passed && missDistanceM > bSpec.targetRadiusM) continue;
           bullet.alive = false;
+          const damageRangeM = bSpec.damageRangeM || bSpec.hitRadiusM;
           const damage = !bSpec.targetRadiusM || missDistanceM <= bSpec.targetRadiusM
             ? bSpec.damagePerHit
             : bSpec.damagePerHit * Math.max(0, 1
-              - (missDistanceM - bSpec.targetRadiusM) / (bSpec.hitRadiusM - bSpec.targetRadiusM));
+              - (missDistanceM - bSpec.targetRadiusM) / (damageRangeM - bSpec.targetRadiusM));
           events.push({
             type: 'bulletHit',
             target,
