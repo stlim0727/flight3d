@@ -21,7 +21,8 @@ export async function loadVerifiedMissionAdapter(descriptor, {
     || typeof adapter.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(adapter.sha256)) {
     throw new TypeError('invalid addon mission adapter descriptor');
   }
-  const key = `${adapter.url}:${adapter.sha256}`;
+  const exportName = adapter.export ?? 'createPacificCarrierMissionAdapter';
+  const key = `${adapter.url}:${adapter.sha256}:${exportName}`;
   if (factoryCache.has(key)) return factoryCache.get(key);
   const response = await fetchImpl(adapter.url);
   if (!response?.ok) throw new Error(`mission-adapter-fetch-failed: ${response?.status ?? 'no-response'}`);
@@ -35,7 +36,6 @@ export async function loadVerifiedMissionAdapter(descriptor, {
   } finally {
     URL.revokeObjectURL(blobUrl);
   }
-  const exportName = adapter.export ?? 'createPacificCarrierMissionAdapter';
   const factory = module?.[exportName];
   if (typeof factory !== 'function') throw new Error('mission-adapter-export-missing');
   factoryCache.set(key, factory);

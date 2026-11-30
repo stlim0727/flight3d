@@ -131,3 +131,15 @@ test('async beforeStart finishes before the runner starts', async () => {
   await pending;
   h.complete.resolve({ status: 'running' });
 });
+
+test('cancel during async beforeStart prevents the runner from starting', async () => {
+  const h = fixture();
+  let finishHook;
+  h.starter.beforeStart = () => new Promise(resolve => { finishHook = resolve; });
+  const pending = h.starter.start();
+  await Promise.resolve();
+  h.starter.cancel('flight-held');
+  finishHook();
+  await assert.rejects(pending, /flight-held/);
+  assert.equal(h.runner.active, false);
+});

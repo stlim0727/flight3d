@@ -396,7 +396,7 @@ export function installPilotArena(sim) {
     void starter.start().catch(error => { find('status').textContent = error.message; });
   }
   find('run').addEventListener('click', launchMissionFromUi);
-  find('stop').addEventListener('click', () => { hideScoreOverlay(); runner.stop(); });
+  find('stop').addEventListener('click', () => { hideScoreOverlay(); starter.cancel('manual-takeover'); runner.stop(); });
   find('save').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(runner.record, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');

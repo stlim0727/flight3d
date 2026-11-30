@@ -27,6 +27,21 @@ test('mission adapter is imported only after its pinned checksum matches', async
   assert.equal(await loadVerifiedMissionAdapter(descriptor(await digest(source)), {
     fetchImpl: async () => { throw new Error('should be cached'); },
   }), factory);
+
+});
+test('adapter cache key includes the selected export name', async () => {
+  const sha256 = await digest(source);
+  const base = { missionId: 'carrier-landing-v1', url: 'https://example.test/exports.js', sha256 };
+  let imports = 0;
+  const options = {
+    fetchImpl: async () => ({ ok: true, text: async () => source }),
+    importModule: async () => { imports++; return { first: () => 'first', second: () => 'second' }; },
+  };
+  const first = await loadVerifiedMissionAdapter({ missionAdapter: { ...base, export: 'first' } }, options);
+  const second = await loadVerifiedMissionAdapter({ missionAdapter: { ...base, export: 'second' } }, options);
+  assert.equal(first(), 'first');
+  assert.equal(second(), 'second');
+  assert.equal(imports, 2);
 });
 
 test('mismatched adapter source fails before import', async () => {

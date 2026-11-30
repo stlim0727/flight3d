@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withBrowserSession } from './lib/browserHarness.mjs';
+import { assertHardwareDraw, drawProbe } from './verify-browser-gpu.mjs';
 
 const addonDir = path.resolve(process.env.FLIGHT3D_ADDON_PACK_DIR ?? '../flight3d-pacific-war');
 const catalog = JSON.parse(fs.readFileSync(path.join(addonDir, 'catalog.json'), 'utf8'));
@@ -38,6 +39,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     if (!ready) await delay(200);
   }
   assert.ok(ready, 'simulator and Pilot Arena finished booting');
+  assertHardwareDraw(await evaluate(drawProbe));
 
   const packState = await evaluate(async ({ catalog: injectedCatalog, manifestByUrl: injectedManifests }) => {
     const sim = window.simulator;
