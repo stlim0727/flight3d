@@ -328,7 +328,6 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   justify-content: center;
   gap: calc(6px * var(--ui-scale, 1));
   background: rgba(15, 23, 42, 0.32);
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(56, 189, 248, 0.6);
   color: #e0f2fe;
@@ -381,7 +380,7 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   border: 0;
   border-radius: 0;
   background: transparent;
-  backdrop-filter: none;
+  backdrop-filter: none !important;
   -webkit-backdrop-filter: none;
   color: #b8ff9b;
   box-shadow: none;
