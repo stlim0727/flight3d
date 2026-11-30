@@ -13,6 +13,7 @@ import { clampGearExtension, calculateGearFold, isGearCollapsed } from './common
 import { createB737Pilots, poseCivilHands, setCivilPilotView } from './civilPilotGeometry.js';
 import { updatePilotDynamics } from './pilotGeometry.js';
 import { updateGltfYokes } from './GltfCockpitControls.js';
+import { fanRpmFromN1, rpmToRadPerSec } from '../physics/visualRpm.js';
 
 /**
  * Boeing 737-800 Airliner 3D Model
@@ -399,12 +400,13 @@ export class Boeing737 {
    * Update visual aircraft state and animations
    */
   update(dt, flightState) {
-    // 1. Turbofan Fan Blade Rotation tied to Engine N1 RPM
+    // 1. Turbofan fan rotation: N1 is a fraction of rated fan speed.
     const n1Left = flightState.engine1?.n1 ?? flightState.engineN1 ?? 22;
     const n1Right = flightState.engine2?.n1 ?? flightState.engineN1 ?? 22;
 
-    const rotSpeedL = (n1Left / 100.0) * 85.0 * dt;
-    const rotSpeedR = (n1Right / 100.0) * 85.0 * dt;
+    // CFM56-7B: 100% N1 corresponds to 5380 rpm at the fan redline.
+    const rotSpeedL = rpmToRadPerSec(fanRpmFromN1(n1Left)) * dt;
+    const rotSpeedR = rpmToRadPerSec(fanRpmFromN1(n1Right)) * dt;
 
     // GLTF turbine fans (X-axis rotation in GLTF engine coordinate frame)
     if (this.gltfFanL) this.gltfFanL.rotation.x += rotSpeedL;

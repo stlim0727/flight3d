@@ -158,7 +158,7 @@ test('control inputs use their declared domains', async () => {
   assert.ok(Math.abs(aircraft.proceduralGroup.getObjectByName('gear_node').rotation.y - Math.PI / 2) < 1e-9);
   assert.ok(aircraft.proceduralGroup.getObjectByName('flaps_node').rotation.x > 0);
   const fullStep = aircraft.proceduralGroup.getObjectByName('azimuth_node').rotation.x - idleStep;
-  assert.ok(fullStep > idleStep * 2, `idle=${idleStep}, full=${fullStep}`);
+  assert.ok(Math.abs(fullStep / idleStep - 2700 / 700) < 1e-6, `idle=${idleStep}, full=${fullStep}`);
   assert.equal(aircraft.ensureCockpitModel(), false);
   assert.equal(aircraft.cockpit.cockpitModelFailed, true);
 });

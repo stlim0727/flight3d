@@ -32,7 +32,8 @@ describe('Cessna 172 Skyhawk Aircraft Model', () => {
     const prop = new THREE.Group();
     c172.gltfPropellers = [prop];
     c172.update(0.1, { engine1: { n1: 30.0 } });
-    assert.ok(prop.rotation.z > 0, 'GLB propeller must rotate from engine RPM');
+    const expectedAngle = (700 + (30 - 25) / 75 * 2000) * Math.PI / 30 * 0.1;
+    assert.ok(Math.abs(prop.rotation.z - expectedAngle) < 1e-9, 'GLB propeller must spin at the configured engine RPM');
     assert.strictEqual(c172.propBlurDisk, undefined, 'No procedural blur disk may exist');
   });
 

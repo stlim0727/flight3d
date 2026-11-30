@@ -108,8 +108,8 @@ describe('Boeing737 PBR Model & IBL Reflection System', () => {
         engine2: { n1: 40 }
       });
 
-      const expectedRotL = (80 / 100.0) * 85.0 * dt;
-      const expectedRotR = (40 / 100.0) * 85.0 * dt;
+      const expectedRotL = (80 / 100) * 5380 * Math.PI / 30 * dt;
+      const expectedRotR = (40 / 100) * 5380 * Math.PI / 30 * dt;
 
       assert.ok(Math.abs(aircraft.gltfFanL.rotation.x - expectedRotL) < 1e-5, 'Left fan rotates around X by expected delta');
       assert.ok(Math.abs(aircraft.gltfFanR.rotation.x - expectedRotR) < 1e-5, 'Right fan rotates around X by expected delta');
