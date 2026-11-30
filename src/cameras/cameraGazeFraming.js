@@ -66,29 +66,40 @@ function limitOffset(state, targetYaw, targetPitch, dt) {
   };
 }
 
-function keepTargetInViewport(offset, halfTanX, halfTanY) {
-  const targetYaw = -Math.atan2(localDirection.x, -localDirection.z);
-  // Use the equivalent angle closest to the current view across the rear seam.
-  const yawDelta = targetYaw - offset.yaw;
-  const yawToTarget = offset.yaw + Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta));
-  const horizontalEdge = halfTanX * VIEWPORT_INSET;
-  const yawLimit = Math.atan(horizontalEdge);
-  const yaw = clamp(offset.yaw, yawToTarget - yawLimit, yawToTarget + yawLimit);
-  const relativeYaw = yaw - yawToTarget;
-  const horizontalLength = Math.hypot(localDirection.x, localDirection.z);
-  const x = horizontalLength * Math.sin(relativeYaw);
-  const depth = horizontalLength * Math.cos(relativeYaw);
-  const pitchToTarget = Math.atan2(localDirection.y, depth);
+function wrapAngle(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
 
-  // Pitch changes both projected axes. Keep enough forward depth for x
-  // to stay inside the horizontal edge while also constraining y.
+function viewportPitch(pitch, x, depth, horizontalEdge, verticalLimit) {
+  // Pitch changes both projected axes. A negative unpitched depth is valid
+  // when pitching through the vertical can bring the target back into view.
   const minDepth = Math.abs(x) / horizontalEdge;
-  const pitchLimitX = Math.acos(clamp(minDepth / Math.hypot(depth, localDirection.y), 0, 1));
-  const pitchLimit = Math.min(pitchLimitX, Math.atan(halfTanY * VIEWPORT_INSET));
-  return {
-    yaw,
-    pitch: clamp(offset.pitch, pitchToTarget - pitchLimit, pitchToTarget + pitchLimit),
-  };
+  const maxDepth = Math.hypot(depth, localDirection.y);
+  if (minDepth > maxDepth || maxDepth === 0) return null;
+  const pitchToTarget = pitch + wrapAngle(Math.atan2(localDirection.y, depth) - pitch);
+  const pitchLimit = Math.min(Math.acos(minDepth / maxDepth), verticalLimit);
+  return clamp(pitch, pitchToTarget - pitchLimit, pitchToTarget + pitchLimit);
+}
+
+function keepTargetInViewport(offset, halfTanX, halfTanY) {
+  const yawDelta = wrapAngle(-Math.atan2(localDirection.x, -localDirection.z) - offset.yaw);
+  const horizontalEdge = halfTanX * VIEWPORT_INSET;
+  const verticalLimit = Math.atan(halfTanY * VIEWPORT_INSET);
+  const horizontalLength = Math.hypot(localDirection.x, localDirection.z);
+
+  const pitchAtCurrentYaw = viewportPitch(offset.pitch, horizontalLength * Math.sin(yawDelta),
+    horizontalLength * Math.cos(yawDelta), horizontalEdge, verticalLimit);
+
+  const remainingYaw = clamp(yawDelta, -Math.atan(horizontalEdge), Math.atan(horizontalEdge));
+  const yawStep = yawDelta - remainingYaw;
+  const pitch = viewportPitch(offset.pitch, horizontalLength * Math.sin(remainingYaw),
+    horizontalLength * Math.cos(remainingYaw), horizontalEdge, verticalLimit);
+
+  if (pitchAtCurrentYaw !== null &&
+      (pitch === null || Math.abs(pitchAtCurrentYaw - offset.pitch) <= Math.hypot(yawStep, pitch - offset.pitch))) {
+    return { yaw: offset.yaw, pitch: pitchAtCurrentYaw };
+  }
+  return { yaw: offset.yaw + yawStep, pitch: pitch ?? offset.pitch };
 }
 
 export function removeGazeAssist(camera, state) {
@@ -124,8 +135,8 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0, target = targe
       offset = keepTargetInViewport(offset, halfTanX, halfTanY);
     }
   }
-  state.gazeYaw = Math.atan2(Math.sin(offset.yaw), Math.cos(offset.yaw));
-  state.gazePitch = offset.pitch;
+  state.gazeYaw = wrapAngle(offset.yaw);
+  state.gazePitch = wrapAngle(offset.pitch);
 
   euler.set(state.gazePitch, state.gazeYaw, 0, 'YXZ');
   camera.quaternion.copy(baseQuaternion).multiply(new THREE.Quaternion().setFromEuler(euler)).normalize();

@@ -308,3 +308,22 @@ test('a selected target stays visible through a full turn of the default camera'
       `camera does not snap at ${degrees}°`);
   }
 });
+
+test('an acquired gaze target stays visible without a snap through a vertical loop', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  const target = new THREE.Vector3();
+  system.setCustomViewUpdater(() => true);
+  system.setGazeTarget({ position: target });
+
+  for (let degrees = 0; degrees <= 360; degrees++) {
+    target.copy(targetAtPitch(camera.position, THREE.MathUtils.degToRad(degrees)));
+    const previous = camera.quaternion.clone();
+    update(system, camera);
+    const projected = target.clone().project(camera);
+    assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1,
+      `target remains visible at ${degrees}°`);
+    assert.ok(camera.quaternion.angleTo(previous) < THREE.MathUtils.degToRad(2),
+      `camera does not snap at ${degrees}°`);
+  }
+});
