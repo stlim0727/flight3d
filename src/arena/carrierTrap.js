@@ -72,12 +72,16 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
     return fail(state, result, 'invalid-trap-snapshot');
   }
   state.lastTick = s.tick;
+  if (!s.onDeck && state.phase === 'approach') return result;
   const requiredMetrics = ['deckRelativeSpeedMps', 'sinkRateMps', 'headingDeg', 'deckHeadingDeg', 'rollDeg', 'localX', 'localZ'];
   if (requiredMetrics.some(key => !Number.isFinite(s[key]))) return fail(state, result, 'invalid-trap-snapshot');
   if (s.crashed || s.damaged || s.bodyContact) return fail(state, result, s.crashed ? 'crash' : s.bodyContact ? 'body-strike' : 'damage');
   if (!s.onDeck || !s.vesselId) {
     if (state.phase === 'approach') return result;
     if (state.phase === 'touchdown' || state.phase === 'arrested') return fail(state, result, 'left-deck');
+  }
+  if (state.touchdown?.vesselId && s.vesselId !== state.touchdown.vesselId) {
+    return fail(state, result, 'left-deck');
   }
 
   const grounded = Boolean(s.grounded);

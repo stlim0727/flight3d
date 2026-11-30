@@ -68,6 +68,31 @@ test('bounce beyond tolerance fails', () => {
   assert.equal(state.phase, 'failed');
 });
 
+test('off-deck approach snapshots are ignored until deck contact', () => {
+  const shots = [
+    base({ tick: 1, onDeck: false, vesselId: null, localX: NaN, localZ: NaN, deckRelativeSpeedMps: NaN, deckHeadingDeg: NaN }),
+    base({ tick: 2, grounded: true }),
+  ];
+  const { state } = run(shots);
+  assert.notEqual(state.phase, 'failed');
+  assert.equal(state.phase, 'touchdown');
+});
+
+test('wrong sampled vessel fails after touchdown', () => {
+  const shots = [base(), base({ grounded: true }), base({ tick: 3, grounded: true, vesselId: 'other-cv' })];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
+test('forward rollout beyond allowance fails', () => {
+  const shots = [
+    base(), base({ grounded: true, localZ: 80 }),
+    base({ tick: 3, grounded: true, inArrestorZone: false, localZ: 60, forwardProgressM: limits.maximumBolterDistanceM + 1 }),
+  ];
+  const { state } = run(shots);
+  assert.equal(state.phase, 'failed');
+});
+
 test('invalid finite metrics fail the trap', () => {
   const shots = [base(), base({ grounded: true, sinkRateMps: NaN })];
   const { state } = run(shots);

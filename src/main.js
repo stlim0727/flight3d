@@ -2110,12 +2110,19 @@ class FlightSimulator {
     if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {
       ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
     }
+    const currentObjective = this.addonScenarioRunner.currentObjective;
+    const targetId = currentObjective?.type === 'land-on-vessel' ? currentObjective.vesselId : null;
+    if (this._carrierTrapObjectiveId !== currentObjective?.id) {
+      this._carrierTrapObjectiveId = currentObjective?.id ?? null;
+      this._carrierTrapState = targetId ? createCarrierTrapState(this.tickCount ?? 0) : null;
+      this._carrierTrapLimits = targetId ? effectiveCarrierTrapLimits(currentObjective.carrierTrap ?? {}) : null;
+      this._carrierTrapResult = null;
+    }
     let carrierTrapResult = null;
-    if (this._carrierTrapState && this.addonVessels && this.position) {
+    if (this._carrierTrapState && this._carrierTrapLimits && this.addonVessels && this.position) {
       const deck = this.addonVessels.deckSurfaceAt(this.position.x, this.position.z);
-      const targetId = this.addonScenarioRunner.scenario?.objectives
-        ?.find(objective => objective?.type === 'land-on-vessel')?.vesselId ?? null;
-      const vessel = (targetId && this.addonVessels.vessels.find(item => item.id === targetId)) || null;
+      const vessel = (deck?.vesselId && this.addonVessels.vessels.find(item => item.id === deck.vesselId))
+        || (targetId && this.addonVessels.vessels.find(item => item.id === targetId)) || null;
       const telemetry = this.telemetry ?? {};
       const sinkRate = Math.max(0, -(this.linearVelocity?.y ?? 0) + (deck?.deckVelocity?.y ?? 0));
       const deckVelocity = deck?.deckVelocity ?? { x: 0, y: 0, z: 0 };
@@ -2123,7 +2130,7 @@ class FlightSimulator {
       const relVz = (this.linearVelocity?.z ?? NaN) - deckVelocity.z;
       carrierTrapResult = updateCarrierTrap(this._carrierTrapState, {
         tick: (this.tickCount ?? 0) + 1,
-        vesselId: targetId,
+        vesselId: deck?.vesselId ?? null,
         onDeck: Boolean(deck),
         inArrestorZone: Boolean(deck?.inArrestorZone),
         localX: deck?.localX ?? NaN,
@@ -2135,9 +2142,10 @@ class FlightSimulator {
         rollDeg: telemetry.rollDeg,
         grounded: Boolean(telemetry.onGround),
         crashed: Boolean(this.isCrashed),
-        damaged: Boolean(telemetry.damaged),
-        bodyContact: Boolean(telemetry.bodyContact),
-        forwardProgressM: Number.isFinite(deck?.localZ) ? Math.max(0, deck.localZ - (this._carrierTrapState.touchdown?.localZ ?? deck.localZ)) : NaN,
+        damaged: Boolean((this.gear?.structuralDamage ?? 0) > 0
+          || (this.gear?.bodyDamage && Object.values(this.gear.bodyDamage).some(value => Number(value) > 0))),
+        bodyContact: Boolean(telemetry.bodyContacts?.length || this.missionPhysicsFrame?.gearResult?.bodyContacts?.length),
+        forwardProgressM: Number.isFinite(deck?.localZ) && Number.isFinite(this._carrierTrapState.touchdown?.localZ) ? Math.max(0, this._carrierTrapState.touchdown.localZ - deck.localZ) : NaN,
       }, this._carrierTrapLimits, this._carrierTrapResult ?? {}) ?? this._carrierTrapResult;
       this._carrierTrapResult = carrierTrapResult;
     }
