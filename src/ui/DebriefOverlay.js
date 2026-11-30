@@ -51,12 +51,12 @@ export function reportText(report) {
 export const SAVE_REPLAY_STATUS = Object.freeze({ tooShort: 'replay.tooShort', tooLong: 'replay.tooLong' });
 /** Debrief button id (after `debrief-`) to the `debrief_action` it reports. Camera and fold are autocaptured. */
 export const DEBRIEF_ACTIONS = Object.freeze({
-  lobby: 'lobby', feedback: 'feedback',
+  lobby: 'lobby', feedback: 'feedback', continue: 'continue',
   'watch-replay': 'watch_replay', 'save-replay': 'save_replay', download: 'download',
 });
 
 export class DebriefOverlay {
-  constructor({ onLobby, onFeedback, onSaveReplay, onWatchReplay, onCycleCamera, getCameraModeName, onAction }) {
+  constructor({ onLobby, onContinue, onFeedback, onSaveReplay, onWatchReplay, onCycleCamera, getCameraModeName, onAction }) {
     this.getCameraModeName = getCameraModeName;
     this.root = document.getElementById('debrief-overlay');
     this.root.innerHTML = `
@@ -123,6 +123,9 @@ export class DebriefOverlay {
         </div>
 
         <footer class="debrief-footer">
+          <button class="btn debrief-primary debrief-continue-btn" id="debrief-continue" type="button" data-i18n-title="debrief.continue" data-i18n-aria-label="debrief.continue">
+            <span class="debrief-continue-glyph" aria-hidden="true">▶</span><span class="debrief-continue-caption" data-i18n="debrief.continue"></span>
+          </button>
           <button class="btn debrief-primary debrief-lobby-btn" id="debrief-lobby" type="button" data-i18n-title="debrief.lobby" data-i18n-aria-label="debrief.lobby">
             <span class="debrief-back-glyph" aria-hidden="true">↩</span><span class="debrief-back-caption" data-i18n="debrief.lobby"></span>
           </button>
@@ -156,6 +159,7 @@ export class DebriefOverlay {
       this.el('watch-replay').disabled = false;
     });
     this.el('lobby').addEventListener('click', onLobby);
+    this.el('continue').addEventListener('click', onContinue);
     this.el('feedback').addEventListener('click', () => onFeedback?.());
     this.el('camera')?.addEventListener('click', () => {
       onCycleCamera?.();
@@ -273,7 +277,7 @@ export class DebriefOverlay {
     this.el('outcome-tip').hidden = !(open && this.el('outcome').classList.contains('is-truncated'));
   }
 
-  show(report, replay = null) {
+  show(report, replay = null, { canContinue = true } = {}) {
     this._debriefGeneration = (this._debriefGeneration ?? 0) + 1;
     this.report = report;
     this.replay = replay;
@@ -281,6 +285,8 @@ export class DebriefOverlay {
     this.setFolded(false);
     const enough = report.sufficient;
     const crash = report.crash;
+    // A wreck, a submerged aircraft or a replay host cannot resume; those sorties only offer the menu.
+    this.el('continue').hidden = !canContinue || Boolean(crash) || report.reason === 'ditching';
     const outcomeEl = this.el('outcome');
     outcomeEl.classList.remove('is-crash', 'is-landed', 'is-ditching', 'is-empty');
     if (!enough) {

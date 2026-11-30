@@ -1037,7 +1037,8 @@ class FlightSimulator {
       maxG: this.debriefReport?.peaks?.gForce?.gForce,
     });
     this.gameFlow.endFlight();
-    this.debriefOverlay.show(this.debriefReport, this.debriefReplay);
+    this._debriefCanContinue = true;
+    this.debriefOverlay.show(this.debriefReport, this.debriefReplay, { canContinue: true });
   }
 
   /** Leave a replay the debrief opened for that same debrief instead of the lobby (#648). */
@@ -1047,7 +1048,9 @@ class FlightSimulator {
     this.replayDirector.stop();
     this.debriefReport = report;
     this.debriefReplay = replay;
-    this.debriefOverlay.show(report, replay);
+    // The replay host replaced the original flight state, so only the menu can leave this debrief.
+    this._debriefCanContinue = false;
+    this.debriefOverlay.show(report, replay, { canContinue: false });
     return true;
   }
 
@@ -1089,6 +1092,17 @@ class FlightSimulator {
     // Replay the recorded sky without saving it or treating it as the user's time choice.
     this.setTimeOfDay(metadata.timeOfDay, { persist: false, userChoice: false });
     this.startFlight({ keepTimeOfDay: true });
+  }
+
+  /** Keep flying the intact aircraft after a debrief instead of resetting the sortie. */
+  continueDebriefFlight() {
+    if (this.gameFlow?.state !== FLOW.DEBRIEF) return false;
+    if (this._debriefCanContinue === false) return false;
+    if (this.isCrashed || this.waterDitching?.submerged) return false;
+    this.demoDirector?.stop(null, false, { preserveThrottle: true });
+    this.gameFlow.enterFlight();
+    this.beginFlightRecording();
+    return true;
   }
 
   /** Resume the held flight without applying pending menu choices or respawning. */

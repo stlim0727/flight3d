@@ -67,6 +67,7 @@ export default {
   'debrief.retrySame': 'Instant Retry',
   'debrief.changeConditions': 'Change Flight Setup',
   'debrief.lobby': 'Main menu',
+  'debrief.continue': 'Continue flight',
   'debrief.feedback': '🐞 Report a problem',
   'debrief.empty': 'Not enough flight data',
   'debrief.emptyHint': 'The flight ended shortly after starting.\nOnly recorded data is shown.',

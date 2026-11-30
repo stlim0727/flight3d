@@ -163,7 +163,24 @@ body[data-flow="debrief"] #debrief-overlay { display: flex; }
   padding-top: calc(4px * var(--ui-scale, 1));
   border-top: 1px solid rgba(56, 82, 104, 0.35);
 }
-.debrief-footer .debrief-lobby-btn { flex: 1 1 auto; justify-content: center; font-weight: 700; }
+.debrief-footer .debrief-lobby-btn,
+.debrief-footer .debrief-continue-btn { flex: 1 1 auto; justify-content: center; font-weight: 700; }
+.debrief-footer .debrief-continue-btn { background: rgba(56, 189, 248, 0.18); border-color: #538aa4; }
+.debrief-footer .debrief-continue-btn:hover { background: rgba(56, 189, 248, 0.3); border-color: #7dd3fc; }
+.debrief-continue-glyph {
+  font-size: calc(13px * var(--ui-scale, 1));
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.debrief-continue-caption {
+  font-size: calc(12px * var(--ui-scale, 1));
+  font-weight: 600;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+}
 
   .debrief-camera-btn,
   .debrief-feedback-btn,
@@ -455,6 +472,7 @@ body[data-flow="debrief"] .btn-gaze-exit:not([hidden]) { display: inline-flex !i
     padding: 14px 16px;
   }
   .debrief-overlay .btn { min-height: 42px; }
+  .debrief-overlay .debrief-continue-btn,
   .debrief-overlay .debrief-lobby-btn { min-height: 42px; padding: 0 12px; }
   .debrief-overlay .debrief-camera-btn,
   .debrief-overlay .debrief-feedback-btn,
