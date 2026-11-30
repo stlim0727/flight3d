@@ -1,3 +1,5 @@
+import { constrainDirectionToScreen } from './cameraGazeFraming.js';
+
 export function handleCanvasTap(cs, clientX, clientY) {
   if (typeof cs.onGazeClick === 'function') {
     cs.onGazeClick(clientX, clientY);
@@ -63,7 +65,7 @@ export function applyActiveGaze(cs, planePos) {
     if (targetPos) {
       cs.banditGazeTarget.copy(targetPos);
       cs.banditGazeTargetValid = true;
-      cs.camera.lookAt(cs.banditGazeTarget);
+      constrainDirectionToScreen(cs.camera, cs.banditGazeTarget);
     } else {
       clearGaze(cs);
     }
@@ -72,7 +74,7 @@ export function applyActiveGaze(cs, planePos) {
     if (bandit) {
       cs.banditGazeTarget.copy(bandit.position);
       cs.banditGazeTargetValid = true;
-      cs.camera.lookAt(cs.banditGazeTarget);
+      constrainDirectionToScreen(cs.camera, cs.banditGazeTarget);
     } else {
       clearGaze(cs);
     }
