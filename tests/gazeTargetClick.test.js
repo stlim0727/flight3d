@@ -362,8 +362,11 @@ test('gaze exit button has no background or backdrop tint', async () => {
   const { readFile } = await import('node:fs/promises');
   const css = await readFile(new URL('../src/styles/flight-layout.css', import.meta.url), 'utf8');
   const rule = css.match(/\.btn-gaze-exit\s*\{([^}]*)\}/)?.[1];
+  const sharedRule = css.match(/\.btn-reset-pov,\s*\.btn-gaze-exit,\s*\.btn-cockpit-pov\s*\{([^}]*)\}/)?.[1];
   assert.ok(rule, '.btn-gaze-exit rule must exist');
+  assert.ok(sharedRule, 'shared POV button rule must exist');
   assert.match(rule, /background:\s*transparent/, 'gaze exit must not paint a button surface');
-  assert.match(rule, /backdrop-filter:\s*none/, 'gaze exit must not blur the scene behind it');
+  assert.match(rule, /(^|;)\s*backdrop-filter:\s*none\s*!important\s*;/, 'gaze exit must force-reset the unprefixed backdrop filter in the minified bundle');
   assert.match(rule, /-webkit-backdrop-filter:\s*none/, 'webkit browsers must also skip the backdrop blur');
+  assert.match(sharedRule, /-webkit-backdrop-filter:/, 'shared rule must set the prefixed blur retained by production CSS minification');
 });
