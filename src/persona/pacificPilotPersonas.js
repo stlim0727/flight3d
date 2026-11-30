@@ -6,7 +6,14 @@
  * control-surface authority, or damage; it chooses inputs from observations.
  */
 
-const freeze = value => Object.freeze(value);
+function freeze(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) freeze(item);
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) freeze(item);
+  }
+  return Object.freeze(value);
+}
 
 const F6F_PERFORMANCE = freeze({
   id: 'f6f-hellcat',

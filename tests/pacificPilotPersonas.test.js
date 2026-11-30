@@ -56,6 +56,10 @@ test('a profile resolves aircraft and pilot together but cannot mutate either', 
   assert.equal(profile.pilot.task, 'carrier-ops');
   assert.throws(() => { profile.aircraft.massKg = {}; }, TypeError);
   assert.throws(() => { profile.pilot.reactionSec = {}; }, TypeError);
+  assert.throws(() => { profile.aircraft.massKg.loaded = 1; }, TypeError);
+  assert.throws(() => { profile.pilot.control.loadLimitG = 99; }, TypeError);
+  assert.throws(() => { profile.pilot.procedure.push('ignore limits'); }, TypeError);
+  assert.equal(resolvePersonaProfile('f6f-dogfight').aircraft.massKg.loaded, 5528);
   assert.equal(resolvePersonaProfile('missing'), null);
   for (const id of Object.keys(PERSONA_PROFILES)) {
     assert.ok(resolvePersonaProfile(id));
