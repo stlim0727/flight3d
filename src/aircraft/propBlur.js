@@ -72,7 +72,7 @@ function meshPlaneRadius(mesh, node, axis) {
   return radius;
 }
 
-function propellerRadius(node, axis) {
+export function propellerRadius(node, axis) {
   node.updateWorldMatrix(true, true);
   const inverse = new THREE.Matrix4().copy(node.matrixWorld).invert();
   const point = new THREE.Vector3();
@@ -119,7 +119,7 @@ function collectBladeMaterials(propNode, axis, propRadius) {
  * not spin with the blades: at real prop RPM a rotating texture would strobe
  * just as the blades do.
  */
-export function createPropBlurDisc(propNode, axis = 'z') {
+export function createPropBlurDisc(propNode, axis = 'z', referenceRadius) {
   if (!propNode?.parent) return null;
   const radius = propellerRadius(propNode, axis);
   if (!Number.isFinite(radius) || radius <= 0) return null;
@@ -147,7 +147,7 @@ export function createPropBlurDisc(propNode, axis = 'z') {
   disc.visible = false;
   propNode.parent.add(disc);
   disc.userData.blurPropNode = propNode;
-  disc.userData.blurBlades = collectBladeMaterials(propNode, axis, radius);
+  disc.userData.blurBlades = collectBladeMaterials(propNode, axis, referenceRadius ?? radius);
   return disc;
 }
 
