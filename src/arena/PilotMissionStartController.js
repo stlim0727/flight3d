@@ -11,6 +11,13 @@ export class PilotMissionStartController {
     this.cancelReason = reason;
   }
 
+  requestManualControl(reason = 'manual-takeover') {
+    if (!this.runner.active && !this.runner.preparing) return false;
+    this.cancel(reason);
+    this.runner.stop(reason);
+    return true;
+  }
+
   async start(overrides = {}) {
     const token = ++this.startToken;
     const { source, playback, ...options } = this.readRequest(overrides);

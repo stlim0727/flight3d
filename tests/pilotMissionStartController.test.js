@@ -143,3 +143,12 @@ test('cancel during async beforeStart prevents the runner from starting', async 
   await assert.rejects(pending, /flight-held/);
   assert.equal(h.runner.active, false);
 });
+
+test('requestManualControl stops an active run and is a no-op when idle', () => {
+  const h = fixture();
+  assert.equal(h.starter.requestManualControl(), false);
+  h.runner.active = true;
+  assert.equal(h.starter.requestManualControl(), true);
+  assert.deepEqual(h.events, ['manual-takeover']);
+  assert.equal(h.runner.active, false);
+});

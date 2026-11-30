@@ -154,9 +154,13 @@ export function installPilotArena(sim) {
     }
   });
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !scoreOverlay.hidden) {
+    if (event.key !== 'Escape') return;
+    if (!scoreOverlay.hidden) {
       returnToLobbyMenu();
+      return;
     }
+    if (event.target?.matches?.('input, textarea, select')) return;
+    if (starter.requestManualControl()) event.preventDefault();
   });
   find('score-banner').addEventListener('click', event => {
     if (event.target.closest('[data-banner-retry]')) launchMissionFromUi();
@@ -398,10 +402,13 @@ export function installPilotArena(sim) {
     },
   });
   function launchMissionFromUi() {
-    void starter.start().catch(error => { find('status').textContent = error.message; });
+    void starter.start().catch(error => {
+      if (error.message === starter.cancelReason) return;
+      find('status').textContent = error.message;
+    });
   }
   find('run').addEventListener('click', launchMissionFromUi);
-  find('stop').addEventListener('click', () => { hideScoreOverlay(); starter.cancel('manual-takeover'); runner.stop(); });
+  find('stop').addEventListener('click', () => { hideScoreOverlay(); starter.requestManualControl(); });
   find('save').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(runner.record, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');

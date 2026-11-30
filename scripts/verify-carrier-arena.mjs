@@ -113,6 +113,8 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       vessels: sim.addonVessels.vessels.map(vessel => vessel.id),
       camera: sim.cameraSystem.mode,
       hudVisible: !document.getElementById('hud-overlay')?.hidden,
+      tacticalHidden: document.getElementById('hud-tactical')?.hidden ?? null,
+      tacticalText: document.getElementById('hud-tactical-content')?.textContent?.trim() ?? null,
       ias: sim.telemetry?.iasKnots,
       diagnostics: full ? {
         pose: sim.position.toArray(),
@@ -128,9 +130,25 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     };
   }, fullRun);
   const shots = [await screenshot(path.join(artifacts, 'carrier-arena.png'))];
-  await evaluate(reason => window.simulator.pilotArena.stop(reason), fullRun ? 'browser-full' : 'browser-smoke');
+  let takeover = null;
+  if (fullRun) {
+    await evaluate(reason => window.simulator.pilotArena.stop(reason), 'browser-full');
+  } else {
+    takeover = await evaluate(() => {
+      const sim = window.simulator;
+      const starter = sim.pilotMissionStarter;
+      const taken = starter.requestManualControl();
+      return {
+        taken,
+        active: starter.runner.active,
+        reason: starter.runner.record?.reason ?? null,
+        controlsDisabled: sim.controls.aircraftControlsDisabled,
+        inputBlocked: sim.controls.inputBlocked,
+      };
+    });
+  }
   if (fullRun && result.status !== 'succeeded') console.error(JSON.stringify(result.diagnostics, null, 2));
-  console.log(JSON.stringify({ gpuAngle, result, shots }, null, 2));
+  console.log(JSON.stringify({ gpuAngle, result, takeover, shots }, null, 2));
   if (fullRun) {
     assert.equal(result.status, 'succeeded', `${result.reason}: ${result.detail ?? ''}`);
     assert.equal(result.reason, 'trapped');
@@ -154,5 +172,14 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);
   assert.equal(result.hudVisible, true);
+  assert.equal(result.tacticalHidden, false);
+  assert.match(result.tacticalText ?? '', /Trap on/);
   assert.ok(Number.isFinite(result.ias));
+  if (takeover) {
+    assert.equal(takeover.taken, true);
+    assert.equal(takeover.active, false);
+    assert.equal(takeover.reason, 'manual-takeover');
+    assert.equal(takeover.controlsDisabled, false);
+    assert.equal(takeover.inputBlocked, false);
+  }
 });
