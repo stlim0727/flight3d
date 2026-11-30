@@ -98,6 +98,19 @@ export class PilotPerception {
         ? { ...heading, mean: wrapSignedDegrees(heading.mean - this.runway.headingDeg) }
         : unavailable(tick),
     };
+    if (this.mission === 'carrier-landing' || this.mission === 'carrier-landing-v1') {
+      navigation.rangeToRampM = this.scalar('navigation.rangeToRampM', snapshot.rangeToRampM, 4, tick, true);
+      navigation.arrestorZoneRemainingM = this.scalar('navigation.arrestorZoneRemainingM', snapshot.arrestorZoneRemainingM, 3, tick, true);
+      const range = navigation.rangeToRampM;
+      const altitude = instruments.altitudeFt;
+      if (range.status !== 'available' || altitude.status !== 'available' || range.mean < 60) {
+        navigation.glideSlopeErrorDeg = unavailable(tick, range.mean < 60 ? 'passed-guidance-limit' : 'missing-source');
+      } else {
+        const heightM = altitude.mean / FEET_PER_METER - (Number.isFinite(this.runway.elevationM) ? this.runway.elevationM : 0);
+        const angle = Math.atan2(heightM, range.mean) * DEG_PER_RAD - 3.5;
+        navigation.glideSlopeErrorDeg = this.scalar('navigation.glideSlopeErrorDeg', angle, 0.12, tick);
+      }
+    }
     if (this.mission === 'landing' || this.mission === 'landing-basic-v1') {
       const distance = this.scalar('navigation.thresholdDistanceM', Number.isFinite(snapshot.runwayS) ? -snapshot.runwayS : undefined, 2, tick);
       navigation.thresholdDistanceM = distance;
