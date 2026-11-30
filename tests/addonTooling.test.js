@@ -1069,3 +1069,47 @@ test('resolveCatalogUrl handles .git suffix and leaves non-catalog GitHub paths 
     'https://github.com/owner/repo/blob/main/addon.json',
   );
 });
+
+test('AddonPicker shows a separate source link for each catalog addon', async () => {
+  const catalog = {
+    schemaVersion: 1,
+    addons: [
+      {
+        id: 'demo/region/sky',
+        version: '1.0.0',
+        url: 'https://raw.githubusercontent.com/demo/sky-addon/main/addons/region/sky/addon.json',
+        sha256: 'a'.repeat(64),
+      },
+      {
+        id: 'demo/aircraft/jet',
+        version: '1.0.0',
+        url: 'https://stlim0727.github.io/flight3d-addons/addons/demo/aircraft/jet/addon.json',
+        sha256: 'b'.repeat(64),
+      },
+    ],
+  };
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage: memoryStorage(), validateCatalog, fetchImpl: async () => ({ ok: false }) });
+    picker.mount(parent);
+    picker.applyCatalog(catalog);
+    const items = slots['.addon-list'].children;
+    assert.equal(items.length, 2);
+    const rawLink = items[0].children[1].children[2];
+    assert.equal(rawLink.tagName, 'A');
+    assert.match(rawLink.textContent, /소스: demo\/sky-addon@main/);
+    assert.equal(rawLink.href, 'https://github.com/demo/sky-addon/blob/main/addons/region/sky/addon.json');
+    const pagesLink = items[1].children[1].children[2];
+    assert.equal(pagesLink.href, 'https://github.com/stlim0727/flight3d-addons/blob/main/addons/demo/aircraft/jet/addon.json');
+
+    picker.applyCatalog({
+      schemaVersion: 1,
+      addons: [{
+        id: 'demo/aircraft/preview',
+        version: '1.0.0',
+        url: 'https://stlim0727.github.io/flight3d-addons/previews/pr-77/prcraft.json',
+        sha256: 'c'.repeat(64),
+      }],
+    });
+    assert.equal(slots['.addon-list'].children[0].children[1].children[2], undefined);
+  });
+});

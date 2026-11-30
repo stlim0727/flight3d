@@ -53,6 +53,7 @@ const LABELS = {
   saveError: '선택한 애드온을 저장하지 못했습니다.',
   catalogGit: '카탈로그 커밋',
   catalogRef: '카탈로그 브랜치',
+  addonSource: '소스',
   unknown: 'unknown',
   exclusivePackBadge: 'Exclusive Pack',
   exclusivePackActivate: '이 팩 일괄 적용 (기존 베이스 OFF)',
@@ -74,6 +75,40 @@ function catalogGitInfo(catalog) {
       ? `${info.repository}/commit/${commit}`
       : null,
   };
+}
+
+function addonSourceInfo(url) {
+  if (typeof url !== 'string' || !url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const raw = parsed.hostname === 'raw.githubusercontent.com'
+      ? parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/)
+      : null;
+    if (raw) {
+      const [, owner, repo, ref, filePath] = raw;
+      return {
+        title: `${owner}/${repo}@${ref}`,
+        href: `https://github.com/${owner}/${repo}/blob/${ref}/${filePath}`,
+      };
+    }
+    const pages = parsed.hostname.endsWith('.github.io')
+      ? parsed.hostname.match(/^([^.]+)\.github\.io$/)
+      : null;
+    if (pages) {
+      const owner = pages[1];
+      const [, repo, filePath] = parsed.pathname.match(/^\/([^/]+)\/(.+)$/) ?? [];
+      if (!repo || !filePath) return null;
+      if (filePath.startsWith('previews/')) return null;
+      return {
+        title: `${owner}/${repo}@main`,
+        href: `https://github.com/${owner}/${repo}/blob/main/${filePath}`,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 
@@ -502,6 +537,16 @@ export class AddonPicker {
       const meta = document.createElement('small');
       meta.textContent = `${this.labels[entry.kind]} · ${entry.publisher} · ${entry.compatible ? this.labels.compatible : this.labels.incompatible}`;
       body.append(title, meta);
+      const source = addonSourceInfo(entry.url);
+      if (source) {
+        const link = document.createElement('a');
+        link.className = 'addon-item-source';
+        link.href = source.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `${this.labels.addonSource}: ${source.title}`;
+        body.append(link);
+      }
       item.append(checkbox, body);
       this.list.appendChild(item);
     }
