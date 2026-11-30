@@ -17,6 +17,7 @@ import { valleyBriefingMarkup, valleyNavigationText } from './valleyNavigationVi
 import { bindPilotPanelInput } from './pilotPanelInput.js';
 import { formatPilotScoreData, scoreBannerMarkup, scoreOverlayMarkup, koreanReason } from './pilotScoreView.js';
 import { trackPilotModeChange, trackMissionEnd, trackScoreSubmitted } from '../analytics/posthog.js';
+import { hasActiveModal } from './SimulatorHudAndBindings.js';
 
 /** Opt-in local pilot lab. No remote upload and no security sandbox claims. */
 export function installPilotArena(sim) {
@@ -160,7 +161,11 @@ export function installPilotArena(sim) {
       returnToLobbyMenu();
       return;
     }
-    if (event.target?.matches?.('input, textarea, select')) return;
+    if (event.target?.matches?.('input, textarea, select, [contenteditable]')) return;
+    if (document.getElementById('help-modal')?.classList.contains('visible')) return;
+    if (document.getElementById('hud-overlay')?.classList.contains('panel-open')) return;
+    if (document.getElementById('ap-panel') && !document.getElementById('ap-panel').hidden) return;
+    if (hasActiveModal()) return;
     if (starter.runner.record?.pilotKind !== 'ai') return;
     if (starter.requestManualControl()) {
       event.preventDefault();
