@@ -726,6 +726,7 @@ function validateScenarioDeclaration(scenario, errors) {
       'reach-waypoint',
       'maintain-altitude-band',
       'land-at',
+      'land-on-vessel',
       'photograph-landmark',
       'destroy-group',
       'survive',
@@ -743,6 +744,19 @@ function validateScenarioDeclaration(scenario, errors) {
       }
       if (objective.type === 'land-at' && !IDENTIFIER.test(objective.airportId ?? '')) {
         errors.push(`${where}.airportId is invalid`);
+      }
+      if (objective.type === 'land-on-vessel') {
+        if (typeof objective.vesselId !== 'string' || !IDENTIFIER.test(objective.vesselId)) errors.push(`${where}.vesselId is invalid`);
+        const trap = objective.carrierTrap ?? {};
+        if (trap && typeof trap === 'object' && !Array.isArray(trap)) {
+          for (const key of ['maximumSinkRateMps', 'maximumHeadingErrorDeg', 'maximumRollDeg',
+            'maximumLateralOffsetM', 'maximumTouchdownSpeedMps', 'wireEngageSpeedMps',
+            'stopSpeedMps', 'stopTicks', 'maximumBounceTicks', 'maximumBolterDistanceM']) {
+            if (trap[key] !== undefined && (!Number.isFinite(trap[key]) || trap[key] < 0)) {
+              errors.push(`${where}.carrierTrap.${key} must be a non-negative number`);
+            }
+          }
+        }
       }
       if (objective.type === 'photograph-landmark' && !IDENTIFIER.test(objective.landmarkId ?? '')) {
         errors.push(`${where}.landmarkId is invalid`);
