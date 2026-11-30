@@ -22,6 +22,16 @@ function targetAtPitch(origin, pitch, distance = 500) {
   return origin.clone().add(new THREE.Vector3(0, Math.sin(pitch), -Math.cos(pitch)).multiplyScalar(distance));
 }
 
+function targetAtCorner(origin, normalizedX, normalizedY, distance = 500) {
+  const halfTanY = Math.tan(THREE.MathUtils.degToRad(30));
+  const halfTanX = halfTanY * (16 / 9);
+  return origin.clone().add(new THREE.Vector3(
+    normalizedX * halfTanX,
+    normalizedY * halfTanY,
+    -1,
+  ).normalize().multiplyScalar(distance));
+}
+
 function update(system, camera, count = 1, dt = 1 / 60) {
   const aircraft = new THREE.Object3D();
   aircraft.updateMatrixWorld(true);
@@ -148,4 +158,42 @@ test('gaze response settles similarly at 30, 60 and 120 FPS', () => {
     offsets.push(Math.abs(system.gazeYaw));
   }
   assert.ok(Math.max(...offsets) - Math.min(...offsets) < THREE.MathUtils.degToRad(1), 'one-second offset is frame-rate independent');
+});
+
+test('diagonal gaze assist respects the total offset and turn-rate caps', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  system.setGazeTarget({ position: targetAtCorner(camera.position, 2, 2) });
+
+  let previousMagnitude = 0;
+  for (let frame = 0; frame < 90; frame++) {
+    update(system, camera);
+    const magnitude = Math.hypot(system.gazeYaw, system.gazePitch);
+    assert.ok(magnitude <= MAX_OFFSET + 1e-6, 'combined yaw/pitch stays within 10 degrees');
+    assert.ok(magnitude - previousMagnitude <= MAX_STEP + 1e-9, 'combined turn step stays within 0.75 degrees at 60 FPS');
+    previousMagnitude = magnitude;
+  }
+});
+
+test('toggling bandit gaze off eases the assist back instead of clearing it', () => {
+  const camera = cameraLookingForward(new THREE.Vector3(0, 1000, 0));
+  const system = new CameraSystem(camera, null);
+  const bandit = { alive: true, position: targetAtYaw(camera.position, 0.9, 300) };
+  system.setCombatStateProvider(() => ({ targets: [bandit] }));
+  system.setMode(CameraSystem.MODES.CHASE, true);
+  system.setCustomViewUpdater(() => false);
+  const aircraft = new THREE.Object3D();
+  aircraft.position.copy(camera.position);
+  aircraft.updateMatrixWorld(true);
+  system.toggleBanditGaze();
+  for (let frame = 0; frame < 20; frame++) system.update(1 / 60, aircraft, {});
+  const before = Math.hypot(system.gazeYaw, system.gazePitch);
+  assert.ok(before > 0);
+
+  system.toggleBanditGaze();
+  assert.ok(Math.hypot(system.gazeYaw, system.gazePitch) > 0, 'toggle preserves the assist state for release');
+  system.update(1 / 60, aircraft, {});
+  const after = Math.hypot(system.gazeYaw, system.gazePitch);
+  assert.ok(after < before, 'assist starts easing back after H-key release');
 });
