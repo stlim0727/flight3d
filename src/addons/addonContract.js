@@ -485,7 +485,12 @@ function validateAircraftLivery(livery, errors) {
   }
 }
 
-const ANIMATION_CONTROLS = new Set(['azimuth', 'elevator', 'rudder', 'flaps', 'gear', 'ailerons']);
+const ANIMATION_CONTROLS = new Set([
+  'azimuth', 'elevator', 'rudder', 'flaps', 'gear', 'ailerons',
+  'elevatorLeft', 'elevatorRight', 'flapsLeft', 'flapsRight',
+  'gearLeft', 'gearRight', 'gearTail', 'aileronLeft', 'aileronRight',
+  'gearDoorLeft', 'gearDoorRight', 'gearDoorTail', 'gearWheelLeft', 'gearWheelRight',
+]);
 const ANIMATION_INPUTS = new Set(['elevator', 'aileron', 'rudder', 'normalized', 'rpm', 'gearState', 'flapsIndex', 'compressions']);
 
 function validateAircraftAnimation(animation, errors) {
@@ -513,6 +518,9 @@ function validateAircraftAnimation(animation, errors) {
     if (!['x', 'y', 'z'].includes(binding.axis)) errors.push(`${where}.axis must be x, y or z`);
     if (!ANIMATION_INPUTS.has(binding.input)) errors.push(`${where}.input is unsupported`);
     if (!Number.isFinite(binding.neutralDeg ?? 0)) errors.push(`${where}.neutralDeg must be finite`);
+    if (binding.invert !== undefined && typeof binding.invert !== 'boolean') {
+      errors.push(`${where}.invert must be a boolean`);
+    }
     if (binding.rangeDeg !== undefined && (!Array.isArray(binding.rangeDeg)
       || binding.rangeDeg.length !== 2 || !binding.rangeDeg.every(Number.isFinite)
       || binding.rangeDeg[0] >= binding.rangeDeg[1])) {
