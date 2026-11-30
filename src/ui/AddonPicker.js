@@ -438,8 +438,17 @@ export class AddonPicker {
   async addEntries(entries, button = null) {
     const validEntries = (entries ?? []).filter(entry => entry?.id);
     if (!this.catalog || validEntries.length === 0) return false;
+    const incompatible = validEntries.find(entry => entry.compatible === false);
+    if (incompatible) {
+      this.status.textContent = `${this.labels.incompatible}: ${incompatible.title ?? incompatible.id}`;
+      return false;
+    }
     const knownEntries = validEntries
-      .map(entry => this.catalog.addons.find(item => item.id === entry.id))
+      .map(entry => {
+        const known = this.catalog.addons.find(item => item.id === entry.id);
+        if (!known) return null;
+        return entry.url && entry.sha256 ? { ...known, url: entry.url, sha256: entry.sha256 } : known;
+      })
       .filter(Boolean);
     if (knownEntries.length === 0) {
       this.status.textContent = `${this.labels.applyError} ${validEntries[0].id}`;
@@ -457,7 +466,9 @@ export class AddonPicker {
       button.textContent = this.labels.adding;
     }
     try {
-      for (const entry of knownEntries) addSavedAddonPin(this.catalog, entry.id, {
+      const savedBeforeAdd = loadSavedAddonProfile(this.storage);
+      const sourceCatalog = { schemaVersion: 1, addons: knownEntries };
+      for (const entry of knownEntries) addSavedAddonPin(sourceCatalog, entry.id, {
         coreVersion: this.coreVersion ?? null,
         storage: this.storage,
       });
@@ -474,7 +485,7 @@ export class AddonPicker {
         entry: knownEntries.length === 1
           ? { id: knownEntries[0].id, title: knownEntries[0].title ?? knownEntries[0].id }
           : { ids: knownEntries.map(entry => entry.id), title: knownEntries.map(entry => entry.title ?? entry.id).join(', ') },
-        saved: null,
+        saved: savedBeforeAdd,
       };
       this.syncUndoBar(this.labels.applied);
       this.syncRemoveButton();
@@ -535,6 +546,8 @@ export class AddonPicker {
           const resolvedEntries = (resolved.profile?.pins ?? []).map(pin => ({
             id: pin.id,
             version: pin.version,
+            url: pin.url,
+            sha256: pin.sha256,
             title: pin.id.split('/').at(-1),
             kind: pin.id.split('/')[1],
             compatible: true,
@@ -584,7 +597,7 @@ export class AddonPicker {
         fetchImpl: this.fetchImpl,
         validate: this.validateCatalog,
       });
-      const entries = (catalog.addons ?? []).map(entry => ({
+      const entries = (catalog.addons ?? []).filter(entry => entry.compatible !== false).map(entry => ({
         id: entry.id,
         version: entry.version,
         title: entry.title ?? entry.id,
@@ -610,7 +623,7 @@ export class AddonPicker {
       action.className = 'btn addon-preview-action';
       const everySaved = entries.length > 0 && entries.every(entry => this.isSaved(entry.id, entry.version));
       action.textContent = pack ? `${pack.title}로 전환` : (everySaved ? this.labels.applied : this.labels.apply);
-      action.disabled = !pack && everySaved;
+      action.disabled = !pack && (entries.length === 0 || everySaved);
       action.addEventListener('click', async () => {
         action.disabled = true;
         if (pack) await this.activateExclusivePack(action, catalog, target);

@@ -1261,3 +1261,66 @@ test('AddonPicker previews a shared app URL without fetching its page as a catal
     assert.equal(loadSavedAddonProfile(storage), null);
   });
 });
+
+test('AddonPicker shared-link add preserves pin URL and checksum', async () => {
+  const storage = memoryStorage();
+  globalThis.atob ??= value => Buffer.from(value, 'base64').toString('binary');
+  globalThis.btoa ??= value => Buffer.from(value, 'binary').toString('base64');
+  const manifest = buildAddonStarter({ publisher: 'demo', name: 'jet', kind: 'aircraft', version: '1.2.0', coreVersion: '1.0.0', title: 'Jet' }).files['addon.json'];
+  const bytes = Buffer.from(JSON.stringify(manifest));
+  const manifestSha = createHash('sha256').update(bytes).digest('hex');
+  const encodedManifest = bytes.toString('base64').replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  const profile = { schemaVersion: 1, coreVersion: '1.0.0', pins: [
+    { id: 'demo/aircraft/jet', version: '1.2.0', url: encodedManifest, sha256: manifestSha },
+  ] };
+  const encodedProfile = Buffer.from(JSON.stringify(profile)).toString('base64').replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, arrayBuffer: async () => bytes }) });
+    picker.mount(parent);
+    slots['.addon-link-input'].value = `https://flight.example/?pack=demo%2Faircraft%2Fjet&version=1.2.0&profile=${encodedProfile}`;
+    await picker.previewLink();
+    const action = slots['.addon-link-preview-detail'].children.find(child => child.className === 'btn addon-preview-action');
+    action.dispatch('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const saved = loadSavedAddonProfile(storage);
+    assert.equal(saved?.pins[0].sha256, manifestSha);
+    assert.equal(saved?.pins[0].url, encodedManifest);
+  });
+});
+
+test('AddonPicker undo after add restores the previous saved profile exactly', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/region/a', version: '1.0.0', title: 'A', url: 'https://packs.example/a.json', sha256: 'a'.repeat(64) },
+    { id: 'demo/region/b', version: '1.0.0', title: 'B', url: 'https://packs.example/b.json', sha256: 'b'.repeat(64) },
+  ] };
+  saveSelectedAddons(catalog, ['demo/region/a'], { storage });
+  const before = loadSavedAddonProfile(storage);
+  await withFakeDocument(async ({ parent }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, json: async () => catalog }) });
+    picker.mount(parent);
+    picker.applyCatalog(catalog);
+    assert.equal(await picker.addEntry({ id: 'demo/region/b', version: '1.0.0', title: 'B' }), true);
+    assert.equal(picker.undoLastAction(), true);
+    assert.deepEqual(loadSavedAddonProfile(storage), before);
+  });
+});
+
+test('AddonPicker link preview refuses incompatible catalog entries', async () => {
+  const storage = memoryStorage();
+  const catalog = { schemaVersion: 1, addons: [
+    { id: 'demo/region/sky', version: '1.0.0', title: 'Sky', url: 'https://packs.example/sky.json', sha256: 'a'.repeat(64), compatible: false },
+  ] };
+  await withFakeDocument(async ({ parent, slots }) => {
+    const picker = new AddonPicker({ storage, validateCatalog, fetchImpl: async () => ({ ok: true, json: async () => catalog }) });
+    picker.mount(parent);
+    slots['.addon-link-input'].value = 'https://packs.example/catalog.json';
+    const preview = await picker.previewLink();
+    assert.equal(preview.entries.length, 0);
+    const action = slots['.addon-link-preview-detail'].children.find(child => child.className === 'btn addon-preview-action');
+    assert.equal(action.disabled, true);
+    await action.dispatch('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(loadSavedAddonProfile(storage), null);
+  });
+});
