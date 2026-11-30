@@ -49,3 +49,31 @@ test('gun integrity scales damage to target integrity without changing legacy gu
   const weaker = fixedRangeKillTime({ damagePerHit: 25, integrity: 1000 });
   assert.ok(weaker > legacy * 2, `weaker gun must take longer: ${weaker} vs ${legacy}`);
 });
+
+test('each bullet uses its own mount integrity when mixed gun specs are installed', () => {
+  const system = new AirToAirMissileSystem();
+  system.setGunSpec(buildGunSpec([
+    { id: 'heavy', caliberMm: 20, capacity: 100, roundsPerSecond: 10, muzzleVelocityMps: 800,
+      projectileMassKg: 0.1, damagePerHit: 160, integrity: 1000, muzzleOffsets: [[-1, 0, -1]] },
+    { id: 'legacy', caliberMm: 12.7, capacity: 100, roundsPerSecond: 10, muzzleVelocityMps: 800,
+      projectileMassKg: 0.045, damagePerHit: 0.16, muzzleOffsets: [[1, 0, -1]] },
+  ]));
+  const target = new BanditTarget({
+    callsign: 'BANDIT 1',
+    position: new THREE.Vector3(0, 3000, -20),
+    velocity: new THREE.Vector3(),
+  });
+  system.addTarget(target);
+  const world = {
+    active: true, onGround: false,
+    position: new THREE.Vector3(0, 3000, 0),
+    velocity: new THREE.Vector3(),
+    quaternion: new THREE.Quaternion(),
+    terrainHeight: () => 0,
+  };
+  system.setGunTrigger(true);
+  const events = [];
+  for (let frame = 0; frame < 30; frame++) events.push(...system.update(1 / 120, world));
+  const damages = events.filter(event => event.type === 'damage').map(event => event.amount);
+  assert.ok(damages.includes(0.16), `legacy mount damage must remain 0.16: ${damages}`);
+});

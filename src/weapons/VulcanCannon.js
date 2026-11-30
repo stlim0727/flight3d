@@ -234,20 +234,22 @@ export class VulcanCannon {
 
       for (const target of targets) {
         if (!target?.alive || target.hostile === false) continue;
-        const missDistanceM = this._segmentDistance(bullet, target.position);
+        const approach = this._closestApproach(bullet, target.position);
+        const missDistanceM = approach.distanceM;
         if (missDistanceM <= bSpec.hitRadiusM) {
+          if (!approach.passed && missDistanceM > bSpec.targetRadiusM) continue;
           bullet.alive = false;
-          const targetRadiusM = bSpec.targetRadiusM || bSpec.hitRadiusM;
-          const damageRangeM = bSpec.damageRangeM || bSpec.hitRadiusM;
-          const damage = missDistanceM <= targetRadiusM
+          const damage = !bSpec.targetRadiusM || missDistanceM <= bSpec.targetRadiusM
             ? bSpec.damagePerHit
-            : bSpec.damagePerHit * Math.max(0, 1 - (missDistanceM - targetRadiusM) / (damageRangeM - targetRadiusM));
+            : bSpec.damagePerHit * Math.max(0, 1
+              - (missDistanceM - bSpec.targetRadiusM) / (bSpec.hitRadiusM - bSpec.targetRadiusM));
           events.push({
             type: 'bulletHit',
             target,
             damage,
             position: this._closest.clone(),
             distanceM: missDistanceM,
+            integrity: bSpec.integrity || 1,
           });
           break;
         }
@@ -300,16 +302,15 @@ export class VulcanCannon {
     this.muzzleDirection.copy(this._forward);
   }
 
-  /** Closest distance from a moving segment to a sphere centre. */
-  _segmentDistance(bullet, centre) {
+  /** Closest approach of a moving segment to a sphere centre. */
+  _closestApproach(bullet, centre) {
     this._r0.copy(centre).sub(bullet.prevPosition);
     this._rv.copy(bullet.position).sub(bullet.prevPosition);
     const lengthSq = this._rv.lengthSq();
-    const t = lengthSq > 1e-9
-      ? THREE.MathUtils.clamp(this._r0.dot(this._rv) / lengthSq, 0, 1)
-      : 0;
+    const projection = lengthSq > 1e-9 ? this._r0.dot(this._rv) / lengthSq : 0;
+    const t = THREE.MathUtils.clamp(projection, 0, 1);
     this._closest.copy(this._rv).multiplyScalar(t).add(bullet.prevPosition);
-    return this._closest.distanceTo(centre);
+    return { distanceM: this._closest.distanceTo(centre), passed: projection < 1 };
   }
 
   /**
