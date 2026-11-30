@@ -300,7 +300,7 @@ export class PhysicsIntegratorMethods {
         case 'gearDamage':
           if (this.demoDirector?.isActive) this.demoDirector.stop();
           this.showToast(() => t('notice.gearDamage', {
-            value1: t(GEAR_LABELS[event.id]),
+            value1: t(GEAR_LABELS[event.id] ?? event.id),
             value2: event.state === 'collapsed' ? t('gear.collapsed') : t('gear.damaged'),
           }));
           break;

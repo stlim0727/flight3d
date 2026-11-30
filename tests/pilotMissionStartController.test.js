@@ -49,6 +49,7 @@ test('retry stops the outgoing run before reset and a human command sets pacing'
   const h = fixture();
   h.runner.active = true;
   const pending = h.starter.start({ missionId: 'valley-slalom-v1', pilotKind: 'human' });
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(h.events.slice(0, 2), ['retry', 'reset']);
   assert.equal(h.events[2].missionId, 'valley-slalom-v1');
   assert.equal(h.events[2].pilotKind, 'human');
@@ -102,6 +103,7 @@ test('stopping a real runner during preparation cannot report a successful start
     readRequest: () => ({ source: '', pilotKind: 'ai', seed: 1 }),
     beforeStart() {}, createPacer: () => null });
   const pending = starter.start();
+  while (!runner.record) await new Promise(resolve => setImmediate(resolve));
   runner.stop('cancelled by menu');
   prepared.resolve({ manifest: createMissionManifest('takeoff') });
   await assert.rejects(pending, /cancelled by menu/);
@@ -113,4 +115,19 @@ test('an already completed run cannot hide a missing readiness signal', async ()
   const h = fixture();
   h.runner.start = () => Promise.resolve({ status: 'succeeded' });
   await assert.rejects(h.starter.start(), /readiness signal is missing/);
+});
+
+test('async beforeStart finishes before the runner starts', async () => {
+  const h = fixture();
+  let finishHook;
+  h.starter.beforeStart = () => new Promise(resolve => { finishHook = resolve; });
+  const pending = h.starter.start();
+  await Promise.resolve();
+  assert.equal(h.runner.active, false);
+  finishHook();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.runner.active, true);
+  h.ready.resolve({ status: 'running' });
+  await pending;
+  h.complete.resolve({ status: 'running' });
 });
