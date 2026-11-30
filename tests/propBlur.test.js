@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createPropBlurDisc, disposePropBlur, updatePropBlur } from '../src/aircraft/propBlur.js';
+import { createPropBlurDisc, disposePropBlur, propellerRadius, updatePropBlur } from '../src/aircraft/propBlur.js';
 
 function propeller(radius = 2) {
   const parent = new THREE.Group();
@@ -115,6 +115,25 @@ test('compact spinner stays opaque while blades fade', () => {
   assert.ok(blade.material.opacity < 0.15, 'blades must fade');
   assert.equal(spinner.material.opacity, 1, 'spinner must stay opaque');
   assert.equal(spinner.material.transparent, false, 'spinner material must not be cloned for fading');
+});
+
+test('separately bound spinner and blades use the shared prop radius', () => {
+  const parent = new THREE.Group();
+  const blades = new THREE.Group();
+  const spinner = new THREE.Group();
+  parent.add(blades, spinner);
+  const bladeMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+  bladeMesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-2, 0, 0, 2, 0, 0, 0, 2, 0], 3));
+  blades.add(bladeMesh);
+  const spinnerMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+  spinnerMesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0], 3));
+  spinner.add(spinnerMesh);
+
+  const referenceRadius = Math.max(propellerRadius(blades, 'z'), propellerRadius(spinner, 'z'));
+  updatePropBlur(createPropBlurDisc(blades, 'z', referenceRadius), 2700);
+  updatePropBlur(createPropBlurDisc(spinner, 'z', referenceRadius), 2700);
+  assert.ok(bladeMesh.material.opacity < 0.15, 'blades must fade');
+  assert.equal(spinnerMesh.material.opacity, 1, 'separately bound spinner must stay opaque');
 });
 
 test('disc plane follows the declared rotation axis', () => {

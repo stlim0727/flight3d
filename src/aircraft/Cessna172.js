@@ -9,7 +9,7 @@ import { applyFlatShading } from '../config/renderQuality.js';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 import { createC172Pilot, setCivilPilotView } from './civilPilotGeometry.js';
 import { updatePilotDynamics } from './pilotGeometry.js';
-import { createPropBlurDisc, disposePropBlur, updatePropBlur } from './propBlur.js';
+import { createPropBlurDisc, disposePropBlur, propellerRadius, updatePropBlur } from './propBlur.js';
 import { pistonRpmFromN1, rpmToRadPerSec } from '../physics/visualRpm.js';
 
 const PROP_RPM_PROFILE = {
@@ -378,7 +378,8 @@ export class Cessna172 {
     this.propAngle += rpmToRadPerSec(rpm) * dt;
 
     if (this.gltfPropellers.length && this.propBlurDiscs.length === 0) {
-      this.propBlurDiscs = this.gltfPropellers.map(prop => createPropBlurDisc(prop, 'z')).filter(Boolean);
+      const propRadius = Math.max(...this.gltfPropellers.map(prop => propellerRadius(prop, 'z')));
+      this.propBlurDiscs = this.gltfPropellers.map(prop => createPropBlurDisc(prop, 'z', propRadius)).filter(Boolean);
     }
     for (const prop of this.gltfPropellers) {
       prop.rotation.z = (prop.userData.initialRotZ ?? 0) + this.propAngle;
