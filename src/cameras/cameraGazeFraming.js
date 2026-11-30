@@ -48,27 +48,25 @@ function screenOffset(camera, targetPos) {
   return { x: x * scale * fade, y: y * scale * fade, fade };
 }
 
-function offsetMagnitude(state) {
-  return Math.hypot(state.gazeYaw || 0, state.gazePitch || 0);
-}
-
 function limitOffset(state, targetYaw, targetPitch, dt) {
-  if (!Number.isFinite(dt) || dt <= 0) return { yaw: targetYaw, pitch: targetPitch };
+  if (!Number.isFinite(dt) || dt <= 0) {
+    return { yaw: clamp(targetYaw, -MAX_OFFSET, MAX_OFFSET), pitch: clamp(targetPitch, -MAX_OFFSET, MAX_OFFSET) };
+  }
+  const currentYaw = state.gazeYaw || 0;
+  const currentPitch = state.gazePitch || 0;
   const smoothFactor = 1 - Math.exp(-FOLLOW_RATE * dt);
-  const desiredYaw = (state.gazeYaw || 0) + (targetYaw - (state.gazeYaw || 0)) * smoothFactor;
-  const desiredPitch = (state.gazePitch || 0) + (targetPitch - (state.gazePitch || 0)) * smoothFactor;
-  const desiredMagnitude = Math.hypot(desiredYaw, desiredPitch);
-  const maxMagnitude = Math.min(MAX_OFFSET, offsetMagnitude(state) + MAX_TURN_RATE * dt);
-  const scale = desiredMagnitude > maxMagnitude ? maxMagnitude / desiredMagnitude : 1;
-  return { yaw: desiredYaw * scale, pitch: desiredPitch * scale };
-}
-
-function limitStep(current, target, dt) {
-  if (!Number.isFinite(dt) || dt <= 0) return target;
-  const smoothFactor = 1 - Math.exp(-FOLLOW_RATE * dt);
-  const desired = current + (target - current) * smoothFactor;
+  const smoothYaw = currentYaw + (targetYaw - currentYaw) * smoothFactor;
+  const smoothPitch = currentPitch + (targetPitch - currentPitch) * smoothFactor;
+  const deltaYaw = smoothYaw - currentYaw;
+  const deltaPitch = smoothPitch - currentPitch;
+  const deltaMagnitude = Math.hypot(deltaYaw, deltaPitch);
   const maxStep = MAX_TURN_RATE * dt;
-  return current + clamp(desired - current, -maxStep, maxStep);
+  const stepScale = deltaMagnitude > maxStep ? maxStep / deltaMagnitude : 1;
+  const yaw = currentYaw + deltaYaw * stepScale;
+  const pitch = currentPitch + deltaPitch * stepScale;
+  const magnitude = Math.hypot(yaw, pitch);
+  const magnitudeScale = magnitude > MAX_OFFSET ? MAX_OFFSET / magnitude : 1;
+  return { yaw: yaw * magnitudeScale, pitch: pitch * magnitudeScale };
 }
 
 export function removeGazeAssist(camera, state) {
