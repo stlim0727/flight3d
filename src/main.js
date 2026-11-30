@@ -1091,6 +1091,16 @@ class FlightSimulator {
     this.startFlight({ keepTimeOfDay: true });
   }
 
+  /** Keep flying the intact aircraft after a debrief instead of resetting the sortie. */
+  continueDebriefFlight() {
+    if (this.gameFlow?.state !== FLOW.DEBRIEF) return false;
+    if (this.isCrashed || this.waterDitching?.submerged) return false;
+    this.demoDirector?.stop();
+    this.gameFlow.enterFlight();
+    this.beginFlightRecording();
+    return true;
+  }
+
   /** Resume the held flight without applying pending menu choices or respawning. */
   resumeFlight() {
     if (this.airportLoading || this.startingFlight || this.isCrashed) return;

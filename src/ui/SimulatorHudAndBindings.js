@@ -995,6 +995,7 @@ class SimulatorHudAndBindingsMethods {
     document.getElementById('btn-replays')?.addEventListener('click', () => this.replayPanel.openLibrary());
     this.debriefOverlay = new DebriefOverlay({
       onLobby: () => { this.demoDirector.stop(); this.gameFlow.returnToLobby(false); document.getElementById('btn-fly')?.focus(); },
+      onContinue: () => this.continueDebriefFlight?.(),
       onFeedback: () => this.openFeedbackDialog?.(),
       onSaveReplay: () => this.saveDebriefReplay(),
       onWatchReplay: () => {

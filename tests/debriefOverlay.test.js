@@ -186,6 +186,22 @@ test('every debrief action names a button that exists in the overlay markup', ()
   }
 });
 
+test('debrief footer offers a localized continue-flight action for flyable outcomes only', () => {
+  const source = readFileSync(resolve('src/ui/DebriefOverlay.js'), 'utf8');
+  assert.match(source,
+    /<footer class="debrief-footer">[\s\S]*?id="debrief-continue"[\s\S]*?id="debrief-lobby"[\s\S]*?<\/footer>/,
+    'continue must sit beside the main-menu button in the footer');
+  assert.match(source, /id="debrief-continue"[^>]*data-i18n-title="debrief\.continue"/);
+  assert.match(source, /id="debrief-continue"[\s\S]*?data-i18n="debrief\.continue"/);
+  assert.match(source, /this\.el\('continue'\)\.addEventListener\('click', onContinue\)/);
+  assert.match(source, /this\.el\('continue'\)\.hidden = Boolean\(crash\) \|\| report\.reason === 'ditching'/);
+  assert.equal(DEBRIEF_ACTIONS.continue, 'continue');
+  assert.match(enDebrief['debrief.continue'], /Continue flight/i);
+  assert.match(koDebrief['debrief.continue'], /비행 계속/);
+  assert.ok(en['debrief.continue'] && ko['debrief.continue'], 'both catalogs must expose the caption');
+  assert.doesNotMatch(enDebrief['debrief.continue'], /[가-힣]/);
+});
+
 test('debrief download emits gzipped binary container (.f3dr.gz) unifying telemetry report and track', () => {
   const source = readFileSync(resolve('src/ui/DebriefOverlay.js'), 'utf8');
   assert.match(source, /createCompressedSortie\(this\.report,\s*this\.replay\)/, 'download handler must call createCompressedSortie');

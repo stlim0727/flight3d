@@ -67,6 +67,7 @@ export default {
   'debrief.retrySame': '같은 조건 즉시 재도전',
   'debrief.changeConditions': '비행 조건 변경',
   'debrief.lobby': '메인 메뉴',
+  'debrief.continue': '비행 계속하기',
   'debrief.feedback': '🐞 문제/버그 제보',
   'debrief.empty': '비행 기록이 충분하지 않아요',
   'debrief.emptyHint': '비행이 시작된 직후 종료되었습니다.\n기록된 범위만 표시합니다.',

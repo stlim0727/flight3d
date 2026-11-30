@@ -85,6 +85,7 @@ try {
   await click('#btn-pause-end');
   assert.equal(await ev('s.gameFlow.state'), 'debrief');
   assert.equal(await ev('getComputedStyle(document.querySelector("#debrief-overlay")).display'), 'flex');
+  assert.equal(await ev('document.querySelector("#debrief-continue").hidden'), false, 'an intact sortie can continue from the debrief');
   assert.equal(await ev('s.debriefReport.sufficient'), true);
   const duration = await ev('s.debriefReport.durationSec');
   await ev('s.stepSimulation(2)');
@@ -193,6 +194,7 @@ try {
   // Issue #365: the debrief carries the collision that ended the sortie.
   assert.deepEqual(await ev('[s.debriefReport.version, s.debriefReport.crash.type, s.debriefReport.crash.speedKnots]'), [2, 'TERRAIN', 100]);
   assert.equal(await ev('getComputedStyle(document.querySelector("#debrief-crash")).display'), 'flex');
+  assert.equal(await ev('document.querySelector("#debrief-continue").hidden'), true, 'a wreck cannot continue from the debrief');
   assert.equal(await ev('document.querySelector("#debrief-crash-name").textContent'), 'Terrain', 'short records name the collision in the block');
   assert.equal(await ev('document.querySelector("#debrief-crash-desc").textContent'), 'Verification impact');
   assert.match(await ev('document.querySelector("#debrief-crash-facts").textContent'), /^(Collision target|충돌 대상)  (Terrain|지형)\n/);
@@ -276,9 +278,24 @@ try {
   await tap({ x: 900, y: 400 });
   assert.equal(await ev(tipShown), false, 'tapping elsewhere closes the tooltip');
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  // An intact debrief can hand the same aircraft back to the player with a fresh record.
+  await click('#debrief-lobby');
+  await click('#btn-fly');
+  for (let n = 0; n < 120 && !(await ev('s.gameFlow.state === "flight" && !s.startingFlight')); n++) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  await ev('s.gameFlow.pause()');
+  await click('#btn-pause-end');
+  assert.equal(await ev('s.gameFlow.state'), 'debrief');
+  await click('#debrief-continue');
+  assert.equal(await ev('s.gameFlow.state'), 'flight');
+  assert.equal(await ev('getComputedStyle(document.querySelector("#debrief-overlay")).display'), 'none');
+  assert.equal(await ev('s.flightRecorder.active && !s.isCrashed'), true);
+  assert.equal(await ev('s.debriefReport === null && s.debriefReplay === null'), true);
+  await shot('continued-flight');
   assert.deepEqual(exceptions, [], 'no browser exceptions');
   await writeFile(resolve(output, 'results.json'), JSON.stringify({ gpu, durationSec: duration,
-    scenarios: ['manual end', 'pause exclusion', 'record section', 'scrub', 'clipboard success/failure', 'JSON download', 'responsive', 'retry', 'insufficient data', 'main menu', 'crash observation', 'moving wreckage', 'crash pause exclusion', 'immutable impact report', 'delayed debrief', 'crash report in debrief', 'crash menu cancellation', 'crash relaunch', 'long headline ellipsis and tooltip'], exceptions }, null, 2));
+    scenarios: ['manual end', 'pause exclusion', 'record section', 'scrub', 'clipboard success/failure', 'JSON download', 'responsive', 'retry', 'insufficient data', 'main menu', 'crash observation', 'moving wreckage', 'crash pause exclusion', 'immutable impact report', 'delayed debrief', 'crash report in debrief', 'crash menu cancellation', 'crash relaunch', 'long headline ellipsis and tooltip', 'continue after debrief'], exceptions }, null, 2));
   console.log(JSON.stringify({ passed: true, output, gpu, durationSec: duration }));
 } finally {
   ws.close();
