@@ -1099,6 +1099,6 @@ test('AddonPicker shows a separate source link for each catalog addon', async ()
     assert.match(rawLink.textContent, /소스: demo\/sky-addon@main/);
     assert.equal(rawLink.href, 'https://github.com/demo/sky-addon/blob/main/addons/region/sky/addon.json');
     const pagesLink = items[1].children[1].children[2];
-    assert.equal(pagesLink.href, 'https://github.com/flight3d-addons/blob/main/demo/aircraft/jet/addon.json');
+    assert.equal(pagesLink.href, 'https://github.com/stlim0727/flight3d-addons/blob/main/addons/demo/aircraft/jet/addon.json');
   });
 });

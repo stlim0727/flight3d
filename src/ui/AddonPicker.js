@@ -93,13 +93,15 @@ function addonSourceInfo(url) {
       };
     }
     const pages = parsed.hostname.endsWith('.github.io')
-      ? parsed.pathname.match(/^\/([^/]+)\/addons\/(.+)$/)
+      ? parsed.hostname.match(/^([^.]+)\.github\.io$/)
       : null;
     if (pages) {
-      const [, repo, filePath] = pages;
+      const owner = pages[1];
+      const [, repo, filePath] = parsed.pathname.match(/^\/([^/]+)\/(.+)$/) ?? [];
+      if (!repo || !filePath) return null;
       return {
-        title: `${repo}/main`,
-        href: `https://github.com/${repo}/blob/main/${filePath}`,
+        title: `${owner}/${repo}@main`,
+        href: `https://github.com/${owner}/${repo}/blob/main/${filePath}`,
       };
     }
     return null;
