@@ -40,7 +40,8 @@ export function createSimulatorScenarioStart(sim) {
       if (!wantsDemo && !keepTimeOfDay && sim.demoDirector && !sim.demoDirector.userTimeOfDayOverridden) {
         applyDeviceTimeOfDay(sim);
       }
-      sim.gameFlow.setCinematicAvailable(isScenarioAvailable(sim.activeAirport, 'demo'));
+      sim.gameFlow.setCinematicAvailable(
+        !sim.activePackState && isScenarioAvailable(sim.activeAirport, 'demo'));
       sim.gameFlow.enterFlight();
       sim.uncleanExitTracker?.markStage(`flight-start:${request.airport}:${request.scenario}:${sim.renderQuality ?? 'unknown'}`);
       return request;

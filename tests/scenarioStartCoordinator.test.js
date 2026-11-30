@@ -461,3 +461,27 @@ test('map approach spawn preserves threshold glide path over lower terrain', asy
     assert.equal(sim.isCrashed, false, `unexpected crash: ${sim.crashResult?.type}`);
   });
 });
+
+test('exclusive pack flight start does not re-arm the lobby cinematic', async () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.airport = 'coastal';
+  sim.lobby.preset = 'runway';
+  sim.activeAirport = 'coastal';
+  sim.activePackState = { mode: 'exclusive' };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.equal(sim.gameFlow.cinematicAvailable, false);
+  assert.equal(sim.gameFlow.consumeDemoRestart(), false);
+}));
+
+test('base flight start keeps the lobby cinematic available', async () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.airport = 'coastal';
+  sim.lobby.preset = 'runway';
+  sim.activeAirport = 'coastal';
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.equal(sim.gameFlow.cinematicAvailable, true);
+}));

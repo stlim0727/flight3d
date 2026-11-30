@@ -88,6 +88,7 @@ export function installPilotArena(sim) {
   const returnToLobbyMenu = () => {
     hideScoreOverlay();
     runner.stop();
+    sim.stopAddonScenario?.();
     sim.clearCrashState?.();
     if (isDevMode) {
       shell.open = true;
