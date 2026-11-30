@@ -97,7 +97,7 @@ export function createPropBlurDisc(propNode, axis = 'z') {
   disc.name = `${propNode.name || 'propeller'}_blur`;
   disc.position.copy(propNode.position);
   disc.quaternion.copy(propNode.quaternion).multiply(axisQuaternions[axis] ?? axisQuaternions.z);
-  disc.scale.setScalar(radius);
+  disc.scale.copy(propNode.scale).multiplyScalar(radius);
   disc.renderOrder = 1;
   disc.castShadow = false;
   disc.receiveShadow = false;

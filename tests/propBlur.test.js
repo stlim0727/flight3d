@@ -27,6 +27,19 @@ test('blur disc is sized from the propeller and stays out of shadow passes', () 
   assert.equal(disc.visible, false);
 });
 
+test('blur disc inherits a non-unit propeller node scale', () => {
+  const { parent, node } = propeller(2);
+  node.scale.setScalar(0.01);
+  const disc = createPropBlurDisc(node, 'z');
+  assert.ok(disc);
+  assert.ok(Math.abs(disc.scale.x - 0.02) < 1e-9, `disc scale=${disc.scale.x}`);
+
+  parent.updateMatrixWorld(true);
+  const discRadius = new THREE.Box3().setFromObject(disc).getSize(new THREE.Vector3()).x / 2;
+  const bladeRadius = new THREE.Box3().setFromObject(node).getSize(new THREE.Vector3()).x / 2;
+  assert.ok(Math.abs(discRadius - bladeRadius) < 1e-6, `disc=${discRadius}, blades=${bladeRadius}`);
+});
+
 test('blur opacity follows RPM and clears at shutdown', () => {
   const { node } = propeller(1);
   const disc = createPropBlurDisc(node, 'z');
