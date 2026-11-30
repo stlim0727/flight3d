@@ -33,6 +33,7 @@ export function installVesselDeckSurface(sim, addonVessels) {
     || typeof addonVessels?.deckSurfaceAt !== 'function') {
     throw new TypeError('invalid addon vessel deck surface');
   }
+  const previous = sim.terrainProviderOverride ?? null;
   const heightAt = addonVessels.wrapTerrainHeight((x, z) => sim.currentTerrain?.getHeight(x, z) ?? 0);
   const provider = {
     kind: 'addon-flight-deck',
@@ -47,7 +48,7 @@ export function installVesselDeckSurface(sim, addonVessels) {
     isReady: (x, z) => Boolean(addonVessels.deckSurfaceAt(x, z)),
     update() {},
     dispose() {
-      if (sim.terrainProviderOverride === provider) sim.terrainProviderOverride = null;
+      if (sim.terrainProviderOverride === provider) sim.terrainProviderOverride = previous;
     },
   };
   sim.terrainProviderOverride = provider;

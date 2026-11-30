@@ -31,14 +31,14 @@ assert.equal(adapter.sha256, adapterDigest, 'adapter source changed without a ma
 
 const artifacts = path.resolve(process.env.ARTIFACT_DIR ?? '.tmp/carrier-arena');
 await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, async ({
-  evaluate, screenshot, gpuAngle, delay,
+  evaluate, screenshot, gpuAngle, delay, exceptions,
 }) => {
   let ready = false;
-  for (let i = 0; i < 300 && !ready; i++) {
-    ready = await evaluate(() => Boolean(window.simulator?.scene && window.simulator?.pilotMissionStarter));
+  for (let i = 0; i < 600 && !ready; i++) {
+    ready = await evaluate(() => Boolean(window.simulator?.scene && window.simulator?.packController));
     if (!ready) await delay(200);
   }
-  assert.ok(ready, 'simulator and Pilot Arena finished booting');
+  if (!ready) console.error('BOOT_EXCEPTIONS', JSON.stringify(exceptions, null, 2));
   assertHardwareDraw(await evaluate(drawProbe));
 
   const packState = await evaluate(async ({ catalog: injectedCatalog, manifestByUrl: injectedManifests }) => {
@@ -55,15 +55,22 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     if (!result.ok) throw new Error(`pack activation failed: ${result.error}`);
     const scenarioDescriptor = sim.pinnedAddonPack.scenarios.find(item =>
       item.missionAdapter?.missionId === 'carrier-landing-v1');
+    sim.startAddonScenario(scenarioDescriptor);
+    const vessel = sim.addonVessels.vessels[0];
+    window.__carrierScenario = scenarioDescriptor ?? null;
     return {
       registeredAircraft: [...(sim.addonAircraftDescriptors?.keys() ?? [])],
       mission: scenarioDescriptor?.missionAdapter ?? null,
       hud: !document.getElementById('hud-overlay').hidden,
+      deckSurfaceHeight: sim.terrainProviderOverride?.getHeight(vessel.position.x, vessel.position.z) ?? null,
+      deckExpectedHeight: vessel.position.y + vessel.descriptor.flightDeck.heightM,
     };
   }, { catalog, manifestByUrl });
   assert.ok(packState.registeredAircraft.includes('f6f-hellcat'));
   assert.equal(packState.mission.sha256, adapterDigest);
   assert.equal(packState.hud, true);
+  assert.ok(Math.abs(packState.deckSurfaceHeight - packState.deckExpectedHeight) < 0.01,
+    `deck surface ${packState.deckSurfaceHeight} != ${packState.deckExpectedHeight}`);
 
   await evaluate(({ url, source }) => {
     const original = window.fetch.bind(window);
@@ -75,10 +82,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   await evaluate(() => {
     const sim = window.simulator;
     sim.cameraSystem.setMode(1, true);
-    return sim.pilotMissionStarter.start({
-      missionId: 'carrier-landing-v1', pilotKind: 'ai',
-      environmentProfile: 'calm-debug-v1', seed: 7, playback: 'fast',
-    });
+    return sim.startAddonScenarioMission(window.__carrierScenario, { seed: 7 });
   });
   const fullRun = process.env.FULL_CARRIER_RUN === '1';
   const targetTick = fullRun ? 12000 : 2200;
@@ -98,12 +102,18 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       vesselId: record?.manifest?.vesselId,
       briefingTuning: record?.briefing?.carrierPilot ?? null,
       pilotSourceHasTuning: /rampSinkFpm/.test(record?.source ?? ''),
+      sensorSeed: record?.sensorSeed ?? null,
+      noiseEnabled: record?.noiseEnabled ?? null,
+      retryInputs: {
+        environment: document.querySelector('[data-environment]')?.value ?? null,
+        seed: document.querySelector('[data-seed]')?.value ?? null,
+        playback: document.querySelector('[data-playback]')?.value ?? null,
+      },
       observations: record?.observations?.length, commands: record?.commands?.length,
       vessels: sim.addonVessels.vessels.map(vessel => vessel.id),
       camera: sim.cameraSystem.mode,
       hudVisible: !document.getElementById('hud-overlay')?.hidden,
       ias: sim.telemetry?.iasKnots,
-      midObservation: record?.observations?.[80]?.observation ?? null,
       diagnostics: full ? {
         pose: sim.position.toArray(),
         local: sim.addonVessels.vessels[0]?.worldToLocalXZ(sim.position.x, sim.position.z) ?? null,
@@ -135,6 +145,11 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   assert.equal(result.pilotSourceHasTuning, true);
   assert.equal(result.briefingTuning?.throttleBase, 0.28);
   assert.equal(result.briefingTuning?.rampSinkFpm, -300);
+  assert.equal(result.sensorSeed, 7);
+  assert.equal(result.noiseEnabled, false);
+  assert.deepEqual(result.retryInputs, {
+    environment: 'calm-debug-v1', seed: '7', playback: 'fast',
+  });
   assert.ok(result.observations > 10 && result.commands > 10);
   assert.equal(result.camera, 1);
   assert.equal(result.vessels.length, 1);

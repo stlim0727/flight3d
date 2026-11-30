@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MissionRunner } from '../src/arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../src/arena/PilotMissionAdapter.js';
 import { createMissionManifest } from '../src/arena/missionConfig.js';
-import { installVesselDeckSurface } from '../src/arena/missionAdapterApi.js';
+import { installVesselDeckSurface, clearVesselDeckSurface } from '../src/arena/missionAdapterApi.js';
 import { createGroundSurfaceQueries } from '../src/environment/TerrainProvider.js';
 
 const adapterMethods = () => ({
@@ -85,4 +85,19 @@ test('vessel deck provider keeps real terrain normals outside the deck', () => {
   assert.ok(Math.abs(deckNormal.y - 1) < 1e-9);
   const slope = queries.getGroundNormal(50, 50);
   assert.ok(Math.abs(slope.y - terrainNormal.y) < 1e-9);
+});
+
+test('nested deck providers restore the scenario provider on release', () => {
+  const sim = { currentTerrain: { getHeight: () => 0 } };
+  const addonVessels = {
+    wrapTerrainHeight: base => base,
+    deckSurfaceAt: () => ({ heightM: 12 }),
+  };
+  const scenarioProvider = installVesselDeckSurface(sim, addonVessels);
+  const missionProvider = installVesselDeckSurface(sim, addonVessels);
+  assert.equal(sim.terrainProviderOverride, missionProvider);
+  clearVesselDeckSurface(sim, missionProvider);
+  assert.equal(sim.terrainProviderOverride, scenarioProvider);
+  clearVesselDeckSurface(sim, scenarioProvider);
+  assert.equal(sim.terrainProviderOverride, null);
 });

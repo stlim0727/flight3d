@@ -16,6 +16,7 @@ import { pinnedAddonScenarioList } from '../addons/scenarioPackBinding.js';
 export function createSimulatorScenarioStart(sim) {
   return new ScenarioStartCoordinator({
     prepare({ keepTimeOfDay = false }) {
+      sim.pendingAddonScenarioPilot = null;
       sim.freezePhysics = false;
       sim.devRunner.stop();
       sim.shadowDemo.stop();
@@ -136,7 +137,10 @@ export function createSimulatorScenarioStart(sim) {
           const targetKey = request.mapPlan.pointId.slice('scenario:'.length);
           const scenarioDescriptor = pinnedAddonScenarioList(sim.pinnedAddonPack)
             .find(item => item.packId === targetKey || item.id === targetKey);
-          if (scenarioDescriptor) sim.startAddonScenario?.(scenarioDescriptor);
+          if (scenarioDescriptor) {
+            sim.startAddonScenario?.(scenarioDescriptor);
+            sim.pendingAddonScenarioPilot = scenarioDescriptor.missionAdapter?.missionId ? scenarioDescriptor : null;
+          }
         }
         return result;
       },
@@ -161,7 +165,10 @@ export function createSimulatorScenarioStart(sim) {
         return sim.startValleyMission({ pilotKind: request.pilotMode });
       },
     },
-    commit(request) {
+    async commit(request) {
+      if (sim.pendingAddonScenarioPilot) {
+        await sim.startAddonScenarioMission?.(sim.pendingAddonScenarioPilot);
+      }
       sim.analytics?.trackFlightStart?.({
         airport: sim.activeAirport, aircraft: sim.currentAircraftId,
         scenario: request.scenario,

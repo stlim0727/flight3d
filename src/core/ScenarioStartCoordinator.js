@@ -11,6 +11,6 @@ export class ScenarioStartCoordinator {
     // Ordinary preset installation and commitment stay inside the click task.
     if (installed?.then) installed = await installed;
     if (installed === false) throw new Error('Scenario installation was rejected.');
-    this.commit(request);
+    await this.commit(request);
   }
 }

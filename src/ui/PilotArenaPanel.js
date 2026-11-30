@@ -357,8 +357,10 @@ export function installPilotArena(sim) {
       const example = missionId === 'carrier-landing-v1' ? carrierLandingSource
         : isValleyMission(missionId) ? valleySlalomSource
           : missionId.startsWith('landing') ? landingSource : takeoffSource;
-      return { missionId, pilotKind, environmentProfile: find('environment').value,
-        seed: Number(find('seed').value), playback: find('playback').value,
+      return { missionId, pilotKind,
+        environmentProfile: overrides.environmentProfile ?? find('environment').value,
+        seed: Number.isSafeInteger(overrides.seed) ? overrides.seed : Number(find('seed').value),
+        playback: overrides.playback ?? find('playback').value,
         source: overrides.missionId || overrides.pilotKind ? example : source.value || example };
     },
     async beforeStart(request) {
@@ -377,6 +379,9 @@ export function installPilotArena(sim) {
       }
       find('mission').value = request.missionId;
       find('kind').value = request.pilotKind;
+      if (request.environmentProfile) find('environment').value = request.environmentProfile;
+      if (Number.isSafeInteger(request.seed)) find('seed').value = String(request.seed);
+      if (request.playback) find('playback').value = request.playback;
       source.value = request.source;
       syncMode();
       hideScoreOverlay();
