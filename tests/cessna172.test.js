@@ -35,6 +35,7 @@ describe('Cessna 172 Skyhawk Aircraft Model', () => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3));
     prop.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+    const blade = prop.children[0];
     c172.gltfPropellers = [prop];
     c172.update(0.1, { engine1: { n1: 30.0 } });
     const expectedAngle = (700 + (30 - 25) / 75 * 2000) * Math.PI / 30 * 0.1;
@@ -44,8 +45,10 @@ describe('Cessna 172 Skyhawk Aircraft Model', () => {
     const idleOpacity = disc.material.opacity;
     c172.update(0.1, { engine1: { n1: 100 } });
     assert.ok(disc.material.opacity > idleOpacity, 'blur must strengthen with RPM');
+    assert.ok(blade.material.opacity < 0.15, 'blades must fade as blur takes over');
     c172.update(0.1, { engine1: { n1: 0 } });
     assert.equal(disc.visible, false, 'blur must clear at shutdown');
+    assert.equal(blade.material.opacity, 1, 'blades must return at shutdown');
   });
 
   it('should toggle cockpit mode while keeping the unified GLB visible', () => {

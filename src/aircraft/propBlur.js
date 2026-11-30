@@ -76,6 +76,27 @@ function propellerRadius(node, axis) {
 }
 
 /**
+ * Fade the actual blades out as the disc takes over. Materials are cloned so
+ * other airframe meshes sharing them are never affected.
+ */
+function collectBladeMaterials(propNode) {
+  const targets = [];
+  propNode.traverse(mesh => {
+    if (!mesh.isMesh || !mesh.material || mesh.userData.blurSourceMaterial) return;
+    const source = mesh.material;
+    const clone = Array.isArray(source) ? source.map(material => material?.clone()) : source.clone();
+    mesh.userData.blurSourceMaterial = source;
+    mesh.material = clone;
+    for (const material of Array.isArray(clone) ? clone : [clone]) {
+      if (!material) continue;
+      material.transparent = true;
+      targets.push({ material, baseOpacity: material.opacity });
+    }
+  });
+  return targets;
+}
+
+/**
  * Attach a static blur disc beside the animated propeller node. The discs do
  * not spin with the blades: at real prop RPM a rotating texture would strobe
  * just as the blades do.
@@ -107,6 +128,8 @@ export function createPropBlurDisc(propNode, axis = 'z') {
   disc.receiveShadow = false;
   disc.visible = false;
   propNode.parent.add(disc);
+  disc.userData.blurPropNode = propNode;
+  disc.userData.blurBlades = collectBladeMaterials(propNode);
   return disc;
 }
 
@@ -115,10 +138,21 @@ export function updatePropBlur(disc, rpm) {
   const strength = THREE.MathUtils.clamp((rpm - BLUR_START_RPM) / (BLUR_FULL_RPM - BLUR_START_RPM), 0, 1);
   disc.visible = strength > 0.02;
   disc.material.opacity = strength * MAX_BLUR_OPACITY;
+  for (const target of disc.userData.blurBlades ?? []) {
+    target.material.opacity = target.baseOpacity * (1 - strength * 0.92);
+  }
 }
 
 export function disposePropBlur(disc) {
   if (!disc) return;
+  const propNode = disc.userData.blurPropNode;
+  propNode?.traverse(mesh => {
+    if (mesh.isMesh && mesh.userData.blurSourceMaterial) {
+      mesh.material = mesh.userData.blurSourceMaterial;
+      delete mesh.userData.blurSourceMaterial;
+    }
+  });
+  for (const target of disc.userData.blurBlades ?? []) target.material.dispose();
   disc.parent?.remove(disc);
   disc.material?.dispose();
 }
