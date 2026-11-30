@@ -254,6 +254,23 @@ body[data-lobby-mode="theater"] .lobby-card {
   margin-bottom: 12px;
 }
 .lobby-theater-panel[hidden] { display: none; }
+body.compact-ui[data-lobby-mode="theater"] .lobby-card {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body.compact-ui[data-lobby-mode="theater"] .lobby-theater-panel {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+body.compact-ui[data-lobby-mode="theater"] .lobby-actions {
+  position: static;
+}
 .theater-header {
   display: flex;
   align-items: flex-start;
