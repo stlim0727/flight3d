@@ -61,10 +61,7 @@ export function resetLook(cs, options = {}) {
   cs.targetCursorNormY = 0;
   cs.cursorNormX = 0;
   cs.cursorNormY = 0;
-  cs.gazeYaw = 0;
-  cs.gazePitch = 0;
-  cs.gazeAppliedYaw = 0;
-  cs.gazeAppliedPitch = 0;
+  cs.gazeOffset.identity();
   cs.gazeAssistApplied = false;
   cs.cinematicDirector?.reset?.();
   cs.updatePovButtonState();

@@ -3,6 +3,11 @@ import * as THREE from 'three';
 const localDirection = new THREE.Vector3();
 const assistedDirection = new THREE.Vector3();
 const inverseBase = new THREE.Quaternion();
+const viewportDirection = new THREE.Vector3();
+const desiredOffset = new THREE.Quaternion();
+const smoothedOffset = new THREE.Quaternion();
+const viewportCorrection = new THREE.Quaternion();
+const identity = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const baseQuaternion = new THREE.Quaternion();
 
@@ -46,111 +51,84 @@ function screenOffset(camera, targetPos, halfTanX, halfTanY) {
   return { x: x * scale * fade, y: y * scale * fade, fade };
 }
 
-function limitOffset(state, targetYaw, targetPitch, dt) {
-  if (!Number.isFinite(dt) || dt <= 0) {
-    return { yaw: clamp(targetYaw, -MAX_OFFSET, MAX_OFFSET), pitch: clamp(targetPitch, -MAX_OFFSET, MAX_OFFSET) };
-  }
-  const currentYaw = state.gazeYaw || 0;
-  const currentPitch = state.gazePitch || 0;
-  const smoothFactor = 1 - Math.exp(-FOLLOW_RATE * dt);
-  const smoothYaw = currentYaw + (targetYaw - currentYaw) * smoothFactor;
-  const smoothPitch = currentPitch + (targetPitch - currentPitch) * smoothFactor;
-  const deltaYaw = smoothYaw - currentYaw;
-  const deltaPitch = smoothPitch - currentPitch;
-  const deltaMagnitude = Math.hypot(deltaYaw, deltaPitch);
-  const maxStep = MAX_TURN_RATE * dt;
-  const stepScale = deltaMagnitude > maxStep ? maxStep / deltaMagnitude : 1;
-  return {
-    yaw: currentYaw + deltaYaw * stepScale,
-    pitch: currentPitch + deltaPitch * stepScale,
-  };
+function easeOffset(current, desired, dt) {
+  if (!Number.isFinite(dt) || dt <= 0) return smoothedOffset.copy(desired);
+  const angle = current.angleTo(desired);
+  const smoothing = 1 - Math.exp(-FOLLOW_RATE * dt);
+  const maxFraction = angle > 0 ? MAX_TURN_RATE * dt / angle : 1;
+  return smoothedOffset.copy(current).slerp(desired, Math.min(smoothing, maxFraction));
+}
+
+function directionWithOffset(offset) {
+  return assistedDirection.copy(localDirection).applyQuaternion(inverseBase.copy(offset).invert());
+}
+
+function isInsideViewport(direction, halfTanX, halfTanY) {
+  const depth = -direction.z;
+  return depth > 0 && Math.abs(direction.x) <= depth * halfTanX && Math.abs(direction.y) <= depth * halfTanY;
 }
 
 function keepTargetInViewport(offset, halfTanX, halfTanY) {
-  const yawToTarget = -Math.atan2(localDirection.x, -localDirection.z);
-  const horizontalEdge = halfTanX * VIEWPORT_INSET;
-  const yawLimit = Math.atan(horizontalEdge);
-  const yaw = clamp(offset.yaw, yawToTarget - yawLimit, yawToTarget + yawLimit);
-  const relativeYaw = yaw - yawToTarget;
-  const horizontalLength = Math.hypot(localDirection.x, localDirection.z);
-  const x = horizontalLength * Math.sin(relativeYaw);
-  const depth = horizontalLength * Math.cos(relativeYaw);
-  const pitchToTarget = Math.atan2(localDirection.y, depth);
+  const direction = directionWithOffset(offset);
+  if (isInsideViewport(direction, halfTanX, halfTanY)) return;
 
-  // Pitch changes both projected axes. Keep enough forward depth for x
-  // to stay inside the horizontal edge while also constraining y.
-  const minDepth = Math.abs(x) / horizontalEdge;
-  const pitchLimitX = Math.acos(clamp(minDepth / Math.hypot(depth, localDirection.y), 0, 1));
-  const pitchLimit = Math.min(pitchLimitX, Math.atan(halfTanY * VIEWPORT_INSET));
-  return {
-    yaw,
-    pitch: clamp(offset.pitch, pitchToTarget - pitchLimit, pitchToTarget + pitchLimit),
-  };
+  // Clamp the target ray to the viewport in the current view's coordinates.
+  // A shortest-arc correction carries the current orientation through the
+  // edge, without switching between yaw and pitch solutions.
+  const horizontalEdge = halfTanX * VIEWPORT_INSET;
+  const verticalEdge = halfTanY * VIEWPORT_INSET;
+  const safeDepth = Math.max(-direction.z, 1e-4);
+  viewportDirection.set(
+    clamp(direction.x / safeDepth, -horizontalEdge, horizontalEdge),
+    clamp(direction.y / safeDepth, -verticalEdge, verticalEdge),
+    -1,
+  ).normalize();
+  offset.multiply(viewportCorrection.setFromUnitVectors(viewportDirection, direction)).normalize();
 }
 
 export function removeGazeAssist(camera, state) {
   if (!state?.gazeAssistApplied) return;
-  euler.set(state.gazeAppliedPitch || 0, state.gazeAppliedYaw || 0, 0, 'YXZ');
-  camera.quaternion.multiply(new THREE.Quaternion().setFromEuler(euler).invert()).normalize();
+  camera.quaternion.multiply(inverseBase.copy(state.gazeOffset).invert()).normalize();
   camera.updateMatrixWorld();
   state.gazeAssistApplied = false;
 }
 
-/** Add a bounded, smoothed yaw/pitch offset relative to the current base pose. */
-export function applyGazeAssist(camera, state, targetPos, dt = 0) {
+function applyOffset(camera, state, offset) {
+  state.gazeOffset.copy(offset);
+  camera.quaternion.copy(baseQuaternion).multiply(offset).normalize();
+  camera.updateMatrixWorld();
+  state.gazeAssistApplied = true;
+}
+
+/** Ease toward the base gaze offset, then constrain acquired targets to the viewport. */
+export function applyGazeAssist(camera, state, targetPos, dt = 0, target = targetPos) {
   if (!state || !targetPos) return;
-  if (!state.gazeAssistApplied) {
-    baseQuaternion.copy(camera.quaternion);
-    state.gazeBaseQuaternion = state.gazeBaseQuaternion || new THREE.Quaternion();
-    state.gazeBaseQuaternion.copy(baseQuaternion);
-  } else {
-    baseQuaternion.copy(state.gazeBaseQuaternion);
-  }
+  if (!state.gazeAssistApplied) state.gazeBaseQuaternion.copy(camera.quaternion);
+  baseQuaternion.copy(state.gazeBaseQuaternion);
 
   const halfTanY = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV() * 0.5));
   const halfTanX = halfTanY * camera.aspect;
   const desired = screenOffset(camera, targetPos, halfTanX, halfTanY);
-  let offset = limitOffset(state, desired?.x ?? 0, desired?.y ?? 0, dt);
-  // The soft assist handles ordinary motion. Visibility takes priority once
-  // its result would put a forward target outside the viewport.
-  if (desired && localDirection.z < -1e-4) {
-    euler.set(offset.pitch, offset.yaw, 0, 'YXZ');
-    const direction = assistedDirection.copy(localDirection).applyQuaternion(inverseBase.setFromEuler(euler).invert());
-    if (-direction.z * halfTanX < Math.abs(direction.x) || -direction.z * halfTanY < Math.abs(direction.y)) {
-      offset = keepTargetInViewport(offset, halfTanX, halfTanY);
-    }
+  euler.set(desired?.y ?? 0, desired?.x ?? 0, 0, 'YXZ');
+  const offset = easeOffset(state.gazeOffset, desiredOffset.setFromEuler(euler), dt);
+  if (state.gazeTrackedTarget !== target) state.gazeTrackedTarget = null;
+  // Check the previous assist before easing toward the new target. A target
+  // selected in the assisted view can be behind the unassisted camera.
+  if (desired && state.gazeTrackedTarget !== target &&
+      (localDirection.z < -1e-4 || isInsideViewport(directionWithOffset(state.gazeOffset), halfTanX, halfTanY))) {
+    state.gazeTrackedTarget = target;
   }
-  state.gazeYaw = offset.yaw;
-  state.gazePitch = offset.pitch;
-
-  euler.set(state.gazePitch, state.gazeYaw, 0, 'YXZ');
-  camera.quaternion.copy(baseQuaternion).multiply(new THREE.Quaternion().setFromEuler(euler)).normalize();
-  camera.updateMatrixWorld();
-  state.gazeAssistApplied = true;
-  state.gazeAppliedYaw = state.gazeYaw;
-  state.gazeAppliedPitch = state.gazePitch;
+  if (desired && state.gazeTrackedTarget === target) keepTargetInViewport(offset, halfTanX, halfTanY);
+  applyOffset(camera, state, offset);
 }
 
 export function applyGazeRelease(camera, state, dt = 0) {
-  if (!state) return;
-  if (Math.abs(state.gazeYaw || 0) < 1e-6 && Math.abs(state.gazePitch || 0) < 1e-6) return;
+  if (!state || state.gazeOffset.angleTo(identity) < 1e-6) return;
   baseQuaternion.copy(camera.quaternion);
-  const offset = limitOffset(state, 0, 0, dt);
-  state.gazeYaw = offset.yaw;
-  state.gazePitch = offset.pitch;
-  if (Math.abs(state.gazeYaw) < 1e-6 && Math.abs(state.gazePitch) < 1e-6) {
-    camera.quaternion.copy(baseQuaternion);
-    state.gazeYaw = 0;
-    state.gazePitch = 0;
-    state.gazeAppliedYaw = 0;
-    state.gazeAppliedPitch = 0;
-    state.gazeAssistApplied = false;
-  } else {
-    euler.set(state.gazePitch, state.gazeYaw, 0, 'YXZ');
-    camera.quaternion.copy(baseQuaternion).multiply(new THREE.Quaternion().setFromEuler(euler)).normalize();
-    state.gazeAppliedYaw = state.gazeYaw;
-    state.gazeAppliedPitch = state.gazePitch;
-    state.gazeAssistApplied = true;
+  const offset = easeOffset(state.gazeOffset, identity, dt);
+  if (offset.angleTo(identity) < 1e-6) {
+    state.gazeOffset.identity();
+    return;
   }
-  camera.updateMatrixWorld();
+  applyOffset(camera, state, offset);
 }
