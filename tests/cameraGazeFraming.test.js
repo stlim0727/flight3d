@@ -60,7 +60,7 @@ test('gaze starts assisting near the screen edge and ramps smoothly', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);
   const halfTanX = Math.tan(THREE.MathUtils.degToRad(30)) * camera.aspect;
-  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 0.95, 0, -1).multiplyScalar(500));
+  const targetPos = camera.position.clone().add(new THREE.Vector3(halfTanX * 1.4, 0, -1).multiplyScalar(500));
   system.setGazeTarget({ position: targetPos });
 
   update(system, camera);
@@ -235,7 +235,7 @@ test('gaze keeps a moving target inside the viewport while avoiding centering', 
   system.setGazeTarget({ position: targetPos });
 
   for (let frame = 0; frame < 30; frame++) system.update(1 / 60, aircraft, {});
-  targetPos.set(1200, 1.5, -500);
+  targetPos.set(800, 1.5, -500);
   for (let frame = 0; frame < 120; frame++) system.update(1 / 60, aircraft, {});
 
   const local = targetPos.clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
@@ -244,4 +244,32 @@ test('gaze keeps a moving target inside the viewport while avoiding centering', 
   const screenY = local.y / (-local.z * halfTanY);
   assert.ok(Math.abs(screenX) < 1, 'target remains horizontally inside the viewport');
   assert.ok(Math.abs(screenY) < 1, 'target remains vertically inside the viewport');
+});
+
+test('gaze settles a target near the inset edge instead of centering it', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  const targetYaw = THREE.MathUtils.degToRad(50);
+  system.setGazeTarget({ position: targetAtYaw(camera.position, targetYaw) });
+  update(system, camera, 120);
+
+  const local = system.getGazeTargetPosition().clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
+  const halfTanX = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect;
+  const screenX = local.x / (-local.z * halfTanX);
+  assert.ok(screenX > 0.8 && screenX < 1, 'target settles near the inset edge, not the center');
+});
+
+test('gaze is best-effort when a target exceeds the assist budget', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  system.setCustomViewUpdater(() => false);
+  system.setGazeTarget({ position: targetAtYaw(camera.position, THREE.MathUtils.degToRad(80)) });
+  update(system, camera, 120);
+
+  const local = system.getGazeTargetPosition().clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert()).normalize();
+  const halfTanX = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect;
+  const screenX = local.x / (-local.z * halfTanX);
+  assert.ok(Math.hypot(system.gazeYaw, system.gazePitch) <= MAX_OFFSET + 1e-6, 'assist stays capped');
+  assert.ok(screenX > 1, 'far target may remain off-screen under the best-effort contract');
 });

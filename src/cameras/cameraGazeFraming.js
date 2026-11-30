@@ -5,8 +5,7 @@ const inverseBase = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const baseQuaternion = new THREE.Quaternion();
 
-const SCREEN_EDGE_START = 0.8;
-const SCREEN_EDGE_END = 0.95;
+const SCREEN_ASSIST_INSET = 0.95;
 const MAX_OFFSET = THREE.MathUtils.degToRad(25);
 const MAX_TURN_RATE = THREE.MathUtils.degToRad(45);
 const FOLLOW_RATE = 6;
@@ -15,11 +14,6 @@ const BEHIND_FADE_END = -0.05;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
-}
-
-function ramp(value, start, end) {
-  if (end === start) return value >= end ? 1 : 0;
-  return clamp((value - start) / (end - start), 0, 1);
 }
 
 function behindFade(forward) {
@@ -41,8 +35,12 @@ function screenOffset(camera, targetPos) {
 
   const screenX = localDirection.x / (forward * halfTanX);
   const screenY = localDirection.y / (forward * halfTanY);
-  const x = -Math.sign(screenX) * ramp(Math.abs(screenX), SCREEN_EDGE_START, SCREEN_EDGE_END) * Math.atan(Math.abs(screenX) * halfTanX);
-  const y = Math.sign(screenY) * ramp(Math.abs(screenY), SCREEN_EDGE_START, SCREEN_EDGE_END) * Math.atan(Math.abs(screenY) * halfTanY);
+  const insetX = Math.atan(SCREEN_ASSIST_INSET * halfTanX);
+  const insetY = Math.atan(SCREEN_ASSIST_INSET * halfTanY);
+  const yawCorrection = Math.max(0, Math.atan(Math.abs(screenX) * halfTanX) - insetX);
+  const pitchCorrection = Math.max(0, Math.atan(Math.abs(screenY) * halfTanY) - insetY);
+  const x = -Math.sign(screenX) * yawCorrection;
+  const y = Math.sign(screenY) * pitchCorrection;
   const magnitude = Math.hypot(x, y);
   const scale = magnitude > MAX_OFFSET ? MAX_OFFSET / magnitude : 1;
   return { x: x * scale * fade, y: y * scale * fade, fade };
