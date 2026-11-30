@@ -82,6 +82,26 @@ test('blur opacity follows RPM and clears at shutdown', () => {
   assert.equal(disc.parent, null);
 });
 
+test('blade materials fade with blur without touching shared materials', () => {
+  const { node } = propeller(1);
+  const shared = new THREE.MeshBasicMaterial({ color: 0x123456 });
+  node.children[0].material = shared;
+  const disc = createPropBlurDisc(node, 'z');
+  const faded = node.children[0].material;
+  assert.notEqual(faded, shared, 'prop mesh must receive its own material clone');
+
+  updatePropBlur(disc, 0);
+  assert.equal(faded.opacity, 1);
+  updatePropBlur(disc, 2700);
+  assert.ok(faded.opacity < 0.15, `blade opacity=${faded.opacity}`);
+  assert.equal(shared.opacity, 1, 'shared source material must stay opaque');
+
+  updatePropBlur(disc, 0);
+  assert.equal(faded.opacity, 1);
+  disposePropBlur(disc);
+  assert.equal(node.children[0].material, shared, 'dispose must restore the source material');
+});
+
 test('disc plane follows the declared rotation axis', () => {
   const { node } = propeller(2);
   const disc = createPropBlurDisc(node, 'x');

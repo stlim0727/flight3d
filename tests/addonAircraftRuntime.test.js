@@ -161,11 +161,14 @@ test('control inputs use their declared domains', async () => {
   assert.ok(Math.abs(fullStep / idleStep - 2700 / 700) < 1e-6, `idle=${idleStep}, full=${fullStep}`);
   const disc = [...aircraft.blurDiscs.values()][0];
   assert.ok(disc, 'continuous rpm binding must create a blur disc');
+  const propNode = aircraft.proceduralGroup.getObjectByName('azimuth_node');
+  assert.ok(propNode.material.opacity < 0.15, 'addon prop blades must fade at full RPM');
   const stoppedAngle = aircraft.proceduralGroup.getObjectByName('azimuth_node').rotation.x;
   aircraft.update(0.016, { engine1N1: 0 });
   assert.equal(aircraft.proceduralGroup.getObjectByName('azimuth_node').rotation.x, stoppedAngle,
     'N1=0 must stop the prop instead of clamping to idle');
   assert.equal(disc.visible, false);
+  assert.equal(propNode.material.opacity, 1, 'addon prop blades must return at shutdown');
   assert.equal(aircraft.ensureCockpitModel(), false);
   assert.equal(aircraft.cockpit.cockpitModelFailed, true);
 });
