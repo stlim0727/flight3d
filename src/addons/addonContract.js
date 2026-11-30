@@ -1105,17 +1105,28 @@ function pinnedEntry(catalog, id, version) {
   return catalog.addons.find(entry => entry.id === id && entry.version === version);
 }
 
+function isAbsoluteUrl(value) {
+  if (typeof value !== 'string' || !value) return false;
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function absoluteAddonUrl(value, baseUrl, label) {
   if (typeof value !== 'string' || !value) return value;
+  if (!isAbsoluteUrl(baseUrl)) return value;
   try {
-    return baseUrl ? new URL(value, baseUrl).href : new URL(value).href;
+    return new URL(value, baseUrl).href;
   } catch {
-    throw new Error(`${label} must be absolute or resolvable against ${baseUrl || 'a catalog/manifest URL'}`);
+    throw new Error(`${label} must be absolute or resolvable against ${baseUrl}`);
   }
 }
 
 export function normalizeManifestUrls(manifest, baseUrl) {
-  if (!manifest || typeof manifest !== 'object' || !baseUrl) return manifest;
+  if (!manifest || typeof manifest !== 'object' || !isAbsoluteUrl(baseUrl)) return manifest;
   const visit = value => {
     if (Array.isArray(value)) {
       for (const item of value) visit(item);

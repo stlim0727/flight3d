@@ -107,13 +107,11 @@ test('resolves relative catalog and manifest URLs against their document URLs', 
     profile.pins[0].manifest.region.tiles.url,
     new URL('assets/region.pmtiles', manifestUrl).href,
   );
-  await assert.rejects(
-    resolveProfile(catalog, [manifest.id], {
-      coreVersion,
-      fetchImpl: fetchFor({ [manifestUrl]: manifest }),
-    }),
-    /relative addon URL|catalog entry .* URL/,
-  );
+  const legacy = await resolveProfile(catalog, [manifest.id], {
+    coreVersion,
+    fetchImpl: fetchFor({ [manifestPath]: manifest }),
+  });
+  assert.equal(legacy.pins[0].url, manifestPath);
 
   const nested = { scenario: { missionAdapter: { url: '../../../src/adapter.js' } } };
   normalizeManifestUrls(nested, manifestUrl);
