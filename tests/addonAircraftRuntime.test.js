@@ -56,6 +56,27 @@ test('animation bindings validate as declarative transform data', () => {
   assert.ok(result.errors.some(message => message.includes('input is unsupported')));
 });
 
+test('separate left and right bindings deflect in opposite directions', () => {
+  const paired = structuredClone(manifest);
+  paired.aircraft.animation.controls.aileronLeft = {
+    node: 'aileron_left', axis: 'x', input: 'aileron', rangeDeg: [-20, 20],
+  };
+  paired.aircraft.animation.controls.aileronRight = {
+    ...paired.aircraft.animation.controls.aileronLeft, node: 'aileron_right', invert: true,
+  };
+  assert.equal(validateAddonManifest(paired, { coreVersion: '1.8.0' }).ok, true);
+  const aircraft = Object.create(AddonAircraft.prototype);
+  aircraft.descriptor = { controls: paired.aircraft.animation.controls };
+  aircraft.surfaceNodes = new Map([
+    ['aileron_left', { rotation: {} }], ['aileron_right', { rotation: {} }],
+  ]);
+  for (const command of [-1, 0, 1]) {
+    aircraft.update(1 / 60, { controlInputs: { aileron: command } });
+    assert.ok(Math.abs(aircraft.surfaceNodes.get('aileron_left').rotation.x - command * Math.PI / 9) < 1e-9);
+    assert.ok(Math.abs(aircraft.surfaceNodes.get('aileron_right').rotation.x + command * Math.PI / 9) < 1e-9);
+  }
+});
+
 test('aircraft descriptor resolves config, spec and animation controls', () => {
   const descriptor = aircraftPackFromProfile({
     schemaVersion: 1,

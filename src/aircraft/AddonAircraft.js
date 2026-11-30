@@ -154,6 +154,7 @@ export class AddonAircraft {
       const [minimum, maximum] = binding.rpmRange ?? [0, 100];
       target = clamp((clamp(value, minimum, maximum) - minimum) / (maximum - minimum || 1), 0, 1);
     }
+    if (binding.invert) target = 1 - target;
     let degrees = binding.neutralDeg ?? 0;
     if (binding.continuous) {
       const next = (((this.surfaceState.get(control) ?? 0) + target * dt * 900) % 360 + 360) % 360;

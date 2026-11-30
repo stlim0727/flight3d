@@ -241,6 +241,7 @@ export class BanditAircraftView {
       throttle,
       rpm: 600 + throttle * 2000,
       controls: { elevator, aileron, rudder, throttle },
+      controlInputs: { elevator, aileron, rudder },
       engine1,
     });
   }
