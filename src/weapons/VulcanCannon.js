@@ -42,7 +42,9 @@ function normalizeGunMount(gun) {
     dragCoefficient: Number.isFinite(gun.dragCoefficient) && gun.dragCoefficient >= 0 ? gun.dragCoefficient : 0.30,
     lifeSeconds: Number.isFinite(gun.lifeSeconds) && gun.lifeSeconds > 0 ? gun.lifeSeconds : 3.0,
     hitRadiusM: Number.isFinite(gun.hitRadiusM) && gun.hitRadiusM > 0 ? gun.hitRadiusM : 3.4,
+    targetRadiusM: Number.isFinite(gun.targetRadiusM) && gun.targetRadiusM > 0 ? gun.targetRadiusM : 0,
     damagePerHit: Number.isFinite(gun.damagePerHit) && gun.damagePerHit > 0 ? gun.damagePerHit : 0.14,
+    damageRangeM: Number.isFinite(gun.damageRangeM) && gun.damageRangeM >= 0 ? gun.damageRangeM : 0,
     gunRangeM: Number.isFinite(gun.gunRangeM) && gun.gunRangeM > 0 ? gun.gunRangeM : 1000,
     muzzleOffset: offsets[0],
     muzzleOffsets: offsets,
@@ -231,14 +233,20 @@ export class VulcanCannon {
 
       for (const target of targets) {
         if (!target?.alive || target.hostile === false) continue;
-        if (this._segmentDistance(bullet, target.position) <= bSpec.hitRadiusM) {
+        const missDistanceM = this._segmentDistance(bullet, target.position);
+        if (missDistanceM <= bSpec.hitRadiusM) {
           bullet.alive = false;
+          const targetRadiusM = bSpec.targetRadiusM || bSpec.hitRadiusM;
+          const damageRangeM = bSpec.damageRangeM || bSpec.hitRadiusM;
+          const damage = missDistanceM <= targetRadiusM
+            ? bSpec.damagePerHit
+            : bSpec.damagePerHit * Math.max(0, 1 - (missDistanceM - targetRadiusM) / (damageRangeM - targetRadiusM));
           events.push({
             type: 'bulletHit',
             target,
-            damage: bSpec.damagePerHit,
+            damage,
             position: this._closest.clone(),
-            distanceM: this._closest.distanceTo(target.position),
+            distanceM: missDistanceM,
           });
           break;
         }

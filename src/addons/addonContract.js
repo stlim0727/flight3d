@@ -562,6 +562,16 @@ function validateAircraftWeapons(weapons, errors) {
           errors.push(`${where}.${field} must be positive`);
         }
       }
+      if (gun.targetRadiusM !== undefined && (!Number.isFinite(gun.targetRadiusM) || gun.targetRadiusM <= 0)) {
+        errors.push(`${where}.targetRadiusM must be positive`);
+      }
+      if (gun.damageRangeM !== undefined && (!Number.isFinite(gun.damageRangeM) || gun.damageRangeM < 0)) {
+        errors.push(`${where}.damageRangeM must be non-negative`);
+      }
+      if (gun.targetRadiusM !== undefined && gun.damageRangeM !== undefined
+        && gun.damageRangeM <= gun.targetRadiusM) {
+        errors.push(`${where}.damageRangeM must exceed targetRadiusM`);
+      }
       if (gun.caliberMm !== undefined && (!Number.isFinite(gun.caliberMm) || gun.caliberMm <= 0)) {
         errors.push(`${where}.caliberMm must be positive`);
       }
