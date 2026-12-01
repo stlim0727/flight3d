@@ -1,7 +1,7 @@
 import { createSimulatorScenarioStart } from '../../src/core/simulatorScenarioStart.js';
 import { createSimulatorFlightStart } from '../../src/core/simulatorFlightStart.js';
 import { readFileSync } from 'node:fs';
-import { applyDeclaredTimeOfDay, saveSimulatorPreferences } from '../../src/config/simulatorPreferences.js';
+import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, forgetSimulatorPreference, saveSimulatorPreferences } from '../../src/config/simulatorPreferences.js';
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from '../../src/addons/scenarioPackBinding.js';
 import { isScenarioAvailable } from '../../src/config/scenarioRegistry.js';
 import { FLOW } from '../../src/ui/GameFlowController.js';
@@ -22,6 +22,8 @@ export const SimulatorClass = new Function(
   'FLOW',
   'saveSimulatorPreferences',
   'applyDeclaredTimeOfDay',
+  'applyDeviceTimeOfDay',
+  'forgetSimulatorPreference',
   'declaredScenarioTimeOfDay',
   'addonScenarioBookmarks',
   'isScenarioAvailable',
@@ -36,6 +38,8 @@ export const SimulatorClass = new Function(
   FLOW,
   saveSimulatorPreferences,
   applyDeclaredTimeOfDay,
+  applyDeviceTimeOfDay,
+  forgetSimulatorPreference,
   declaredScenarioTimeOfDay,
   addonScenarioBookmarks,
   isScenarioAvailable,

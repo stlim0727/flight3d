@@ -48,9 +48,10 @@ export function createSimulatorScenarioStart(sim) {
       // own recording before course preparation. Neither is restarted at commit.
       async preset(request) {
         sim.stopAddonScenario?.();
-        if (sim.pendingPackTimeOfDay !== null && sim.pendingPackTimeOfDay !== undefined) {
-          applyDeclaredTimeOfDay(sim, sim.pendingPackTimeOfDay);
+        const stagedHours = sim.pendingPackTimeOfDay;
+        if (stagedHours !== null && stagedHours !== undefined) {
           sim.pendingPackTimeOfDay = null;
+          if (sim.activePackState) applyDeclaredTimeOfDay(sim, stagedHours);
         }
         sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
         sim.activeMapPlace = request.mapPlan

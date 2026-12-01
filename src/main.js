@@ -1194,6 +1194,9 @@ class FlightSimulator {
     this.demoDirector?.clearUserTimeOfDayChange();
     forgetSimulatorPreference('timeOfDay');
     applyDeviceTimeOfDay(this);
+    if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {
+      this.demoDirector.resolvedTime = { hours: this.sky.timeOfDay, device: true };
+    }
     this.showTimeOfDayNotice();
   }
 
@@ -2322,6 +2325,7 @@ class FlightSimulator {
     } else if (previous?.mode === 'exclusive') {
       const restored = loadSavedFlightSelection();
       this.lobby.packScenarioId = null;
+      this.pendingPackTimeOfDay = null;
       this.lobby.mapPlan = null;
       this.lobby.airport = restored.airport;
       this.lobby.preset = restored.scenario;

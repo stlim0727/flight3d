@@ -100,3 +100,23 @@ test('browsing a declared hour stages it while a flight is held, and applies imm
   assert.equal(freshSim.sky.timeOfDay, 0.5);
   assert.equal(freshSim.pendingPackTimeOfDay, null);
 });
+
+test('switching to device time refreshes the demo restore snapshot', () => {
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    sky: { timeOfDay: 9, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    foliage: null,
+    multiplayer: null,
+    demoDirector: {
+      isActive: true,
+      resolvedTime: { hours: 9, device: false },
+      clearUserTimeOfDayChange() {},
+    },
+    showTimeOfDayNotice() {},
+  });
+
+  SimulatorClass.prototype.useDeviceTimeOfDay.call(sim);
+
+  assert.deepEqual(sim.demoDirector.resolvedTime, { hours: sim.sky.timeOfDay, device: true });
+  assert.equal(sim.deviceTimeOfDay, true);
+});
