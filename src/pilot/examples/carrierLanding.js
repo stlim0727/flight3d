@@ -51,8 +51,10 @@ export function createPilot() {
       const measuredCenterRate = previousCenterline === null ? 0 : clamp((centerline - previousCenterline) / dt, -12, 12);
       centerRate += (measuredCenterRate - centerRate) * (1 - Math.exp(-dt / 0.6));
       previousCenterline = centerline;
-      const rollRate = previousRoll === null ? 0 : clamp((roll - previousRoll) / dt, -40, 40);
-      const pitchRate = previousPitch === null ? 0 : clamp((pitch - previousPitch) / dt, -20, 20);
+      const measuredRollRate = read(instruments.rollRateDegS);
+      const measuredPitchRate = read(instruments.pitchRateDegS);
+      const rollRate = clamp(measuredRollRate ?? (previousRoll === null ? 0 : (roll - previousRoll) / dt), -40, 40);
+      const pitchRate = clamp(measuredPitchRate ?? (previousPitch === null ? 0 : (pitch - previousPitch) / dt), -20, 20);
       previousRoll = roll; previousPitch = pitch;
 
       if (phase === 'rollout') {
@@ -68,9 +70,9 @@ export function createPilot() {
 
       if (Number.isFinite(rangeToRamp) && rangeToRamp < config.rampRangeM) phase = 'ramp';
       const centerTargetBank = clamp(-centerline * config.centerlineGain - centerRate * config.centerRateGain - headingError * config.headingGain, -config.maxBankDeg, config.maxBankDeg);
-      const glideVz = Number.isFinite(glideError)
-        ? -Math.tan((config.glideslopeDeg + glideError) * Math.PI / 180) * ias * 0.514444
-        : -3.5;
+      const pathErrorM = Number.isFinite(glideError) && Number.isFinite(rangeToRamp)
+        ? Math.tan(glideError * Math.PI / 180) * Math.max(0, rangeToRamp) : 0;
+      const glideVz = -Math.tan(config.glideslopeDeg * Math.PI / 180) * ias * 0.514444 - pathErrorM * 0.15;
       const targetVsi = phase === 'ramp' ? config.rampSinkFpm : clamp(glideVz * 196.85, -650, 100);
       command = {
         elevator: clamp((targetVsi - vsi) * 0.00045 - pitchRate * 0.035, -0.45, 0.55),
