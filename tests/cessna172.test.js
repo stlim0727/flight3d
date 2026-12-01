@@ -42,13 +42,23 @@ describe('Cessna 172 Skyhawk Aircraft Model', () => {
     assert.ok(Math.abs(prop.rotation.z - expectedAngle) < 1e-9, 'GLB propeller must spin at the configured engine RPM');
     const disc = c172.propBlurDiscs[0];
     assert.ok(disc, 'propeller must carry a blur disc');
-    const idleOpacity = disc.material.opacity;
+    assert.equal(disc.visible, true, 'idle prop must already show the blur disc');
+    assert.equal(blade.visible, false, 'blades must not strobe over the disc at idle');
+    c172.update(0.1, { engine1: { n1: 5 } });
+    assert.equal(disc.visible, false, 'slow wind-down shows blades, not blur');
+    assert.equal(blade.visible, true);
+    assert.equal(blade.material.opacity, 1);
     c172.update(0.1, { engine1: { n1: 100 } });
-    assert.ok(disc.material.opacity > idleOpacity, 'blur must strengthen with RPM');
-    assert.ok(blade.material.opacity < 0.15, 'blades must fade as blur takes over');
+    assert.equal(blade.visible, false, 'blades stay hidden at full power');
     c172.update(0.1, { engine1: { n1: 0 } });
     assert.equal(disc.visible, false, 'blur must clear at shutdown');
+    assert.equal(blade.visible, true, 'blades must return at shutdown');
     assert.equal(blade.material.opacity, 1, 'blades must return at shutdown');
+
+    c172.update(0.1, { engine1: { n1: 100 } });
+    c172.triggerCrashVisuals('terrain');
+    assert.equal(disc.visible, false, 'crash clears the blur');
+    assert.equal(blade.visible, true, 'crashed prop must not vanish with its blur');
   });
 
   it('should toggle cockpit mode while keeping the unified GLB visible', () => {

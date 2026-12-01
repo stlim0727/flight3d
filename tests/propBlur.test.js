@@ -71,11 +71,11 @@ test('blur opacity follows RPM and clears at shutdown', () => {
   assert.equal(disc.visible, false);
   assert.equal(disc.material.opacity, 0);
 
-  updatePropBlur(disc, 700);
-  const idleOpacity = disc.material.opacity;
+  updatePropBlur(disc, 450);
+  const windUpOpacity = disc.material.opacity;
   updatePropBlur(disc, 2700);
   assert.ok(disc.visible);
-  assert.ok(disc.material.opacity > idleOpacity);
+  assert.ok(disc.material.opacity > windUpOpacity);
   assert.ok(Math.abs(disc.material.opacity - 0.62) < 1e-9);
 
   disposePropBlur(disc);
@@ -100,6 +100,53 @@ test('blade materials fade with blur without touching shared materials', () => {
   assert.equal(faded.opacity, 1);
   disposePropBlur(disc);
   assert.equal(node.children[0].material, shared, 'dispose must restore the source material');
+});
+
+test('idle RPM shows only the blur disc, never blades over it', () => {
+  const { node } = propeller(1);
+  const blade = node.children[0];
+  const disc = createPropBlurDisc(node, 'z');
+
+  updatePropBlur(disc, 700);
+  assert.equal(disc.visible, true, 'idle prop must already be a blur disc');
+  assert.ok(Math.abs(disc.material.opacity - 0.62) < 1e-9, `idle disc opacity=${disc.material.opacity}`);
+  assert.equal(blade.visible, false, 'blades must be hidden once the disc has taken over');
+
+  updatePropBlur(disc, 2700);
+  assert.equal(blade.visible, false, 'blades must stay hidden at full RPM');
+});
+
+test('slow wind-up shows only blades with their original depth behaviour', () => {
+  const { node } = propeller(1);
+  const blade = node.children[0];
+  const disc = createPropBlurDisc(node, 'z');
+
+  updatePropBlur(disc, 150);
+  assert.equal(disc.visible, false, 'no blur while blades are individually visible');
+  assert.equal(blade.visible, true);
+  assert.equal(blade.material.opacity, 1);
+  assert.equal(blade.material.transparent, false, 'opaque blades must render in the opaque pass');
+  assert.equal(blade.material.depthWrite, true);
+});
+
+test('fading blades never punch blade-shaped holes in the disc', () => {
+  const { node } = propeller(1);
+  const blade = node.children[0];
+  const disc = createPropBlurDisc(node, 'z');
+
+  updatePropBlur(disc, 450);
+  assert.equal(disc.visible, true);
+  assert.equal(blade.visible, true);
+  assert.ok(blade.material.opacity > 0 && blade.material.opacity < 1, `opacity=${blade.material.opacity}`);
+  assert.equal(blade.material.transparent, true);
+  assert.equal(blade.material.depthWrite, false, 'translucent blades must not occlude the disc');
+
+  updatePropBlur(disc, 0);
+  assert.equal(blade.visible, true, 'blades must return at shutdown');
+  assert.equal(blade.material.depthWrite, true);
+  updatePropBlur(disc, 2700);
+  disposePropBlur(disc);
+  assert.equal(blade.visible, true, 'dispose must unhide blades');
 });
 
 test('compact spinner stays opaque while blades fade', () => {

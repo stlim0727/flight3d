@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 
-// Blur fades in above a slow-idle shaft speed and is fully established by
-// cruise RPM, so blades remain visible during start-up and shutdown.
-const BLUR_START_RPM = 500;
-const BLUR_FULL_RPM = 1600;
+// Individual blades are only readable while the shaft turns slowly (start-up
+// and shutdown). Above that, frame sampling makes real-RPM blades appear to
+// crawl, stop or reverse, so the hand-off to the blur disc must finish before
+// idle (700 rpm) instead of lingering across the whole power range.
+const BLUR_START_RPM = 300;
+const BLUR_FULL_RPM = 600;
 const MAX_BLUR_OPACITY = 0.62;
 
 const discGeometry = new THREE.CircleGeometry(1, 64);
@@ -107,8 +109,13 @@ function collectBladeMaterials(propNode, axis, propRadius) {
     mesh.material = clone;
     for (const material of Array.isArray(clone) ? clone : [clone]) {
       if (!material) continue;
-      material.transparent = true;
-      targets.push({ material, baseOpacity: material.opacity });
+      targets.push({
+        mesh,
+        material,
+        baseOpacity: material.opacity,
+        baseTransparent: material.transparent,
+        baseDepthWrite: material.depthWrite,
+      });
     }
   });
   return targets;
@@ -151,18 +158,40 @@ export function createPropBlurDisc(propNode, axis = 'z', referenceRadius) {
   return disc;
 }
 
+/**
+ * Cross-fade from real blades to the blur disc. At rest the blades render
+ * exactly as authored; while fading they stop writing depth so they cannot
+ * cut blade-shaped holes in the coplanar disc; once the disc is established
+ * they are hidden outright so no strobing blade silhouette remains.
+ */
 export function updatePropBlur(disc, rpm) {
   if (!disc) return;
-  const strength = THREE.MathUtils.clamp((rpm - BLUR_START_RPM) / (BLUR_FULL_RPM - BLUR_START_RPM), 0, 1);
-  disc.visible = strength > 0.02;
+  const strength = THREE.MathUtils.smoothstep(rpm, BLUR_START_RPM, BLUR_FULL_RPM);
+  const fading = strength > 0;
+  disc.visible = fading;
   disc.material.opacity = strength * MAX_BLUR_OPACITY;
   for (const target of disc.userData.blurBlades ?? []) {
-    target.material.opacity = target.baseOpacity * (1 - strength * 0.92);
+    const { mesh, material } = target;
+    mesh.visible = strength < 1;
+    material.opacity = target.baseOpacity * (1 - strength);
+    material.depthWrite = fading ? false : target.baseDepthWrite;
+    const transparent = fading || target.baseTransparent;
+    if (material.transparent !== transparent) {
+      material.transparent = transparent;
+      // three.js bakes `transparent` into the OPAQUE shader define.
+      material.needsUpdate = true;
+    }
   }
+}
+
+/** Show the propeller as a stopped, solid object (crash or teardown). */
+export function clearPropBlur(disc) {
+  updatePropBlur(disc, 0);
 }
 
 export function disposePropBlur(disc) {
   if (!disc) return;
+  clearPropBlur(disc);
   const propNode = disc.userData.blurPropNode;
   propNode?.traverse(mesh => {
     if (mesh.isMesh && mesh.userData.blurSourceMaterial) {

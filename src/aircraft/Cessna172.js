@@ -9,7 +9,7 @@ import { applyFlatShading } from '../config/renderQuality.js';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 import { createC172Pilot, setCivilPilotView } from './civilPilotGeometry.js';
 import { updatePilotDynamics } from './pilotGeometry.js';
-import { createPropBlurDisc, disposePropBlur, propellerRadius, updatePropBlur } from './propBlur.js';
+import { clearPropBlur, createPropBlurDisc, disposePropBlur, propellerRadius, updatePropBlur } from './propBlur.js';
 import { pistonRpmFromN1, rpmToRadPerSec } from '../physics/visualRpm.js';
 
 const PROP_RPM_PROFILE = {
@@ -415,7 +415,7 @@ export class Cessna172 {
   triggerCrashVisuals(collisionType) {
     this.isCrashed = true;
     if (this.lightsGroup) this.lightsGroup.visible = false;
-    for (const disc of this.propBlurDiscs) disc.visible = false;
+    for (const disc of this.propBlurDiscs) clearPropBlur(disc);
   }
 
   resetCrashVisuals() {
