@@ -213,3 +213,10 @@ failure, core removes the light and keeps running the recovery mission.
 
 Recorded light events drive playback without guest execution. Checkpoints record
 the guest's plain state. The digest allowlist remains active during this rollout.
+
+
+The Long Final deck status board uses the same ABI and Worker. Its only
+observation is the phase produced by the trusted trap judge. Its commands can
+set the board's visual state. The manifest declares those capabilities and
+binds the board to the recovery vessel. Older light recordings still play
+through the same replay track.

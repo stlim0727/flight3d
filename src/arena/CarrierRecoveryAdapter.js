@@ -1,5 +1,5 @@
 /** Core-owned carrier recovery using a pinned scenario, aircraft, and deck. */
-import { createApproachLightBehavior, loadApproachLightBehavior, mountApproachLight } from './ApproachLightBehavior.js';
+import { createCarrierVisualBehavior, loadCarrierVisualBehavior, mountCarrierVisualBehavior } from './CarrierVisualBehavior.js';
 
 const RAD = Math.PI / 180;
 const KNOTS_TO_MPS = 0.514444;
@@ -60,6 +60,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
   const limits = core.carrierTrap.effectiveLimits(objective.carrierTrap ?? {});
   const checkAbort = () => { if (signal?.aborted) throw new Error('pilot-preparation-aborted'); };
 
+  let recoveryPhase = 'approach';
   let behavior = null;
   let behaviorRecord = null;
   let vessel = null;
@@ -271,9 +272,9 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     checkAbort();
     let module;
     if (scenario.behavior) {
-      behaviorRecord = { vesselId: objective.vesselId, events: [], checkpoints: [] };
+      behaviorRecord = { vesselId: objective.vesselId, kind: scenario.behavior.kind, events: [], checkpoints: [] };
       try {
-        const load = options.loadBehavior ?? loadApproachLightBehavior;
+        const load = options.loadBehavior ?? loadCarrierVisualBehavior;
         module = await load(scenario.behavior, signal);
       } catch {
         behaviorRecord.events.push({ tick: 0, type: 'failed' });
@@ -378,13 +379,13 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     if (initialSnapshot.weightOnWheels) invalid('approach spawn is not airborne');
     if (behaviorRecord) {
       sim.replayRecorder?.startCarrierLight?.({
-        position: { ...instance.position }, velocity: { ...instance.velocity },
+        kind: scenario.behavior.kind, position: { ...instance.position }, velocity: { ...instance.velocity },
         headingDeg: instance.headingDeg, widthM: deck.widthM, lengthM: deck.lengthM, heightM: deck.heightM,
       }, behaviorRecord.events);
     }
     if (module) {
-      const view = mountApproachLight(sim.addonVessels.views?.get(instance.id), deck);
-      behavior = createApproachLightBehavior(module, scenario.behavior, seed, view, behaviorRecord);
+      const view = mountCarrierVisualBehavior(sim.addonVessels.views?.get(instance.id), deck, scenario.behavior.kind);
+      behavior = createCarrierVisualBehavior(module, scenario.behavior, seed, view, behaviorRecord);
     }
     return { manifest, initialSnapshot, behaviorRecord };
   }
@@ -500,6 +501,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
         }
         result = core.carrierTrap.update(state, updated, limits, result) ?? result;
         result.tick = updated.tick;
+        recoveryPhase = state.phase;
         sim.updateAddonScenario?.(sim.physicsDt, result);
         return result;
       },
@@ -509,7 +511,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
 
   return {
     prepare, acquire, apply, step, snapshot, release, createEvaluator,
-    stepBehavior(tick, observation) { return behavior?.step(tick, observation); },
+    stepBehavior(tick, observation) { return behavior?.step(tick, { ...observation, recoveryPhase }); },
     restoreBehavior(checkpoint) { return behavior?.restore(checkpoint); },
     pose() { return { position: sim.position.toArray(), quaternion: sim.quaternion.toArray() }; },
     observe(perception, updated, tick) { return perception.sample(updated, tick); },
