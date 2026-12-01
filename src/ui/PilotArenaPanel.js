@@ -85,10 +85,14 @@ export function installPilotArena(sim) {
   let globalBoard = null;
   let lastGlobalRows = null;
   const hideScoreOverlay = () => { scoreOverlay.hidden = true; };
-  const renderScoreOverlay = data => {
+  const renderScoreOverlay = (data, record = shownOverlayRecord) => {
+    const manifest = record?.manifest;
+    const valley = manifest?.type === 'valley' || manifest?.type === 'valley-slalom'
+      || manifest?.id === 'valley-low-v1' || String(manifest?.id ?? '').startsWith('valley-');
+    // Valley terrain is released with the adapter, so its coordinates cannot be flown on.
     scoreOverlay.innerHTML = scoreOverlayMarkup({
       ...data,
-      canContinue: !sim.isCrashed && !sim.waterDitching?.submerged,
+      canContinue: !valley && !sim.isCrashed && !sim.waterDitching?.submerged,
     });
   };
   const returnToLobbyMenu = () => {
@@ -327,7 +331,7 @@ export function installPilotArena(sim) {
         if ((scoreData.isSucceeded || scoreData.isFailed) && shownOverlayRecord !== record) {
           shownOverlayRecord = record;
           selectedRetryMode = record.pilotKind === 'ai' ? 'ai' : 'human';
-          renderScoreOverlay(scoreData);
+          renderScoreOverlay(scoreData, record);
           scoreOverlay.hidden = false;
           scoreOverlay.scrollTop = 0;
           const modal = scoreOverlay.querySelector('.pilot-score-modal');

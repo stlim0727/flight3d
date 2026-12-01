@@ -230,5 +230,7 @@ test('mission result offers Continue flight only for a flyable aircraft', () => 
   assert.match(panel, /\[data-score-continue\]/);
   assert.match(panel, /sim\.gameFlow\?\.enterFlight\(\)/);
   assert.match(panel, /sim\.beginFlightRecording\?\.\(\)/);
-  assert.match(panel, /canContinue: !sim\.isCrashed && !sim\.waterDitching\?\.submerged/);
+  assert.match(panel, /canContinue: !valley && !sim\.isCrashed && !sim\.waterDitching\?\.submerged/);
+  assert.match(panel, /manifest\?\.type === 'valley'/);
+  assert.match(panel, /canContinue: !valley && !sim\.isCrashed/);
 });
