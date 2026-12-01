@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/i18n/index.js';
 import {
-  expandMissionDialogue,
   hideMissionDialogue,
   minimizeMissionDialogue,
   setMissionDialogueMode,
@@ -81,40 +80,6 @@ test('mission result reuses the dialog badge and minimize/hide states stay disti
   assert.equal(elements.openBtn.style.display, 'none');
 });
 
-
-test('mission dialogue hides the duplicate tactical panel until it is closed', () => {
-  const originalDocument = globalThis.document;
-  const classes = new Set();
-  globalThis.document = {
-    body: {
-      classList: {
-        add: name => classes.add(name),
-        remove: name => classes.delete(name),
-        toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
-        contains: name => classes.has(name),
-      },
-    },
-  };
-  try {
-    const elements = createElements();
-    showMissionDialogue(elements, { title: 'Carrier Landing', description: 'Trap the deck.' });
-    assert.equal(classes.has('mission-dialogue-open'), true);
-
-    minimizeMissionDialogue(elements);
-    assert.equal(classes.has('mission-dialogue-open'), false);
-
-    expandMissionDialogue(elements);
-    assert.equal(classes.has('mission-dialogue-open'), true);
-
-    hideMissionDialogue(elements);
-    assert.equal(classes.has('mission-dialogue-open'), false);
-
-    setMissionDialogueMode(elements, 'demo');
-    assert.equal(classes.has('mission-dialogue-open'), false);
-  } finally {
-    globalThis.document = originalDocument;
-  }
-});
 test('the shared utility is safe when the HUD has no banner elements', () => {
   assert.doesNotThrow(() => {
     showMissionDialogue({}, { title: 'Carrier Landing', description: 'Trap the deck.' });

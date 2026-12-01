@@ -635,7 +635,6 @@ export default {
   'weapons.rearm.blocked.pavement': 'Rearm requires stopping on pavement',
   'weapons.target.toast': 'Target: {callsign}',
   "ui.hud.papi": "PAPI",
-  "hud.tactical.title": "Mission",
   "mission.dialogue.badge": "MISSION",
   "mission.dialogue.demoBadge": "AUTO DEMO",
   "mission.dialogue.open": "MISSION ▾",
