@@ -13,18 +13,21 @@ test('invalid remote aircraft is rejected before preparing the replay scene', as
   assert.equal(sim.calls.fly, 0);
 });
 
-test('replay host preparation preserves the pre-demo time snapshot', async () => {
+test('replay host preparation preserves the pre-demo snapshot and staged pack hour', async () => {
   const sim = fakeSim();
   const snapshot = { hours: 12, device: true };
   sim.demoDirector = { resolvedTime: snapshot, stop() {} };
+  sim.pendingPackTimeOfDay = 0.5;
   const fly = sim.fly;
   sim.fly = async function () {
     await fly.call(this);
     this.demoDirector.resolvedTime = null; // a real new sortie consumes the snapshot
+    this.pendingPackTimeOfDay = null; // ...and the staged hour
   };
 
   assert.equal(await new ReplayDirector(sim).load(track()), true);
   assert.deepEqual(sim.demoDirector.resolvedTime, snapshot);
+  assert.equal(sim.pendingPackTimeOfDay, 0.5);
 });
 
 function track(sampleCount = 25, intervalSec = 0.2) {
