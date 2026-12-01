@@ -366,6 +366,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     deckProvider = core.installVesselDeckSurface(sim, sim.addonVessels);
     checkAbort();
     syncPose();
+    sim.cameraSystem?.snapToTarget?.(sim.aircraft.group);
 
     manifest = {
       id: CARRIER_MISSION_ID, missionId: CARRIER_MISSION_ID, type: 'carrier-landing',

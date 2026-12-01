@@ -89,6 +89,31 @@ test('a rejected lazy spawn keeps the hold and blocks a second direct spawn unti
   assert.equal(h.held(), false);
 });
 
+test('a carrier start covers asynchronous setup even when the scene is already mounted', async () => {
+  const h = harness();
+  h.start.needsLoading = () => true;
+  const installed = deferred();
+  const painted = deferred();
+  h.start.spawn = options => {
+    h.events.push(['spawn', options]);
+    return installed.promise;
+  };
+  h.start.loading.ready = () => {
+    h.events.push('ready');
+    return painted.promise;
+  };
+  const pending = h.start.start({ seed: 7 });
+  assert.deepEqual(h.events, ['open', ['spawn', { seed: 7 }]]);
+  installed.resolve();
+  await Promise.resolve();
+  assert.equal(h.events.at(-1), 'ready');
+  assert.equal(h.held(), true);
+  painted.resolve();
+  assert.equal(await pending, true);
+  assert.equal(h.events.at(-1), 'close');
+  assert.equal(h.held(), false);
+});
+
 test('locked sessions produce no UI, spawn or hold effects', async () => {
   const h = harness({ locked: true });
   assert.equal(await h.start.start(), false);

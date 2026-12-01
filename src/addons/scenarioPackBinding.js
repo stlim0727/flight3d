@@ -99,6 +99,12 @@ export function pinnedAddonScenarioList(pack) {
   return pack?.scenario ? [pack.scenario] : [];
 }
 
+export function pinnedAddonScenarioForPoint(pack, pointId) {
+  if (!pointId?.startsWith('scenario:')) return null;
+  const id = pointId.slice('scenario:'.length);
+  return pinnedAddonScenarioList(pack).find(item => item.packId === id || item.id === id) ?? null;
+}
+
 /** Explicit pack hour for a sortie: selected scenario, then pack default, then pack-level. */
 export function declaredScenarioTimeOfDay(packState, scenarioPackId = null) {
   const selected = scenarioPackId

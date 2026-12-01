@@ -1,6 +1,7 @@
 import { FlightStartCoordinator } from './FlightStartCoordinator.js';
 import { FlightStartLoadingView } from '../ui/FlightStartLoadingView.js';
 import { t } from '../i18n/index.js';
+import { pinnedAddonScenarioForPoint } from '../addons/scenarioPackBinding.js';
 
 /** Composition boundary: adapt mutable simulator services to narrow start ports. */
 export function createSimulatorFlightStart(sim, stage) {
@@ -12,6 +13,7 @@ export function createSimulatorFlightStart(sim, stage) {
   });
   return new FlightStartCoordinator({
     isLocked: () => Boolean(sim.multiplayer?.locked),
+    needsLoading: () => Boolean(pinnedAddonScenarioForPoint(sim.pinnedAddonPack, sim.lobby?.mapPlan?.pointId)?.recovery),
     hold: {
       get: () => Boolean(sim.startingFlight),
       set: held => { sim.startingFlight = held; },
