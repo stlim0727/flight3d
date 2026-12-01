@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Group } from 'three';
+import {
+  createCarrierEffects, isCarrierEffectCommand, loadCarrierEffects, mountCarrierEffects,
+} from '../src/arena/CarrierEffects.js';
+
+const descriptor = { kind: 'carrier-effects', vesselId: 'carrier' };
+const steam = {
+  type: 'steam-puff', localPosition: [0, 15, 80], radius: 2, opacity: 0.3,
+  lifeSec: 2, drift: [0, 2, 5],
+};
+
+function module(command = { state: 'emitting', effects: [steam] }) {
+  return {
+    create: () => ({}),
+    step: async () => command,
+    snapshot: () => ({ state: 'emitting', tick: 0 }),
+    restore() {},
+    event: () => ({ state: 'off', effects: [] }),
+    dispose() {},
+  };
+}
+
+function setup(guest = module()) {
+  const record = { events: [], checkpoints: [] };
+  const root = new Group();
+  const view = mountCarrierEffects(root, { widthM: 30, lengthM: 240, heightM: 12 });
+  return { record, view, root, runtime: createCarrierEffects(guest, descriptor, 7, view, record) };
+}
+
+test('effects commands reject unbounded guest data', () => {
+  assert.equal(isCarrierEffectCommand({ state: 'emitting', effects: [steam] }), true);
+  assert.equal(isCarrierEffectCommand({ state: 'emitting', effects: new Array(5).fill(steam) }), false);
+  assert.equal(isCarrierEffectCommand({ state: 'emitting', effects: [{ ...steam, radius: 1e9 }] }), false);
+  assert.equal(isCarrierEffectCommand({ state: 'emitting', effects: [{ ...steam, lifeSec: 100 }] }), false);
+  assert.equal(isCarrierEffectCommand({ state: 'emitting', effects: [{ type: 'orbit' }] }), false);
+});
+
+test('accepted puffs render, age, and are disposed with the behavior', async () => {
+  const { record, view, root, runtime } = setup();
+  await runtime.step(0, { speedMps: 12, phase: 'approach' });
+  assert.equal(view.count, 1);
+  assert.equal(root.getObjectByName('CarrierEffects').children.length, 1);
+  assert.deepEqual(record.events[0], { tick: 0, type: 'emit', count: 1, effects: [steam] });
+  view.update(1);
+  const mesh = root.getObjectByName('CarrierEffects').children[0];
+  assert.equal(mesh.position.y, 17);
+  assert.ok(mesh.material.opacity < 0.3);
+  view.update(3);
+  assert.equal(view.count, 0);
+  await runtime.end(1);
+  assert.deepEqual(record.events.at(-1), { tick: 1, type: 'ended' });
+  assert.equal(root.children.length, 0);
+});
+
+test('a failed guest removes its effects and records the failure', async () => {
+  const bad = module({ state: 'emitting', effects: [{ ...steam, opacity: 9 }] });
+  const { record, view, runtime } = setup(bad);
+  await runtime.step(0, { speedMps: 12, phase: 'approach' });
+  assert.equal(view.count, 0);
+  assert.deepEqual(record.events, [{ tick: 1, type: 'failed' }]);
+});
+
+test('effects restore a checkpoint and reject an unreviewed module', async () => {
+  const first = setup();
+  await first.runtime.step(0, { speedMps: 12, phase: 'approach' });
+  const resumed = setup();
+  await resumed.runtime.restore(structuredClone(first.record.checkpoints[0]));
+  await first.runtime.step(24, { speedMps: 12, phase: 'approach' });
+  await resumed.runtime.step(24, { speedMps: 12, phase: 'approach' });
+  assert.deepEqual(resumed.record.events, first.record.events.slice(1));
+  await assert.rejects(loadCarrierEffects({ kind: descriptor.kind, sha256: 'a'.repeat(64) }), /unreviewed-module/);
+});

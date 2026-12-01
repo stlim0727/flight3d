@@ -53,6 +53,7 @@ export class MissionRunner {
       if (manifest.physicsHz !== 120) throw new Error('Unsupported physics rate');
       record.manifest = structuredClone(manifest);
       if (prepared.behaviorRecord) record.behavior = prepared.behaviorRecord;
+      if (prepared.effectsRecord) record.effects = prepared.effectsRecord;
       const isValley = manifest.type === 'valley' || manifest.type === 'valley-slalom';
       if (record.pilotKind === 'human' && !isValley) throw new Error('Human mode requires valley mission');
       record.source = record.pilotKind === 'ai' ? source : null;
@@ -99,6 +100,8 @@ export class MissionRunner {
         const snapshotAtDecision = this.adapter.snapshot(tick);
         const behaviorStep = this.adapter.stepBehavior?.(tick, snapshotAtDecision);
         if (behaviorStep) await behaviorStep;
+        const effectsStep = this.adapter.stepEffects?.(tick, snapshotAtDecision);
+        if (effectsStep) await effectsStep;
         if (generation !== this.generation) break;
         const observation = this.adapter.observe?.(perception, snapshotAtDecision, tick, evaluator)
           ?? perception.sample(snapshotAtDecision, tick);
@@ -121,6 +124,9 @@ export class MissionRunner {
           this.record.tick = tick;
           const behaviorTransition = this.adapter.stepBehaviorTransition?.(tick);
           if (behaviorTransition) await behaviorTransition;
+          this.adapter.updateEffects?.((tick + 1) / manifest.physicsHz);
+          const effectsTransition = this.adapter.stepEffectsTransition?.(tick, this.adapter.current?.recoveryPhase);
+          if (effectsTransition) await effectsTransition;
           if (generation !== this.generation) break;
           if (tick % period === 0 || result.status !== 'running') {
             this.record.poses.push({ tick, ...this.adapter.pose?.(),
