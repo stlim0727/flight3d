@@ -1103,6 +1103,11 @@ class FlightSimulator {
     if (this._debriefCanContinue === false) return false;
     if (this.isCrashed || this.waterDitching?.submerged) return false;
     this.demoDirector?.stop(null, false, { preserveThrottle: true });
+    if (this._carrierTrapResult?.status === 'succeeded') {
+      clearVesselDeckSurface(this, this._scenarioDeckProvider);
+      this._scenarioDeckProvider = null;
+      this.addonVessels?.clear?.();
+    }
     this.gameFlow.enterFlight();
     this.beginFlightRecording();
     return true;

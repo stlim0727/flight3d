@@ -149,7 +149,7 @@ export class MissionRunner {
       if (generation === this.generation) {
         this.host?.stop();
         this.host = null;
-        this.adapter.release();
+        this.adapter.release(this.record?.reason ?? null);
       }
     }
     return record;
@@ -164,7 +164,7 @@ export class MissionRunner {
     this.state = this.record.status = 'aborted';
     this.record.reason = reason;
     if (this.record.result) this.record.result = { ...this.record.result, status: 'aborted', reason };
-    this.adapter.release();
+    this.adapter.release(reason);
     this.notify();
   }
 

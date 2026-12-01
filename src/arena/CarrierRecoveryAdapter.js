@@ -467,12 +467,12 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     syncPose();
   }
 
-  function release() {
+  function release({ reason = null } = {}) {
     behavior?.end(vesselTick);
     behavior = null;
     if (ownedLayer) ownedLayer.missionOwned = previousMissionOwner;
     ownedLayer = null;
-    core.clearVesselDeckSurface(sim, deckProvider);
+    if (reason !== 'trapped') core.clearVesselDeckSurface(sim, deckProvider);
     deckProvider = null;
     if (acquired) {
       sim.controls.clearVirtualInputs();
