@@ -130,7 +130,7 @@ test('mission adapter wrapper forwards release reason to the current adapter', (
   assert.deepEqual(released, ['trapped', null]);
 });
 
-test('a trapped carrier recovery keeps the landed configuration on release', async () => {
+function carrierRecoveryFixture() {
   const sim = {
     addonVessels: {
       vessels: [{
@@ -166,7 +166,7 @@ test('a trapped carrier recovery keeps the landed configuration on release', asy
     flightWarnings: { reset() {} },
     syncFlowUi() {},
   };
-  const adapter = createCarrierRecoveryAdapter({
+  return { sim, adapter: createCarrierRecoveryAdapter({
     sim,
     options: {
       missionId: 'carrier-landing-v1',
@@ -194,7 +194,11 @@ test('a trapped carrier recovery keeps the landed configuration on release', asy
       installVesselDeckSurface() {},
       clearVesselDeckSurface() {},
     },
-  });
+  }) };
+}
+
+test('a trapped carrier recovery keeps the landed configuration on release', async () => {
+  const { sim, adapter } = carrierRecoveryFixture();
   await adapter.prepare();
   adapter.acquire();
   assert.equal(sim.gear.targetGearState, 1);
@@ -217,6 +221,32 @@ test('a trapped carrier recovery keeps the landed configuration on release', asy
   adapter.release('manual-takeover');
   assert.equal(sim.gear.targetGearState, 0, 'an aborted recovery still restores the pre-mission gear');
   assert.equal(sim.aero.flapsIndex, 1);
+});
+
+test('arrestor wire slows the airframe without propping it above its gear', async () => {
+  const { sim, adapter } = carrierRecoveryFixture();
+  await adapter.prepare();
+  adapter.acquire();
+  sim.gear.gearState = 1;
+  // Level spawn clearance sits above a tailwheel airframe's three-point resting height.
+  sim.gear.cgGroundHeightM = 2.2;
+  sim.gear.contacts = [{ id: 'mainLeft', isGrounded: true, worldPos: { x: 0, y: 12, z: 80 }, sinkRateMs: 0 }];
+  sim.addonVessels.update = () => {};
+  sim.addonVessels.deckSurfaceAt = () => ({ vesselId: 'cv6', heightM: 12, inArrestorZone: true,
+    deckVelocity: { x: 0, y: 0, z: 0 } });
+  sim.integratePhysics = () => {};
+  sim.position.x = 0;
+  sim.position.z = 80;
+  sim.position.y = 12 + 1.56;
+  sim.linearVelocity.z = -40;
+  sim.linearVelocity.y = -0.4;
+
+  adapter.snapshot(1);
+  adapter.step();
+
+  assert.ok(Math.abs(sim.linearVelocity.z - (-40 + 18 * sim.physicsDt)) < 1e-9, 'the wire decelerates the deck-relative speed');
+  assert.equal(sim.position.y, 12 + 1.56, 'the gear, not a CG floor, supports the airframe');
+  assert.equal(sim.linearVelocity.y, -0.4, 'the gear owns the vertical rebound');
 });
 
 test('nested deck providers restore the scenario provider on release', () => {

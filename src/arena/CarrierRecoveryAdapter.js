@@ -487,14 +487,10 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
           sim.linearVelocity.x = deckVx + relativeX * factor;
           sim.linearVelocity.z = deckVz + relativeZ * factor;
         }
-        // The deck is a contact constraint after wire engagement. Keep the
-        // airframe from sinking through the height-step surface during gear
-        // rebound; this never touches the approach phase.
-        const minimumY = deck.heightM + (sim.gear.cgGroundHeightM ?? 1.3);
-        if (sim.position.y < minimumY) {
-          sim.position.y = minimumY;
-          sim.linearVelocity.y = Math.max(0, sim.linearVelocity.y);
-        }
+        // Vertical support stays with the firm-deck gear and body contacts.
+        // cgGroundHeightM is a level spawn clearance, not a resting height: a
+        // tailwheel airframe sits lower in its three-point attitude, so a CG
+        // floor here would hang it off the deck with its wheels unloaded.
       }
     }
     sim.updateFlightRecording?.(sim.physicsDt, { missionOwned: true });
