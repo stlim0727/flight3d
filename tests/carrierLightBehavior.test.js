@@ -24,18 +24,18 @@ function setup() {
   return { record, runtime: createApproachLightBehavior(module, descriptor, 7, view, record) };
 }
 
-test('behavior restores a plain checkpoint and produces the same next command', () => {
+test('behavior restores a plain checkpoint and produces the same next command', async () => {
   const first = setup();
-  first.runtime.step(24, { weightOnWheels: false });
+  await first.runtime.step(24, { weightOnWheels: false });
   const resumed = setup();
-  resumed.runtime.restore(structuredClone(first.record.checkpoints[0]));
-  first.runtime.step(48, { weightOnWheels: false });
-  resumed.runtime.step(48, { weightOnWheels: false });
+  await resumed.runtime.restore(structuredClone(first.record.checkpoints[0]));
+  await first.runtime.step(48, { weightOnWheels: false });
+  await resumed.runtime.step(48, { weightOnWheels: false });
   assert.deepEqual(resumed.record.events, first.record.events.slice(1));
   assert.deepEqual(resumed.record.checkpoints, first.record.checkpoints.slice(1));
 });
 
-test('same-realm behaviors require a reviewed digest', async () => {
+test('isolated behaviors still require a reviewed digest', async () => {
   await assert.rejects(loadApproachLightBehavior({ sha256: 'a'.repeat(64) }), /unreviewed-module/);
 });
 

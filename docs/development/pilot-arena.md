@@ -200,3 +200,16 @@ is host-side terrain, never a registered airport. The slalom is not yet selectab
 in the arena panel, has no HUD page and no scoreboard entries; those belong to the
 controller work that follows, and no slalom score exists to compare yet.
 
+
+## Carrier approach-light behavior
+
+Flight3d verifies the reviewed approach-light source digest before sending it
+to QuickJS inside a dedicated Worker. The guest receives plain deck telemetry
+and a seed. Core validates the command and applies it to the guest's own light
+at the mission decision tick. The Worker has no simulator or browser bindings.
+QuickJS caps heap and stack usage and interrupts overdue execution. The host
+caps source and message sizes and terminates an unresponsive Worker. On
+failure, core removes the light and keeps running the recovery mission.
+
+Recorded light events drive playback without guest execution. Checkpoints record
+the guest's plain state. The digest allowlist remains active during this rollout.

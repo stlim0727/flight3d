@@ -1,18 +1,19 @@
 import { Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
-import { loadVerifiedAddonModule } from './addonMissionAdapterLoader.js';
+import { createCarrierBehaviorWorker } from './CarrierBehaviorWorker.js';
+import { MAX_BEHAVIOR_SOURCE_BYTES } from './carrierBehaviorProtocol.js';
+import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
 
 const REVIEWED_DIGEST = '2c286bbed3f32b0647d49efadc5e0fe9f0379a5bfc55c5d4fa99119511b1c794';
 const colors = new Map([['off', 0x222222], ['amber', 0xffb633], ['green', 0x40ff87]]);
 
-export async function loadApproachLightBehavior(descriptor) {
+export async function loadApproachLightBehavior(descriptor, signal) {
   if (descriptor.sha256 !== REVIEWED_DIGEST) throw new Error('unreviewed-module');
-  const module = await loadVerifiedAddonModule(descriptor, {
-    fetchImpl: url => fetch(url, { signal: AbortSignal.timeout(5000) }),
+  const timeout = AbortSignal.timeout(5000);
+  const source = await loadVerifiedAddonSource(descriptor, {
+    maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
+    fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
   });
-  for (const method of ['create', 'step', 'event', 'snapshot', 'restore', 'dispose']) {
-    if (typeof module[method] !== 'function') throw new Error('invalid-behavior-abi');
-  }
-  return module;
+  return createCarrierBehaviorWorker(source);
 }
 
 export function mountApproachLight(root, deck) {
@@ -64,30 +65,35 @@ export function createApproachLightBehavior(module, descriptor, seed, view, reco
     fail();
   }
   return {
-    step(nextTick, snapshot) {
+    async step(nextTick, snapshot) {
       if (!active) return;
       tick = nextTick;
       const { rangeToRampM, centerlineOffsetM, glideSlopeErrorDeg, weightOnWheels } = snapshot;
       try {
-        apply(module.step(handle, tick, { rangeToRampM, centerlineOffsetM, glideSlopeErrorDeg, weightOnWheels }));
+        const command = await module.step(handle, tick, {
+          rangeToRampM, centerlineOffsetM, glideSlopeErrorDeg, weightOnWheels,
+        });
+        if (!active) return;
+        apply(command);
         const guest = module.snapshot(handle);
         if (!guest || Object.getPrototypeOf(guest) !== Object.prototype
           || Object.keys(guest).length !== 1 || !colors.has(guest.state)) throw new Error('invalid-light-snapshot');
         record.checkpoints.push({ tick, state, guest: { state: guest.state } });
       } catch {
-        fail();
+        if (active) fail();
       }
     },
-    restore(checkpoint) {
+    async restore(checkpoint) {
       if (!active) return;
       tick = checkpoint.tick;
       try {
         if (!colors.has(checkpoint.state) || !colors.has(checkpoint.guest?.state)) throw new Error('invalid-light-checkpoint');
-        module.restore(handle, { state: checkpoint.guest.state });
+        await module.restore(handle, { state: checkpoint.guest.state });
+        if (!active) return;
         state = checkpoint.state;
         view.setState(state);
       } catch {
-        fail();
+        if (active) fail();
       }
     },
     end(nextTick) {

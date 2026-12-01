@@ -12,21 +12,50 @@ function sha256Hex(buffer) {
   return Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function loadVerifiedAddonModule({ url, sha256 } = {}, {
-  fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, cacheScope = '',
-  importModule = specifier => import(specifier),
+export async function loadVerifiedAddonSource({ url, sha256 } = {}, {
+  fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, maxBytes = Infinity,
 } = {}) {
   if (typeof url !== 'string' || !/^https:\/\//.test(url)
     || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
     throw new TypeError('invalid addon mission adapter descriptor');
   }
-  const key = `${url}:${sha256}:${cacheScope}`;
-  if (moduleCache.has(key)) return moduleCache.get(key);
   const response = await fetchImpl(url);
   if (!response?.ok) throw new Error(`mission-adapter-fetch-failed: ${response?.status ?? 'no-response'}`);
-  const source = await response.text();
-  const digest = await cryptoImpl.subtle.digest('SHA-256', new TextEncoder().encode(source));
+  let source;
+  if (Number.isFinite(maxBytes) && response.body) {
+    const decoder = new TextDecoder();
+    const reader = response.body.getReader();
+    let length = 0;
+    source = '';
+    try {
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        length += chunk.value.byteLength;
+        if (length > maxBytes) {
+          await reader.cancel();
+          throw new Error('behavior-source-size');
+        }
+        source += decoder.decode(chunk.value, { stream: true });
+      }
+      source += decoder.decode();
+    } finally {
+      reader.releaseLock();
+    }
+  } else {
+    source = await response.text();
+  }
+  const encoded = new TextEncoder().encode(source);
+  if (encoded.byteLength > maxBytes) throw new Error('behavior-source-size');
+  const digest = await cryptoImpl.subtle.digest('SHA-256', encoded);
   if (sha256Hex(digest) !== sha256) throw new Error('mission-adapter-checksum-mismatch');
+  return source;
+}
+
+export async function loadVerifiedAddonModule(descriptor, {
+  cacheScope = '', importModule = specifier => import(specifier), ...options
+} = {}) {
+  const key = `${descriptor?.url}:${descriptor?.sha256}:${cacheScope}`;
+  if (moduleCache.has(key)) return moduleCache.get(key);
+  const source = await loadVerifiedAddonSource(descriptor, options);
   const blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
   try {
     const module = await importModule(blobUrl);
