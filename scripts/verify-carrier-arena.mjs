@@ -13,7 +13,7 @@ import { assertHardwareDraw, drawProbe } from './verify-browser-gpu.mjs';
 
 const addonDir = path.resolve(process.env.FLIGHT3D_ADDON_PACK_DIR ?? '../flight3d-pacific-war');
 const catalog = JSON.parse(fs.readFileSync(path.join(addonDir, 'catalog.json'), 'utf8'));
-const catalogUrl = 'https://addons.example/pacific/catalog.json';
+const catalogUrl = 'https://raw.githubusercontent.com/stlim0727/flight3d-pacific-war/main/catalog.json';
 const manifestByUrl = {};
 for (const entry of catalog.addons) {
   const url = new URL(entry.url, catalogUrl).href;
