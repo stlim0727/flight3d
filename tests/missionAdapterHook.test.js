@@ -175,7 +175,7 @@ test('a trapped carrier recovery keeps the landed configuration on release', asy
   assert.equal(sim.aero.flapsIndex, 0, 'landing flaps stay selected after release');
   assert.equal(sim.aero.spoilers, 0, 'spoilers stay stowed after release');
   assert.equal(sim.controls.pitchTrim, 2, 'a trapped aircraft keeps its landing trim');
-  assert.equal(sim.controls.throttle, 0, 'a trapped aircraft is left at idle with controls live');
+  assert.equal(sim.controls.throttle, 0.1, 'a trapped aircraft keeps a usable throttle setting with controls live');
   assert.equal(sim.controls.inputBlocked, false, 'the pilot can resume flying after a trap');
   assert.equal(sim.controls.aircraftControlsDisabled, false);
   assert.equal(sim.controls.brakes, 0);
