@@ -274,7 +274,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       behaviorRecord = { vesselId: objective.vesselId, events: [], checkpoints: [] };
       try {
         const load = options.loadBehavior ?? loadApproachLightBehavior;
-        module = await load(scenario.behavior);
+        module = await load(scenario.behavior, signal);
       } catch {
         behaviorRecord.events.push({ tick: 0, type: 'failed' });
       }
@@ -509,8 +509,8 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
 
   return {
     prepare, acquire, apply, step, snapshot, release, createEvaluator,
-    stepBehavior(tick, observation) { behavior?.step(tick, observation); },
-    restoreBehavior(checkpoint) { behavior?.restore(checkpoint); },
+    stepBehavior(tick, observation) { return behavior?.step(tick, observation); },
+    restoreBehavior(checkpoint) { return behavior?.restore(checkpoint); },
     pose() { return { position: sim.position.toArray(), quaternion: sim.quaternion.toArray() }; },
     observe(perception, updated, tick) { return perception.sample(updated, tick); },
   };

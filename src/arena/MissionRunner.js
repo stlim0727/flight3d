@@ -97,7 +97,9 @@ export class MissionRunner {
           this.record.commands.push({ ...pending, applyTick: tick });
         }
         const snapshotAtDecision = this.adapter.snapshot(tick);
-        this.adapter.stepBehavior?.(tick, snapshotAtDecision);
+        const behaviorStep = this.adapter.stepBehavior?.(tick, snapshotAtDecision);
+        if (behaviorStep) await behaviorStep;
+        if (generation !== this.generation) break;
         const observation = this.adapter.observe?.(perception, snapshotAtDecision, tick, evaluator)
           ?? perception.sample(snapshotAtDecision, tick);
         this.record.observations.push({ sampleTick: tick, observation });

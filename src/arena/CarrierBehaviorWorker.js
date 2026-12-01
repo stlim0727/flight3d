@@ -1,0 +1,77 @@
+const START_TIMEOUT_MS = 5000;
+const STEP_TIMEOUT_MS = 250;
+
+export function createCarrierBehaviorWorker(source, createWorker = () =>
+  new Worker(new URL('./carrierBehavior.worker.js', import.meta.url), { type: 'module' })) {
+  return {
+    create(descriptor, seed) {
+      const worker = createWorker();
+      let pending;
+      let closed = false;
+      let nextId = 0;
+      const close = error => {
+        if (closed) return;
+        closed = true;
+        worker.terminate();
+        if (pending) {
+          clearTimeout(pending.timer);
+          pending.reject(error);
+          pending = null;
+        }
+      };
+      worker.onmessage = ({ data }) => {
+        if (!pending || pending.id !== data?.id) return;
+        const { resolve, reject, timer } = pending;
+        pending = null;
+        clearTimeout(timer);
+        if (data.ok === true) resolve(data.value);
+        else reject(new Error('behavior-worker-failed'));
+      };
+      worker.onerror = () => close(new Error('behavior-worker-error'));
+      worker.onmessageerror = () => close(new Error('behavior-worker-message-error'));
+      const request = (action, params, timeout = STEP_TIMEOUT_MS) => new Promise((resolve, reject) => {
+        if (closed || pending) {
+          reject(new Error('behavior-worker-unavailable'));
+          return;
+        }
+        const id = ++nextId;
+        const timer = setTimeout(() => close(new Error('behavior-worker-timeout')), timeout);
+        pending = { id, resolve, reject, timer };
+        try {
+          worker.postMessage({ id, action, ...params });
+        } catch (error) {
+          close(error);
+        }
+      });
+      const ready = request('create', { source, descriptor, seed }, START_TIMEOUT_MS);
+      // A cancelled flight may dispose the worker before its first tick.
+      void ready.catch(() => {});
+      return {
+        ready,
+        request,
+        checkpoint: null,
+        dispose() {
+          if (pending || closed) {
+            close(new Error('behavior-worker-disposed'));
+          } else {
+            void request('dispose').catch(() => {}).finally(() => close(new Error('behavior-worker-disposed')));
+          }
+        },
+      };
+    },
+    async step(handle, tick, observation) {
+      await handle.ready;
+      const { command, checkpoint } = await handle.request('step', { tick, observation });
+      handle.checkpoint = checkpoint;
+      return command;
+    },
+    snapshot(handle) { return handle.checkpoint; },
+    async restore(handle, checkpoint) {
+      await handle.ready;
+      await handle.request('restore', { checkpoint });
+      handle.checkpoint = checkpoint;
+    },
+    event() { return null; },
+    dispose(handle) { handle.dispose(); },
+  };
+}
