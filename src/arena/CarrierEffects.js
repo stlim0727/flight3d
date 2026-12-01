@@ -1,4 +1,4 @@
-import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry } from 'three';
+import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry, DoubleSide } from 'three';
 import { createCarrierBehaviorWorker } from './CarrierBehaviorWorker.js';
 import { CARRIER_EFFECTS_KIND, MAX_BEHAVIOR_SOURCE_BYTES } from './carrierBehaviorProtocol.js';
 import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
@@ -69,10 +69,13 @@ export function mountCarrierEffects(root, deck) {
       transparent: true,
       opacity: effect.opacity,
       depthWrite: false,
-      blending: steam ? AdditiveBlending : undefined,
+      depthTest: !steam,
+      side: DoubleSide,
+      ...(steam ? { blending: AdditiveBlending } : {}),
     });
     const mesh = new Mesh(geometry, material);
     if (!steam) mesh.rotation.x = -Math.PI / 2;
+    mesh.renderOrder = steam ? 10 : 9;
     group.add(mesh);
     live.push({
       mesh, effect: structuredClone(effect), elapsed,
@@ -98,7 +101,7 @@ export function mountCarrierEffects(root, deck) {
         const [x, y, z] = emitter.effect.localPosition;
         const [dx, dy, dz] = emitter.effect.drift;
         emitter.mesh.position.set(x + dx * age, y + dy * age, z + dz * age);
-        emitter.mesh.material.opacity = emitter.effect.opacity * (1 - life) ** 2;
+        emitter.mesh.material.opacity = emitter.effect.opacity * (1 - life) * (emitter.effect.type === 'steam-puff' ? 1 - life : 1);
         if (emitter.effect.type === 'steam-puff') {
           const scale = 1 + life * 1.8;
           emitter.mesh.scale.setScalar(scale);
