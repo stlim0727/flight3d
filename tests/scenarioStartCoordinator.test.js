@@ -47,6 +47,22 @@ test('ordinary flight start keeps the time resolved before the first frame', () 
   assert.equal(sim.sky.timeOfDay, 12);
 }));
 
+test('staged pack hour applies when a new sortie starts', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.pendingPackTimeOfDay = 0.5;
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [0.5, 'sync']);
+  assert.equal(sim.pendingPackTimeOfDay, null);
+}));
+
 function withStorage(run) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const data = new Map();

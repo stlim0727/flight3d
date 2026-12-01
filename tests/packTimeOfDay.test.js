@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { applyDeclaredTimeOfDay } from '../src/config/simulatorPreferences.js';
+import { SimulatorClass } from './helpers/simulatorClass.js';
+import { GameFlowController } from '../src/ui/GameFlowController.js';
 import { declaredScenarioTimeOfDay } from '../src/addons/scenarioPackBinding.js';
 import { SkyAtmosphere } from '../src/environment/SkyAtmosphere.js';
 import { WaterOcean } from '../src/environment/WaterOcean.js';
@@ -65,4 +67,36 @@ test('declared time reaches water lighting uniforms at the first frame for day a
     }
     assert.deepEqual(frames[0], frames[1], 'cold and warm tile cache must not change first-frame lighting');
   }
+});
+
+test('browsing a declared hour stages it while a flight is held, and applies immediately otherwise', () => {
+  const packState = {
+    scenarios: [{ packId: 'pacific/scenario/night', timeOfDay: 0.5 }],
+    defaultScenario: { packId: 'pacific/scenario/day', timeOfDay: 10.5 },
+    pack: { timeOfDay: null },
+    addonPack: null,
+  };
+  const makeSim = gameFlow => Object.assign(Object.create(SimulatorClass.prototype), {
+    activePackState: packState,
+    lobby: { packScenarioId: null, preset: 'runway', mapPlan: null, airport: 'coastal', aircraft: 'F6F' },
+    gameFlow,
+    sky: { timeOfDay: 10.5, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    deviceTimeOfDay: false,
+    theaterLobby: { render() {} },
+  });
+
+  const held = new GameFlowController();
+  held.enterFlight();
+  held.returnToLobby(true);
+  assert.equal(held.canResumeFromLobby(), true);
+  const heldSim = makeSim(held);
+  SimulatorClass.prototype.selectPackScenario.call(heldSim, 'pacific/scenario/night');
+  assert.equal(heldSim.sky.timeOfDay, 10.5, 'a held sortie keeps its sky while browsing');
+  assert.equal(heldSim.pendingPackTimeOfDay, 0.5);
+
+  const freshSim = makeSim(new GameFlowController());
+  SimulatorClass.prototype.selectPackScenario.call(freshSim, 'pacific/scenario/night');
+  assert.equal(freshSim.sky.timeOfDay, 0.5);
+  assert.equal(freshSim.pendingPackTimeOfDay, null);
 });

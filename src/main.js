@@ -1091,6 +1091,7 @@ class FlightSimulator {
       preset: metadata.scenario, demoProfile: metadata.demoProfile });
     // Replay the recorded sky without saving it or treating it as the user's time choice.
     this.setTimeOfDay(metadata.timeOfDay, { persist: false, userChoice: false });
+    this.pendingPackTimeOfDay = null;
     this.startFlight({});
   }
 
@@ -2234,7 +2235,12 @@ class FlightSimulator {
       ?? null;
     if (!scenario) return null;
     const declaredHours = declaredScenarioTimeOfDay(packState, scenario.packId);
-    if (declaredHours !== null) applyDeclaredTimeOfDay(this, declaredHours);
+    if (declaredHours !== null && !this.gameFlow?.canResumeFromLobby?.()) {
+      applyDeclaredTimeOfDay(this, declaredHours);
+      this.pendingPackTimeOfDay = null;
+    } else {
+      this.pendingPackTimeOfDay = declaredHours;
+    }
     const bookmark = addonScenarioBookmarks(packState.addonPack)
       .find(item => item.scenarioPackId === scenario.packId || item.scenarioId === scenario.id)
       ?? null;

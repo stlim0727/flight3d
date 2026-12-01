@@ -136,6 +136,22 @@ describe('DemoFlightDirector (Nepal Lukla & Coastal Autonomous Demos)', () => {
     assert.strictEqual(sim.gear.brakes, 0.0);
   });
 
+  it('restores the pre-demo resolved hour when a demo hands back to manual flight', () => {
+    const sim = createMockSimulator('coastal');
+    sim.sky.timeOfDay = 12;
+    sim.sky.setTimeOfDay = hours => { sim.sky.timeOfDay = hours; };
+    sim.water.syncWithAtmosphere = () => {};
+    sim.deviceTimeOfDay = true;
+    const director = new DemoFlightDirector(sim);
+
+    director.start('coastal');
+    sim.sky.setTimeOfDay(6.5); // scripted demo hour
+    director.stop();
+
+    assert.strictEqual(sim.sky.timeOfDay, 12);
+    assert.strictEqual(sim.deviceTimeOfDay, true);
+  });
+
   it('should engage and retain parking brake when stop is called with keepParkingBrake=true', () => {
     const sim = createMockSimulator('lukla');
     const director = new DemoFlightDirector(sim);

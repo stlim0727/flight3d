@@ -127,12 +127,17 @@ export function applyDeviceTimeOfDay(sim, now = new Date()) {
   sim.deviceTimeOfDay = true;
 }
 
-/** Apply an explicit pack/scenario hour without saving it or claiming a user choice. */
-export function applyDeclaredTimeOfDay(sim, hours) {
+/** Apply a resolved hour while preserving whether it came from the device clock. */
+export function applyResolvedTimeOfDay(sim, hours, deviceTimeOfDay = false) {
   if (!Number.isFinite(hours) || hours < 0 || hours >= 24) return false;
   applySkyTime(sim, hours);
-  sim.deviceTimeOfDay = false;
+  sim.deviceTimeOfDay = deviceTimeOfDay;
   return true;
+}
+
+/** Apply an explicit pack/scenario hour without saving it or claiming a user choice. */
+export function applyDeclaredTimeOfDay(sim, hours) {
+  return applyResolvedTimeOfDay(sim, hours, false);
 }
 
 /** Run before UI bindings and automatic flight start, without starting Web Audio. */

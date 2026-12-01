@@ -1,6 +1,6 @@
 import { regionalCruise } from '../config/regionalCruises.js';
 import { ScenarioStartCoordinator } from './ScenarioStartCoordinator.js';
-import { saveSimulatorPreferences } from '../config/simulatorPreferences.js';
+import { applyDeclaredTimeOfDay, saveSimulatorPreferences } from '../config/simulatorPreferences.js';
 import { saveFlightSelection } from '../config/flightSelection.js';
 import { isScenarioAvailable } from '../config/scenarioRegistry.js';
 import { MAP_START_STATE_KEYS, mapCruisePoint, mapPlanCustomOrigin, mapPlanLabel } from '../config/mapFlightPlaces.js';
@@ -48,6 +48,10 @@ export function createSimulatorScenarioStart(sim) {
       // own recording before course preparation. Neither is restarted at commit.
       async preset(request) {
         sim.stopAddonScenario?.();
+        if (sim.pendingPackTimeOfDay !== null && sim.pendingPackTimeOfDay !== undefined) {
+          applyDeclaredTimeOfDay(sim, sim.pendingPackTimeOfDay);
+          sim.pendingPackTimeOfDay = null;
+        }
         sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
         sim.activeMapPlace = request.mapPlan
           ? {
