@@ -922,7 +922,7 @@ class FlightSimulator {
   }
 
   async startAddonScenarioMission(descriptor, { seed, playback = 'realtime' } = {}) {
-    const missionId = descriptor?.missionAdapter?.missionId;
+    const missionId = descriptor?.recovery ?? descriptor?.missionAdapter?.missionId;
     if (!missionId) return null;
     if (!this.pilotMissionStarter) {
       const { installPilotArena } = await import('./ui/PilotArenaPanel.js');
@@ -930,7 +930,7 @@ class FlightSimulator {
     }
     const urlSeed = Number(new URLSearchParams(location.search).get('seed'));
     return this.pilotMissionStarter.start({
-      missionId, pilotKind: 'ai', environmentProfile: 'calm-debug-v1',
+      missionId, addonScenarioId: descriptor.packId, pilotKind: 'ai', environmentProfile: 'calm-debug-v1',
       seed: Number.isSafeInteger(seed) ? seed : (Number.isSafeInteger(urlSeed) && urlSeed >= 0 ? urlSeed : 7),
       playback,
     });
@@ -2158,6 +2158,7 @@ class FlightSimulator {
   }
 
   stopAddonScenario() {
+    if (this.pilotArena?.record?.manifest?.type === 'carrier-landing') this.pilotArena.stop('scenario-ended');
     this.addonScenarioRunner?.stop?.();
     clearVesselDeckSurface(this, this._scenarioDeckProvider);
     this._scenarioDeckProvider = null;
@@ -2166,7 +2167,9 @@ class FlightSimulator {
     this.updateTacticalHud?.();
   }
 
-  updateAddonScenario(dt) {
+  updateAddonScenario(dt, missionTrapResult) {
+    if (missionTrapResult === undefined && this.addonVessels?.missionOwned
+      && this.addonScenarioRunner?.scenario?.recovery) return;
     if (!this.addonScenarioRunner?.active || this.gameFlow?.state !== FLOW.FLIGHT) return;
     const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
     let latitude = null;
@@ -2182,8 +2185,8 @@ class FlightSimulator {
       this._carrierTrapLimits = targetId ? effectiveCarrierTrapLimits(currentObjective.carrierTrap ?? {}) : null;
       this._carrierTrapResult = null;
     }
-    let carrierTrapResult = null;
-    if (this._carrierTrapState && this._carrierTrapLimits && this.addonVessels && this.position) {
+    let carrierTrapResult = missionTrapResult ?? null;
+    if (missionTrapResult === undefined && this._carrierTrapState && this._carrierTrapLimits && this.addonVessels && this.position) {
       const deck = this.addonVessels.deckSurfaceAt(this.position.x, this.position.z);
       const vessel = (deck?.vesselId && this.addonVessels.vessels.find(item => item.id === deck.vesselId))
         || (targetId && this.addonVessels.vessels.find(item => item.id === targetId)) || null;

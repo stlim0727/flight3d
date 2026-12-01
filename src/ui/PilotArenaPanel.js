@@ -390,25 +390,27 @@ export function installPilotArena(sim) {
       const example = missionId === 'carrier-landing-v1' ? carrierLandingSource
         : isValleyMission(missionId) ? valleySlalomSource
           : missionId.startsWith('landing') ? landingSource : takeoffSource;
-      return { missionId, pilotKind,
+      return { missionId, pilotKind, addonScenarioId: overrides.addonScenarioId,
         environmentProfile: overrides.environmentProfile ?? find('environment').value,
         seed: Number.isSafeInteger(overrides.seed) ? overrides.seed : Number(find('seed').value),
         playback: overrides.playback ?? find('playback').value,
         source: overrides.missionId || overrides.pilotKind ? example : source.value || example };
     },
     async beforeStart(request) {
+      let addonRequest;
       if (request.missionId === 'carrier-landing-v1') {
-        const addonRequest = addonMissionRequest(sim.pinnedAddonPack, request.missionId);
+        addonRequest = addonMissionRequest(sim.pinnedAddonPack, request.missionId, request.addonScenarioId);
         if (!addonRequest) throw new Error('CV-6 애드온 팩을 먼저 활성화하세요.');
-        const placementId = addonRequest.scenarioDescriptor.vessels?.[0]?.id;
-        if (!sim.addonVessels?.vessels?.some(vessel => vessel.id === placementId)) {
+        const { placementId } = addonRequest;
+        if (sim.addonScenarioRunner?.scenario?.packId !== addonRequest.scenarioDescriptor.packId
+          || !sim.addonScenarioRunner?.active
+          || !sim.addonVessels?.vessels?.some(vessel => vessel.id === placementId)) {
           sim.startAddonScenario?.(addonRequest.scenarioDescriptor);
         }
-        const factory = await loadVerifiedMissionAdapter(addonRequest.scenarioDescriptor);
-        missionAdapter.registerMissionAdapter(request.missionId, context => factory({
-          ...context,
-          options: { ...context.options, ...addonRequest },
-        }));
+        if (!addonRequest.scenarioDescriptor.recovery) {
+          const factory = await loadVerifiedMissionAdapter(addonRequest.scenarioDescriptor);
+          missionAdapter.registerMissionAdapter(request.missionId, factory);
+        }
       }
       find('mission').value = request.missionId;
       find('kind').value = request.pilotKind;
@@ -428,6 +430,7 @@ export function installPilotArena(sim) {
       sim.physicsAccumulator = 0;
       if (request.pilotKind === 'human' || !isDevMode) shell.open = false;
       sim.gameFlow.enterFlight();
+      return addonRequest;
     },
   });
   function launchMissionFromUi() {

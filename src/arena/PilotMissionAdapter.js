@@ -1,5 +1,6 @@
 import { SimulatorMissionAdapter } from './SimulatorMissionAdapter.js';
 import { SlalomMissionAdapter } from './SlalomMissionAdapter.js';
+import { createCarrierRecoveryAdapter } from './CarrierRecoveryAdapter.js';
 import { MISSION_ADAPTER_CORE_API } from './missionAdapterApi.js';
 
 const ADAPTER_METHODS = ['prepare', 'acquire', 'apply', 'step', 'snapshot', 'pose', 'release'];
@@ -40,7 +41,8 @@ export class PilotMissionAdapter {
     // Replay uses SlalomMissionAdapter directly and does not enter this path.
     this.sim.beginFlightRecording?.();
     const isValley = options.missionId === 'valley-slalom-v1' || options.missionId === 'valley-low-v1' || options.missionId === 'valley';
-    const factory = this.missionAdapters.get(options.missionId);
+    const factory = options.scenarioDescriptor?.recovery === options.missionId
+      ? createCarrierRecoveryAdapter : this.missionAdapters.get(options.missionId);
     this.current = factory
       ? assertMissionAdapter(factory({ sim: this.sim, options, core: this.coreApi }))
       : isValley
@@ -52,6 +54,8 @@ export class PilotMissionAdapter {
   step() { return this.current.step(); }
   snapshot(tick) { return this.current.snapshot(tick); }
   createEvaluator(manifest) { return this.current?.createEvaluator?.(manifest); }
+  restoreBehavior(checkpoint) { this.current?.restoreBehavior?.(checkpoint); }
+  stepBehavior(tick, observation) { this.current?.stepBehavior?.(tick, observation); }
   pose() { return this.current.pose(); }
   release() { return this.current?.release(); }
   observe(perception, snapshot, tick, evaluator) {

@@ -245,3 +245,18 @@ test('a crash is marked once at its simulation time, survives storage and never 
   record(6, recorder);
   assert.equal(recorder.finish().metadata.crash, undefined);
 });
+
+test('carrier light events survive replay encoding and do not carry over to a new sortie', () => {
+  const recorder = started();
+  const events = [{ tick: 0, type: 'state', state: 'amber' }];
+  const deck = { position: { x: 3, y: 0, z: 4 }, velocity: { x: 1, z: 2 },
+    headingDeg: 180, widthM: 32, lengthM: 220, heightM: 12 };
+  recorder.startCarrierLight(deck, events);
+  record(6, recorder);
+  events.push({ tick: 720, type: 'ended' });
+  const track = decodeTrack(encodeTrack(recorder.finish()));
+  assert.deepEqual(track.metadata.carrierLight, { ...deck, startSec: 0, events });
+  recorder.start(track.metadata);
+  record(6, recorder);
+  assert.equal(recorder.finish().metadata.carrierLight, undefined);
+});

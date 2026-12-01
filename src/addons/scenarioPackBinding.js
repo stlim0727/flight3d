@@ -78,6 +78,8 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     timeOfDay: Number.isFinite(scenario.timeOfDay) ? scenario.timeOfDay : null,
     start: freezeCopy(scenario.start),
     pilotProfile: freezeCopy(scenario.pilotProfile ?? null),
+    behavior: freezeCopy(scenario.behavior ?? null),
+    recovery: scenario.recovery ?? null,
     missionAdapter: freezeCopy(scenario.missionAdapter ?? null),
     objectives: freezeCopy(scenario.objectives ?? []),
     events: freezeCopy(scenario.events ?? []),

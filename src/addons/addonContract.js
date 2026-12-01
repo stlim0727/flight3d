@@ -755,6 +755,29 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push(`${where}.recommendedSpeeds.approachKnots must be positive`);
     }
   }
+  const objectives = Array.isArray(scenario.objectives) ? scenario.objectives : [];
+  if (scenario.behavior !== undefined) {
+    const behavior = scenario.behavior;
+    const capabilities = behavior?.capabilities;
+    if (scenario.recovery !== 'carrier-landing-v1'
+      || behavior?.abiVersion !== 1 || behavior?.kind !== 'carrier-approach-light'
+      || typeof behavior?.url !== 'string' || !/^https:\/\//.test(behavior.url)
+      || typeof behavior?.sha256 !== 'string' || !SHA256.test(behavior.sha256)
+      || !IDENTIFIER.test(behavior?.vesselId ?? '')
+      || !objectives.some(item => item?.type === 'land-on-vessel' && item.vesselId === behavior.vesselId)
+      || !Array.isArray(capabilities) || capabilities.length !== 2
+      || !capabilities.includes('deck.read') || !capabilities.includes('light.setState')) {
+      errors.push('scenario.behavior requires a pinned carrier-approach-light v1 with deck.read and light.setState for the recovery vessel');
+    }
+  }
+  if (scenario.recovery !== undefined) {
+    if (scenario.recovery !== 'carrier-landing-v1'
+      || scenario.pilotProfile?.missionId !== scenario.recovery
+      || scenario.missionAdapter !== undefined
+      || objectives.filter(objective => objective?.type === 'land-on-vessel').length !== 1) {
+      errors.push('scenario.recovery requires carrier-landing-v1, a matching pilot profile, one vessel landing objective, and no missionAdapter');
+    }
+  }
   if (scenario.missionAdapter !== undefined) {
     const adapter = scenario.missionAdapter;
     const where = 'scenario.missionAdapter';
