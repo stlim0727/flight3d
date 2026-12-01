@@ -86,6 +86,7 @@ export class ReplayDirector {
       return false;
     };
     const view = this._captureView();
+    const preservedDemoTime = sim.demoDirector?.resolvedTime ?? null;
     Object.assign(sim.lobby, { airport, aircraft, preset: scenario, demoProfile });
     if (sim.lobby.mapPlan) sim.lobby.mapPlan = null;
     // Hold `loading` across the entire scene swap and airport preparation so
@@ -167,6 +168,7 @@ export class ReplayDirector {
       throw error;
     } finally {
       if (this._loadToken === loadToken) this.loading = false;
+      if (preservedDemoTime && sim.demoDirector) sim.demoDirector.resolvedTime = preservedDemoTime;
     }
     // This sortie exists to host the replay; it is not a flight the pilot flew.
     sim.flightRecorder.active = false;

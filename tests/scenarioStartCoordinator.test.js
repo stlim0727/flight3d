@@ -9,6 +9,7 @@ import { saveSimulatorPreferences, loadSimulatorPreferences } from '../src/confi
 import { cruisePlaces } from '../src/config/mapFlightPlaces.js';
 import { GameFlowController } from '../src/ui/GameFlowController.js';
 import { recoverSimulatorFlightStart } from '../src/core/simulatorFlightStart.js';
+import { SimulatorClass } from './helpers/simulatorClass.js';
 
 function deferred() {
   let resolve, reject;
@@ -56,6 +57,7 @@ test('staged pack hour applies when a new sortie starts', () => withStorage(asyn
   sim.pendingPackTimeOfDay = 0.5;
   sim.demoDirector.userTimeOfDayOverridden = false;
   sim.demoDirector.resolvedTime = { hours: 12, device: false };
+  sim.stagePackTimeOfDay = hours => SimulatorClass.prototype.stagePackTimeOfDay.call(sim, hours);
   const applied = [];
   sim.sky.setTimeOfDay = hours => applied.push(hours);
   sim.water = { syncWithAtmosphere: () => applied.push('sync') };
@@ -65,6 +67,7 @@ test('staged pack hour applies when a new sortie starts', () => withStorage(asyn
   assert.deepEqual(applied, [0.5, 'sync']);
   assert.equal(sim.pendingPackTimeOfDay, null);
   assert.equal(sim.demoDirector.resolvedTime, null);
+  assert.deepEqual(sim.prePackTime, { hours: 12, device: false });
 }));
 
 test('staged pack hour is discarded for a base-mode sortie', () => withStorage(async () => {

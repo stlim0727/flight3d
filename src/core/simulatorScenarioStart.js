@@ -58,7 +58,10 @@ export function createSimulatorScenarioStart(sim) {
         const stagedHours = sim.pendingPackTimeOfDay;
         if (stagedHours !== null && stagedHours !== undefined) {
           sim.pendingPackTimeOfDay = null;
-          if (sim.activePackState) applyDeclaredTimeOfDay(sim, stagedHours);
+          if (sim.activePackState) {
+            if (typeof sim.stagePackTimeOfDay === 'function') sim.stagePackTimeOfDay(stagedHours);
+            else applyDeclaredTimeOfDay(sim, stagedHours);
+          }
           if (sim.demoDirector) sim.demoDirector.resolvedTime = null;
         }
         sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
