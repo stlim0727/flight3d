@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHeadlessSimulation } from '../src/core/HeadlessSimulation.js';
 import { MissionRunner } from '../src/arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../src/arena/PilotMissionAdapter.js';
 import { createCarrierRecoveryAdapter } from '../src/arena/CarrierRecoveryAdapter.js';
@@ -88,6 +89,36 @@ test('vessel deck provider keeps real terrain normals outside the deck', () => {
   assert.ok(Math.abs(deckNormal.y - 1) < 1e-9);
   assert.equal(queries.getGroundVelocity(0, 0), deckVelocity);
   assert.equal(queries.getGroundVelocity(50, 50), null);
+});
+
+test('headless physics uses firm runway contact only within the active vessel deck', () => {
+  const sim = createHeadlessSimulation({ aircraftId: 'C172' });
+  sim.setPreset('cruise');
+  sim.currentAirport.isOnRunway = x => x === 100;
+  sim.currentAirport.isRunwaySafetyArea = x => x === 100 || x === 200;
+
+  let deckCenter = 0;
+  const deckSurfaceAt = x => Math.abs(x - deckCenter) < 10 ? { heightM: 16.5 } : null;
+  const provider = installVesselDeckSurface(sim, {
+    wrapTerrainHeight: base => (x, z) => deckSurfaceAt(x)?.heightM ?? base(x, z),
+    deckSurfaceAt,
+  });
+  sim.integratePhysics(sim.physicsDt);
+  const { isOnRunway, isRunwaySafetyArea } = sim._envCallbacks;
+
+  assert.equal(isOnRunway(0, 0), true);
+  assert.equal(isRunwaySafetyArea(0, 0), true);
+  assert.equal(isOnRunway(100, 0), true);
+  assert.equal(isOnRunway(200, 0), false);
+  assert.equal(isRunwaySafetyArea(200, 0), true);
+  assert.equal(isRunwaySafetyArea(300, 0), false);
+
+  deckCenter = 300;
+  assert.equal(isOnRunway(0, 0), false);
+  assert.equal(isOnRunway(300, 0), true);
+  clearVesselDeckSurface(sim, provider);
+  assert.equal(isOnRunway(300, 0), false);
+  assert.equal(isRunwaySafetyArea(300, 0), false);
 });
 
 test('mission adapter wrapper forwards release reason to the current adapter', () => {

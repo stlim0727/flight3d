@@ -119,6 +119,23 @@ export class PhysicsIntegratorMethods {
     });
   }
 
+  createPhysicsEnvironment(groundSurface) {
+    // The active deck supplies firm wheel contact wherever it owns the ground surface.
+    const isOnFlightDeck = (x, z) => {
+      const provider = this.terrainProviderOverride;
+      return provider?.kind === 'addon-flight-deck' && provider.isReady(x, z);
+    };
+    return {
+      getGroundHeight: groundSurface.getGroundHeight,
+      getGroundNormal: groundSurface.getGroundNormal,
+      getGroundVelocity: groundSurface.getGroundVelocity,
+      isOnRunway: (x, z) => isOnFlightDeck(x, z) || (this.currentAirport?.isOnRunway?.(x, z) ?? true),
+      isRunwaySafetyArea: (x, z) => isOnFlightDeck(x, z) || (this.currentAirport?.isRunwaySafetyArea?.(x, z) ?? true),
+      getWaterLevel: (x, z) => this.currentTerrain?.getWaterLevel?.(x, z) ?? 0.0,
+      getWindWorld: null,
+    };
+  }
+
   /**
    * Physics Integration Substep (120 Hz)
    */
@@ -135,15 +152,7 @@ export class PhysicsIntegratorMethods {
 
     const core = this.ensurePhysicsCore();
     const groundSurface = this.ensureGroundSurfaceQueries();
-    const environment = this._envCallbacks ??= {
-      getGroundHeight: groundSurface.getGroundHeight,
-      getGroundNormal: groundSurface.getGroundNormal,
-      getGroundVelocity: groundSurface.getGroundVelocity,
-      isOnRunway: (x, z) => (this.currentAirport?.isOnRunway ? this.currentAirport.isOnRunway(x, z) : true),
-      isRunwaySafetyArea: (x, z) => (this.currentAirport?.isRunwaySafetyArea ? this.currentAirport.isRunwaySafetyArea(x, z) : true),
-      getWaterLevel: (x, z) => this.currentTerrain?.getWaterLevel?.(x, z) ?? 0.0,
-      getWindWorld: null,
-    };
+    const environment = this._envCallbacks ??= this.createPhysicsEnvironment(groundSurface);
     environment.getWindWorld = this.windField
       ? (pos, time, out) => this.windField.sample(pos, time, out)
       : null;
