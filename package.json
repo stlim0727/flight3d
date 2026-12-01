@@ -69,7 +69,7 @@
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
-    "@stlim0727/flightsim-core": "git+https://github.com/stlim0727/flightsim-core.git#5bd56916892cc4b1af4129cd28f4933929523e97",
+    "@stlim0727/flightsim-core": "git+https://github.com/stlim0727/flightsim-core.git#a0ba12133626db3bde7460dcb074c8e4acb70cf6",
     "pbf": "^5.2.0",
     "peerjs": "1.5.5",
     "pmtiles": "^4.5.0",

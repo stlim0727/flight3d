@@ -138,6 +138,7 @@ export class PhysicsIntegratorMethods {
     const environment = this._envCallbacks ??= {
       getGroundHeight: groundSurface.getGroundHeight,
       getGroundNormal: groundSurface.getGroundNormal,
+      getGroundVelocity: groundSurface.getGroundVelocity,
       isOnRunway: (x, z) => (this.currentAirport?.isOnRunway ? this.currentAirport.isOnRunway(x, z) : true),
       isRunwaySafetyArea: (x, z) => (this.currentAirport?.isRunwaySafetyArea ? this.currentAirport.isRunwaySafetyArea(x, z) : true),
       getWaterLevel: (x, z) => this.currentTerrain?.getWaterLevel?.(x, z) ?? 0.0,
