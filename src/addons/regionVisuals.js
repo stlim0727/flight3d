@@ -35,6 +35,16 @@ export function applyRegionPalette(pack, { water, sky } = {}) {
   return palette;
 }
 
+/** Apply a palette once; repeated syncs must not reset shader uniforms. */
+export function applyRegionPaletteIfChanged(pack, { water, sky }, state = {}) {
+  const palette = regionPaletteHex(pack);
+  const key = JSON.stringify(palette);
+  if (state.lastPaletteKey === key) return { palette, changed: false };
+  applyRegionPalette(pack, { water, sky });
+  state.lastPaletteKey = key;
+  return { palette, changed: true };
+}
+
 export function buildingOverrideAt(pack, latitude, longitude) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   return (pack?.buildingOverrides ?? []).find(override => {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { applyDeclaredTimeOfDay } from '../src/config/simulatorPreferences.js';
+import { createSimulatorScenarioStart } from '../src/core/simulatorScenarioStart.js';
 import { SimulatorClass } from './helpers/simulatorClass.js';
 import { GameFlowController } from '../src/ui/GameFlowController.js';
 import { declaredScenarioTimeOfDay } from '../src/addons/scenarioPackBinding.js';
@@ -26,6 +27,56 @@ test('declared sortie hour prefers the selected scenario over pack defaults', ()
   assert.equal(declaredScenarioTimeOfDay(packState({ pack: 14 }), 'missing'), 14);
   assert.equal(declaredScenarioTimeOfDay(packState(), 'missing'), null);
   assert.equal(declaredScenarioTimeOfDay(packState({ scenario: 24 }), 'pacific/scenario/cv6-carrier-landing'), null);
+});
+
+test('an exclusive pack keeps its region origin through the CV-6 scenario handoff', async () => {
+  const origin = { latitude: 28.21, longitude: -177.38 };
+  const bookmarkOrigin = { latitude: 28.19, longitude: -177.318 };
+  const origins = [];
+  const sim = {
+    lobby: { airport: 'coastal', aircraft: 'F6F', preset: 'cruise', mapPlan: {
+      state: 'cruise', pointId: 'scenario:pacific/scenario/cv6-carrier-landing',
+    } },
+    activePackState: { mode: 'exclusive', backdropRegion: { origin } },
+    pinnedAddonPack: null,
+    activeAirport: 'coastal', currentAircraftId: 'F6F',
+    sky: { timeOfDay: 12 }, demoDirector: { userTimeOfDayOverridden: true },
+    devRunner: { stop() {} }, shadowDemo: { stop() {} }, replayDirector: { stop() {} },
+    gameFlow: new GameFlowController(),
+    setCustomWorldOrigin(value) { origins.push(value); },
+    setPreset() { this.beginFlightRecording(); },
+    beginFlightRecording() {},
+  };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(origins, [origin], 'the pack origin stays mounted across the flight start');
+  assert.notDeepEqual(origins[0], bookmarkOrigin);
+});
+
+test('a map origin applies when the pack has no backdrop origin', async () => {
+  const scenarioOrigin = { latitude: 28.19, longitude: -177.318 };
+  const origins = [];
+  const sim = {
+    lobby: { airport: 'coastal', aircraft: 'F6F', preset: 'cruise', mapPlan: {
+      state: 'cruise', pointId: 'scenario:pacific/scenario/cv6-carrier-landing',
+      point: { ...scenarioOrigin, headingDeg: 270, altitudeM: 1200 },
+    } },
+    activePackState: null,
+    pinnedAddonPack: { scenarios: [{ packId: 'pacific/scenario/cv6-carrier-landing', origin: scenarioOrigin }] },
+    activeAirport: 'coastal', currentAircraftId: 'F6F',
+    sky: { timeOfDay: 12 }, demoDirector: { userTimeOfDayOverridden: true },
+    devRunner: { stop() {} }, shadowDemo: { stop() {} }, replayDirector: { stop() {} },
+    gameFlow: new GameFlowController(),
+    setCustomWorldOrigin(value) { origins.push(value); },
+    setPreset() { this.beginFlightRecording(); },
+    applyMapSpawn() {},
+    beginFlightRecording() {},
+  };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(origins, [scenarioOrigin], 'a map origin applies when no pack backdrop origin exists');
 });
 
 test('declared time reaches water lighting uniforms at the first frame for day and night', () => {

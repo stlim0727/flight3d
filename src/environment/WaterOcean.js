@@ -329,10 +329,19 @@ export class WaterOcean {
 
   setPalette({ deepColor, shallowColor, roughness, daylightScale } = {}) {
     if (!this.material?.uniforms) return;
-    this.material.uniforms.uDeepColor.value.set(deepColor ?? 0x0a284a);
-    this.material.uniforms.uShallowColor.value.set(shallowColor ?? 0x136a8a);
-    this.material.uniforms.uRoughness.value = Number.isFinite(roughness) ? roughness : 0.252;
-    this.material.uniforms.uDaylightScale.value = Number.isFinite(daylightScale) ? daylightScale : 1.0;
+    const uniforms = this.material.uniforms;
+    const nextDeep = new THREE.Color(deepColor ?? 0x0a284a);
+    const nextShallow = new THREE.Color(shallowColor ?? 0x136a8a);
+    const nextRoughness = Number.isFinite(roughness) ? roughness : 0.252;
+    const nextDaylightScale = Number.isFinite(daylightScale) ? daylightScale : 1.0;
+    if (uniforms.uDeepColor.value.equals(nextDeep)
+      && uniforms.uShallowColor.value.equals(nextShallow)
+      && uniforms.uRoughness.value === nextRoughness
+      && uniforms.uDaylightScale.value === nextDaylightScale) return;
+    uniforms.uDeepColor.value.copy(nextDeep);
+    uniforms.uShallowColor.value.copy(nextShallow);
+    uniforms.uRoughness.value = nextRoughness;
+    uniforms.uDaylightScale.value = nextDaylightScale;
   }
 
   syncWithAtmosphere(sky) {

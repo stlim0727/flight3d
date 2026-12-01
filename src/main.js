@@ -94,7 +94,7 @@ import { AddonAircraft } from './aircraft/AddonAircraft.js';
 import { hasExplicitAddonParams, loadSavedPackMode, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
 import { PackModeController } from './addons/packModeController.js';
 import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
-import { applyRegionPalette, regionPackForOrigin } from './addons/regionVisuals.js';
+import { applyRegionPalette, applyRegionPaletteIfChanged, regionPackForOrigin } from './addons/regionVisuals.js';
 import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from './arena/missionAdapterApi.js';
@@ -2267,9 +2267,9 @@ class FlightSimulator {
 
   syncRegionVisuals() {
     if (!this.water || !this.sky) return;
-    const origin = this.world?.customOrigin ?? this.world?.origin ?? null;
+    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
     const activeRegion = regionPackForOrigin(this.pinnedAddonPack, origin);
-    applyRegionPalette(activeRegion, { water: this.water, sky: this.sky });
+    applyRegionPaletteIfChanged(activeRegion, { water: this.water, sky: this.sky }, this._regionPaletteState ??= {});
   }
 
   selectPackScenario(scenarioPackId) {

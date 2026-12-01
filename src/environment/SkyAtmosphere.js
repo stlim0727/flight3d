@@ -420,8 +420,11 @@ export class SkyAtmosphere {
   }
 
   setRegionPalette({ hazeColor } = {}) {
-    if (hazeColor) {
-      this.hazePalette = new THREE.Color(hazeColor);
+    const nextHaze = hazeColor ? new THREE.Color(hazeColor) : null;
+    if (this.hazePalette && nextHaze && this.hazePalette.equals(nextHaze)) return;
+    if (!this.hazePalette && !nextHaze) return;
+    if (nextHaze) {
+      this.hazePalette = nextHaze;
       this.fogColor.copy(this.hazePalette);
       this.sky?.material?.uniforms?.uHazeColor?.value?.copy(this.hazePalette);
     } else {
