@@ -188,6 +188,10 @@ body, html {
   display: none;
 }
 
+body.mission-dialogue-open #hud-tactical {
+  display: none !important;
+}
+
 .demo-badge {
   display: flex;
   align-items: center;
