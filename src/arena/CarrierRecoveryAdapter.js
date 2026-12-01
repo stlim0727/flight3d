@@ -1,5 +1,5 @@
 /** Core-owned carrier recovery using a pinned scenario, aircraft, and deck. */
-import { createCarrierVisualBehavior, loadCarrierVisualBehavior, mountCarrierVisualBehavior } from './CarrierVisualBehavior.js';
+import { DECK_STATUS_BOARD_KIND, createCarrierVisualBehavior, loadCarrierVisualBehavior, mountCarrierVisualBehavior } from './CarrierVisualBehavior.js';
 
 const RAD = Math.PI / 180;
 const KNOTS_TO_MPS = 0.514444;
@@ -61,6 +61,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
   const checkAbort = () => { if (signal?.aborted) throw new Error('pilot-preparation-aborted'); };
 
   let recoveryPhase = 'approach';
+  let lastBoardPhase = null;
   let behavior = null;
   let behaviorRecord = null;
   let vessel = null;
@@ -511,7 +512,18 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
 
   return {
     prepare, acquire, apply, step, snapshot, release, createEvaluator,
-    stepBehavior(tick, observation) { return behavior?.step(tick, { ...observation, recoveryPhase }); },
+    stepBehavior(tick, observation) {
+      if (scenario.behavior?.kind !== DECK_STATUS_BOARD_KIND) return behavior?.step(tick, observation);
+      if (lastBoardPhase !== null) return;
+      lastBoardPhase = recoveryPhase;
+      return behavior?.step(tick, { recoveryPhase });
+    },
+    stepBehaviorTransition(tick) {
+      if (scenario.behavior?.kind !== DECK_STATUS_BOARD_KIND || lastBoardPhase === recoveryPhase
+        || recoveryPhase === 'stopped' || recoveryPhase === 'failed') return;
+      lastBoardPhase = recoveryPhase;
+      return behavior?.step(tick, { recoveryPhase });
+    },
     restoreBehavior(checkpoint) { return behavior?.restore(checkpoint); },
     pose() { return { position: sim.position.toArray(), quaternion: sim.quaternion.toArray() }; },
     observe(perception, updated, tick) { return perception.sample(updated, tick); },
