@@ -81,6 +81,30 @@ test('staged pack hour is discarded for a base-mode sortie', () => withStorage(a
   assert.equal(sim.pendingPackTimeOfDay, null);
 }));
 
+test('a new sortie restores the pre-demo hour instead of inheriting a handed-off demo sky', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.sky.timeOfDay = 6.5;
+  sim.demoDirector = {
+    isActive: true,
+    waitingForTerrain: false,
+    userTimeOfDayOverridden: false,
+    resolvedTime: { hours: 12, device: true },
+    stop() { this.isActive = false; },
+  };
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [12, 'sync']);
+  assert.equal(sim.deviceTimeOfDay, true);
+  assert.equal(sim.demoDirector.resolvedTime, null);
+}));
+
 function withStorage(run) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const data = new Map();

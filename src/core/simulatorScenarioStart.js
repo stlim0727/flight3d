@@ -1,6 +1,6 @@
 import { regionalCruise } from '../config/regionalCruises.js';
 import { ScenarioStartCoordinator } from './ScenarioStartCoordinator.js';
-import { applyDeclaredTimeOfDay, saveSimulatorPreferences } from '../config/simulatorPreferences.js';
+import { applyDeclaredTimeOfDay, applyResolvedTimeOfDay, saveSimulatorPreferences } from '../config/simulatorPreferences.js';
 import { saveFlightSelection } from '../config/flightSelection.js';
 import { isScenarioAvailable } from '../config/scenarioRegistry.js';
 import { MAP_START_STATE_KEYS, mapCruisePoint, mapPlanCustomOrigin, mapPlanLabel } from '../config/mapFlightPlaces.js';
@@ -36,6 +36,12 @@ export function createSimulatorScenarioStart(sim) {
       const wantsDemo = request.scenario === 'demo';
       if (sim.demoDirector?.isActive || sim.demoDirector?.waitingForTerrain) {
         sim.demoDirector.stop(wantsDemo ? null : () => t('manual.control.engaged'));
+      }
+      if (sim.demoDirector?.resolvedTime) {
+        if (!sim.demoDirector.userTimeOfDayOverridden) {
+          applyResolvedTimeOfDay(sim, sim.demoDirector.resolvedTime.hours, sim.demoDirector.resolvedTime.device);
+        }
+        sim.demoDirector.resolvedTime = null;
       }
       sim.gameFlow.setCinematicAvailable(
         !sim.activePackState && isScenarioAvailable(sim.activeAirport, 'demo'));

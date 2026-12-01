@@ -16,7 +16,6 @@ import { NeonDepartureScenario } from './scenarios/NeonDepartureScenario.js';
 import { AutopilotControlSession } from '../controls/AutopilotControlSession.js';
 import { F16GimpoScenario } from './scenarios/F16GimpoScenario.js';
 
-import { applyResolvedTimeOfDay } from '../config/simulatorPreferences.js';
 /**
  * Autonomous Cinematic Demo Flight Director
  * 
@@ -505,10 +504,6 @@ export class DemoFlightDirector {
     this.sim?.voiceChallengeOverlay?.hide();
     const retainSpeedBrakes=this.getActiveScenario()===this.sihwaTourScenario;
     this.getActiveScenario().stop?.();
-    if (!this.userTimeOfDayOverridden && this.resolvedTime) {
-      applyResolvedTimeOfDay(this.sim, this.resolvedTime.hours, this.resolvedTime.device);
-    }
-    this.resolvedTime = null;
     if (this.activeDemoAircraft === 'B738' && this.activeDemoAirport === 'lukla' &&
         ['pending', 'running'].includes(this.luklaScenario.result.status)) {
       this.luklaScenario.result.status = 'cancelled';
