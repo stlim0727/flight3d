@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.js';
 /**
  * Format pilot mission results into prominent score cards and overlays.
  * Used by PilotArenaPanel to display prominent post-flight scores.
@@ -255,6 +256,7 @@ export function scoreOverlayMarkup(data) {
         </div>
       </div>` : ''}
       <div class="modal-actions">
+        ${data.canContinue !== false ? `<button type="button" class="btn-continue" data-score-continue>${t('debrief.continue')}</button>` : ''}
         <button type="button" class="btn-retry" data-score-retry>다시 도전</button>
         <button type="button" class="btn-close" data-score-close>메인 메뉴 (자이로·설정)</button>
       </div>

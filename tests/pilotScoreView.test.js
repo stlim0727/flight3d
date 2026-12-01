@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { formatPilotScoreData, scoreBannerMarkup, scoreOverlayMarkup, koreanReason } from '../src/ui/pilotScoreView.js';
 
 test('koreanReason translates known internal reasons and preserves unknown strings', () => {
@@ -213,4 +215,22 @@ test('a successful AI valley flight offers no callsign input, a human one does',
   assert.doesNotMatch(ai, /data-save-callsign/);
   const human = scoreOverlayMarkup(formatPilotScoreData({ ...base, pilotKind: 'human' }, '계곡 슬라롬'));
   assert.match(human, /modal-callsign-box/);
+});
+
+test('mission result offers Continue flight only for a flyable aircraft', () => {
+  const record = {
+    pilotKind: 'ai', status: 'succeeded', reason: 'completed', tick: 1200,
+    manifest: { type: 'landing', physicsHz: 120 }, result: { metrics: {} },
+  };
+  const data = formatPilotScoreData(record, 'CV-6 항모 착함');
+  assert.match(scoreOverlayMarkup(data), /data-score-continue/);
+  assert.match(scoreOverlayMarkup(data), /비행 계속하기/);
+  assert.doesNotMatch(scoreOverlayMarkup({ ...data, canContinue: false }), /data-score-continue/);
+  const panel = readFileSync(resolve('src/ui/PilotArenaPanel.js'), 'utf8');
+  assert.match(panel, /\[data-score-continue\]/);
+  assert.match(panel, /sim\.gameFlow\?\.enterFlight\(\)/);
+  assert.match(panel, /sim\.beginFlightRecording\?\.\(\)/);
+  assert.match(panel, /canContinue: !valley && !sim\.isCrashed && !sim\.waterDitching\?\.submerged/);
+  assert.match(panel, /manifest\?\.type === 'valley'/);
+  assert.match(panel, /canContinue: !valley && !sim\.isCrashed/);
 });

@@ -596,6 +596,14 @@
 .pilot-score-modal .btn-retry:hover {
   background: #388bfd;
 }
+.pilot-score-modal .btn-continue {
+  background: #0f6f78;
+  color: #ffffff;
+  border: 1px solid #38bdf8 !important;
+}
+.pilot-score-modal .btn-continue:hover {
+  background: #148b97;
+}
 .pilot-score-modal .btn-close {
   background: #223547;
   color: #b8cddd;
