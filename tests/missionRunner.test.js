@@ -45,6 +45,28 @@ test('runner applies one-period delayed controls and judges every physics step',
   for (const item of record.commands) assert.equal(item.applyTick - item.sampleTick, 24);
 });
 
+test('release receives the completed mission reason', async () => {
+  const { adapter, host } = fixture();
+  const releases = [];
+  adapter.release = reason => releases.push(reason);
+  const runner = new MissionRunner(adapter, { hostFactory: () => host, yieldFrame: async () => {} });
+  const record = await runner.start('source');
+  assert.equal(record.status, 'succeeded');
+  assert.deepEqual(releases, [record.reason]);
+
+  const aborted = fixture();
+  aborted.adapter.release = reason => releases.push(reason);
+  const stopping = new MissionRunner(aborted.adapter, { hostFactory: () => aborted.host });
+  let finish;
+  aborted.host.tick = () => new Promise(resolve => { finish = resolve; });
+  const running = stopping.start('source');
+  while (!finish) await new Promise(resolve => setImmediate(resolve));
+  stopping.stop('manual-takeover');
+  finish(command);
+  assert.equal((await running).status, 'aborted');
+  assert.deepEqual(releases, [record.reason, 'manual-takeover']);
+});
+
 test('takeover during worker wait prevents delayed command or physics advancement', async () => {
   const { adapter, host, events } = fixture();
   let finish;
