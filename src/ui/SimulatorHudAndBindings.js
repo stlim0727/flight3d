@@ -13,12 +13,9 @@ import { FLOW } from './GameFlowController.js';
 import { ReplayPanel } from './ReplayPanel.js';
 import { DebriefOverlay } from './DebriefOverlay.js';
 import { initLobbyScreen } from './LobbyScreen.js';
-import { TheaterLobbyView, describeScenarioObjective } from './TheaterLobby.js';
+import { TheaterLobbyView } from './TheaterLobby.js';
 import { resolvePropellerRpm } from './tacticalHud.js';
 
-const escapeHtml = value => String(value ?? '')
-  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 import { addonMapBookmarks } from '../addons/regionVisuals.js';
 import { loadMapFlightPlaces, mapPlanRegion } from '../config/mapFlightPlaces.js';
 import { registerExternalDestinations } from '../config/externalDestinations.js';
@@ -376,71 +373,11 @@ class SimulatorHudAndBindingsMethods {
       reverserSupported: this.engines.reverseThrustEfficiency > 0,
     });
     this.hudView.update();
-    this.updateTacticalHud?.();
     this.touchControls?.setCombatVisible?.(this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'), {
       hasMissiles: this.aircraftHasMissiles?.() ?? (this.currentAircraftId === 'F16'),
       hasGuns: this.aircraftHasGuns?.() ?? (this.currentAircraftId === 'F16'),
     });
     this.valleyVisualizer?.update();
-  }
-
-  updateTacticalHud() {
-    const root = document.getElementById('hud-tactical');
-    if (!root) return;
-    const inFlight = this.gameFlow?.state === FLOW.FLIGHT || this.gameFlow?.state === FLOW.PAUSED;
-    const snapshot = inFlight && !this.isCrashed ? (this.scenarioHudSnapshot?.() ?? null) : null;
-    if (!snapshot) {
-      if (!root.hidden) {
-        root.hidden = true;
-        const content = root.querySelector('.hud-tactical-content') ?? root;
-        content.replaceChildren();
-      }
-      return;
-    }
-    root.hidden = false;
-    const content = root.querySelector('.hud-tactical-content') ?? root;
-    const toggle = root.querySelector('.hud-tactical-toggle');
-    if (toggle && !toggle.dataset.bound) {
-      toggle.dataset.bound = '1';
-      toggle.addEventListener('click', () => {
-        const folded = toggle.getAttribute('aria-expanded') !== 'true';
-        toggle.setAttribute('aria-expanded', String(folded));
-        root.classList.toggle('tactical-folded', !folded);
-      });
-    }
-    const lines = [];
-    if (snapshot.showObjectives) {
-      const stepLabel = snapshot.status === 'completed'
-        ? 'MISSION COMPLETE'
-        : snapshot.status === 'failed'
-          ? 'MISSION FAILED'
-          : `OBJ ${Math.min(snapshot.objectiveIndex + 1, Math.max(1, snapshot.totalObjectives))}/${Math.max(1, snapshot.totalObjectives)}`;
-      const objDesc = snapshot.currentObjective
-        ? describeScenarioObjective(snapshot.currentObjective, snapshot.objectiveIndex)
-        : (snapshot.status === 'completed' ? 'All objectives complete' : '');
-      const counter = snapshot.objectiveHostilesRemaining !== null
-        ? `Hostiles remaining: ${snapshot.objectiveHostilesRemaining}`
-        : snapshot.countdownSec !== null
-          ? `Time remaining: ${snapshot.countdownSec}s`
-          : '';
-      lines.push(
-        `<div class="hud-tactical-obj"><strong>${escapeHtml(stepLabel)}</strong>${objDesc ? `<span>${escapeHtml(objDesc)}</span>` : ''}${counter ? `<span class="hud-tactical-counter">${escapeHtml(counter)}</span>` : ''}</div>`,
-      );
-      if (snapshot.briefingText) {
-        lines.push(`<p class="hud-tactical-briefing">${escapeHtml(snapshot.briefingText)}</p>`);
-      }
-    }
-    if (snapshot.vessels.length > 0) {
-      const chips = snapshot.vessels.map(v => {
-        const brg = String(Math.round(v.bearingDeg)).padStart(3, '0');
-        const dist = v.distanceNm.toFixed(1);
-        const relArrow = v.relativeBearingDeg < -12 ? '◀' : v.relativeBearingDeg > 12 ? '▶' : '▲';
-        return `<span class="hud-vessel-chip" data-faction="${escapeHtml(v.faction)}" data-vessel-id="${escapeHtml(v.id)}">${relArrow} ${escapeHtml(v.name)} ${brg}° · ${dist} NM</span>`;
-      }).join('');
-      lines.push(`<div class="hud-tactical-vessels">${chips}</div>`);
-    }
-    const html = lines.join('');
-    if (content.innerHTML !== html) content.innerHTML = html;
   }
 
   flightPhase() {

@@ -635,7 +635,6 @@ export default {
   'weapons.rearm.blocked.pavement': '재장전은 포장 활주로에서 정지해야 합니다',
   'weapons.target.toast': '표적: {callsign}',
   "ui.hud.papi": "PAPI",
-  "hud.tactical.title": "임무",
   "mission.dialogue.badge": "임무",
   "mission.dialogue.demoBadge": "AUTO DEMO",
   "mission.dialogue.open": "임무 ▾",

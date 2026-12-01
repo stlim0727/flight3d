@@ -2169,7 +2169,6 @@ class FlightSimulator {
     this.addonVessels?.clear?.();
     this.missileCombat?.reset?.();
     hideMissionDialogue(this.demoDirector ?? {});
-    this.updateTacticalHud?.();
   }
 
   updateAddonScenario(dt, missionTrapResult) {
