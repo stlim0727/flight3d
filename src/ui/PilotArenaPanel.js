@@ -85,6 +85,12 @@ export function installPilotArena(sim) {
   let globalBoard = null;
   let lastGlobalRows = null;
   const hideScoreOverlay = () => { scoreOverlay.hidden = true; };
+  const renderScoreOverlay = data => {
+    scoreOverlay.innerHTML = scoreOverlayMarkup({
+      ...data,
+      canContinue: !sim.isCrashed && !sim.waterDitching?.submerged,
+    });
+  };
   const returnToLobbyMenu = () => {
     hideScoreOverlay();
     runner.stop();
@@ -112,7 +118,7 @@ export function installPilotArena(sim) {
         const refreshed = formatPilotScoreData(shownOverlayRecord, missionLabel, { scoreboard, callsign: newCallsign, globalRows: lastGlobalRows });
         const modal = scoreOverlay.querySelector('.pilot-score-modal');
         const prevScroll = modal ? modal.scrollTop : scoreOverlay.scrollTop;
-        scoreOverlay.innerHTML = scoreOverlayMarkup(refreshed);
+        renderScoreOverlay(refreshed);
         const newModal = scoreOverlay.querySelector('.pilot-score-modal');
         if (newModal) newModal.scrollTop = prevScroll;
         else scoreOverlay.scrollTop = prevScroll;
@@ -132,6 +138,14 @@ export function installPilotArena(sim) {
     }
     if (event.target.closest('[data-score-report]')) {
       sim.openFeedbackDialog?.();
+      return;
+    }
+    if (event.target.closest('[data-score-continue]')) {
+      hideScoreOverlay();
+      if (sim.isCrashed || sim.waterDitching?.submerged) return;
+      sim.demoDirector?.stop(null, false, { preserveThrottle: true });
+      sim.gameFlow?.enterFlight();
+      sim.beginFlightRecording?.();
       return;
     }
     if (event.target.closest('[data-score-retry]')) {
@@ -313,7 +327,7 @@ export function installPilotArena(sim) {
         if ((scoreData.isSucceeded || scoreData.isFailed) && shownOverlayRecord !== record) {
           shownOverlayRecord = record;
           selectedRetryMode = record.pilotKind === 'ai' ? 'ai' : 'human';
-          scoreOverlay.innerHTML = scoreOverlayMarkup(scoreData);
+          renderScoreOverlay(scoreData);
           scoreOverlay.hidden = false;
           scoreOverlay.scrollTop = 0;
           const modal = scoreOverlay.querySelector('.pilot-score-modal');
