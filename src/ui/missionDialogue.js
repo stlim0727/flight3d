@@ -6,6 +6,16 @@ function badgeTextElement(elements) {
   return elements.badgeTextEl ?? elements.badgeEl?.querySelector?.('.demo-badge-text') ?? null;
 }
 
+const TACTICAL_HIDDEN_CLASS = 'mission-dialogue-open';
+
+function syncTacticalPanel(visible) {
+  if (typeof document === 'undefined' || !document.body?.classList) return;
+  const classList = document.body.classList;
+  if (classList.toggle) classList.toggle(TACTICAL_HIDDEN_CLASS, Boolean(visible));
+  else if (visible) classList.add?.(TACTICAL_HIDDEN_CLASS);
+  else classList.remove?.(TACTICAL_HIDDEN_CLASS);
+}
+
 export function isMissionDialogue(elements) {
   return elements.missionDialogueMode === 'mission';
 }
@@ -23,6 +33,7 @@ export function setMissionDialogueMode(elements, mode = 'demo', { badgeKey = 'mi
 
   const badge = badgeTextElement(elements);
   if (badge) bindText(badge, () => t(mission ? badgeKey : 'mission.dialogue.demoBadge'));
+  if (!mission) syncTacticalPanel(false);
 }
 
 export function updateMissionDialogue(elements, { title, description } = {}) {
@@ -43,16 +54,19 @@ export function updateMissionDialogue(elements, { title, description } = {}) {
 export function expandMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'flex';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'none';
+  syncTacticalPanel(isMissionDialogue(elements));
 }
 
 export function minimizeMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'inline-flex';
+  syncTacticalPanel(false);
 }
 
 export function hideMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'none';
+  syncTacticalPanel(false);
 }
 
 export function showMissionDialogue(elements, options = {}) {
