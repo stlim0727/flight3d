@@ -98,7 +98,7 @@ import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from './arena/missionAdapterApi.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
-import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
+import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
 import { TouchFlightControls } from './controls/TouchFlightControls.js';
 import { CockpitPhotoOverlay } from './aircraft/CockpitPhotoOverlay.js';
@@ -1181,6 +1181,7 @@ class FlightSimulator {
   setTimeOfDay(hours, { persist = true, userChoice = true } = {}) {
     if (this.multiplayer?.locked) return;
     if (userChoice) this.demoDirector?.onUserTimeOfDayChange();
+    if (userChoice) this.timeChoiceSincePack = true;
     this.deviceTimeOfDay = false;
     this.sky.setTimeOfDay(hours, this.position, this.camera.position);
     if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay });
@@ -1192,12 +1193,22 @@ class FlightSimulator {
   /** Follow the device's local clock again: forget the saved time and let demos script theirs. */
   useDeviceTimeOfDay() {
     this.demoDirector?.clearUserTimeOfDayChange();
+    this.timeChoiceSincePack = true;
     forgetSimulatorPreference('timeOfDay');
     applyDeviceTimeOfDay(this);
     if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {
       this.demoDirector.resolvedTime = { hours: this.sky.timeOfDay, device: true };
     }
     this.showTimeOfDayNotice();
+  }
+
+  /** Capture the pre-pack sky once, then apply a declared sortie hour. */
+  stagePackTimeOfDay(hours) {
+    if (hours === null || !Number.isFinite(hours)) return;
+    if (!this.prePackTime && Number.isFinite(this.sky?.timeOfDay)) {
+      this.prePackTime = { hours: this.sky.timeOfDay, device: Boolean(this.deviceTimeOfDay) };
+    }
+    applyDeclaredTimeOfDay(this, hours);
   }
 
   showTimeOfDayNotice() {
@@ -2239,7 +2250,7 @@ class FlightSimulator {
     if (!scenario) return null;
     const declaredHours = declaredScenarioTimeOfDay(packState, scenario.packId);
     if (declaredHours !== null && !this.gameFlow?.canResumeFromLobby?.()) {
-      applyDeclaredTimeOfDay(this, declaredHours);
+      this.stagePackTimeOfDay(declaredHours);
       this.pendingPackTimeOfDay = null;
     } else {
       this.pendingPackTimeOfDay = declaredHours;
@@ -2266,7 +2277,7 @@ class FlightSimulator {
   applyPackBackdrop(packState) {
     const region = packState?.backdropRegion;
     const declaredHours = declaredScenarioTimeOfDay(packState, this.lobby?.packScenarioId);
-    if (declaredHours !== null) applyDeclaredTimeOfDay(this, declaredHours);
+    this.stagePackTimeOfDay(declaredHours);
     if (!region) return false;
     try {
       if (region.origin && Number.isFinite(region.origin.latitude) && Number.isFinite(region.origin.longitude)) {
@@ -2314,6 +2325,10 @@ class FlightSimulator {
     // initialize() applies backdrop and lobby state once the scene is built.
     if (!this.lobby) return;
 
+    if (prepared.mode === 'exclusive' && previous?.mode !== 'exclusive') {
+      this.prePackTime = null;
+      this.timeChoiceSincePack = false;
+    }
     if (prepared.mode === 'exclusive') {
       if (this.demoDirector?.isActive || this.demoDirector?.waitingForTerrain) {
         this.demoDirector.stop();
@@ -2327,6 +2342,11 @@ class FlightSimulator {
       this.lobby.packScenarioId = null;
       this.pendingPackTimeOfDay = null;
       this.lobby.mapPlan = null;
+      if (this.prePackTime && !this.timeChoiceSincePack && !this.demoDirector?.userTimeOfDayOverridden) {
+        applyResolvedTimeOfDay(this, this.prePackTime.hours, this.prePackTime.device);
+      }
+      this.prePackTime = null;
+      this.timeChoiceSincePack = false;
       this.lobby.airport = restored.airport;
       this.lobby.preset = restored.scenario;
       this.lobby.aircraft = restored.aircraft;
