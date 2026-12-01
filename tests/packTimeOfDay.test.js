@@ -187,3 +187,16 @@ test('declared pack time invalidates a stale demo restore snapshot', () => {
   assert.equal(sim.sky.timeOfDay, 0.5);
   assert.equal(sim.demoDirector.resolvedTime, null);
 });
+
+test('pack entry from a live demo preserves the pre-demo snapshot', () => {
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    sky: { timeOfDay: 6.5, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    deviceTimeOfDay: false,
+    demoDirector: { userTimeOfDayOverridden: false, resolvedTime: { hours: 12, device: true } },
+  });
+
+  sim.stagePackTimeOfDay(0.5);
+
+  assert.deepEqual(sim.prePackTime, { hours: 12, device: true });
+});

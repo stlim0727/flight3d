@@ -1210,8 +1210,13 @@ class FlightSimulator {
   /** Capture the pre-pack sky once, then apply a declared sortie hour. */
   stagePackTimeOfDay(hours) {
     if (hours === null || !Number.isFinite(hours)) return;
-    if (!this.prePackTime && Number.isFinite(this.sky?.timeOfDay)) {
-      this.prePackTime = { hours: this.sky.timeOfDay, device: Boolean(this.deviceTimeOfDay) };
+    if (!this.prePackTime) {
+      const demoSnapshot = this.demoDirector?.resolvedTime;
+      if (demoSnapshot && !this.demoDirector.userTimeOfDayOverridden) {
+        this.prePackTime = { ...demoSnapshot };
+      } else if (Number.isFinite(this.sky?.timeOfDay)) {
+        this.prePackTime = { hours: this.sky.timeOfDay, device: Boolean(this.deviceTimeOfDay) };
+      }
     }
     applyDeclaredTimeOfDay(this, hours);
     if (this.demoDirector) this.demoDirector.resolvedTime = null;
