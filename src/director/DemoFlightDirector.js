@@ -343,9 +343,9 @@ export class DemoFlightDirector {
       && (targetAirport || this.sim.activeAirport) !== 'lukla') return false;
     this.sim.devRunner?.stop();
     if (this.isActive) this.stop();
-    this.resolvedTime = Number.isFinite(this.sim.sky?.timeOfDay)
-      ? { hours: this.sim.sky.timeOfDay, device: Boolean(this.sim.deviceTimeOfDay) }
-      : null;
+    if (!this.resolvedTime && Number.isFinite(this.sim.sky?.timeOfDay)) {
+      this.resolvedTime = { hours: this.sim.sky.timeOfDay, device: Boolean(this.sim.deviceTimeOfDay) };
+    }
     this.sim.stopAddonScenario?.();
     this.sim.setCustomWorldOrigin?.(null);
     this.sim.activeMapPlace = null;

@@ -2348,7 +2348,7 @@ class FlightSimulator {
       this.lobby.packScenarioId = null;
       this.pendingPackTimeOfDay = null;
       this.lobby.mapPlan = null;
-      if (this.prePackTime && !this.timeChoiceSincePack && !this.demoDirector?.userTimeOfDayOverridden) {
+      if (this.prePackTime && !this.timeChoiceSincePack) {
         applyResolvedTimeOfDay(this, this.prePackTime.hours, this.prePackTime.device);
       }
       this.prePackTime = null;
