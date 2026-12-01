@@ -64,7 +64,12 @@ export function createSimulatorScenarioStart(sim) {
           }
           if (sim.demoDirector) sim.demoDirector.resolvedTime = null;
         }
-        sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
+        const packOrigin = sim.activePackState?.backdropRegion?.origin ?? null;
+        // An exclusive pack already streams one region origin into the lobby.
+        // Keep it for authored scenario starts instead of tearing the terrain
+        // down and restreaming it at a nearby bookmark location.
+        const startOrigin = (sim.activePackState ? packOrigin : null) ?? request.mapPlan?.origin ?? null;
+        sim.setCustomWorldOrigin?.(startOrigin);
         sim.activeMapPlace = request.mapPlan
           ? {
             pointId: request.mapPlan.pointId,

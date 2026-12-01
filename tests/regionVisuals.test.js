@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { regionPackFromProfile } from '../src/addons/regionPackBinding.js';
-import { addonMapBookmarks, applyRegionPalette, buildingOverrideAt, regionPaletteHex } from '../src/addons/regionVisuals.js';
+import { addonMapBookmarks, applyRegionPalette, applyRegionPaletteIfChanged, buildingOverrideAt, regionPaletteHex } from '../src/addons/regionVisuals.js';
 import { WaterOcean } from '../src/environment/WaterOcean.js';
 import { SkyAtmosphere } from '../src/environment/SkyAtmosphere.js';
 
@@ -86,6 +86,10 @@ test('a pinned region palette reaches both ocean and sky uniforms', () => {
   assert.equal(sky.sky.material.uniforms.uRoughness.value, 0.22);
   assert.equal(sky.sky.material.uniforms.uDaylightScale.value, 1.45);
 
+  applyRegionPalette(pack, { water, sky });
+  assert.equal(water.material.uniforms.uDeepColor.value.getHexString(), '0b3a63',
+    'reapplying the same palette must not reset ocean uniforms');
+
   applyRegionPalette(null, { water, sky });
   assert.equal(water.material.uniforms.uDeepColor.value.getHexString(), '0a284a');
   assert.equal(water.material.uniforms.uShallowColor.value.getHexString(), '136a8a');
@@ -95,4 +99,21 @@ test('a pinned region palette reaches both ocean and sky uniforms', () => {
 
   water.geometry.dispose();
   water.material.dispose();
+});
+
+test('repeated region palette syncs do not rewrite ocean or sky uniforms', () => {
+  const pack = pinnedPack();
+  const water = new WaterOcean(1000, 4, { quality: 'ultraLow' });
+  const sky = new SkyAtmosphere(new THREE.Scene(), null, water);
+  const applied = [];
+  water.setPalette = palette => applied.push(['water', palette]);
+  sky.setRegionPalette = palette => applied.push(['sky', palette]);
+  const state = {};
+
+  applyRegionPaletteIfChanged(pack, { water, sky }, state);
+  applyRegionPaletteIfChanged(pack, { water, sky }, state);
+  applyRegionPaletteIfChanged(null, { water, sky }, state);
+  applyRegionPaletteIfChanged(null, { water, sky }, state);
+
+  assert.deepEqual(applied.map(([target]) => target), ['water', 'sky', 'water', 'sky']);
 });
