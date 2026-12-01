@@ -75,6 +75,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     briefing: scenario.briefing ?? null,
     description: scenario.description ?? null,
     kind: scenario.kind,
+    timeOfDay: Number.isFinite(scenario.timeOfDay) ? scenario.timeOfDay : null,
     start: freezeCopy(scenario.start),
     pilotProfile: freezeCopy(scenario.pilotProfile ?? null),
     missionAdapter: freezeCopy(scenario.missionAdapter ?? null),
@@ -93,6 +94,17 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
 export function pinnedAddonScenarioList(pack) {
   if (Array.isArray(pack?.scenarios) && pack.scenarios.length > 0) return pack.scenarios;
   return pack?.scenario ? [pack.scenario] : [];
+}
+
+/** Explicit pack hour for a sortie: selected scenario, then pack default, then pack-level. */
+export function declaredScenarioTimeOfDay(packState, scenarioPackId = null) {
+  const selected = scenarioPackId
+    ? (packState?.scenarios ?? []).find(item => item.packId === scenarioPackId)
+    : null;
+  for (const hours of [selected?.timeOfDay, packState?.defaultScenario?.timeOfDay, packState?.pack?.timeOfDay]) {
+    if (Number.isFinite(hours) && hours >= 0 && hours < 24) return hours;
+  }
+  return null;
 }
 
 /**

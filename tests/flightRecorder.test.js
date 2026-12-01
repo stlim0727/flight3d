@@ -250,6 +250,7 @@ test('retry restores the completed sortie instead of applying staged menu choice
   const sim = { gameFlow: new GameFlowController(),
     debriefReport: { metadata: { ...metadata, timeOfDay: 10, demoProfile: 'standard' } },
     lobby: { aircraft: 'F16', airport: 'lukla', preset: 'runway' },
+    demoDirector: { resolvedTime: { hours: 12, device: true } },
     setTimeOfDay(hours, options) { this.hours = hours; this.timeOptions = options; },
     startFlight(options) { this.started = { ...this.lobby }; this.startOptions = options; this.gameFlow.enterFlight(); } };
   sim.gameFlow.enterFlight(); sim.gameFlow.endFlight();
@@ -257,8 +258,9 @@ test('retry restores the completed sortie instead of applying staged menu choice
   assert.deepEqual(sim.started, { aircraft: 'C172', airport: 'coastal', preset: 'approach', demoProfile: 'standard' });
   assert.equal(sim.hours, 10);
   assert.deepEqual(sim.timeOptions, { persist: false, userChoice: false }, 'A retry must not save or claim the time choice');
-  assert.deepEqual(sim.startOptions, { keepTimeOfDay: true }, 'The device-time reset must not overwrite the replayed sky');
+  assert.deepEqual(sim.startOptions, {}, 'A retry must not reset the replayed sky on flight start');
   assert.equal(sim.gameFlow.state, FLOW.FLIGHT);
+  assert.equal(sim.demoDirector.resolvedTime, null, 'replay sky must not be overwritten by a stale demo snapshot');
 });
 
 test('a repeated valley start preserves mission-owned recording and its prepared seed', async () => {

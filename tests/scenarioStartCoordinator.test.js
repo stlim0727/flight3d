@@ -9,6 +9,7 @@ import { saveSimulatorPreferences, loadSimulatorPreferences } from '../src/confi
 import { cruisePlaces } from '../src/config/mapFlightPlaces.js';
 import { GameFlowController } from '../src/ui/GameFlowController.js';
 import { recoverSimulatorFlightStart } from '../src/core/simulatorFlightStart.js';
+import { SimulatorClass } from './helpers/simulatorClass.js';
 
 function deferred() {
   let resolve, reject;
@@ -30,6 +31,85 @@ function simulator() {
   };
   return { sim, events };
 }
+
+test('ordinary flight start keeps the time resolved before the first frame', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.demoDirector.userTimeOfDayOverridden = false;
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [], 'flight start must not re-resolve the device clock');
+  assert.equal(sim.sky.timeOfDay, 12);
+}));
+
+test('staged pack hour applies when a new sortie starts', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.activePackState = { mode: 'exclusive' };
+  sim.pendingPackTimeOfDay = 0.5;
+  sim.demoDirector.userTimeOfDayOverridden = false;
+  sim.demoDirector.resolvedTime = { hours: 12, device: false };
+  sim.stagePackTimeOfDay = hours => SimulatorClass.prototype.stagePackTimeOfDay.call(sim, hours);
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [0.5, 'sync']);
+  assert.equal(sim.pendingPackTimeOfDay, null);
+  assert.equal(sim.demoDirector.resolvedTime, null);
+  assert.deepEqual(sim.prePackTime, { hours: 12, device: false });
+}));
+
+test('staged pack hour is discarded for a base-mode sortie', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.activePackState = null;
+  sim.pendingPackTimeOfDay = 0.5;
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [], 'base sorties must not inherit a staged pack hour');
+  assert.equal(sim.pendingPackTimeOfDay, null);
+}));
+
+test('a new sortie restores the pre-demo hour instead of inheriting a handed-off demo sky', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.sky.timeOfDay = 6.5;
+  sim.demoDirector = {
+    isActive: true,
+    waitingForTerrain: false,
+    userTimeOfDayOverridden: false,
+    resolvedTime: { hours: 12, device: true },
+    stop() { this.isActive = false; },
+  };
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [12, 'sync']);
+  assert.equal(sim.deviceTimeOfDay, true);
+  assert.equal(sim.demoDirector.resolvedTime, null);
+}));
 
 function withStorage(run) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

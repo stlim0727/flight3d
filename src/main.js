@@ -81,7 +81,7 @@ import {
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
-import { addonScenarioBookmarks } from './addons/scenarioPackBinding.js';
+import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
@@ -98,7 +98,7 @@ import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from './arena/missionAdapterApi.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
-import { applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
+import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
 import { TouchFlightControls } from './controls/TouchFlightControls.js';
 import { CockpitPhotoOverlay } from './aircraft/CockpitPhotoOverlay.js';
@@ -1091,7 +1091,9 @@ class FlightSimulator {
       preset: metadata.scenario, demoProfile: metadata.demoProfile });
     // Replay the recorded sky without saving it or treating it as the user's time choice.
     this.setTimeOfDay(metadata.timeOfDay, { persist: false, userChoice: false });
-    this.startFlight({ keepTimeOfDay: true });
+    this.pendingPackTimeOfDay = null;
+    if (this.demoDirector) this.demoDirector.resolvedTime = null;
+    this.startFlight({});
   }
 
   /** Keep flying the intact aircraft after a debrief instead of resetting the sortie. */
@@ -1179,21 +1181,45 @@ class FlightSimulator {
 
   setTimeOfDay(hours, { persist = true, userChoice = true } = {}) {
     if (this.multiplayer?.locked) return;
-    if (userChoice) this.demoDirector?.onUserTimeOfDayChange();
+    if (userChoice) {
+      this.demoDirector?.onUserTimeOfDayChange();
+      this.pendingPackTimeOfDay = null;
+    }
     this.deviceTimeOfDay = false;
     this.sky.setTimeOfDay(hours, this.position, this.camera.position);
     if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay });
     this.foliage?.setTimeOfDay(this.sky.timeOfDay);
     this.water.syncWithAtmosphere(this.sky);
+    if (userChoice) this.prePackTime = { hours: this.sky.timeOfDay, device: false };
     this.showTimeOfDayNotice();
   }
 
   /** Follow the device's local clock again: forget the saved time and let demos script theirs. */
   useDeviceTimeOfDay() {
     this.demoDirector?.clearUserTimeOfDayChange();
+    this.pendingPackTimeOfDay = null;
     forgetSimulatorPreference('timeOfDay');
     applyDeviceTimeOfDay(this);
+    if (Number.isFinite(this.sky?.timeOfDay)) this.prePackTime = { hours: this.sky.timeOfDay, device: true };
+    if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {
+      this.demoDirector.resolvedTime = { hours: this.sky.timeOfDay, device: true };
+    }
     this.showTimeOfDayNotice();
+  }
+
+  /** Capture the pre-pack sky once, then apply a declared sortie hour. */
+  stagePackTimeOfDay(hours) {
+    if (hours === null || !Number.isFinite(hours)) return;
+    if (!this.prePackTime) {
+      const demoSnapshot = this.demoDirector?.resolvedTime;
+      if (demoSnapshot && !this.demoDirector.userTimeOfDayOverridden) {
+        this.prePackTime = { ...demoSnapshot };
+      } else if (Number.isFinite(this.sky?.timeOfDay)) {
+        this.prePackTime = { hours: this.sky.timeOfDay, device: Boolean(this.deviceTimeOfDay) };
+      }
+    }
+    applyDeclaredTimeOfDay(this, hours);
+    if (this.demoDirector) this.demoDirector.resolvedTime = null;
   }
 
   showTimeOfDayNotice() {
@@ -2233,6 +2259,13 @@ class FlightSimulator {
       ?? packState.scenarios?.[0]
       ?? null;
     if (!scenario) return null;
+    const declaredHours = declaredScenarioTimeOfDay(packState, scenario.packId);
+    if (declaredHours !== null && !this.gameFlow?.canResumeFromLobby?.()) {
+      this.stagePackTimeOfDay(declaredHours);
+      this.pendingPackTimeOfDay = null;
+    } else {
+      this.pendingPackTimeOfDay = declaredHours;
+    }
     const bookmark = addonScenarioBookmarks(packState.addonPack)
       .find(item => item.scenarioPackId === scenario.packId || item.scenarioId === scenario.id)
       ?? null;
@@ -2254,6 +2287,8 @@ class FlightSimulator {
 
   applyPackBackdrop(packState) {
     const region = packState?.backdropRegion;
+    const declaredHours = declaredScenarioTimeOfDay(packState, this.lobby?.packScenarioId);
+    this.stagePackTimeOfDay(declaredHours);
     if (!region) return false;
     try {
       if (region.origin && Number.isFinite(region.origin.latitude) && Number.isFinite(region.origin.longitude)) {
@@ -2301,6 +2336,9 @@ class FlightSimulator {
     // initialize() applies backdrop and lobby state once the scene is built.
     if (!this.lobby) return;
 
+    if (prepared.mode === 'exclusive' && previous?.mode !== 'exclusive') {
+      this.prePackTime = null;
+    }
     if (prepared.mode === 'exclusive') {
       if (this.demoDirector?.isActive || this.demoDirector?.waitingForTerrain) {
         this.demoDirector.stop();
@@ -2312,7 +2350,12 @@ class FlightSimulator {
     } else if (previous?.mode === 'exclusive') {
       const restored = loadSavedFlightSelection();
       this.lobby.packScenarioId = null;
+      this.pendingPackTimeOfDay = null;
       this.lobby.mapPlan = null;
+      if (this.prePackTime) {
+        applyResolvedTimeOfDay(this, this.prePackTime.hours, this.prePackTime.device);
+      }
+      this.prePackTime = null;
       this.lobby.airport = restored.airport;
       this.lobby.preset = restored.scenario;
       this.lobby.aircraft = restored.aircraft;

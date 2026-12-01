@@ -1,11 +1,14 @@
 import { createSimulatorScenarioStart } from '../../src/core/simulatorScenarioStart.js';
 import { createSimulatorFlightStart } from '../../src/core/simulatorFlightStart.js';
 import { readFileSync } from 'node:fs';
-import { saveSimulatorPreferences } from '../../src/config/simulatorPreferences.js';
+import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, saveSimulatorPreferences } from '../../src/config/simulatorPreferences.js';
+import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from '../../src/addons/scenarioPackBinding.js';
 import { isScenarioAvailable } from '../../src/config/scenarioRegistry.js';
 import { FLOW } from '../../src/ui/GameFlowController.js';
 import { clearVesselDeckSurface, installVesselDeckSurface } from '../../src/arena/missionAdapterApi.js';
 import { collapseMapAttribution } from '../../src/ui/mapAttribution.js';
+import { registerAddonAircraft, unregisterAddonAircraft } from '../../src/config/aircraftConfigs.js';
+import { loadSavedFlightSelection } from '../../src/config/flightSelection.js';
 
 // Load the production coordinator class without booting its browser/Three scene.
 const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
@@ -20,8 +23,17 @@ export const SimulatorClass = new Function(
   'startupStage',
   'FLOW',
   'saveSimulatorPreferences',
+  'applyDeclaredTimeOfDay',
+  'applyDeviceTimeOfDay',
+  'forgetSimulatorPreference',
+  'declaredScenarioTimeOfDay',
+  'addonScenarioBookmarks',
   'isScenarioAvailable',
   'collapseMapAttribution',
+  'registerAddonAircraft',
+  'unregisterAddonAircraft',
+  'loadSavedFlightSelection',
+  'applyResolvedTimeOfDay',
   `return (${source.slice(start, end)});`,
 )(
   createSimulatorScenarioStart,
@@ -31,6 +43,15 @@ export const SimulatorClass = new Function(
   () => {},
   FLOW,
   saveSimulatorPreferences,
+  applyDeclaredTimeOfDay,
+  applyDeviceTimeOfDay,
+  forgetSimulatorPreference,
+  declaredScenarioTimeOfDay,
+  addonScenarioBookmarks,
   isScenarioAvailable,
   collapseMapAttribution,
+  registerAddonAircraft,
+  unregisterAddonAircraft,
+  loadSavedFlightSelection,
+  applyResolvedTimeOfDay,
 );

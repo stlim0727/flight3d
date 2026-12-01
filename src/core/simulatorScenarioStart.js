@@ -1,6 +1,6 @@
 import { regionalCruise } from '../config/regionalCruises.js';
 import { ScenarioStartCoordinator } from './ScenarioStartCoordinator.js';
-import { applyDeviceTimeOfDay, saveSimulatorPreferences } from '../config/simulatorPreferences.js';
+import { applyDeclaredTimeOfDay, applyResolvedTimeOfDay, saveSimulatorPreferences } from '../config/simulatorPreferences.js';
 import { saveFlightSelection } from '../config/flightSelection.js';
 import { isScenarioAvailable } from '../config/scenarioRegistry.js';
 import { MAP_START_STATE_KEYS, mapCruisePoint, mapPlanCustomOrigin, mapPlanLabel } from '../config/mapFlightPlaces.js';
@@ -15,7 +15,7 @@ import { pinnedAddonScenarioList } from '../addons/scenarioPackBinding.js';
 /** Composition of scenario policy, simulator operations and durable preferences. */
 export function createSimulatorScenarioStart(sim) {
   return new ScenarioStartCoordinator({
-    prepare({ keepTimeOfDay = false }) {
+    prepare() {
       sim.pendingAddonScenarioPilot = null;
       sim.freezePhysics = false;
       sim.devRunner.stop();
@@ -37,8 +37,12 @@ export function createSimulatorScenarioStart(sim) {
       if (sim.demoDirector?.isActive || sim.demoDirector?.waitingForTerrain) {
         sim.demoDirector.stop(wantsDemo ? null : () => t('manual.control.engaged'));
       }
-      if (!wantsDemo && !keepTimeOfDay && sim.demoDirector && !sim.demoDirector.userTimeOfDayOverridden) {
-        applyDeviceTimeOfDay(sim);
+      const stagedPackHour = sim.pendingPackTimeOfDay !== null && sim.pendingPackTimeOfDay !== undefined;
+      if (sim.demoDirector?.resolvedTime) {
+        if (!stagedPackHour && !sim.demoDirector.userTimeOfDayOverridden) {
+          applyResolvedTimeOfDay(sim, sim.demoDirector.resolvedTime.hours, sim.demoDirector.resolvedTime.device);
+        }
+        sim.demoDirector.resolvedTime = null;
       }
       sim.gameFlow.setCinematicAvailable(
         !sim.activePackState && isScenarioAvailable(sim.activeAirport, 'demo'));
@@ -51,6 +55,15 @@ export function createSimulatorScenarioStart(sim) {
       // own recording before course preparation. Neither is restarted at commit.
       async preset(request) {
         sim.stopAddonScenario?.();
+        const stagedHours = sim.pendingPackTimeOfDay;
+        if (stagedHours !== null && stagedHours !== undefined) {
+          sim.pendingPackTimeOfDay = null;
+          if (sim.activePackState) {
+            if (typeof sim.stagePackTimeOfDay === 'function') sim.stagePackTimeOfDay(stagedHours);
+            else applyDeclaredTimeOfDay(sim, stagedHours);
+          }
+          if (sim.demoDirector) sim.demoDirector.resolvedTime = null;
+        }
         sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
         sim.activeMapPlace = request.mapPlan
           ? {
