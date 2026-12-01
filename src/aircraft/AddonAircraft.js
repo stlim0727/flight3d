@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyAircraftLivery } from './applyAircraftLivery.js';
 import { pistonRpmFromN1, rpmToDegPerSec } from '../physics/visualRpm.js';
-import { createPropBlurDisc, disposePropBlur, updatePropBlur } from './propBlur.js';
+import { clearPropBlur, createPropBlurDisc, disposePropBlur, updatePropBlur } from './propBlur.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -243,7 +243,7 @@ export class AddonAircraft {
 
   triggerCrashVisuals() {
     this.isCrashed = true;
-    for (const disc of this.blurDiscs.values()) disc.visible = false;
+    for (const disc of this.blurDiscs.values()) clearPropBlur(disc);
   }
   resetCrashVisuals() {
     this.isCrashed = false;
