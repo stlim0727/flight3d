@@ -522,7 +522,8 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       }
       if (trapped) {
         sim.controls.setParkingBrake(false);
-        sim.controls.throttle = finite(savedEnvironment?.throttle, 0.25);
+        const savedThrottle = finite(savedEnvironment?.throttle, 0);
+        sim.controls.throttle = savedThrottle > 0 ? savedThrottle : 0.25;
         sim.engines?.setThrottle?.(sim.controls.throttle);
       }
       acquired = false;
