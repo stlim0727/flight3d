@@ -148,11 +148,6 @@ export function installPilotArena(sim) {
       hideScoreOverlay();
       if (sim.isCrashed || sim.waterDitching?.submerged) return;
       sim.demoDirector?.stop(null, false, { preserveThrottle: true });
-      if (sim._carrierTrapResult?.status === 'succeeded') {
-        sim.clearVesselDeckSurface?.(sim, sim._scenarioDeckProvider);
-        sim._scenarioDeckProvider = null;
-        sim.addonVessels?.clear?.();
-      }
       sim.gameFlow?.enterFlight();
       sim.beginFlightRecording?.();
       return;

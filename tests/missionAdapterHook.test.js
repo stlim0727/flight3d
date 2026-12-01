@@ -88,6 +88,15 @@ test('vessel deck provider keeps real terrain normals outside the deck', () => {
   assert.equal(queries.getGroundVelocity(50, 50), null);
 });
 
+test('mission adapter wrapper forwards release reason to the current adapter', () => {
+  const selector = new PilotMissionAdapter({});
+  const released = [];
+  selector.current = { release(reason) { released.push(reason); } };
+  selector.release('trapped');
+  selector.release();
+  assert.deepEqual(released, ['trapped', null]);
+});
+
 test('nested deck providers restore the scenario provider on release', () => {
   const sim = { currentTerrain: { getHeight: () => 0 } };
   const addonVessels = {
