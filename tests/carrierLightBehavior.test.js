@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
-import { createApproachLightBehavior, loadApproachLightBehavior } from '../src/arena/ApproachLightBehavior.js';
+import { createCarrierVisualBehavior, loadCarrierVisualBehavior } from '../src/arena/CarrierVisualBehavior.js';
 import { createCarrierLightPlayback } from '../src/replay/CarrierLightPlayback.js';
 
 const descriptor = { kind: 'carrier-approach-light', vesselId: 'carrier' };
@@ -21,7 +21,7 @@ const module = {
 function setup() {
   const record = { events: [], checkpoints: [] };
   const view = { setState() {}, dispose() {} };
-  return { record, runtime: createApproachLightBehavior(module, descriptor, 7, view, record) };
+  return { record, runtime: createCarrierVisualBehavior(module, descriptor, 7, view, record) };
 }
 
 test('behavior restores a plain checkpoint and produces the same next command', async () => {
@@ -36,7 +36,7 @@ test('behavior restores a plain checkpoint and produces the same next command', 
 });
 
 test('isolated behaviors still require a reviewed digest', async () => {
-  await assert.rejects(loadApproachLightBehavior({ sha256: 'a'.repeat(64) }), /unreviewed-module/);
+  await assert.rejects(loadCarrierVisualBehavior({ kind: 'carrier-approach-light', sha256: 'a'.repeat(64) }), /unreviewed-module/);
 });
 
 test('playback seeks through accepted state and failure without running guest code', () => {
@@ -57,6 +57,27 @@ test('playback seeks through accepted state and failure without running guest co
   assert.equal(light.visible, false);
   playback.seek(1.2);
   assert.equal(light.visible, true);
+  playback.dispose();
+  assert.equal(scene.children.length, 0);
+});
+
+
+test('deck status board playback shows recorded phases and cleans up on exit', () => {
+  const scene = new Scene();
+  const playback = createCarrierLightPlayback(scene, {
+    kind: 'carrier-deck-status-board', startSec: 0,
+    position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, z: 0 },
+    headingDeg: 270, widthM: 30, lengthM: 200, heightM: 10,
+    events: [{ tick: 0, type: 'state', state: 'approach' },
+      { tick: 24, type: 'state', state: 'arrested' }, { tick: 48, type: 'ended' }],
+  });
+  const board = scene.getObjectByName('CarrierDeckStatusBoard');
+  playback.seek(0);
+  assert.equal(board.material.color.getHex(), 0x81daff);
+  playback.seek(0.25);
+  assert.equal(board.material.color.getHex(), 0x83f7ac);
+  playback.seek(0.5);
+  assert.equal(board.visible, false);
   playback.dispose();
   assert.equal(scene.children.length, 0);
 });

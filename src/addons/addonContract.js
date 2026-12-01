@@ -1,3 +1,4 @@
+import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 export const ADDON_SCHEMA_VERSION = 1;
 export const CATALOG_SCHEMA_VERSION = 1;
 export const PROFILE_SCHEMA_VERSION = 1;
@@ -759,15 +760,16 @@ function validateScenarioDeclaration(scenario, errors) {
   if (scenario.behavior !== undefined) {
     const behavior = scenario.behavior;
     const capabilities = behavior?.capabilities;
+    const required = typeof behavior?.kind === 'string' ? CARRIER_BEHAVIOR_CAPABILITIES[behavior.kind] : null;
     if (scenario.recovery !== 'carrier-landing-v1'
-      || behavior?.abiVersion !== 1 || behavior?.kind !== 'carrier-approach-light'
+      || behavior?.abiVersion !== 1 || !Array.isArray(required)
       || typeof behavior?.url !== 'string' || !/^https:\/\//.test(behavior.url)
       || typeof behavior?.sha256 !== 'string' || !SHA256.test(behavior.sha256)
       || !IDENTIFIER.test(behavior?.vesselId ?? '')
       || !objectives.some(item => item?.type === 'land-on-vessel' && item.vesselId === behavior.vesselId)
-      || !Array.isArray(capabilities) || capabilities.length !== 2
-      || !capabilities.includes('deck.read') || !capabilities.includes('light.setState')) {
-      errors.push('scenario.behavior requires a pinned carrier-approach-light v1 with deck.read and light.setState for the recovery vessel');
+      || !Array.isArray(capabilities) || capabilities.length !== required.length
+      || !required.every(capability => capabilities.includes(capability))) {
+      errors.push('scenario.behavior requires a pinned carrier behavior v1 with its scoped capabilities and recovery vessel');
     }
   }
   if (scenario.recovery !== undefined) {

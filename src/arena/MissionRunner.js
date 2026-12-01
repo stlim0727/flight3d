@@ -119,6 +119,9 @@ export class MissionRunner {
           const result = evaluator.update(snapshot);
           this.record.result = result;
           this.record.tick = tick;
+          const behaviorTransition = this.adapter.stepBehaviorTransition?.(tick);
+          if (behaviorTransition) await behaviorTransition;
+          if (generation !== this.generation) break;
           if (tick % period === 0 || result.status !== 'running') {
             this.record.poses.push({ tick, ...this.adapter.pose?.(),
               runwayS: snapshot.runwayS,
