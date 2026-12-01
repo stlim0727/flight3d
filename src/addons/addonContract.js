@@ -753,7 +753,7 @@ function validateScenarioDeclaration(scenario, errors) {
       || !IDENTIFIER.test(profile.id ?? '') || !IDENTIFIER.test(profile.missionId ?? '')) {
       errors.push(`${where} needs an id and missionId`);
     }
-    for (const key of ['rampRangeM', 'glideslopeDeg', 'maxBankDeg', 'centerlineGain',
+    for (const key of ['rampRangeM', 'aimPastRampM', 'glideslopeDeg', 'maxBankDeg', 'centerlineGain',
       'centerRateGain', 'headingGain', 'rolloutBrake', 'throttleBase']) {
       if (profile?.carrierPilot?.[key] !== undefined
         && (!Number.isFinite(profile.carrierPilot[key]) || profile.carrierPilot[key] < 0)) {
