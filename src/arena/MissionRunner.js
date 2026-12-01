@@ -52,6 +52,7 @@ export class MissionRunner {
       const manifest = prepared.manifest;
       if (manifest.physicsHz !== 120) throw new Error('Unsupported physics rate');
       record.manifest = structuredClone(manifest);
+      if (prepared.behaviorRecord) record.behavior = prepared.behaviorRecord;
       const isValley = manifest.type === 'valley' || manifest.type === 'valley-slalom';
       if (record.pilotKind === 'human' && !isValley) throw new Error('Human mode requires valley mission');
       record.source = record.pilotKind === 'ai' ? source : null;
@@ -96,6 +97,7 @@ export class MissionRunner {
           this.record.commands.push({ ...pending, applyTick: tick });
         }
         const snapshotAtDecision = this.adapter.snapshot(tick);
+        this.adapter.stepBehavior?.(tick, snapshotAtDecision);
         const observation = this.adapter.observe?.(perception, snapshotAtDecision, tick, evaluator)
           ?? perception.sample(snapshotAtDecision, tick);
         this.record.observations.push({ sampleTick: tick, observation });

@@ -13,21 +13,24 @@ import { assertHardwareDraw, drawProbe } from './verify-browser-gpu.mjs';
 
 const addonDir = path.resolve(process.env.FLIGHT3D_ADDON_PACK_DIR ?? '../flight3d-pacific-war');
 const catalog = JSON.parse(fs.readFileSync(path.join(addonDir, 'catalog.json'), 'utf8'));
-const adapterSource = fs.readFileSync(path.join(addonDir, 'src/carrierMissionAdapter.js'), 'utf8');
-const adapterDigest = crypto.createHash('sha256').update(adapterSource).digest('hex');
+const catalogUrl = 'https://addons.example/pacific/catalog.json';
 const manifestByUrl = {};
 for (const entry of catalog.addons) {
-  const relative = new URL(entry.url).pathname.split('/').slice(-5).join('/');
-  const file = path.join(addonDir, relative);
-  const text = fs.readFileSync(file, 'utf8');
+  const url = new URL(entry.url, catalogUrl).href;
+  const relative = entry.url.startsWith('https:') ? new URL(url).pathname.split('/').slice(-5).join('/') : entry.url;
+  const text = fs.readFileSync(path.join(addonDir, relative), 'utf8');
   assert.equal(crypto.createHash('sha256').update(text).digest('hex'), entry.sha256, entry.id);
-  manifestByUrl[entry.url] = text;
+  manifestByUrl[url] = text;
 }
 const scenarioEntry = catalog.addons.find(item => item.id === 'pacific/scenario/cv6-carrier-landing');
 assert.ok(scenarioEntry, 'carrier scenario must be in the pack catalog');
-const scenario = JSON.parse(manifestByUrl[scenarioEntry.url]);
-const adapter = scenario.scenario.missionAdapter;
-assert.equal(adapter.sha256, adapterDigest, 'adapter source changed without a manifest checksum update');
+const scenarioUrl = new URL(scenarioEntry.url, catalogUrl).href;
+const scenario = JSON.parse(manifestByUrl[scenarioUrl]);
+const moduleDescriptor = scenario.scenario.behavior ?? scenario.scenario.missionAdapter;
+const modulePath = scenario.scenario.behavior ? 'src/approachLight.js' : 'src/carrierMissionAdapter.js';
+const moduleSource = fs.readFileSync(path.join(addonDir, modulePath), 'utf8');
+const moduleDigest = crypto.createHash('sha256').update(moduleSource).digest('hex');
+assert.equal(moduleDescriptor.sha256, moduleDigest, 'module source changed without a manifest checksum update');
 
 const artifacts = path.resolve(process.env.ARTIFACT_DIR ?? '.tmp/carrier-arena');
 await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, async ({
@@ -41,7 +44,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
   if (!ready) console.error('BOOT_EXCEPTIONS', JSON.stringify(exceptions, null, 2));
   assertHardwareDraw(await evaluate(drawProbe));
 
-  const packState = await evaluate(async ({ catalog: injectedCatalog, manifestByUrl: injectedManifests }) => {
+  const packState = await evaluate(async ({ catalog: injectedCatalog, manifestByUrl: injectedManifests, catalogUrl }) => {
     const sim = window.simulator;
     sim.clock.getDelta = () => 0;
     sim.packController.fetchImpl = async url => {
@@ -50,24 +53,24 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       return new Response(text, { status: 200, headers: { 'content-type': 'application/json' } });
     };
     const result = await sim.packController.activateExclusivePack(injectedCatalog, {
-      catalogUrl: '', persist: false, urlOverride: true,
+      catalogUrl, persist: false, urlOverride: true,
     });
     if (!result.ok) throw new Error(`pack activation failed: ${result.error}`);
     const scenarioDescriptor = sim.pinnedAddonPack.scenarios.find(item =>
-      item.missionAdapter?.missionId === 'carrier-landing-v1');
+      (item.recovery ?? item.missionAdapter?.missionId) === 'carrier-landing-v1');
     sim.startAddonScenario(scenarioDescriptor);
     const vessel = sim.addonVessels.vessels[0];
     window.__carrierScenario = scenarioDescriptor ?? null;
     return {
       registeredAircraft: [...(sim.addonAircraftDescriptors?.keys() ?? [])],
-      mission: scenarioDescriptor?.missionAdapter ?? null,
+      mission: scenarioDescriptor?.behavior ?? scenarioDescriptor?.missionAdapter ?? null,
       hud: !document.getElementById('hud-overlay').hidden,
       deckSurfaceHeight: sim.terrainProviderOverride?.getHeight(vessel.position.x, vessel.position.z) ?? null,
       deckExpectedHeight: vessel.position.y + vessel.descriptor.flightDeck.heightM,
     };
-  }, { catalog, manifestByUrl });
+  }, { catalog, manifestByUrl, catalogUrl });
   assert.ok(packState.registeredAircraft.includes('f6f-hellcat'));
-  assert.equal(packState.mission.sha256, adapterDigest);
+  assert.equal(packState.mission.sha256, moduleDigest);
   assert.equal(packState.hud, true);
   assert.ok(Math.abs(packState.deckSurfaceHeight - packState.deckExpectedHeight) < 0.01,
     `deck surface ${packState.deckSurfaceHeight} != ${packState.deckExpectedHeight}`);
@@ -77,7 +80,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     window.fetch = (input, init) => input === url
       ? Promise.resolve(new Response(source, { status: 200, headers: { 'content-type': 'text/javascript' } }))
       : original(input, init);
-  }, { url: adapter.url, source: adapterSource });
+  }, { url: new URL(moduleDescriptor.url, scenarioUrl).href, source: moduleSource });
 
   const fullRun = process.env.FULL_CARRIER_RUN === '1';
   await evaluate(({ seed, playback }) => {
@@ -114,6 +117,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       },
       observations: record?.observations?.length, commands: record?.commands?.length,
       vessels: sim.addonVessels.vessels.map(vessel => vessel.id),
+      behaviorEvents: record?.behavior?.events ?? null,
       camera: sim.cameraSystem.mode,
       hudVisible: !document.getElementById('hud-overlay')?.hidden,
       tacticalHidden: document.getElementById('hud-tactical')?.hidden ?? null,
@@ -161,6 +165,10 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
       `${result.reason ?? result.status}: ${result.detail ?? ''}`);
     assert.ok(result.tick >= 2200, `only reached tick ${result.tick}`);
     assert.ok(wallMs > 12000, `2200 ticks took only ${wallMs} ms wall time`);
+  }
+  if (scenario.scenario.behavior) {
+    assert.ok(result.behaviorEvents?.some(event => event.state === 'green' || event.state === 'amber'));
+    assert.ok(result.behaviorEvents.every(event => event.type !== 'failed'));
   }
   assert.equal(result.aircraftId, 'f6f-hellcat');
   assert.equal(result.vesselId, 'tf16-carrier-recovery');

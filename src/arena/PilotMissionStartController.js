@@ -27,10 +27,10 @@ export class PilotMissionStartController {
     // stop() aborts preparation, but the old adapter must finish before replacement.
     if (this.runner.preparing) throw new Error('A mission is already preparing or stopping');
     if (this.runner.active) this.runner.stop('retry');
-    await this.beforeStart({ ...options, source, playback });
+    const preparedOptions = await this.beforeStart({ ...options, source, playback });
     if (token !== this.startToken) throw new Error(this.cancelReason ?? 'mission-start-cancelled');
     this.runner.paceTick = options.pilotKind === 'human' || playback === 'realtime' ? this.createPacer() : null;
-    const completion = this.runner.start(source, options);
+    const completion = this.runner.start(source, { ...options, ...preparedOptions });
     // Observe both promises: an early start rejection and a preparation rejection
     // must reach the caller, without waiting for the whole flight to finish.
     const readiness = this.runner.readyPromise;

@@ -6,50 +6,56 @@
 import { aircraftPackFromProfile } from '../addons/aircraftPackBinding.js';
 import { pinnedAddonScenarioList } from '../addons/scenarioPackBinding.js';
 
-const factoryCache = new Map();
+const moduleCache = new Map();
 
 function sha256Hex(buffer) {
   return Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function loadVerifiedMissionAdapter(descriptor, {
-  fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto,
+export async function loadVerifiedAddonModule({ url, sha256 } = {}, {
+  fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, cacheScope = '',
   importModule = specifier => import(specifier),
 } = {}) {
-  const adapter = descriptor?.missionAdapter;
-  if (!adapter || typeof adapter.url !== 'string' || !/^https:\/\//.test(adapter.url)
-    || typeof adapter.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(adapter.sha256)) {
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)
+    || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
     throw new TypeError('invalid addon mission adapter descriptor');
   }
-  const exportName = adapter.export ?? 'createPacificCarrierMissionAdapter';
-  const key = `${adapter.url}:${adapter.sha256}:${exportName}`;
-  if (factoryCache.has(key)) return factoryCache.get(key);
-  const response = await fetchImpl(adapter.url);
+  const key = `${url}:${sha256}:${cacheScope}`;
+  if (moduleCache.has(key)) return moduleCache.get(key);
+  const response = await fetchImpl(url);
   if (!response?.ok) throw new Error(`mission-adapter-fetch-failed: ${response?.status ?? 'no-response'}`);
   const source = await response.text();
   const digest = await cryptoImpl.subtle.digest('SHA-256', new TextEncoder().encode(source));
-  if (sha256Hex(digest) !== adapter.sha256) throw new Error('mission-adapter-checksum-mismatch');
+  if (sha256Hex(digest) !== sha256) throw new Error('mission-adapter-checksum-mismatch');
   const blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-  let module;
   try {
-    module = await importModule(blobUrl);
+    const module = await importModule(blobUrl);
+    moduleCache.set(key, module);
+    return module;
   } finally {
     URL.revokeObjectURL(blobUrl);
   }
+}
+
+export async function loadVerifiedMissionAdapter(descriptor, options) {
+  if (!descriptor?.missionAdapter) throw new TypeError('invalid addon mission adapter descriptor');
+  const exportName = descriptor.missionAdapter.export ?? 'createPacificCarrierMissionAdapter';
+  const module = await loadVerifiedAddonModule(descriptor.missionAdapter, { ...options, cacheScope: exportName });
   const factory = module?.[exportName];
   if (typeof factory !== 'function') throw new Error('mission-adapter-export-missing');
-  factoryCache.set(key, factory);
   return factory;
 }
 
 /** Build the descriptor-only options an addon adapter needs from a resolved pack. */
-export function addonMissionRequest(pack, missionId) {
+export function addonMissionRequest(pack, missionId, scenarioId) {
   const scenario = pinnedAddonScenarioList(pack).find(item =>
-    item?.missionAdapter?.missionId === missionId || item?.pilotProfile?.missionId === missionId);
-  if (!scenario?.missionAdapter || scenario.missionAdapter.missionId !== missionId) return null;
+    (!scenarioId || item.packId === scenarioId)
+      && (item.recovery ?? item.missionAdapter?.missionId) === missionId);
+  if (!scenario) return null;
   const profile = pack?.profile;
   const coreVersion = profile?.coreVersion ?? '1.8.0';
-  const placement = scenario.vessels?.[0];
+  const placementId = scenario.objectives?.find(item => item.type === 'land-on-vessel')?.vesselId;
+  const placement = scenario.vessels?.find(item => item.id === placementId);
   const aircraftDescriptor = pack.aircrafts?.find(item => item.packId === scenario.aircraftPackId)
     ?? (profile?.pins?.some(pin => pin.id === scenario.aircraftPackId)
       ? aircraftPackFromProfile(profile, scenario.aircraftPackId, { coreVersion }) : null);
@@ -61,6 +67,7 @@ export function addonMissionRequest(pack, missionId) {
   }
   return {
     scenarioDescriptor: scenario,
+    placementId,
     aircraftDescriptor,
     vesselDescriptor,
     origin: regionPin.manifest.region.origin,
