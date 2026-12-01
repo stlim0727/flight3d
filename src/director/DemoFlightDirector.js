@@ -5,7 +5,8 @@ import { F16CanyonChaseScenario } from './scenarios/F16CanyonChaseScenario.js';
 import { IncheonDepartureScenario } from './scenarios/IncheonDepartureScenario.js';
 import { JejuBangkokDepartureScenario } from './scenarios/JejuBangkokDepartureScenario.js';
 import { IncheonCessnaScenario } from './scenarios/IncheonCessnaScenario.js';
-import { t, bindText } from '../i18n/index.js';
+import { t } from '../i18n/index.js';
+import { setMissionDialogueMode, updateMissionDialogue, expandMissionDialogue, minimizeMissionDialogue, hideMissionDialogue } from '../ui/missionDialogue.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { LuklaCircuitScenario } from './scenarios/LuklaCircuitScenario.js';
 import { CessnaDemoScenario } from './scenarios/CessnaDemoScenario.js';
@@ -82,6 +83,7 @@ export class DemoFlightDirector {
     this.badgeEl = null;
     this.pillTextEl = null;
     this.isBannerMinimized = false;
+    this.missionDialogueMode = 'demo';
 
     // Approach tracking state
     this.approachFlarInitiated = false;
@@ -129,6 +131,7 @@ export class DemoFlightDirector {
     this.closeBtn = document.getElementById('btn-demo-close');
     this.openBtn = document.getElementById('btn-demo-open');
     this.badgeEl = this.bannerEl?.querySelector('.demo-badge');
+    this.badgeTextEl = document.getElementById('demo-badge-text');
     this.pillTextEl = document.getElementById('demo-pill-text');
 
     if (this.skipBtn) {
@@ -303,22 +306,12 @@ export class DemoFlightDirector {
 
   closeBanner() {
     this.isBannerMinimized = true;
-    if (this.bannerEl) {
-      this.bannerEl.style.display = 'none';
-    }
-    if (this.isActive && this.openBtn) {
-      this.openBtn.style.display = 'inline-flex';
-    }
+    minimizeMissionDialogue(this);
   }
 
   openBanner() {
     this.isBannerMinimized = false;
-    if (this.openBtn) {
-      this.openBtn.style.display = 'none';
-    }
-    if (this.isActive && this.bannerEl) {
-      this.bannerEl.style.display = 'flex';
-    }
+    expandMissionDialogue(this);
   }
 
   toggleBanner() {
@@ -380,12 +373,8 @@ export class DemoFlightDirector {
       this.sim.cameraSystem.onCycleMode = this._boundOnCycleMode;
     }
 
-    if (this.bannerEl) {
-      this.bannerEl.style.display = 'flex';
-    }
-    if (this.openBtn) {
-      this.openBtn.style.display = 'none';
-    }
+    setMissionDialogueMode(this, 'demo');
+    expandMissionDialogue(this);
 
     // Keep the constructor's auto-start request alive while the asynchronous
     // region or DEM loads. isActive lets Esc, presets and airport changes cancel it.
@@ -562,12 +551,7 @@ export class DemoFlightDirector {
       this.sim.aero.spoilers = 0.0;
     }
 
-    if (this.bannerEl) {
-      this.bannerEl.style.display = 'none';
-    }
-    if (this.openBtn) {
-      this.openBtn.style.display = 'none';
-    }
+    hideMissionDialogue(this);
 
     this.userCameraOverridden = false;
     if (this.sim?.cameraSystem?.onCycleMode === this._boundOnCycleMode) {
@@ -633,13 +617,6 @@ export class DemoFlightDirector {
   }
 
   updateBanner(title, desc) {
-    if (this.titleEl) bindText(this.titleEl, () => typeof title === 'function' ? title() : title);
-    if (this.descEl) bindText(this.descEl, () => typeof desc === 'function' ? desc() : desc);
-    if (this.pillTextEl) {
-      const match = (typeof title === 'function' ? title() : title).match(/\[(\d+\/\d+)\]/);
-      bindText(this.pillTextEl, () => match
-        ? t('auto.demo.value.open.guide', { value: match[1] })
-        : t('auto.demo.open.guide'));
-    }
+    updateMissionDialogue(this, { title, description: desc });
   }
 }

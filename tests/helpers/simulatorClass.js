@@ -9,6 +9,7 @@ import { clearVesselDeckSurface, installVesselDeckSurface } from '../../src/aren
 import { collapseMapAttribution } from '../../src/ui/mapAttribution.js';
 import { registerAddonAircraft, unregisterAddonAircraft } from '../../src/config/aircraftConfigs.js';
 import { loadSavedFlightSelection } from '../../src/config/flightSelection.js';
+import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from '../../src/ui/missionDialogue.js';
 
 // Load the production coordinator class without booting its browser/Three scene.
 const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
@@ -33,6 +34,9 @@ export const SimulatorClass = new Function(
   'registerAddonAircraft',
   'unregisterAddonAircraft',
   'loadSavedFlightSelection',
+  'hideMissionDialogue',
+  'showMissionDialogue',
+  'updateMissionDialogue',
   'applyResolvedTimeOfDay',
   `return (${source.slice(start, end)});`,
 )(
@@ -53,5 +57,8 @@ export const SimulatorClass = new Function(
   registerAddonAircraft,
   unregisterAddonAircraft,
   loadSavedFlightSelection,
+  hideMissionDialogue,
+  showMissionDialogue,
+  updateMissionDialogue,
   applyResolvedTimeOfDay,
 );

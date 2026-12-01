@@ -636,4 +636,11 @@ export default {
   'weapons.target.toast': 'Target: {callsign}',
   "ui.hud.papi": "PAPI",
   "hud.tactical.title": "Mission",
+  "mission.dialogue.badge": "MISSION",
+  "mission.dialogue.demoBadge": "AUTO DEMO",
+  "mission.dialogue.open": "MISSION ▾",
+  "mission.dialogue.complete": "MISSION COMPLETE",
+  "mission.dialogue.failed": "MISSION FAILED",
+  "mission.dialogue.complete.detail": "All mission objectives complete.",
+  "mission.dialogue.failed.detail": "Mission failed. Restart or return to the lobby.",
 };

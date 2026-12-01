@@ -83,6 +83,7 @@ import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
+import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from './ui/missionDialogue.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
   BASE_ADDON_CATALOG_URL,
@@ -2128,7 +2129,10 @@ class FlightSimulator {
     this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     this._carrierTrapResult = null;
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
-    this.showToast?.(() => scenarioDescriptor.title ?? scenarioDescriptor.id);
+    showMissionDialogue(this.demoDirector ?? {}, {
+      title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+      description: scenarioDescriptor.briefing ?? '',
+    });
     return state;
   }
 
@@ -2164,6 +2168,7 @@ class FlightSimulator {
     this._scenarioDeckProvider = null;
     this.addonVessels?.clear?.();
     this.missileCombat?.reset?.();
+    hideMissionDialogue(this.demoDirector ?? {});
     this.updateTacticalHud?.();
   }
 
@@ -2236,13 +2241,27 @@ class FlightSimulator {
       },
     });
     for (const event of events) {
+      const title = () => this.addonScenarioRunner.scenario?.title ?? event.scenarioId ?? '';
       if (event.type === 'briefing') {
         const message = event.text ?? (event.textKey ? t(event.textKey) : null);
-        if (message) this.showToast?.(() => message);
+        if (message) {
+          updateMissionDialogue(this.demoDirector ?? {}, {
+            title,
+            description: message,
+          });
+        }
       } else if (event.type === 'complete') {
-        this.showToast?.(() => `${this.addonScenarioRunner.scenario?.title ?? event.scenarioId} — Complete`);
+        showMissionDialogue(this.demoDirector ?? {}, {
+          badgeKey: 'mission.dialogue.complete',
+          title,
+          description: t('mission.dialogue.complete.detail'),
+        });
       } else if (event.type === 'fail') {
-        this.showToast?.(() => `${this.addonScenarioRunner.scenario?.title ?? event.scenarioId} — Failed`);
+        showMissionDialogue(this.demoDirector ?? {}, {
+          badgeKey: 'mission.dialogue.failed',
+          title,
+          description: t('mission.dialogue.failed.detail'),
+        });
       }
     }
   }

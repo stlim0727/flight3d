@@ -170,6 +170,24 @@ body, html {
   max-width: 90vw;
 }
 
+.demo-banner.mission-dialogue .demo-badge {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: #fbbf24;
+}
+
+.demo-banner.mission-dialogue .demo-badge-text {
+  color: #fbbf24;
+}
+
+.demo-banner.mission-dialogue .demo-dot {
+  background-color: #fbbf24;
+  box-shadow: 0 0 8px #fbbf24;
+}
+
+.demo-banner.mission-dialogue .btn-demo-skip {
+  display: none;
+}
+
 .demo-badge {
   display: flex;
   align-items: center;
