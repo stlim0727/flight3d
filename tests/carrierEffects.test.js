@@ -54,6 +54,15 @@ test('accepted puffs render, age, and are disposed with the behavior', async () 
   assert.equal(root.children.length, 0);
 });
 
+test('later emissions use their real tick time instead of expiring immediately', async () => {
+  const { record, view, runtime } = setup();
+  await runtime.step(360, { speedMps: 12, phase: 'approach' });
+  assert.equal(view.count, 1);
+  assert.equal(record.checkpoints[0].elapsed, 3);
+  view.update(3.1);
+  assert.equal(view.count, 1);
+});
+
 test('a failed guest removes its effects and records the failure', async () => {
   const bad = module({ state: 'emitting', effects: [{ ...steam, opacity: 9 }] });
   const { record, view, runtime } = setup(bad);
