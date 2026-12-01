@@ -103,3 +103,21 @@ test('arena carrier pilot source applies throttle and ramp-sink tuning', () => {
   const defaultRamp = defaultPilot.onTick(rampObservation);
   assert.ok(tunedRamp.elevator < defaultRamp.elevator);
 });
+
+test('carrier pilot smooths final approach corrections and responds immediately at the ramp', () => {
+  const pilot = createPilot();
+  const base = observation();
+  const steady = pilot.onTick(base).elevator;
+  const highSink = { ...base, instruments: { ...base.instruments, vsiFpm: sensor(-2000) } };
+
+  const firstCorrection = pilot.onTick(highSink).elevator;
+  const secondCorrection = pilot.onTick(highSink).elevator;
+  assert.ok(firstCorrection > steady && firstCorrection < secondCorrection);
+  assert.ok(secondCorrection < 0.55);
+
+  const atRamp = pilot.onTick({
+    ...highSink,
+    navigation: { ...base.navigation, rangeToRampM: sensor(40) },
+  });
+  assert.equal(atRamp.elevator, 0.55);
+});
