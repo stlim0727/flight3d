@@ -860,6 +860,11 @@ class FlightSimulator {
     if (this.airportLoading || this.startingFlight) return;
     this.lobbyCameraModal?.close();
     this.replayDirector.stop();
+    // Exclusive-pack sorties use the pack's projected world origin, not a
+    // built-in airport scene. Align the airport selection with the scene that
+    // is already mounted so fly() does not rebuild into Incheon and cancel the
+    // scenario before the first flight frame.
+    if (this.activePackState) this.lobby.airport = this.activeAirport;
 
     const pending = {
       airport: this.lobby.airport,
@@ -2291,6 +2296,10 @@ class FlightSimulator {
       .find(item => item.scenarioPackId === scenario.packId || item.scenarioId === scenario.id)
       ?? null;
     this.lobby.packScenarioId = scenario.packId;
+    // The world is already projected into the pack's backdrop origin. Keep the
+    // lobby airport equal to the active one so fly() does not rebuild the scene
+    // at a built-in airport and cancel the pack scenario.
+    if (packState.mode === 'exclusive') this.lobby.airport = this.activeAirport;
     if (bookmark) {
       this.lobby.preset = 'cruise';
       this.lobby.mapPlan = {

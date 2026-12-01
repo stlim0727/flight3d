@@ -1181,6 +1181,9 @@ class PresetSpawnerMethods {
    */
   async setAirport(id, pilotPreparation = false) {
     if (this.multiplayer?.locked) return;
+    // Exclusive packs render their own projected world; a built-in airport
+    // switch would tear down the pack scene and cancel its scenario.
+    if (this.activePackState?.mode === 'exclusive' && this.activeAirport) return;
     if (this.pilotArena?.active && !pilotPreparation) this.pilotArena.stop('airport-changed');
     this.renderDiagnosticsPanel?.close();
     if (!['coastal', 'lukla', 'incheon', 'neon', 'valley', 'jeju', 'patagonia'].includes(id)) return;
