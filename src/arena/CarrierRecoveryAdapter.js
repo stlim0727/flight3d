@@ -467,7 +467,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     syncPose();
   }
 
-  function release({ reason = null } = {}) {
+  function release(reason = null) {
     behavior?.end(vesselTick);
     behavior = null;
     if (ownedLayer) ownedLayer.missionOwned = previousMissionOwner;

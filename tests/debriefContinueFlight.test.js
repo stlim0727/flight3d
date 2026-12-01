@@ -48,20 +48,17 @@ test('continuing from a debrief resumes live flight and starts a fresh sortie re
   assert.equal(sim.continueDebriefFlight(), false, 'a live flight has no debrief to continue from');
 });
 
-test('continuing a carrier trap releases the deck surface and vessels', () => {
+test('continuing a carrier trap keeps the deck surface supporting the aircraft', () => {
   const sim = debriefedSimulator();
-  let vesselClears = 0;
   const provider = { kind: 'addon-flight-deck', dispose() { provider.disposed = true; } };
   sim._carrierTrapResult = { status: 'succeeded' };
   sim._scenarioDeckProvider = provider;
   sim.terrainProviderOverride = provider;
-  provider.dispose = () => { provider.disposed = true; sim.terrainProviderOverride = null; };
-  sim.addonVessels = { clear() { vesselClears += 1; } };
+  sim.addonVessels = { clear() { throw new Error('vessels must remain on a trapped deck'); } };
   assert.equal(sim.continueDebriefFlight(), true);
-  assert.equal(provider.disposed, true);
-  assert.equal(sim.terrainProviderOverride, null);
-  assert.equal(vesselClears, 1);
-  assert.equal(sim._scenarioDeckProvider, null);
+  assert.equal(provider.disposed, undefined);
+  assert.equal(sim.terrainProviderOverride, provider);
+  assert.equal(sim._scenarioDeckProvider, provider);
 });
 
 test('continuing is refused for a wreck, a ditched aircraft and a non-debrief state', () => {

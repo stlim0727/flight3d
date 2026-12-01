@@ -57,7 +57,7 @@ export class PilotMissionAdapter {
   restoreBehavior(checkpoint) { this.current?.restoreBehavior?.(checkpoint); }
   stepBehavior(tick, observation) { this.current?.stepBehavior?.(tick, observation); }
   pose() { return this.current.pose(); }
-  release() { return this.current?.release(); }
+  release(reason = null) { return this.current?.release(reason); }
   observe(perception, snapshot, tick, evaluator) {
     return this.current.observe?.(perception, snapshot, tick, evaluator) ?? perception.sample(snapshot, tick);
   }
