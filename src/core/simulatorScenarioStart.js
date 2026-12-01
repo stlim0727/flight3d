@@ -11,7 +11,7 @@ import { getLanguage, t } from '../i18n/index.js';
 import { airportDisplayName } from '../config/airportProfile.js';
 import { applyAirportOverrides } from '../config/airportOverrides.js';
 import { airportSpawnPlan } from '../config/airportSpawnPlan.js';
-import { pinnedAddonScenarioList } from '../addons/scenarioPackBinding.js';
+import { pinnedAddonScenarioForPoint } from '../addons/scenarioPackBinding.js';
 /** Composition of scenario policy, simulator operations and durable preferences. */
 export function createSimulatorScenarioStart(sim) {
   return new ScenarioStartCoordinator({
@@ -143,7 +143,10 @@ export function createSimulatorScenarioStart(sim) {
           alignMapSpawnToContact(sim, request.mapPlan.spawn);
           if (request.mapPlan.scenario === 'approach') syncSpawnPose(sim);
         }
-        const needsRegionalTerrain = Boolean(
+        const scenarioDescriptor = pinnedAddonScenarioForPoint(sim.pinnedAddonPack, request.mapPlan?.pointId);
+        // Recovery installs a deck-relative airborne pose. Scenery around the
+        // temporary cruise pose cannot inform its clearance or camera.
+        const needsRegionalTerrain = !scenarioDescriptor?.recovery && Boolean(
           regionalCruise(request.scenario)
           || request.mapPlan?.scenario === 'cruise'
           || (request.scenario === 'cruise' && (request.airport === 'patagonia' || request.airport === 'lukla')),
@@ -152,14 +155,9 @@ export function createSimulatorScenarioStart(sim) {
           await waitForRegionalTerrain(sim);
           alignCruiseSpawnToTerrain(sim, { isMapPlan: Boolean(request.mapPlan) });
         }
-        if (request.mapPlan?.pointId?.startsWith('scenario:')) {
-          const targetKey = request.mapPlan.pointId.slice('scenario:'.length);
-          const scenarioDescriptor = pinnedAddonScenarioList(sim.pinnedAddonPack)
-            .find(item => item.packId === targetKey || item.id === targetKey);
-          if (scenarioDescriptor) {
-            sim.startAddonScenario?.(scenarioDescriptor);
-            sim.pendingAddonScenarioPilot = (scenarioDescriptor.recovery ?? scenarioDescriptor.missionAdapter?.missionId) ? scenarioDescriptor : null;
-          }
+        if (scenarioDescriptor) {
+          sim.startAddonScenario?.(scenarioDescriptor);
+          sim.pendingAddonScenarioPilot = (scenarioDescriptor.recovery ?? scenarioDescriptor.missionAdapter?.missionId) ? scenarioDescriptor : null;
         }
         return result;
       },

@@ -80,6 +80,30 @@ test('a map origin applies when the pack has no backdrop origin', async () => {
   assert.deepEqual(origins, [scenarioOrigin], 'a map origin applies when no pack backdrop origin exists');
 });
 
+test('carrier recovery skips the terrain wait for the provisional cruise pose', async () => {
+  const origin = { latitude: 28.21, longitude: -177.38 };
+  const scenario = { packId: 'pacific/scenario/cv6-long-final', recovery: 'carrier-landing-v1' };
+  const point = { id: `scenario:${scenario.packId}`, ...origin, headingDeg: 270, altitudeM: 100 };
+  const events = [];
+  const sim = {
+    lobby: { airport: 'coastal', aircraft: 'F6F', preset: 'cruise', mapPlan: { state: 'cruise', pointId: point.id, point } },
+    activePackState: { backdropRegion: { origin } },
+    pinnedAddonPack: { scenarios: [scenario] },
+    activeAirport: 'coastal', currentAircraftId: 'F6F',
+    devRunner: { stop() {} }, shadowDemo: { stop() {} }, replayDirector: { stop() {} },
+    gameFlow: new GameFlowController(),
+    position: { x: 0, y: 100, z: 0 },
+    currentTerrain: {},
+    setPreset() {},
+    applyMapSpawn() { events.push('map-spawn'); },
+    ensureGeographicLayers() { assert.fail('carrier spawn must not wait at the provisional cruise pose'); },
+    startAddonScenario(descriptor) { assert.equal(descriptor, scenario); events.push('vessels'); },
+    startAddonScenarioMission(descriptor) { assert.equal(descriptor, scenario); events.push('recovery'); },
+  };
+  await createSimulatorScenarioStart(sim).start();
+  assert.deepEqual(events, ['map-spawn', 'vessels', 'recovery']);
+});
+
 test('declared time reaches water lighting uniforms at the first frame for day and night', () => {
   for (const { hours, daylight } of [{ hours: 10.5, daylight: true }, { hours: 0.5, daylight: false }]) {
     const frames = [];
