@@ -20,6 +20,9 @@ export class VesselInstance {
     this.speedMps = Number.isFinite(speedKnots) ? speedKnots * KNOTS_TO_MPS : 0;
     this.velocity = { x: 0, y: 0, z: 0 };
     this._syncVelocity();
+    // Vessel-local metres measured from the waterline, using the GLB axes.
+    this.collisionBoxes = (descriptor.collisionBoxes ?? []).map(({ min, max }) =>
+      new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
   }
 
   _syncVelocity() {
@@ -135,6 +138,25 @@ export class AddonVesselLayer {
     this._clearGeneration = 0;
     this._nextInstanceId = 0;
     this._loader = typeof window !== 'undefined' ? new GLTFLoader() : null;
+  }
+
+  checkCollision(worldProbes) {
+    const local = new THREE.Vector3();
+    const closest = new THREE.Vector3();
+    for (const vessel of this.vessels) {
+      if (vessel.collisionBoxes.length === 0) continue;
+      for (const probe of worldProbes) {
+        const { lx, lz } = vessel.worldToLocalXZ(probe.pos.x, probe.pos.z);
+        local.set(lx, probe.pos.y - vessel.position.y, lz);
+        for (const box of vessel.collisionBoxes) {
+          box.clampPoint(local, closest);
+          if (closest.distanceToSquared(local) <= probe.radius ** 2) {
+            return { point: probe.pos.clone(), get part() { return probe.desc; } };
+          }
+        }
+      }
+    }
+    return null;
   }
 
   _disposeObjectTree(object) {

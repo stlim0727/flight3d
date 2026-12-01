@@ -6,7 +6,10 @@ import * as THREE from 'three';
 // idle (700 rpm) instead of lingering across the whole power range.
 const BLUR_START_RPM = 300;
 const BLUR_FULL_RPM = 600;
+const IDLE_BLUR_OPACITY = 0.42;
 const MAX_BLUR_OPACITY = 0.62;
+const FULL_POWER_RPM = 2700;
+const TAU = 2 * Math.PI;
 
 const discGeometry = new THREE.CircleGeometry(1, 64);
 const zAxis = new THREE.Vector3(0, 0, 1);
@@ -122,17 +125,18 @@ function collectBladeMaterials(propNode, axis, propRadius) {
 }
 
 /**
- * Attach a static blur disc beside the animated propeller node. The discs do
- * not spin with the blades: at real prop RPM a rotating texture would strobe
- * just as the blades do.
+ * Attach a blur disc beside the propeller. Each disc rotates its own texture
+ * at a visible rate, independently of the full-speed blade animation.
  */
 export function createPropBlurDisc(propNode, axis = 'z', referenceRadius) {
   if (!propNode?.parent) return null;
   const radius = propellerRadius(propNode, axis);
   if (!Number.isFinite(radius) || radius <= 0) return null;
 
+  const map = blurCanvasTexture()?.clone() ?? null;
+  map?.center.set(0.5, 0.5);
   const disc = new THREE.Mesh(discGeometry, new THREE.MeshBasicMaterial({
-    map: blurCanvasTexture(),
+    map,
     color: 0xaeb6bf,
     transparent: true,
     opacity: 0,
@@ -164,12 +168,19 @@ export function createPropBlurDisc(propNode, axis = 'z', referenceRadius) {
  * cut blade-shaped holes in the coplanar disc; once the disc is established
  * they are hidden outright so no strobing blade silhouette remains.
  */
-export function updatePropBlur(disc, rpm) {
+export function updatePropBlur(disc, rpm, dt = 0) {
   if (!disc) return;
   const strength = THREE.MathUtils.smoothstep(rpm, BLUR_START_RPM, BLUR_FULL_RPM);
   const fading = strength > 0;
   disc.visible = fading;
-  disc.material.opacity = strength * MAX_BLUR_OPACITY;
+  const power = THREE.MathUtils.smoothstep(rpm, BLUR_FULL_RPM, FULL_POWER_RPM);
+  disc.material.opacity = strength * THREE.MathUtils.lerp(IDLE_BLUR_OPACITY, MAX_BLUR_OPACITY, power);
+  const map = disc.material.map;
+  if (map && fading) {
+    // A slow moving pattern suggests rotation without frame-sampling the shaft RPM.
+    const visualRevsPerSecond = THREE.MathUtils.lerp(0.45, 1.25, power);
+    map.rotation = (map.rotation + TAU * visualRevsPerSecond * strength * dt) % TAU;
+  }
   for (const target of disc.userData.blurBlades ?? []) {
     const { mesh, material } = target;
     mesh.visible = strength < 1;
@@ -201,5 +212,6 @@ export function disposePropBlur(disc) {
   });
   for (const target of disc.userData.blurBlades ?? []) target.material.dispose();
   disc.parent?.remove(disc);
+  disc.material?.map?.dispose();
   disc.material?.dispose();
 }

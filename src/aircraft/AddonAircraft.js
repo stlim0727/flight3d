@@ -190,7 +190,7 @@ export class AddonAircraft {
         disc = createPropBlurDisc(node, binding.axis ?? 'x');
         if (disc) this.blurDiscs.set(control, disc);
       }
-      updatePropBlur(disc, blurRpm ?? 0);
+      updatePropBlur(disc, blurRpm ?? 0, dt);
     }
   }
 

@@ -454,16 +454,17 @@ class FlightSimulator {
     this.applyingPendingStart = false;
 
     // 7. Collision Detection & Explosion & Tire Smoke Particle Systems
+    this.addonVessels = new AddonVesselLayer(this.scene, { water: this.water });
     this.collisionDetector = new CollisionDetector(
       null,
       null,
       null,
       null,
-      this.water
+      this.water,
+      this.addonVessels
     );
     this.collisionDetector.setTerrainOverrideProvider(() => this.terrainProviderOverride);
     this.explosionSystem = new ExplosionSystem(this.scene, this.currentTerrain, { deferTextures: true });
-    this.addonVessels = new AddonVesselLayer(this.scene, { water: this.water });
     this.aircraftBreakup = new AircraftBreakup(this.scene);
     this.missileCombat = new AirToAirMissileSystem();
     this.missileCombatView = new MissileCombatView(this.scene, this.missileCombat, {

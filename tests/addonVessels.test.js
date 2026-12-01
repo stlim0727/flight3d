@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { vesselPackFromProfile, pinnedAddonVesselList } from '../src/addons/vesselPackBinding.js';
 import { buildAddonPackFromProfile } from '../src/addons/baseAddonRegistry.js';
 import { VesselInstance, AddonVesselLayer } from '../src/environment/AddonVessels.js';
+import { CollisionDetector } from '../src/physics/CollisionDetector.js';
 
 const SHA = 'b'.repeat(64);
 
@@ -121,4 +123,26 @@ test('AddonVesselLayer wraps terrain height with moving carrier deck surface', (
   assert.equal(getHeight(100, -200), 18.5);
   assert.equal(getHeight(100, -250), 0); // outside 30.5m beam when heading east
   assert.equal(getHeight(200, -200), 18.5); // along 249.2m length (east-west)
+});
+
+test('carrier superstructure collides as it moves and leaves the deck lane clear', () => {
+  const manifest = makeCarrierManifest();
+  manifest.vessel.collisionBoxes = [{ min: [8, 18.5, -30], max: [17, 30, 10] }];
+  const profile = { pins: [{ id: manifest.id, version: manifest.version, sha256: SHA, manifest }] };
+  const descriptor = vesselPackFromProfile(profile, manifest.id);
+  const layer = new AddonVesselLayer();
+  const vessel = layer.spawnVessel({ start: { x: 100, z: -200, headingDeg: 90, speedKnots: 20 } }, descriptor);
+  vessel.update(10, () => 0.5);
+
+  const detector = new CollisionDetector(null, null, null, null, null, layer);
+  detector.probePoints = [{ pos: new THREE.Vector3(), radius: 0.5, desc: 'wingtip' }];
+  const collisionAt = (lx, y, lz) => {
+    const { x, z } = vessel.localToWorldXZ(lx, lz);
+    return detector.checkCollision(new THREE.Vector3(x, y, z), new THREE.Quaternion(),
+      new THREE.Vector3(20, 0, 0), 1, 0, 0);
+  };
+  assert.equal(collisionAt(7.6, 24, 0)?.type, 'SHIP', 'a grazing wingtip hits the rotated island');
+  assert.equal(collisionAt(8.2, 30.9, 0)?.type, 'SHIP', 'a grazing wingtip hits the top');
+  assert.equal(collisionAt(7, 24, 0), null);
+  assert.equal(collisionAt(0, 19.5, 0), null);
 });
