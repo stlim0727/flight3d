@@ -636,4 +636,11 @@ export default {
   'weapons.target.toast': '표적: {callsign}',
   "ui.hud.papi": "PAPI",
   "hud.tactical.title": "임무",
+  "mission.dialogue.badge": "임무",
+  "mission.dialogue.demoBadge": "AUTO DEMO",
+  "mission.dialogue.open": "임무 ▾",
+  "mission.dialogue.complete": "임무 완료",
+  "mission.dialogue.failed": "임무 실패",
+  "mission.dialogue.complete.detail": "모든 임무 목표를 완료했습니다.",
+  "mission.dialogue.failed.detail": "임무에 실패했습니다. 다시 시작하거나 로비로 돌아가세요.",
 };
