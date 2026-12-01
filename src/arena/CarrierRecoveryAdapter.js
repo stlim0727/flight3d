@@ -130,18 +130,18 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       if (Number.isFinite(saved.spoilers) && sim.aero) sim.aero.spoilers = saved.spoilers;
       if (Number.isFinite(saved.gearState) && sim.gear) sim.gear.gearState = saved.gearState;
       if (Number.isFinite(saved.gearTarget)) sim.gear?.setGearTarget?.(saved.gearTarget);
+      if (Number.isFinite(saved.pitchTrim)) sim.controls.pitchTrim = saved.pitchTrim;
+      if (Number.isFinite(saved.aeroPitchTrim) && sim.aero) sim.aero.pitchTrim = saved.aeroPitchTrim;
+      if (Number.isFinite(saved.throttle)) {
+        sim.controls.throttle = saved.throttle;
+        sim.engines?.setThrottle?.(saved.throttle);
+      }
+      for (const axis of ['elevator', 'aileron', 'rudder', 'brakes']) {
+        if (Number.isFinite(saved[axis])) sim.controls[axis] = saved[axis];
+      }
+      sim.controls.mouseControl = saved.mouseControl;
+      sim.controls.setParkingBrake?.(Boolean(saved.parkingBrake));
     }
-    if (Number.isFinite(saved.pitchTrim)) sim.controls.pitchTrim = saved.pitchTrim;
-    if (Number.isFinite(saved.aeroPitchTrim) && sim.aero) sim.aero.pitchTrim = saved.aeroPitchTrim;
-    if (Number.isFinite(saved.throttle)) {
-      sim.controls.throttle = saved.throttle;
-      sim.engines?.setThrottle?.(saved.throttle);
-    }
-    for (const axis of ['elevator', 'aileron', 'rudder', 'brakes']) {
-      if (Number.isFinite(saved[axis])) sim.controls[axis] = saved[axis];
-    }
-    sim.controls.mouseControl = saved.mouseControl;
-    sim.controls.setParkingBrake?.(Boolean(saved.parkingBrake));
     sim.windField = saved.windField;
     sim.windTimeSeconds = saved.windTimeSeconds;
     if (saved.windWorld && sim.aero?.windWorld) {
@@ -501,16 +501,22 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     ownedLayer = null;
     if (reason !== 'trapped') core.clearVesselDeckSurface(sim, deckProvider);
     deckProvider = null;
+    const trapped = reason === 'trapped';
     if (acquired) {
       sim.controls.clearVirtualInputs();
       sim.controls.virtualBrakes = null;
       sim.controls.brakes = 0;
-      sim.controls.setAircraftControlsDisabled(savedFlags.disabled);
-      sim.controls.inputBlocked = savedFlags.blocked;
+      sim.controls.setAircraftControlsDisabled(trapped ? false : savedFlags.disabled);
+      sim.controls.inputBlocked = trapped ? false : savedFlags.blocked;
+      if (trapped) {
+        sim.controls.setParkingBrake(false);
+        sim.controls.throttle = 0;
+        sim.engines?.setThrottle?.(0);
+      }
       acquired = false;
       savedFlags = null;
     }
-    restoreEnvironment({ trapped: reason === 'trapped' });
+    restoreEnvironment({ trapped });
     sim.syncFlowUi?.();
   }
 
