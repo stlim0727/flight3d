@@ -117,18 +117,20 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     };
   }
 
-  function restoreEnvironment() {
+  function restoreEnvironment({ trapped = false } = {}) {
     const saved = savedEnvironment;
     if (!saved) return;
     savedEnvironment = null;
     sim.engines?.setReverser?.(Boolean(saved.reverser), Boolean(saved.reverser));
-    if (Number.isFinite(saved.flapIndex) && sim.aero) {
-      sim.aero.setFlapPosition?.(saved.flapIndex);
-      sim.aero.flapsIndex = saved.flapIndex;
+    if (!trapped) {
+      if (Number.isFinite(saved.flapIndex) && sim.aero) {
+        sim.aero.setFlapPosition?.(saved.flapIndex);
+        sim.aero.flapsIndex = saved.flapIndex;
+      }
+      if (Number.isFinite(saved.spoilers) && sim.aero) sim.aero.spoilers = saved.spoilers;
+      if (Number.isFinite(saved.gearState) && sim.gear) sim.gear.gearState = saved.gearState;
+      if (Number.isFinite(saved.gearTarget)) sim.gear?.setGearTarget?.(saved.gearTarget);
     }
-    if (Number.isFinite(saved.spoilers) && sim.aero) sim.aero.spoilers = saved.spoilers;
-    if (Number.isFinite(saved.gearState) && sim.gear) sim.gear.gearState = saved.gearState;
-    if (Number.isFinite(saved.gearTarget)) sim.gear?.setGearTarget?.(saved.gearTarget);
     if (Number.isFinite(saved.pitchTrim)) sim.controls.pitchTrim = saved.pitchTrim;
     if (Number.isFinite(saved.aeroPitchTrim) && sim.aero) sim.aero.pitchTrim = saved.aeroPitchTrim;
     if (Number.isFinite(saved.throttle)) {
@@ -508,7 +510,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       acquired = false;
       savedFlags = null;
     }
-    restoreEnvironment();
+    restoreEnvironment({ trapped: reason === 'trapped' });
     sim.syncFlowUi?.();
   }
 

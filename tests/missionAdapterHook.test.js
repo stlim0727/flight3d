@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MissionRunner } from '../src/arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../src/arena/PilotMissionAdapter.js';
+import { createCarrierRecoveryAdapter } from '../src/arena/CarrierRecoveryAdapter.js';
 import { createMissionManifest } from '../src/arena/missionConfig.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from '../src/arena/missionAdapterApi.js';
 import { createGroundSurfaceQueries } from '../src/environment/TerrainProvider.js';
+import { effectiveCarrierTrapLimits } from '../src/arena/carrierTrap.js';
 
 const adapterMethods = () => ({
   async prepare() {}, acquire() {}, apply() {}, step() {}, snapshot() {}, pose() {}, release() {},
@@ -95,6 +97,92 @@ test('mission adapter wrapper forwards release reason to the current adapter', (
   selector.release('trapped');
   selector.release();
   assert.deepEqual(released, ['trapped', null]);
+});
+
+test('a trapped carrier recovery keeps the landed configuration on release', async () => {
+  const sim = {
+    addonVessels: {
+      vessels: [{
+        id: 'cv6', position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 },
+        headingDeg: 270, worldToLocalXZ: (x, z) => ({ lx: x, lz: z }),
+      }],
+      missionOwned: false,
+      views: new Map(),
+      wrapTerrainHeight: base => base,
+      deckSurfaceAt: () => null,
+    },
+    controls: {
+      aircraftControlsDisabled: false, inputBlocked: false, pitchTrim: 1, throttle: 0.1,
+      elevator: 0.2, aileron: 0.3, rudder: 0.4, brakes: 0.5, mouseControl: false,
+      clearVirtualInputs() {}, setAircraftControlsDisabled() {}, setVirtualInput() {},
+      setParkingBrake() {}, releaseAllKeys() {},
+    },
+    aero: { flapsIndex: 0, spoilers: 1, pitchTrim: 1, windWorld: { set() {} },
+      setFlapPosition(value) { this.flapsIndex = value; } },
+    gear: { gearState: 0, targetGearState: 0, setGearTarget(value) { this.targetGearState = value ? 1 : 0; } },
+    engines: { reverserActive: false, setReverser() {}, setThrottle() {}, settleSpool() {} },
+    autopilot: { master: false, disengage() {} },
+    clearCrashState() {},
+    physicsDt: 1 / 120,
+    position: { x: 0, y: 0, z: 0, set() {}, toArray: () => [0, 0, 0] },
+    linearVelocity: { x: 0, y: 0, z: 0, set() {} },
+    angularVelocity: { x: 0, y: 0, z: 0, set() {} },
+    quaternion: { toArray: () => [0, 0, 0, 1] },
+    currentAircraftId: 'test',
+    setAircraft() {},
+    aircraft: { group: { position: { copy() {} }, quaternion: { copy() {} }, updateMatrixWorld() {} } },
+    renderPose: { reset() {} },
+    flightWarnings: { reset() {} },
+    syncFlowUi() {},
+  };
+  const adapter = createCarrierRecoveryAdapter({
+    sim,
+    options: {
+      missionId: 'carrier-landing-v1',
+      scenarioDescriptor: {
+        start: { latitude: 0, longitude: -177.314 },
+        pilotProfile: { missionId: 'carrier-landing-v1' },
+        objectives: [{ id: 'trap', type: 'land-on-vessel', vesselId: 'cv6' }],
+        vessels: [{ id: 'cv6', start: { latitude: 0, longitude: -177.33, headingDeg: 270 } }],
+      },
+      aircraftDescriptor: { id: 'test' },
+      vesselDescriptor: { flightDeck: { heightM: 12, lengthM: 200, widthM: 30,
+        arrestorZone: { minZ: 20, maxZ: 120 } } },
+      origin: { latitude: 0, longitude: 0 },
+    },
+    core: {
+      carrierTrap: { effectiveLimits: effectiveCarrierTrapLimits },
+      geospatial: { wgs84ToLocal: (lat, lon) => [0, lon === -177.314 ? 500 : 0] },
+      physics: {
+        Atmosphere: { getConditions: () => ({ densityRatio: 1 }), msToKnots: v => v * 2, tasToIas: v => v, metersToFeet: v => v * 3 },
+        attitudeFromQuaternion: () => ({ headingDeg: 270, pitchDeg: 0, rollDeg: 0 }),
+        solveTrim: () => ({ feasible: true, handsOffFeasible: true, tas: 60, alphaDeg: 3,
+          handsOffTrimDeg: 2, throttle: 0.5 }),
+        setAttitude() {},
+      },
+      installVesselDeckSurface() {},
+      clearVesselDeckSurface() {},
+    },
+  });
+  await adapter.prepare();
+  adapter.acquire();
+  assert.equal(sim.gear.targetGearState, 1);
+  assert.equal(sim.aero.flapsIndex, 0);
+
+  adapter.release('trapped');
+  assert.equal(sim.gear.gearState, 1, 'wheels stay down after a trapped landing');
+  assert.equal(sim.gear.targetGearState, 1, 'gear does not retract after release');
+  assert.equal(sim.aero.flapsIndex, 0, 'landing flaps stay selected after release');
+  assert.equal(sim.aero.spoilers, 0, 'spoilers stay stowed after release');
+  assert.equal(sim.controls.pitchTrim, 1, 'other pre-mission controls are still restored');
+  assert.equal(sim.controls.throttle, 0.1);
+
+  sim.gear.setGearTarget(0);
+  sim.aero.setFlapPosition(1);
+  adapter.prepare();
+  adapter.release('manual-takeover');
+  assert.equal(sim.gear.targetGearState, 0, 'an aborted recovery still restores the pre-mission gear');
+  assert.equal(sim.aero.flapsIndex, 1);
 });
 
 test('nested deck providers restore the scenario provider on release', () => {
