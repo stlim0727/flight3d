@@ -23,7 +23,7 @@ export class ReplayRecorder {
 
   start(metadata) {
     // A crash belongs to the sortie that had it, never to one started from its metadata.
-    const { crash, carrierLight, ...sortie } = metadata ?? {};
+    const { crash, carrierLight, carrierEffects, ...sortie } = metadata ?? {};
     this.metadata = sortie;
     this.active = true;
     this.overflow = false;
@@ -38,6 +38,7 @@ export class ReplayRecorder {
     this.bodyIds = [];
     this.combat = null;
     this.carrierLight = null;
+    this.carrierEffects = null;
     this._combatTargets = new Map();
     this._nextBanditSample = 0;
     this._nextMissileSample = 0;
@@ -48,6 +49,10 @@ export class ReplayRecorder {
 
   startCarrierLight(deck, events) {
     if (this.active) this.carrierLight = { ...deck, startSec: this.elapsed, events };
+  }
+
+  startCarrierEffects(deck, events) {
+    if (this.active) this.carrierEffects = { ...deck, startSec: this.elapsed, events };
   }
 
   /** @param quaternion the authoritative body attitude; a pose track cannot be rebuilt from attitude angles. */
@@ -408,11 +413,12 @@ export class ReplayRecorder {
       this.active = false;
       return null;
     }
-    if (this.carrierLight) {
-      this.metadata.carrierLight = structuredClone(this.carrierLight);
+    for (const key of ['carrierLight', 'carrierEffects']) {
+      if (!this[key]) continue;
+      this.metadata[key] = structuredClone(this[key]);
       this._measureMetadata();
       if (this.samples.length > this.capacity()) {
-        delete this.metadata.carrierLight;
+        delete this.metadata[key];
         this._measureMetadata();
       }
     }

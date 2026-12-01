@@ -1,5 +1,7 @@
 /** Core-owned carrier recovery using a pinned scenario, aircraft, and deck. */
 import { DECK_STATUS_BOARD_KIND, createCarrierVisualBehavior, loadCarrierVisualBehavior, mountCarrierVisualBehavior } from './CarrierVisualBehavior.js';
+import { CARRIER_EFFECTS_KIND } from './carrierBehaviorProtocol.js';
+import { createCarrierEffects, loadCarrierEffects, mountCarrierEffects } from './CarrierEffects.js';
 
 const RAD = Math.PI / 180;
 const KNOTS_TO_MPS = 0.514444;
@@ -62,8 +64,11 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
 
   let recoveryPhase = 'approach';
   let lastBoardPhase = null;
+  let lastEffectsPhase = null;
   let behavior = null;
   let behaviorRecord = null;
+  let effects = null;
+  let effectsRecord = null;
   let vessel = null;
   let manifest = null;
   let initialControls = null;
@@ -282,6 +287,9 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       }
       checkAbort();
     }
+    if (scenario.effects) {
+      effectsRecord = { vesselId: objective.vesselId, kind: scenario.effects.kind, events: [], checkpoints: [] };
+    }
     captureEnvironment();
     const instance = requireVessel();
     if (sim.physicsDt !== 1 / 120) invalid('physics must be 120 Hz');
@@ -378,17 +386,30 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     };
     const initialSnapshot = snapshot(0);
     if (initialSnapshot.weightOnWheels) invalid('approach spawn is not airborne');
-    if (behaviorRecord) {
-      sim.replayRecorder?.startCarrierLight?.({
-        kind: scenario.behavior.kind, position: { ...instance.position }, velocity: { ...instance.velocity },
-        headingDeg: instance.headingDeg, widthM: deck.widthM, lengthM: deck.lengthM, heightM: deck.heightM,
-      }, behaviorRecord.events);
-    }
+    const trackDeck = {
+      position: { ...instance.position }, velocity: { ...instance.velocity },
+      headingDeg: instance.headingDeg, widthM: deck.widthM, lengthM: deck.lengthM, heightM: deck.heightM,
+    };
+    if (behaviorRecord) sim.replayRecorder?.startCarrierLight?.({ ...trackDeck, kind: behaviorRecord.kind }, behaviorRecord.events);
+    if (effectsRecord) sim.replayRecorder?.startCarrierEffects?.({ ...trackDeck, kind: effectsRecord.kind }, effectsRecord.events);
     if (module) {
       const view = mountCarrierVisualBehavior(sim.addonVessels.views?.get(instance.id), deck, scenario.behavior.kind);
       behavior = createCarrierVisualBehavior(module, scenario.behavior, seed, view, behaviorRecord);
     }
-    return { manifest, initialSnapshot, behaviorRecord };
+    if (scenario.effects && effectsRecord) {
+      let effectsModule = null;
+      try {
+        const load = options.loadEffects ?? loadCarrierEffects;
+        effectsModule = await load(scenario.effects, signal);
+      } catch {
+        effectsRecord.events.push({ tick: 0, type: 'failed' });
+      }
+      if (effectsModule) {
+        const view = mountCarrierEffects(sim.addonVessels.views?.get(instance.id), deck);
+        effects = createCarrierEffects(effectsModule, scenario.effects, seed, view, effectsRecord);
+      }
+    }
+    return { manifest, initialSnapshot, behaviorRecord, effectsRecord };
   }
 
   function acquire({ human: humanPilot = false } = {}) {
@@ -472,6 +493,8 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
   function release(reason = null) {
     behavior?.end(vesselTick);
     behavior = null;
+    effects?.end(vesselTick);
+    effects = null;
     if (ownedLayer) ownedLayer.missionOwned = previousMissionOwner;
     ownedLayer = null;
     if (reason !== 'trapped') core.clearVesselDeckSurface(sim, deckProvider);
@@ -525,6 +548,19 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       return behavior?.step(tick, { recoveryPhase });
     },
     restoreBehavior(checkpoint) { return behavior?.restore(checkpoint); },
+    stepEffects(tick, snapshot) {
+      if (!effects || scenario.effects?.kind !== CARRIER_EFFECTS_KIND) return;
+      if (snapshot.recoveryPhase !== lastEffectsPhase) lastEffectsPhase = snapshot.recoveryPhase;
+      return effects.step(tick, { speedMps: finite(requireVessel().speedMps, 0), phase: lastEffectsPhase });
+    },
+    stepEffectsTransition(tick, phase) {
+      if (!effects || scenario.effects?.kind !== CARRIER_EFFECTS_KIND) return;
+      if (!phase || phase === lastEffectsPhase || phase === 'stopped' || phase === 'failed') return;
+      lastEffectsPhase = phase;
+      return effects.step(tick, { speedMps: finite(requireVessel().speedMps, 0), phase });
+    },
+    restoreEffects(checkpoint) { return effects?.restore(checkpoint); },
+    updateEffects(elapsed) { effects?.update(elapsed); },
     pose() { return { position: sim.position.toArray(), quaternion: sim.quaternion.toArray() }; },
     observe(perception, updated, tick) { return perception.sample(updated, tick); },
   };

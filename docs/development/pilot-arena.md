@@ -214,6 +214,18 @@ failure, core removes the light and keeps running the recovery mission.
 Recorded light events drive playback without guest execution. Checkpoints record
 the guest's plain state. The digest allowlist remains active during this rollout.
 
+## Carrier effects capability
+
+`carrier-effects` extends the same ABI with a narrow, validated visual-command
+channel. A pinned guest receives vessel speed and recovery phase and returns at
+most four plain effects per tick. Each effect is one approved `steam-puff` or
+`wake-trail` with a deck-relative position, drift, size, opacity, and lifetime.
+The guest cannot reach Three.js, the scene, the DOM, network, or arbitrary
+assets. Core caps live emitters and validates all bounded numeric fields before
+creating or replaying geometry. Accepted emissions are recorded for
+deterministic playback; failures remove the emitter group and leave trap scoring
+authoritative.
+
 
 The Long Final deck status board uses the same ABI and Worker. Its only
 observation is the phase produced by the trusted trap judge. It receives each

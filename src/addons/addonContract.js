@@ -772,6 +772,20 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push('scenario.behavior requires a pinned carrier behavior v1 with its scoped capabilities and recovery vessel');
     }
   }
+  if (scenario.effects !== undefined) {
+    const effects = scenario.effects;
+    const required = typeof effects?.kind === 'string' ? CARRIER_BEHAVIOR_CAPABILITIES[effects.kind] : null;
+    if (scenario.recovery !== 'carrier-landing-v1'
+      || effects?.abiVersion !== 1 || !Array.isArray(required)
+      || typeof effects?.url !== 'string' || !/^https:\/\//.test(effects.url)
+      || typeof effects?.sha256 !== 'string' || !SHA256.test(effects.sha256)
+      || !IDENTIFIER.test(effects?.vesselId ?? '')
+      || !objectives.some(item => item?.type === 'land-on-vessel' && item.vesselId === effects.vesselId)
+      || !Array.isArray(effects.capabilities) || effects.capabilities.length !== required.length
+      || !required.every(capability => effects.capabilities.includes(capability))) {
+      errors.push('scenario.effects requires a pinned carrier effects v1 with its scoped capabilities and recovery vessel');
+    }
+  }
   if (scenario.recovery !== undefined) {
     if (scenario.recovery !== 'carrier-landing-v1'
       || scenario.pilotProfile?.missionId !== scenario.recovery
