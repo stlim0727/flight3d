@@ -150,3 +150,26 @@ test('returning to Base restores the pre-pack hour unless the user changed it', 
     assert.equal(sim.prePackTime, null);
   }
 });
+
+test('explicit time changes discard a staged pack hour', () => {
+  const makeSim = () => Object.assign(Object.create(SimulatorClass.prototype), {
+    sky: { timeOfDay: 10.5, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    foliage: null,
+    camera: { position: null },
+    multiplayer: null,
+    deviceTimeOfDay: false,
+    pendingPackTimeOfDay: 0.5,
+    demoDirector: { clearUserTimeOfDayChange() {}, onUserTimeOfDayChange() {} },
+    showTimeOfDayNotice() {},
+  });
+
+  const chosen = makeSim();
+  SimulatorClass.prototype.setTimeOfDay.call(chosen, 14);
+  assert.equal(chosen.pendingPackTimeOfDay, null);
+  assert.equal(chosen.sky.timeOfDay, 14);
+
+  const device = makeSim();
+  SimulatorClass.prototype.useDeviceTimeOfDay.call(device);
+  assert.equal(device.pendingPackTimeOfDay, null);
+});

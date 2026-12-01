@@ -1180,8 +1180,11 @@ class FlightSimulator {
 
   setTimeOfDay(hours, { persist = true, userChoice = true } = {}) {
     if (this.multiplayer?.locked) return;
-    if (userChoice) this.demoDirector?.onUserTimeOfDayChange();
-    if (userChoice) this.timeChoiceSincePack = true;
+    if (userChoice) {
+      this.demoDirector?.onUserTimeOfDayChange();
+      this.timeChoiceSincePack = true;
+      this.pendingPackTimeOfDay = null;
+    }
     this.deviceTimeOfDay = false;
     this.sky.setTimeOfDay(hours, this.position, this.camera.position);
     if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay });
@@ -1194,6 +1197,7 @@ class FlightSimulator {
   useDeviceTimeOfDay() {
     this.demoDirector?.clearUserTimeOfDayChange();
     this.timeChoiceSincePack = true;
+    this.pendingPackTimeOfDay = null;
     forgetSimulatorPreference('timeOfDay');
     applyDeviceTimeOfDay(this);
     if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {
