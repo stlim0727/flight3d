@@ -702,6 +702,10 @@ function validateScenarioDeclaration(scenario, errors) {
   if (scenario.title !== undefined && (typeof scenario.title !== 'string' || !scenario.title.trim())) {
     errors.push('scenario.title must be a non-empty string');
   }
+  if (scenario.timeOfDay !== undefined
+    && (!Number.isFinite(scenario.timeOfDay) || scenario.timeOfDay < 0 || scenario.timeOfDay >= 24)) {
+    errors.push('scenario.timeOfDay must be a finite hour in [0, 24)');
+  }
   if (scenario.briefing !== undefined && (typeof scenario.briefing !== 'string' || !scenario.briefing.trim())) {
     errors.push('scenario.briefing must be a non-empty string');
   }
@@ -1001,6 +1005,10 @@ function validateCatalogPack(pack, catalogIds, errors) {
   if (typeof pack.mode !== 'string' || !SUPPORTED_PACK_MODES.includes(pack.mode)) {
     errors.push(`pack.mode "${pack.mode ?? ''}" is unsupported`);
     return;
+  }
+  if (pack.timeOfDay !== undefined
+    && (!Number.isFinite(pack.timeOfDay) || pack.timeOfDay < 0 || pack.timeOfDay >= 24)) {
+    errors.push('pack.timeOfDay must be a finite hour in [0, 24)');
   }
   if (pack.mode !== 'exclusive') return;
 

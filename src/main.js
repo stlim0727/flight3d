@@ -81,7 +81,7 @@ import {
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
-import { addonScenarioBookmarks } from './addons/scenarioPackBinding.js';
+import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
@@ -98,7 +98,7 @@ import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from './arena/missionAdapterApi.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
-import { applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
+import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
 import { TouchFlightControls } from './controls/TouchFlightControls.js';
 import { CockpitPhotoOverlay } from './aircraft/CockpitPhotoOverlay.js';
@@ -1091,7 +1091,7 @@ class FlightSimulator {
       preset: metadata.scenario, demoProfile: metadata.demoProfile });
     // Replay the recorded sky without saving it or treating it as the user's time choice.
     this.setTimeOfDay(metadata.timeOfDay, { persist: false, userChoice: false });
-    this.startFlight({ keepTimeOfDay: true });
+    this.startFlight({});
   }
 
   /** Keep flying the intact aircraft after a debrief instead of resetting the sortie. */
@@ -2233,6 +2233,8 @@ class FlightSimulator {
       ?? packState.scenarios?.[0]
       ?? null;
     if (!scenario) return null;
+    const declaredHours = declaredScenarioTimeOfDay(packState, scenario.packId);
+    if (declaredHours !== null) applyDeclaredTimeOfDay(this, declaredHours);
     const bookmark = addonScenarioBookmarks(packState.addonPack)
       .find(item => item.scenarioPackId === scenario.packId || item.scenarioId === scenario.id)
       ?? null;
@@ -2254,6 +2256,8 @@ class FlightSimulator {
 
   applyPackBackdrop(packState) {
     const region = packState?.backdropRegion;
+    const declaredHours = declaredScenarioTimeOfDay(packState, this.lobby?.packScenarioId);
+    if (declaredHours !== null) applyDeclaredTimeOfDay(this, declaredHours);
     if (!region) return false;
     try {
       if (region.origin && Number.isFinite(region.origin.latitude) && Number.isFinite(region.origin.longitude)) {

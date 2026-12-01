@@ -31,6 +31,22 @@ function simulator() {
   return { sim, events };
 }
 
+test('ordinary flight start keeps the time resolved before the first frame', () => withStorage(async () => {
+  const { sim } = simulator();
+  sim.lobby.preset = 'runway';
+  sim.lobby.airport = 'coastal';
+  sim.activeAirport = 'coastal';
+  sim.demoDirector.userTimeOfDayOverridden = false;
+  const applied = [];
+  sim.sky.setTimeOfDay = hours => applied.push(hours);
+  sim.water = { syncWithAtmosphere: () => applied.push('sync') };
+
+  await createSimulatorScenarioStart(sim).start();
+
+  assert.deepEqual(applied, [], 'flight start must not re-resolve the device clock');
+  assert.equal(sim.sky.timeOfDay, 12);
+}));
+
 function withStorage(run) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const data = new Map();

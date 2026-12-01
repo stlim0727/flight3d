@@ -257,7 +257,7 @@ test('retry restores the completed sortie instead of applying staged menu choice
   assert.deepEqual(sim.started, { aircraft: 'C172', airport: 'coastal', preset: 'approach', demoProfile: 'standard' });
   assert.equal(sim.hours, 10);
   assert.deepEqual(sim.timeOptions, { persist: false, userChoice: false }, 'A retry must not save or claim the time choice');
-  assert.deepEqual(sim.startOptions, { keepTimeOfDay: true }, 'The device-time reset must not overwrite the replayed sky');
+  assert.deepEqual(sim.startOptions, {}, 'A retry must not reset the replayed sky on flight start');
   assert.equal(sim.gameFlow.state, FLOW.FLIGHT);
 });
 
