@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { applyDeclaredTimeOfDay } from '../src/config/simulatorPreferences.js';
+import { installPresetSpawner } from '../src/core/PresetSpawner.js';
 import { createSimulatorScenarioStart } from '../src/core/simulatorScenarioStart.js';
 import { SimulatorClass } from './helpers/simulatorClass.js';
 import { GameFlowController } from '../src/ui/GameFlowController.js';
@@ -150,6 +151,64 @@ test('browsing a declared hour stages it while a flight is held, and applies imm
   SimulatorClass.prototype.selectPackScenario.call(freshSim, 'pacific/scenario/night');
   assert.equal(freshSim.sky.timeOfDay, 0.5);
   assert.equal(freshSim.pendingPackTimeOfDay, null);
+});
+
+test('selecting an exclusive-pack scenario keeps the lobby airport aligned with the active scene', () => {
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    activePackState: {
+      mode: 'exclusive',
+      scenarios: [{ packId: 'pacific/scenario/cv6-long-final', timeOfDay: null }],
+      addonPack: null,
+    },
+    lobby: { packScenarioId: null, preset: 'runway', mapPlan: null, airport: 'incheon', aircraft: 'F6F' },
+    activeAirport: 'coastal',
+    gameFlow: new GameFlowController(),
+    sky: { timeOfDay: 10.5, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    theaterLobby: { render() {} },
+  });
+
+  SimulatorClass.prototype.selectPackScenario.call(sim, 'pacific/scenario/cv6-long-final');
+
+  assert.equal(sim.lobby.airport, 'coastal', 'selecting a pack sortie must not queue a region rebuild');
+  assert.equal(sim.lobby.preset, 'runway');
+});
+
+test('starting an exclusive-pack sortie does not queue a built-in airport rebuild', async () => {
+  const starts = [];
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    activePackState: { mode: 'exclusive' },
+    activeAirport: 'coastal', currentAircraftId: 'F6F',
+    lobby: { airport: 'incheon', aircraft: 'F6F', preset: 'cruise', mapPlan: null },
+    multiplayer: null, startingFlight: false, airportLoading: false,
+    lobbyCameraModal: { close() {} }, replayDirector: { stop() {} },
+    applyPendingScene() { starts.push('rebuild'); },
+    startFlight() { starts.push('start'); },
+  });
+
+  await SimulatorClass.prototype.fly.call(sim);
+
+  assert.deepEqual(starts, ['start']);
+  assert.equal(sim.lobby.airport, 'coastal');
+});
+
+test('an exclusive pack rejects a built-in airport switch while its world is mounted', async () => {
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    activePackState: { mode: 'exclusive' },
+    activeAirport: 'coastal',
+    multiplayer: null,
+    pilotArena: { active: false },
+    renderDiagnosticsPanel: { close() {} },
+    lobby: { airport: 'incheon', preset: 'cruise' },
+    setPreset() { throw new Error('pack scene was rebuilt'); },
+  });
+
+  const SpawnerHost = class extends SimulatorClass {};
+  installPresetSpawner(SpawnerHost);
+  await SpawnerHost.prototype.setAirport.call(sim, 'incheon');
+
+  assert.equal(sim.activeAirport, 'coastal', 'the projected pack world stays mounted');
+  assert.equal(sim.lobby.airport, 'incheon');
 });
 
 test('switching to device time refreshes the demo restore snapshot', () => {
