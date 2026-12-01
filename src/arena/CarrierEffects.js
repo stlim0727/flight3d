@@ -3,7 +3,12 @@ import { createCarrierBehaviorWorker } from './CarrierBehaviorWorker.js';
 import { CARRIER_EFFECTS_KIND, MAX_BEHAVIOR_SOURCE_BYTES } from './carrierBehaviorProtocol.js';
 import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
 
-const REVIEWED_DIGEST = '533821bc0b2fe2ba05643357a6e3b96afc592d50a42f1bbceb89cd6ae0b54ce8';
+const REVIEWED_DIGESTS = new Set([
+  // Keep the original digest for previously pinned scenarios.
+  '533821bc0b2fe2ba05643357a6e3b96afc592d50a42f1bbceb89cd6ae0b54ce8',
+  // stlim0727/flight3d-pacific-war#51 updated steam placement and wake size.
+  '0af704d6a15b9716ea58e65190ecdf4e3d479c5268f8f69047cd8c0293e26b13',
+]);
 const MAX_EMITTERS_PER_TICK = 4;
 const MAX_LIVE_EMITTERS = 48;
 const MAX_LIFE_SEC = 12;
@@ -11,7 +16,7 @@ const STATES = new Set(['off', 'emitting']);
 const TYPES = new Set(['steam-puff', 'wake-trail']);
 
 export async function loadCarrierEffects(descriptor, signal) {
-  if (descriptor.kind !== CARRIER_EFFECTS_KIND || descriptor.sha256 !== REVIEWED_DIGEST) {
+  if (descriptor.kind !== CARRIER_EFFECTS_KIND || !REVIEWED_DIGESTS.has(descriptor.sha256)) {
     throw new Error('unreviewed-module');
   }
   const timeout = AbortSignal.timeout(5000);

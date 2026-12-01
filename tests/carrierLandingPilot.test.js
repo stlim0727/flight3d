@@ -115,19 +115,21 @@ test('carrier pilot damps with published attitude-rate sensors', () => {
   };
   const still = elevatorWithPitchRate(sensor(0));
   const pitchingUp = elevatorWithPitchRate(sensor(5));
-  assert.ok(Math.abs((still - pitchingUp) - 5 * 0.035) < 1e-9, 'sensor pitch rate feeds elevator damping');
+  // Final-approach elevator moves toward its target with a 0.25 s lag.
+  const firstTickResponse = 1 - Math.exp(-0.2 / 0.25);
+  assert.ok(Math.abs((still - pitchingUp) - 5 * 0.035 * firstTickResponse) < 1e-9, 'sensor pitch rate feeds elevator damping');
 });
 
 test('carrier pilot falls back to attitude differences without rate sensors', () => {
   const run = rateSensor => {
     const pilot = createPilot();
     pilot.reset({ decisionPeriodSeconds: 0.2, recommendedSpeeds: { approachKnots: 135 } });
-    const at = pitchDeg => {
+    const at = (pitchDeg, pitchRateDegS) => {
       const base = observation();
-      return pilot.onTick({ ...base, instruments: { ...base.instruments, pitchDeg: sensor(pitchDeg), pitchRateDegS: rateSensor } });
+      return pilot.onTick({ ...base, instruments: { ...base.instruments, pitchDeg: sensor(pitchDeg), pitchRateDegS } });
     };
-    at(2);
-    return at(3).elevator;
+    at(2, { status: 'unavailable' });
+    return at(3, rateSensor).elevator;
   };
   const fallback = run({ status: 'unavailable' });
   const sensed = run(sensor(5));
@@ -199,4 +201,24 @@ test('carrier pilot decodes the ramp-referenced glide angle published by percept
   }, 0);
   const decoded = Math.tan((obs.navigation.glideSlopeErrorDeg.mean + 3.5) * deg) * rangeM;
   assert.ok(Math.abs(decoded - heightM) < 0.01, `pilot decoding matches perception (${decoded})`);
+});
+
+test('carrier pilot smooths final approach corrections and responds immediately at the ramp', () => {
+  const pilot = createPilot();
+  const base = observation();
+  const steady = pilot.onTick(base).elevator;
+  const highSink = { ...base, instruments: { ...base.instruments, vsiFpm: sensor(-2000) } };
+
+  const firstCorrection = pilot.onTick(highSink).elevator;
+  const secondCorrection = pilot.onTick(highSink).elevator;
+  assert.ok(firstCorrection > steady && firstCorrection < secondCorrection);
+  assert.ok(secondCorrection < 0.55);
+
+  // Glide-path sink targets reach about -840 fpm, so saturate with a larger sink error.
+  const atRamp = pilot.onTick({
+    ...highSink,
+    instruments: { ...base.instruments, vsiFpm: sensor(-4000) },
+    navigation: { ...base.navigation, rangeToRampM: sensor(40) },
+  });
+  assert.equal(atRamp.elevator, 0.55);
 });

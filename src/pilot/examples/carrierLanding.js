@@ -103,8 +103,12 @@ export function createPilot() {
         const minVz = phase === 'ramp' ? pathVz : pathVz - 2;
         targetVsi = clamp(pathVz - pathErrorM * 0.2, minVz, 0.5) * 196.85;
       }
+      const sinkGain = phase === 'ramp' ? 0.00045 : 0.0003375;
+      const targetElevator = clamp((targetVsi - vsi) * sinkGain - pitchRate * 0.035, -0.45, 0.55);
+      // Smooth corrections on final while retaining immediate pitch control over the ramp.
+      const elevatorResponse = phase === 'ramp' ? 1 : 1 - Math.exp(-dt / 0.25);
       command = {
-        elevator: clamp((targetVsi - vsi) * 0.00045 - pitchRate * 0.035, -0.45, 0.55),
+        elevator: command.elevator + (targetElevator - command.elevator) * elevatorResponse,
         aileron: clamp(centerTargetBank * 0.05 - roll * 0.04 - rollRate * 0.012, -0.3, 0.3),
         rudder: 0,
         throttle: clamp(config.throttleBase + (config.approachKnots - ias) * 0.02, 0.1, 0.9),
