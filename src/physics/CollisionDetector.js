@@ -225,11 +225,12 @@ const _shipWorldPos = new THREE.Vector3();
  * 7. Maritime Ships (cargo ships, cruise liners, tankers)
  */
 export class CollisionDetector {
-  constructor(terrain, airport, foliageAndCities, ships, water) {
+  constructor(terrain, airport, foliageAndCities, ships, water, addonVessels = null) {
     this.terrain = terrain;
     this.airport = airport;
     this.foliage = foliageAndCities;
     this.ships = ships;
+    this.addonVessels = addonVessels;
     this.water = water;
     this.shipInverse = new THREE.Matrix4();
     this.shipProbe = new THREE.Vector3();
@@ -418,7 +419,8 @@ export class CollisionDetector {
     }
 
     // 5. Maritime Ship Collision Check
-    const shipResult = this.checkShips(position, worldProbes);
+    const shipResult = this.addonVessels?.checkCollision(worldProbes)
+      ?? this.checkShips(position, worldProbes);
     if (shipResult) {
       return {
         collided: true,

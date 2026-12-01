@@ -384,7 +384,7 @@ export class Cessna172 {
     for (const prop of this.gltfPropellers) {
       prop.rotation.z = (prop.userData.initialRotZ ?? 0) + this.propAngle;
     }
-    for (const disc of this.propBlurDiscs) updatePropBlur(disc, rpm);
+    for (const disc of this.propBlurDiscs) updatePropBlur(disc, rpm, dt);
 
     // 2. Flashing Beacon & Strobes
     this.beaconTimer += dt;

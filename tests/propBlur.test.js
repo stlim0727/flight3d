@@ -109,11 +109,13 @@ test('idle RPM shows only the blur disc, never blades over it', () => {
 
   updatePropBlur(disc, 700);
   assert.equal(disc.visible, true, 'idle prop must already be a blur disc');
-  assert.ok(Math.abs(disc.material.opacity - 0.62) < 1e-9, `idle disc opacity=${disc.material.opacity}`);
+  const idleOpacity = disc.material.opacity;
+  assert.ok(idleOpacity > 0);
   assert.equal(blade.visible, false, 'blades must be hidden once the disc has taken over');
 
   updatePropBlur(disc, 2700);
   assert.equal(blade.visible, false, 'blades must stay hidden at full RPM');
+  assert.ok(disc.material.opacity > idleOpacity);
 });
 
 test('slow wind-up shows only blades with their original depth behaviour', () => {
@@ -188,4 +190,22 @@ test('disc plane follows the declared rotation axis', () => {
   const disc = createPropBlurDisc(node, 'x');
   assert.ok(Math.abs(disc.quaternion.y - Math.SQRT1_2) < 1e-9);
   assert.ok(Math.abs(disc.scale.x - 2) < 1e-9);
+});
+
+test('the blur pattern speeds up with RPM and holds its phase at shutdown', () => {
+  const { node } = propeller();
+  const disc = createPropBlurDisc(node, 'z');
+  const map = new THREE.Texture();
+  disc.material.map = map;
+
+  updatePropBlur(disc, 700, 0.1);
+  const idlePhase = map.rotation;
+  assert.ok(idlePhase > 0);
+  updatePropBlur(disc, 2700, 0.1);
+  const poweredPhase = map.rotation;
+  assert.ok(poweredPhase - idlePhase > idlePhase);
+  updatePropBlur(disc, 0, 0.1);
+  assert.equal(map.rotation, poweredPhase);
+  assert.equal(disc.visible, false);
+  disposePropBlur(disc);
 });

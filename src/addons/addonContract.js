@@ -654,6 +654,20 @@ function validateVesselDeclaration(vessel, errors) {
     }
   }
   validResource(vessel.model, errors, 'vessel.model');
+  if (vessel.collisionBoxes !== undefined) {
+    const boxes = vessel.collisionBoxes;
+    if (!Array.isArray(boxes)) {
+      errors.push('vessel.collisionBoxes must be an array');
+    } else {
+      boxes.forEach((box, index) => {
+        const { min, max } = box ?? {};
+        if (!Array.isArray(min) || !Array.isArray(max) || min.length !== 3 || max.length !== 3
+          || !min.every((value, axis) => Number.isFinite(value) && Number.isFinite(max[axis]) && value < max[axis])) {
+          errors.push(`vessel.collisionBoxes[${index}] needs finite, ordered min and max XYZ corners`);
+        }
+      });
+    }
+  }
   if (vessel.flightDeck !== undefined) {
     const deck = vessel.flightDeck;
     if (!deck || typeof deck !== 'object' || Array.isArray(deck)) {

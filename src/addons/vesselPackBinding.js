@@ -38,6 +38,7 @@ export function vesselPackFromProfile(profile, packId, { coreVersion } = {}) {
     beamM: vessel.beamM,
     heightM: vessel.heightM,
     model: Object.freeze({ ...vessel.model }),
+    collisionBoxes: freezeCopy(vessel.collisionBoxes ?? []),
     flightDeck: vessel.flightDeck ? freezeCopy(vessel.flightDeck) : null,
   });
 }
