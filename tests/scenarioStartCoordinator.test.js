@@ -54,6 +54,8 @@ test('staged pack hour applies when a new sortie starts', () => withStorage(asyn
   sim.activeAirport = 'coastal';
   sim.activePackState = { mode: 'exclusive' };
   sim.pendingPackTimeOfDay = 0.5;
+  sim.demoDirector.userTimeOfDayOverridden = false;
+  sim.demoDirector.resolvedTime = { hours: 12, device: false };
   const applied = [];
   sim.sky.setTimeOfDay = hours => applied.push(hours);
   sim.water = { syncWithAtmosphere: () => applied.push('sync') };
@@ -62,6 +64,7 @@ test('staged pack hour applies when a new sortie starts', () => withStorage(asyn
 
   assert.deepEqual(applied, [0.5, 'sync']);
   assert.equal(sim.pendingPackTimeOfDay, null);
+  assert.equal(sim.demoDirector.resolvedTime, null);
 }));
 
 test('staged pack hour is discarded for a base-mode sortie', () => withStorage(async () => {

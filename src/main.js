@@ -1092,6 +1092,7 @@ class FlightSimulator {
     // Replay the recorded sky without saving it or treating it as the user's time choice.
     this.setTimeOfDay(metadata.timeOfDay, { persist: false, userChoice: false });
     this.pendingPackTimeOfDay = null;
+    if (this.demoDirector) this.demoDirector.resolvedTime = null;
     this.startFlight({});
   }
 
@@ -1213,6 +1214,7 @@ class FlightSimulator {
       this.prePackTime = { hours: this.sky.timeOfDay, device: Boolean(this.deviceTimeOfDay) };
     }
     applyDeclaredTimeOfDay(this, hours);
+    if (this.demoDirector) this.demoDirector.resolvedTime = null;
   }
 
   showTimeOfDayNotice() {

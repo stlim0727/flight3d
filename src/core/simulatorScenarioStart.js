@@ -37,8 +37,9 @@ export function createSimulatorScenarioStart(sim) {
       if (sim.demoDirector?.isActive || sim.demoDirector?.waitingForTerrain) {
         sim.demoDirector.stop(wantsDemo ? null : () => t('manual.control.engaged'));
       }
+      const stagedPackHour = sim.pendingPackTimeOfDay !== null && sim.pendingPackTimeOfDay !== undefined;
       if (sim.demoDirector?.resolvedTime) {
-        if (!sim.demoDirector.userTimeOfDayOverridden) {
+        if (!stagedPackHour && !sim.demoDirector.userTimeOfDayOverridden) {
           applyResolvedTimeOfDay(sim, sim.demoDirector.resolvedTime.hours, sim.demoDirector.resolvedTime.device);
         }
         sim.demoDirector.resolvedTime = null;
@@ -58,6 +59,7 @@ export function createSimulatorScenarioStart(sim) {
         if (stagedHours !== null && stagedHours !== undefined) {
           sim.pendingPackTimeOfDay = null;
           if (sim.activePackState) applyDeclaredTimeOfDay(sim, stagedHours);
+          if (sim.demoDirector) sim.demoDirector.resolvedTime = null;
         }
         sim.setCustomWorldOrigin?.(request.mapPlan?.origin ?? null);
         sim.activeMapPlace = request.mapPlan

@@ -173,3 +173,17 @@ test('explicit time changes discard a staged pack hour', () => {
   SimulatorClass.prototype.useDeviceTimeOfDay.call(device);
   assert.equal(device.pendingPackTimeOfDay, null);
 });
+
+test('declared pack time invalidates a stale demo restore snapshot', () => {
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    sky: { timeOfDay: 12, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    deviceTimeOfDay: true,
+    demoDirector: { resolvedTime: { hours: 12, device: true } },
+  });
+
+  sim.stagePackTimeOfDay(0.5);
+
+  assert.equal(sim.sky.timeOfDay, 0.5);
+  assert.equal(sim.demoDirector.resolvedTime, null);
+});
