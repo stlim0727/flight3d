@@ -416,11 +416,19 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
 
   function acquire({ human: humanPilot = false } = {}) {
     if (!manifest || acquired) throw new Error('pilot-owner-unavailable');
-    savedFlags = { disabled: sim.controls.aircraftControlsDisabled, blocked: sim.controls.inputBlocked };
+    savedFlags = {
+      disabled: sim.controls.aircraftControlsDisabled,
+      blocked: sim.controls.inputBlocked,
+      touchThrottleActive: Boolean(sim.touchControls?.throttleActive),
+      touchThrottlePointerId: sim.touchControls?.throttlePointerId ?? null,
+    };
     human = humanPilot;
     sim.controls.setAircraftControlsDisabled(!human);
     sim.controls.inputBlocked = !human;
-    if (sim.touchControls) sim.touchControls.throttleActive = false;
+    if (sim.touchControls) {
+      sim.touchControls.throttleActive = false;
+      sim.touchControls.throttlePointerId = null;
+    }
     sim.autopilot.disengage();
     acquired = true;
     if (!human) apply(command);
@@ -508,10 +516,14 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       sim.controls.brakes = 0;
       sim.controls.setAircraftControlsDisabled(trapped ? false : savedFlags.disabled);
       sim.controls.inputBlocked = trapped ? false : savedFlags.blocked;
+      if (sim.touchControls) {
+        sim.touchControls.throttleActive = trapped ? false : savedFlags.touchThrottleActive;
+        sim.touchControls.throttlePointerId = trapped ? null : savedFlags.touchThrottlePointerId;
+      }
       if (trapped) {
         sim.controls.setParkingBrake(false);
-        sim.controls.throttle = 0;
-        sim.engines?.setThrottle?.(0);
+        sim.controls.throttle = finite(savedEnvironment?.throttle, 0.25);
+        sim.engines?.setThrottle?.(sim.controls.throttle);
       }
       acquired = false;
       savedFlags = null;
