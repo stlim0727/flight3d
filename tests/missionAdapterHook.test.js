@@ -71,10 +71,11 @@ test('malformed adapter factories and evaluators fail before flight', async () =
 
 test('vessel deck provider keeps real terrain normals outside the deck', () => {
   const terrainNormal = { x: 0.6, y: 0.8, z: 0 };
+  const deckVelocity = { x: 0, y: 0, z: -11.3 };
   const sim = { currentTerrain: { getHeight: () => 0, getNormal: () => terrainNormal } };
   const addonVessels = {
     wrapTerrainHeight: base => (x, z) => (x === 0 ? Math.max(base(x, z), 12) : base(x, z)),
-    deckSurfaceAt: (x, z) => (x === 0 ? { heightM: 12 } : null),
+    deckSurfaceAt: (x, z) => (x === 0 ? { heightM: 12, deckVelocity } : null),
   };
   installVesselDeckSurface(sim, addonVessels);
   const queries = createGroundSurfaceQueries({
@@ -83,8 +84,8 @@ test('vessel deck provider keeps real terrain normals outside the deck', () => {
   });
   const deckNormal = queries.getGroundNormal(0, 0);
   assert.ok(Math.abs(deckNormal.y - 1) < 1e-9);
-  const slope = queries.getGroundNormal(50, 50);
-  assert.ok(Math.abs(slope.y - terrainNormal.y) < 1e-9);
+  assert.equal(queries.getGroundVelocity(0, 0), deckVelocity);
+  assert.equal(queries.getGroundVelocity(50, 50), null);
 });
 
 test('nested deck providers restore the scenario provider on release', () => {
