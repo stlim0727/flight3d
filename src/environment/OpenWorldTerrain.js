@@ -181,9 +181,11 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
       #endif
       attribute float terrainWet;
       varying float vTerrainWet;
+      ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
     ` + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
+      ${seaPalette ? 'vTerrainBelowSea = float(transformed.y < -1.05);' : ''}
       transformed.y = max(transformed.y, ${OPEN_WORLD_RENDER_MIN_Y.toFixed(2)});`,
     ).replace(
       '#include <project_vertex>',
@@ -196,6 +198,9 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
     );
     shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
       #include <clipping_planes_fragment>
+      ${seaPalette ? `// Bathymetry must not cover the ocean when DEM and imagery tiles arrive.
+      // Keep mixed shoreline triangles and the low coastal shelf.
+      if (vTerrainBelowSea > 0.999) discard;` : ''}
       #if (defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1) || (defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1)
       #else
         if (terrainDistanceFade > 0.0) {
@@ -211,6 +216,7 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
     `);
     shader.fragmentShader = `varying float vTerrainWet;
 uniform vec3 terrainSeaColor;
+${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
 ` + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
