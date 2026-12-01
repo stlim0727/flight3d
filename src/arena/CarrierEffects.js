@@ -150,6 +150,7 @@ export function createCarrierEffects(module, descriptor, seed, view, record) {
     async step(nextTick, snapshot) {
       if (!active) return;
       tick = nextTick;
+      elapsed = tick / 120;
       try {
         observation = { speedMps: snapshot.speedMps, phase: snapshot.recoveryPhase };
         const command = await module.step(handle, tick, observation);
