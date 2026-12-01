@@ -1183,7 +1183,6 @@ class FlightSimulator {
     if (this.multiplayer?.locked) return;
     if (userChoice) {
       this.demoDirector?.onUserTimeOfDayChange();
-      this.timeChoiceSincePack = true;
       this.pendingPackTimeOfDay = null;
     }
     this.deviceTimeOfDay = false;
@@ -1191,16 +1190,17 @@ class FlightSimulator {
     if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay });
     this.foliage?.setTimeOfDay(this.sky.timeOfDay);
     this.water.syncWithAtmosphere(this.sky);
+    if (userChoice) this.prePackTime = { hours: this.sky.timeOfDay, device: false };
     this.showTimeOfDayNotice();
   }
 
   /** Follow the device's local clock again: forget the saved time and let demos script theirs. */
   useDeviceTimeOfDay() {
     this.demoDirector?.clearUserTimeOfDayChange();
-    this.timeChoiceSincePack = true;
     this.pendingPackTimeOfDay = null;
     forgetSimulatorPreference('timeOfDay');
     applyDeviceTimeOfDay(this);
+    if (Number.isFinite(this.sky?.timeOfDay)) this.prePackTime = { hours: this.sky.timeOfDay, device: true };
     if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {
       this.demoDirector.resolvedTime = { hours: this.sky.timeOfDay, device: true };
     }
@@ -2338,7 +2338,6 @@ class FlightSimulator {
 
     if (prepared.mode === 'exclusive' && previous?.mode !== 'exclusive') {
       this.prePackTime = null;
-      this.timeChoiceSincePack = false;
     }
     if (prepared.mode === 'exclusive') {
       if (this.demoDirector?.isActive || this.demoDirector?.waitingForTerrain) {
@@ -2353,11 +2352,10 @@ class FlightSimulator {
       this.lobby.packScenarioId = null;
       this.pendingPackTimeOfDay = null;
       this.lobby.mapPlan = null;
-      if (this.prePackTime && !this.timeChoiceSincePack) {
+      if (this.prePackTime) {
         applyResolvedTimeOfDay(this, this.prePackTime.hours, this.prePackTime.device);
       }
       this.prePackTime = null;
-      this.timeChoiceSincePack = false;
       this.lobby.airport = restored.airport;
       this.lobby.preset = restored.scenario;
       this.lobby.aircraft = restored.aircraft;

@@ -121,7 +121,7 @@ test('switching to device time refreshes the demo restore snapshot', () => {
   assert.equal(sim.deviceTimeOfDay, true);
 });
 
-test('returning to Base restores the pre-pack hour unless the user changed it', () => {
+test('returning to Base restores the latest time, including a pack-internal user choice', () => {
   for (const userChanged of [false, true]) {
     const sim = Object.assign(Object.create(SimulatorClass.prototype), {
       sky: { timeOfDay: 12, setTimeOfDay(hours) { this.timeOfDay = hours; } },
@@ -140,15 +140,46 @@ test('returning to Base restores the pre-pack hour unless the user changed it', 
     });
 
     sim.stagePackTimeOfDay(0.5);
-    if (userChanged) sim.timeChoiceSincePack = true;
+    if (userChanged) sim.prePackTime = { hours: 14, device: false };
     SimulatorClass.prototype._commitPackMode.call(sim,
       { mode: 'base', addonPack: null, aircraftDescriptors: new Map(), hud: { preset: 'default' } },
       { mode: 'exclusive' });
 
-    assert.equal(sim.sky.timeOfDay, userChanged ? 0.5 : 12);
+    assert.equal(sim.sky.timeOfDay, userChanged ? 14 : 12);
     assert.equal(sim.deviceTimeOfDay, userChanged ? false : true);
     assert.equal(sim.prePackTime, null);
   }
+});
+
+test('pack-internal user time survives a later declared scenario hour', () => {
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    sky: { timeOfDay: 12, setTimeOfDay(hours) { this.timeOfDay = hours; } },
+    water: { syncWithAtmosphere() {} },
+    foliage: null,
+    camera: { position: null },
+    multiplayer: null,
+    deviceTimeOfDay: true,
+    activeAirport: 'coastal',
+    addonAircraftDescriptors: new Map(),
+    lobby: { aircraft: 'F6F', airport: 'coastal', preset: 'runway', packScenarioId: null, mapPlan: null },
+    gameFlow: new GameFlowController(),
+    demoDirector: { isActive: false, waitingForTerrain: false, onUserTimeOfDayChange() {} },
+    theaterLobby: { render() {} },
+    lobbyScreen: { refresh() {} },
+    setCustomWorldOrigin() {},
+    syncRegionVisuals() {},
+    showTimeOfDayNotice() {},
+  });
+
+  sim.stagePackTimeOfDay(10.5);
+  SimulatorClass.prototype.setTimeOfDay.call(sim, 14);
+  sim.stagePackTimeOfDay(0.5);
+  SimulatorClass.prototype._commitPackMode.call(sim,
+    { mode: 'base', addonPack: null, aircraftDescriptors: new Map(), hud: { preset: 'default' } },
+    { mode: 'exclusive' });
+
+  assert.equal(sim.sky.timeOfDay, 14);
+  assert.equal(sim.deviceTimeOfDay, false);
 });
 
 test('explicit time changes discard a staged pack hour', () => {
