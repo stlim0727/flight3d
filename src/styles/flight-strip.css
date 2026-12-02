@@ -178,7 +178,6 @@ body.flight-strip-v2.demo-active .flight-toolbar > #btn-skip-demo {
   }
   .flight-strip-v2 .hud-top-actions :is(.ap-bar, .ap-toggle-btn) { width: 74px; }
   .flight-strip-v2 .hud-top-actions .ap-toggle-btn { flex-basis: 74px; }
-  .flight-strip-v2:has(#hud-warning:not([hidden]), #hud-stall[style*="block"]) { --flight-alert-space: 68px; }
   .flight-strip-v2 .hud-top-bar .flight-toolbar > .btn {
     flex-basis: min(var(--strip-button-width, 44px), var(--strip-button-limit, 44px));
   }
