@@ -81,7 +81,12 @@ await withBrowserSession({}, async ({ cdpPort, origin, evaluate, send, delay, sc
     await click('#btn-ap-toggle', 32);
     if (width === 320) {
       assert.ok(await evaluate(() => window.simulator.autopilot.master), 'AP panel does not disengage the master');
-      await click('#btn-gaze-exit', 32);
+      const back = await evaluate(() => {
+        const { left, top, width, height } = document.getElementById('btn-camera-back').getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2 };
+      });
+      assert.deepEqual(back, { x: width / 2, y: height / 2 }, 'camera back button is centered');
+      await click('#btn-camera-back', 32);
       assert.ok(await evaluate(() => !window.simulator.cameraSystem.isGazeActive()), 'gaze can clear while AP is open');
     }
     const after = await rects();

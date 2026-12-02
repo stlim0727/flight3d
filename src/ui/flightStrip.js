@@ -3,10 +3,9 @@ import { bindText, t } from '../i18n/index.js';
 export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, cameraToggle,
   more, moreButton, mute, hudFold, fullscreen, apPanel, onLayoutChange }) {
   const apToggle = document.getElementById('btn-ap-toggle');
-  const reset = document.getElementById('btn-reset-pov');
+  const cameraBack = document.getElementById('btn-camera-back');
   const pov = document.getElementById('btn-cockpit-pov');
-  const gaze = document.getElementById('btn-gaze-exit');
-  const povActions = gaze.parentElement;
+  const povActions = pov.parentElement;
   const settingsToggle = document.createElement('button');
   settingsToggle.type = 'button';
   settingsToggle.className = 'btn flight-display-toggle';
@@ -110,7 +109,7 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
   desktop.addEventListener('change', syncDisplay);
   singleRow.addEventListener('change', syncDisplay);
   document.addEventListener('pointerdown', event => {
-    if (!open || gaze.contains(event.target) || reset.contains(event.target)) return;
+    if (!open || cameraBack.contains(event.target)) return;
     if (!groups[open].some(node => node.contains(event.target))) setOpen('');
   });
   document.addEventListener('keydown', event => {

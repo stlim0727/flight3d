@@ -3,8 +3,7 @@ import { t, bindText, getLanguage, setLanguage } from '../i18n/index.js';
 import { toolbarOptionalItems, normalizeToolbarHidden, applyToolbarVisibility } from './toolbarVisibility.js';
 import { gearIconName, setToolbarIcon } from './toolbarIcons.js';
 import { bindPilotageMapFold } from './pilotageMapFold.js';
-import { syncPovResetButton } from './povResetOverlay.js';
-import { syncGazeExitButton } from './gazeExitOverlay.js';
+import { syncCameraBackButton } from './cameraBackButton.js';
 
 export const CAMERA_MODES = [
   [1, 'chase'],
@@ -387,11 +386,6 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   })) {
     bindText(document.getElementById(id), () => touchLabel(t(key)));
   }
-  const povResetTarget = document.getElementById('pov-reset-label') || document.getElementById('btn-reset-pov');
-  if (povResetTarget) {
-    bindText(povResetTarget, () => touchLabel(t('reset.pov')));
-  }
-
   // Remove the legacy containers after moving their controls.
   document.querySelectorAll('.presets-bar, .action-panel').forEach(node => node.remove());
   const compact = window.matchMedia('(max-width: 1024px)');
@@ -563,8 +557,7 @@ export function updateControlState(telemetry, camera, options = {}) {
   }
   const toggle = document.getElementById('btn-touch-toggle');
   toggle?.setAttribute('aria-pressed', String(document.body.classList.contains('touch-mode')));
-  syncPovResetButton(camera);
-  syncGazeExitButton(camera);
+  syncCameraBackButton(camera);
   const isCockpit = Boolean(camera && camera.mode === 0);
   const povAdjustBtn = document.getElementById('btn-open-cockpit-pov');
   if (povAdjustBtn) povAdjustBtn.hidden = !isCockpit;

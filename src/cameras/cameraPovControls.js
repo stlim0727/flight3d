@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { syncPovResetButton } from '../ui/povResetOverlay.js';
+import { syncCameraBackButton } from '../ui/cameraBackButton.js';
 
 export function normalizeAngle(angle) {
   const twoPi = Math.PI * 2;
@@ -79,7 +79,7 @@ export function updatePovButtonState(cs) {
       cs.onPovChange(modified);
     }
   }
-  syncPovResetButton(cs);
+  syncCameraBackButton(cs);
 }
 
 export function applyHatLook(cs, dirX, dirY, dt) {
