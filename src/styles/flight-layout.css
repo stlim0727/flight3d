@@ -851,6 +851,7 @@ body.squadron-spectating .flight-ui {
 /* Overlays share the bottom safe area without taking space in the top dock. */
 .flight-ui-bottom-center {
   position: fixed;
+  pointer-events: none;
   inset-inline: var(--edge-left, 8px) var(--edge-right, 8px);
   bottom: var(--edge-bottom, 8px);
   display: flex;
