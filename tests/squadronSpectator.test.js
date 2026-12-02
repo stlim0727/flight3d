@@ -433,3 +433,45 @@ test('spectator CSS scopes hiding away from #hud-overlay and configures #flight-
   assert.match(layoutCss, /body\.squadron-spectating\s+\.flight-ui\s*\{/);
   assert.match(layoutCss, /\.spectator-panel\s*\{/);
 });
+
+test('radio captions occupy the planner bottom overlay and retain only the last two calls', () => {
+  withSpectatorEnv(({ host, storage }) => {
+    const planner = new FlightUiPlanner(host);
+    const combat = {
+      targets: [makeTarget('HELLCAT 1', 'friendly'), makeTarget('ZERO 1', 'hostile')],
+      dogfightSightings: new Set(),
+      dogfightRadio: [],
+    };
+    const spectator = new SquadronSpectator({ flightUi: planner, missileCombat: combat }, {});
+    const radio = spectator.radio;
+    const [older, newer] = radio.children;
+    assert.equal(planner.bottomCenter.children.length, 1);
+    assert.equal(planner.row.children.length, 1);
+    assert.equal(radio.hidden, true);
+
+    const first = { callsign: 'HELLCAT 1', bearingDeg: 90, rangeKm: '4.8' };
+    const second = { callsign: 'ZERO 1', bearingDeg: 270, rangeKm: '4.7' };
+    const third = { callsign: 'HELLCAT 2', bearingDeg: 95, rangeKm: '4.3' };
+    combat.dogfightRadio.push(first);
+    spectator.refresh(combat);
+    assert.equal(radio.hidden, false);
+    assert.equal(older.textContent, 'HELLCAT 1 · Contact 90° / 4.8 km');
+    assert.equal(newer.hidden, true);
+
+    combat.dogfightRadio.push(second, third);
+    combat.dogfightRadio.shift();
+    spectator.refresh(combat);
+    assert.equal(older.textContent, 'ZERO 1 · Contact 270° / 4.7 km');
+    assert.equal(newer.textContent, 'HELLCAT 2 · Contact 95° / 4.3 km');
+    assert.equal(newer.hidden, false);
+
+    setLanguage('ko', storage);
+    assert.equal(newer.textContent, 'HELLCAT 2 · 적기 95° / 4.3 km');
+
+    combat.dogfightRadio.length = 0;
+    spectator.refresh(combat);
+    assert.equal(radio.hidden, true);
+    spectator.dispose();
+    assert.equal(planner.bottomCenter.children.length, 0);
+  });
+});

@@ -65,7 +65,9 @@ export class FlightUiPlanner {
     this.overflow = doc.createElement('div');
     this.overflow.className = 'flight-ui-overflow';
     this.disclosure.append(this.summary, this.overflow);
-    host.append(this.disclosure, this.row);
+    this.bottomCenter = doc.createElement('div');
+    this.bottomCenter.className = 'flight-ui-bottom-center';
+    host.append(this.disclosure, this.row, this.bottomCenter);
     this.observer = new ResizeObserver(() => this.layout());
     this.observer.observe(host);
   }
@@ -90,6 +92,7 @@ export class FlightUiPlanner {
         const unbinds = [];
         const entry = {
           panel, card, cleanup: null, unbinds, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
+          overlap: panel.overlap, preferredPosition: panel.preferredPosition,
         };
         created.push(entry);
         const heading = doc.createElement('h2');
@@ -99,7 +102,8 @@ export class FlightUiPlanner {
         if (typeof panel.render === 'function') entry.cleanup = panel.render(content);
         else if (typeof panel.text === 'function') unbinds.push(bindText(content, panel.text));
         else content.textContent = panel.text ?? '';
-        card.append(heading, content);
+        if (panel.title) card.append(heading);
+        card.append(content);
         entries.set(panel.id, entry);
       }
     } catch (error) {
@@ -126,7 +130,9 @@ export class FlightUiPlanner {
       return;
     }
     const entries = [...this.owners.values()].flatMap(owner => [...owner.values()]);
-    const { visible, collapsed, disclosureBeside } = planFlightUi(entries, {
+    const bottomCenter = entries.filter(entry => entry.overlap && entry.preferredPosition === 'bottom-center');
+    const docked = entries.filter(entry => !bottomCenter.includes(entry));
+    const { visible, collapsed, disclosureBeside } = planFlightUi(docked, {
       width: this.host.clientWidth,
       height: this.host.clientHeight,
     });
@@ -134,7 +140,7 @@ export class FlightUiPlanner {
     this.host.toggleAttribute('data-disclosure-beside', disclosureBeside);
     this.disclosure.hidden = collapsed.length === 0;
     if (this.disclosure.hidden) this.disclosure.open = false;
-    for (const [target, panels] of [[this.row, visible], [this.overflow, collapsed]]) {
+    for (const [target, panels] of [[this.row, visible], [this.overflow, collapsed], [this.bottomCenter, bottomCenter]]) {
       panels.forEach(({ card }, index) => {
         const current = target.children[index];
         if (current !== card) target.insertBefore(card, current ?? null);

@@ -16,6 +16,7 @@ export default {
   'spectator.result.sideAirborne': '{side} 편대 생존',
   'spectator.result.noneAirborne': '양측 편대 전멸',
   'spectator.following': '추적 중: {callsign}',
+  'spectator.radio.contact': '{callsign} · 적기 {bearingDeg}° / {rangeKm} km',
   'spectator.action.next': '다음 기체',
   'spectator.action.restart': '재시작',
   'spectator.action.lobby': '로비',

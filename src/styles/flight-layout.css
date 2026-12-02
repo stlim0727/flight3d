@@ -847,3 +847,34 @@ body.squadron-spectating .flight-ui {
   line-height: 1.2;
   box-shadow: none;
 }
+
+/* Overlays share the bottom safe area without taking space in the top dock. */
+.flight-ui-bottom-center {
+  position: fixed;
+  inset-inline: var(--edge-left, 8px) var(--edge-right, 8px);
+  bottom: var(--edge-bottom, 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.flight-ui-bottom-center > .flight-ui-card {
+  width: fit-content;
+  max-width: 100%;
+  max-height: none;
+}
+.flight-ui-bottom-center > .flight-ui-card:has(.spectator-radio) {
+  padding: 4px 10px;
+  pointer-events: none;
+}
+.flight-ui-bottom-center > .flight-ui-card:has(.spectator-radio[hidden]) {
+  display: none;
+}
+.spectator-radio {
+  font: 600 clamp(11px, 2.75vw, 14px)/1.45 system-ui, sans-serif;
+}
+.spectator-radio > div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
