@@ -745,9 +745,9 @@ body:has(
 }
 .flight-ui-card[style*="--flight-ui-position"] { position: absolute; top: 0; }
 .flight-ui-card[style*="top-center"] { left: 50%; transform: translateX(-50%); }
-.flight-ui-card[style*="top-left"] { left: var(--edge-left); }
-.flight-ui-card[style*="top-right"] { right: var(--edge-right); }
-.flight-ui-card:not([style*="--flight-ui-position"]) { right: var(--edge-right); margin-left: auto; }
+.flight-ui-card[style*="top-left"] { left: 0; }
+.flight-ui-card[style*="top-right"] { right: 0; }
+.flight-ui-row > .flight-ui-card:not([style*="--flight-ui-position"]) { margin-left: auto; }
 .flight-ui-card[style*="--flight-ui-stack-index"] { top: calc(var(--flight-ui-stack-index) * 110px); }
 .flight-ui:not([data-disclosure-beside]):has(details:not([hidden])) .flight-ui-row .flight-ui-card {
   max-height: min(104px, calc(var(--flight-ui-height) - 50px));

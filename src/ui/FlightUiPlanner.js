@@ -51,6 +51,7 @@ export function planFlightUi(panels, { width, height }) {
 export function assignPanelPositions(visible, { width }) {
   const positions = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, []]));
   const remaining = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, width]));
+  const rows = [];
   for (const panel of visible) {
     const preferred = preferredPosition(panel);
     const minWidth = panel.minWidth ?? 240;
@@ -58,7 +59,16 @@ export function assignPanelPositions(visible, { width }) {
       : DOCKED_POSITIONS.find(candidate => remaining[candidate] >= minWidth);
     if (!position) continue;
     remaining[position] -= minWidth + GAP;
-    positions[position].push({ panel, stackIndex: positions[position].length });
+    let left = 0;
+    if (position === 'top-center') left = (width - minWidth) / 2;
+    else if (position === 'top-right') left = width - minWidth;
+    const right = left + minWidth;
+    const freeRow = rows.findIndex(row =>
+      row.every(bounds => right + GAP <= bounds.left || left >= bounds.right + GAP));
+    const stackIndex = freeRow === -1 ? rows.length : freeRow;
+    rows[stackIndex] ??= [];
+    rows[stackIndex].push({ left, right });
+    positions[position].push({ panel, stackIndex });
   }
   return positions;
 }

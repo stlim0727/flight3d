@@ -75,7 +75,15 @@ test('lane assignment falls back to a lane with enough room', () => {
   const second = { ...map, preferredPosition: 'top-center' };
   const positions = assignPanelPositions([first, second], { width: 400 });
   assert.deepEqual(positions['top-center'], [{ panel: first, stackIndex: 0 }]);
-  assert.deepEqual(positions['top-left'], [{ panel: second, stackIndex: 0 }]);
+  assert.deepEqual(positions['top-left'], [{ panel: second, stackIndex: 1 }]);
+});
+
+test('cards in different lanes stack when their horizontal bounds intersect', () => {
+  const center = { ...targets, minWidth: 240, preferredPosition: 'top-center' };
+  const right = { ...map, minWidth: 480, preferredPosition: 'top-right' };
+  const positions = assignPanelPositions([center, right], { width: 760 });
+  assert.deepEqual(positions['top-center'], [{ panel: center, stackIndex: 0 }]);
+  assert.deepEqual(positions['top-right'], [{ panel: right, stackIndex: 1 }]);
 });
 
 function createDomStub() {
