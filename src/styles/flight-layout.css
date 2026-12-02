@@ -259,7 +259,7 @@ body[data-flow="flight"] .audio-start-hint { top: auto; bottom: calc(var(--edge-
   pointer-events: none;
   z-index: 2000;
 }
-.stall-banner { max-width: calc(100vw - var(--edge-left) - var(--edge-right)); font-size: calc(12px * var(--ui-scale, 1)); padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1)); pointer-events: none; }
+.stall-banner { z-index: 2000; max-width: calc(100vw - var(--edge-left) - var(--edge-right)); font-size: calc(12px * var(--ui-scale, 1)); padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1)); pointer-events: none; }
 #hud-overlay:has(#hud-warning:not([hidden])) .stall-banner { display: none !important; }
 #hud-overlay:has(#hud-warning:not([hidden]), #hud-stall[style*="block"]) :is(.toast, .audio-start-hint) { visibility: hidden; }
 
