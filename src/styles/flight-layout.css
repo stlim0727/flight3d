@@ -828,7 +828,7 @@ body.squadron-spectating .flight-ui {
 body.squadron-spectating .flight-ui:is([data-disclosure-beside], :has(details[hidden])) .flight-ui-row {
   margin-top: calc(44px * var(--ui-scale, 1) + 6px);
 }
-body.squadron-spectating .flight-ui :is(summary, .flight-ui-card, .flight-ui-overflow) {
+body.squadron-spectating .flight-ui :is(summary, .flight-ui-overflow, .flight-ui-card:has(.spectator-panel)) {
   background: rgba(10, 22, 36, .45);
 }
 body.squadron-spectating .flight-ui-overflow {
