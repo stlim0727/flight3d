@@ -70,7 +70,7 @@ export class BanditFlightModel {
     this.applyCommand(this.computeGuidance(heading, altitude, speed));
   }
 
-  computeGuidance(heading, altitude, speed) {
+  computeGuidance(heading, altitude, speed, limits = {}) {
     this.euler.setFromQuaternion(this.quaternion, 'YXZ');
     this.forward.set(0, 0, -1).applyQuaternion(this.quaternion);
     const currentHeading = Math.atan2(this.forward.x, -this.forward.z);
@@ -82,7 +82,8 @@ export class BanditFlightModel {
     const availableLoad = this.aero.qDyn * this.aero.wingArea
       * (this.aero.CL0_clean + this.aero.CLa * 12 * Math.PI / 180)
       / (this.aero.mass * Atmosphere.G0);
-    const bankLimit = radToDeg(Math.acos(1 / Math.max(1, Math.min(7, availableLoad))));
+    const liftBankLimit = radToDeg(Math.acos(1 / Math.max(1, Math.min(limits.loadLimitG ?? 7, availableLoad))));
+    const bankLimit = Math.min(liftBankLimit, limits.bankLimitDeg ?? 90);
     let aileron = 0;
     flyBank({ aero: this.aero, angularVelocity: this.angularVelocity,
       controls: { setVirtualInput: (_axis, value) => { aileron = value; } },
@@ -93,14 +94,15 @@ export class BanditFlightModel {
     const gamma = Math.atan2(this.linearVelocity.y, Math.hypot(this.linearVelocity.x, this.linearVelocity.z));
     const verticalAcceleration = clamp((targetVz - this.linearVelocity.y) * 0.5, -4, 5);
     const load = clamp((Math.cos(gamma) + verticalAcceleration / Atmosphere.G0)
-      / Math.max(0.2, Math.cos(bank)), 0.2, 7);
+      / Math.max(0.2, Math.cos(bank)), 0.2, limits.loadLimitG ?? 7);
     const requiredCl = load * this.aero.mass * Atmosphere.G0 / Math.max(1, this.aero.qDyn * this.aero.wingArea);
     const targetAlpha = clamp((requiredCl - this.aero.CL0_clean) / this.aero.CLa, 0, 13.5 * Math.PI / 180);
     // In a coordinated banked turn the body must keep pitching even at steady
     // altitude. Euler-pitch hold alone unloads the wing and spirals downward.
     const desiredRate = (load - Math.cos(bank) * Math.cos(gamma)) * Atmosphere.G0 / tas
       + (targetAlpha - this.aero.alpha) * 1.8;
-    const desiredMoment = this.aero.Iyy * (desiredRate - this.angularVelocity.x) * 4;
+    const rateLimit = (limits.pitchRateLimitDegS ?? Infinity) * Math.PI / 180;
+    const desiredMoment = this.aero.Iyy * (clamp(desiredRate, -rateLimit, rateLimit) - this.angularVelocity.x) * 4;
     const authority = Math.max(1, this.aero.qDyn * this.aero.wingArea * this.aero.meanChord
       * -this.aero.Cm_de * Math.PI / 9 * (1 - 0.8 * this.aero.separation));
     const elevator = clamp(this.aero.elevator + (desiredMoment - this.result.momentBody.x) / authority, -0.8, 0.8);

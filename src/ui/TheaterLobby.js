@@ -217,7 +217,7 @@ export class TheaterLobbyView {
       return `<li class="theater-vessel-item" data-faction="${escapeAttr(placement.faction ?? 'neutral')}"><span>${escapeHtml(factionTag)}</span><strong>${escapeHtml(name)}</strong></li>`;
     }).join('');
 
-    const objectivesHtml = (selectedScenario?.objectives ?? [])
+    const objectivesHtml = (selectedScenario?.spectator ? [] : selectedScenario?.objectives ?? [])
       .map((obj, idx) => `<li>${escapeHtml(describeScenarioObjective(obj, idx))}</li>`)
       .join('');
 
@@ -235,7 +235,7 @@ export class TheaterLobbyView {
           data-scenario-pack-id="${escapeAttr(scenario.packId)}"
           aria-pressed="${String(active)}">
           <strong>${escapeHtml(scenario.title ?? scenario.id)}</strong>
-          <small>${escapeHtml(scenario.kind ?? 'sortie')} · ${Math.round(scenario.start?.altitudeM ?? 0)} m airborne</small>
+          <small>${escapeHtml(scenario.spectator ? 'spectator demo' : scenario.kind ?? 'sortie')} · ${Math.round(scenario.start?.altitudeM ?? 0)} m airborne</small>
         </button>`;
     }).join('');
 
@@ -282,10 +282,12 @@ export class TheaterLobbyView {
             ${vesselListHtml ? `<div class="theater-vessels"><span class="lobby-label">Task Forces</span><ul>${vesselListHtml}</ul></div>` : ''}
           </div>` : ''}
       </div>
-      <div class="theater-section">
+      ${selectedScenario?.spectator
+        ? `<button type="button" class="btn" data-theater-action="launch" ${isLoading ? 'disabled' : ''}>Watch demo</button>`
+        : `<div class="theater-section">
         <span class="lobby-label">Playable Aircraft</span>
         <div class="theater-aircraft-list">${aircraftButtonsHtml}</div>
-      </div>
+      </div>`}
     `;
   }
 }
