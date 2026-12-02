@@ -120,6 +120,14 @@ export class SquadronDogfightPilot {
         aim,
       };
     }
+    const call = this.call;
+    if (call && time >= call.ready && time < call.expires
+      && call.observedAt > (this.lastContact?.seen ?? -Infinity)) {
+      this.mode = 'support';
+      const bearing = headingOf(call.position.clone().sub(self.position));
+      return { heading: bearing, altitude: call.position.y, speed: this.speed + 6, bankLimit: 45 };
+    }
+
     if (this.lastContact) {
       this.mode = 'search';
       this.hasTurnedBack = true;
@@ -143,11 +151,6 @@ export class SquadronDogfightPilot {
         bankLimit,
       };
     }
-    if (this.call && time >= this.call.ready && time < this.call.expires) {
-      this.mode = 'support';
-      return { heading: this.call.bearing, altitude: this.altitude, speed: this.speed + 6, bankLimit: 45 };
-    }
-
     this.mode = 'formation';
     if (!leader || leader.key === self.key) {
       return { heading: this.course, altitude: this.altitude, speed: this.speed, bankLimit: 25 };
