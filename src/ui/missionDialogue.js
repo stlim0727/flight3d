@@ -49,21 +49,22 @@ export function expandMissionDialogue(elements) {
 export function minimizeMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'inline-flex';
-  elements.flightUi?.setPanels('mission-banner');
+  elements.sim?.flightUi?.setPanels('mission-banner');
 }
 
 export function hideMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'none';
-  elements.flightUi?.setPanels('mission-banner');
+  elements.sim?.flightUi?.setPanels('mission-banner');
 }
 
 export function showMissionDialogue(elements, options = {}) {
   setMissionDialogueMode(elements, 'mission', options);
   updateMissionDialogue(elements, options);
   expandMissionDialogue(elements);
-  if (elements.flightUi && !elements.flightUi.owners?.has('mission-banner')) {
-    elements.flightUi.setPanels('mission-banner', [missionDialoguePanel(elements)]);
+  const flightUi = elements.sim?.flightUi ?? elements.flightUi;
+  if (flightUi && !flightUi.owners?.has('mission-banner')) {
+    flightUi.setPanels('mission-banner', [missionDialoguePanel(elements)]);
   }
 }
 
@@ -81,6 +82,10 @@ export function missionDialoguePanel(elements) {
       const banner = elements.bannerEl;
       if (!banner) return;
       container.append(banner);
+      return () => {
+        const originalParent = elements.bannerOriginalParent ?? null;
+        if (originalParent && document.contains(originalParent)) originalParent.append(banner);
+      };
     },
     ignoreDock: true,
     onCard: card => card?.classList.add('mission-banner-card'),
