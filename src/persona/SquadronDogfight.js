@@ -121,10 +121,14 @@ export class SquadronDogfightPilot {
       };
     }
     const call = this.call;
+    const lastSeen = this.lastContact?.seen ?? -Infinity;
     if (call && time >= call.ready && time < call.expires
-      && call.observedAt > (this.lastContact?.seen ?? -Infinity)) {
+      && time - lastSeen > this.profile.pilot.perception.contactTtlSec
+      && call.observedAt > lastSeen) {
       this.mode = 'support';
-      const bearing = headingOf(call.position.clone().sub(self.position));
+      const position = call.position.clone()
+        .addScaledVector(call.velocity, Math.min(time - call.observedAt, CONTACT_PREDICTION_SEC));
+      const bearing = headingOf(position.sub(self.position));
       return { heading: bearing, altitude: call.position.y, speed: this.speed + 6, bankLimit: 45 };
     }
 

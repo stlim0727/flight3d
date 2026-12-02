@@ -746,7 +746,7 @@ export class AirToAirMissileSystem {
             const ready = time + 0.8 + wingman.dogfight.profile.pilot.reactionSec.nominal;
             wingman.dogfight.call = {
               ready, expires: ready + 3, observedAt: pilot.contact.seen,
-              position: pilot.contact.position.clone(),
+              position: pilot.contact.position.clone(), velocity: pilot.contact.velocity.clone(),
             };
           }
         }

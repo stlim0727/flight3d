@@ -47,7 +47,7 @@ test('visual tracks need acquisition time, expire, and are reacquired without hi
 test('a delayed call prompts wingman support without giving it firing authority', () => {
   const pilot = makePilot();
   const self = makePlane(1, 'friendly', 0);
-  pilot.call = { ready: 1.3, expires: 4.3, observedAt: 0, position: new Vector3(500, 1800, -500) };
+  pilot.call = { ready: 1.3, expires: 4.3, observedAt: 0, position: new Vector3(500, 1800, -500), velocity: new Vector3() };
   assert.equal(pilot.guidance(self, null, 1.2).heading, 0);
   assert.equal(pilot.guidance(self, null, 1.4).heading, Math.PI / 4);
   assert.equal(pilot.mode, 'support');
@@ -106,7 +106,7 @@ test('a wingman follows a newer radio position while searching for a lost contac
   pilot.observe(self, [self], 3, 15);
 
   const position = new Vector3(1000, 1900, -1000);
-  pilot.call = { ready: 3.5, expires: 6.5, observedAt: 2.2, position };
+  pilot.call = { ready: 3.5, expires: 6.5, observedAt: 2.2, position, velocity: new Vector3() };
   pilot.guidance(self, null, 3.4);
   assert.equal(pilot.mode, 'search');
   const support = pilot.guidance(self, null, 3.6);
