@@ -503,6 +503,7 @@ test('SquadronSpectator folds into a compact, localized pill without rebuilding 
     const status = spectator.status;
     const next = spectator.next;
     const fold = spectator.fold;
+    assert.equal(spectator.card, card);
     assert.equal(spectator.card.classList.contains('spectator-foldable'), true);
     assert.equal(fold.getAttribute('aria-expanded'), 'true');
     assert.equal(fold.children[0].textContent, '▾');

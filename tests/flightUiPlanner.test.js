@@ -1182,8 +1182,8 @@ test('FlightUiPlanner observes generated panel cards, re-layouts on card size ch
       { id: 'second', priority: 5, minWidth: 200, render: () => { throw new Error('boom'); } },
     ]);
   }, /boom/);
-  assert.equal(observed.size, 1);
-  assert.equal(planner._observedElements.size, 1);
+  assert.equal(observed.size, 2); // host + disclosure summary
+  assert.equal(planner._observedElements.size, 2);
 
   planner.setElements('widgetBelow', [{
     id: 'below',
@@ -1246,10 +1246,26 @@ test('FlightUiPlanner observes generated panel cards, re-layouts on card size ch
   assert.equal(unobserved.includes(card2), true);
 
   planner.setPanels('ownerA', []);
-  assert.equal(observed.size, 2); // host + elBelow
+  assert.equal(observed.size, 3); // host + disclosure summary + elBelow
   planner.setElements('widgetBelow', []);
-  assert.equal(observed.size, 1); // host only
-  assert.equal(planner._observedElements.size, 1);
+  assert.equal(observed.size, 2); // host + disclosure summary
+  assert.equal(planner._observedElements.size, 2);
+
+  // When disclosure summary has rendered dimensions, planner places it using its measured width.
+  planner.summary.getBoundingClientRect = () => ({ left: 0, top: 0, right: 188, bottom: 44, width: 188, height: 44 });
+  const setTallRect = el => {
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 280, bottom: 104, width: 280, height: 104 });
+    el.getClientRects = () => [{ width: 280, height: 104 }];
+  };
+  planner.setPanels('overflowOwner', [
+    { id: 'bigA', priority: 100, preferredPosition: 'top-right', minWidth: 280, render: () => {}, onCard: setTallRect },
+    { id: 'bigB', priority: 50, preferredPosition: 'top-right', minWidth: 280, render: () => {}, onCard: setTallRect },
+    { id: 'bigC', priority: 10, preferredPosition: 'top-right', minWidth: 280, render: () => {}, onCard: setTallRect },
+  ]);
+  roCallback();
+  assert.equal(planner.disclosure.hidden, false);
+  assert.equal(planner.disclosure.getAttribute('data-planner-disclosure'), 'true');
+  assert.equal(planner.disclosure.style.values.get('--planner-left'), `${412 - 188}px`);
 
   planner.dispose();
   assert.equal(disconnected, true);

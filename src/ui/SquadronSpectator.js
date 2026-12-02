@@ -41,12 +41,10 @@ export class SquadronSpectator {
       id: 'spectator-controls',
       essential: true,
       priority: 500,
-      minWidth: () => (this.folded ? 44 : 300),
+      minWidth: () => (this.folded ? 44 : 240),
       title: () => this.descriptor?.title || t('spectator.title'),
       render: container => {
         const doc = container.ownerDocument;
-        const card = container;
-        card.classList.add('spectator-foldable');
         const root = doc.createElement('div');
         root.className = 'spectator-panel';
         const unbinds = [];
@@ -103,7 +101,6 @@ export class SquadronSpectator {
         details.append(status, followLabel, actions);
         root.append(header, details);
         container.append(root);
-        this.card = card;
         this.status = status;
         this.followLabel = followLabel;
         this.next = nextBtn;
@@ -121,11 +118,15 @@ export class SquadronSpectator {
           this.fold = null;
           this.foldGlyph = null;
           this.details = null;
+          this.card?.classList?.remove?.('spectator-foldable', 'is-folded');
           this.card = null;
-          card.classList.remove('spectator-foldable');
-          card.classList.remove('is-folded');
           root.remove();
         };
+      },
+      onCard: card => {
+        this.card = card;
+        card.classList.add('spectator-foldable');
+        this._syncFolded();
       },
     };
 
