@@ -174,9 +174,96 @@ function snapshotEquals(prev, next) {
 }
 
 const RO_LOOP_WINDOW_MS = 120;
+const RO_SEEN_LIMIT = 64;
+const RO_MAX_SIGNATURE_VISITS = 2;
 const defaultNowMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
   ? performance.now()
   : Date.now());
+
+function formatNullableRounded(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : '';
+}
+
+function buildLayoutSignature(solverItems, result, viewportHeight) {
+  const itemParts = [];
+  for (const item of solverItems) {
+    const placement = result.placements.get(item);
+    if (!placement) continue;
+    const isBottom = isBottomPosition(placement.position) && Number.isFinite(viewportHeight);
+    const spanMode = item.kind === 'card' ? 'card' : (item.span === 'full' ? 'full' : 'intrinsic');
+    const bottom = isBottom ? Math.max(0, Math.round(viewportHeight - placement.bottom)) : '';
+    const fullW = item.kind !== 'card' && spanMode === 'full' ? Math.round(placement.width) : '';
+    const cardMinW = item.kind === 'card' ? formatNullableRounded(item.minWidth) : '';
+    itemParts.push([
+      item.id,
+      placement.position,
+      spanMode,
+      isBottom ? 'b' : 't',
+      Math.round(placement.left),
+      Math.round(placement.top),
+      bottom,
+      Math.round(placement.width),
+      Math.round(placement.height),
+      fullW,
+      cardMinW,
+      formatNullableRounded(placement.maxWidth),
+      formatNullableRounded(placement.maxHeight),
+    ].join(':'));
+  }
+  itemParts.sort();
+  const collapsedIds = result.collapsed.map(item => item.id).sort().join(',');
+  const disc = result.disclosureRect
+    ? `${result.disclosureRect.position}:${Math.round(result.disclosureRect.left)}:${Math.round(result.disclosureRect.top)}:${formatNullableRounded(result.disclosureRect.maxWidth)}:${formatNullableRounded(result.disclosureRect.maxHeight)}`
+    : '';
+  const safe = result.safePlayfield;
+  const safePart = `${Math.round(safe.top)},${Math.round(safe.right)},${Math.round(safe.bottom)},${Math.round(safe.left)}`;
+  return `${itemParts.join('|')}#${collapsedIds}#${disc}#${safePart}`;
+}
+
+function resolveNextSibling(node) {
+  if (node.nextSibling) return node.nextSibling;
+  const children = node.parentNode?.children;
+  if (!children) return null;
+  const idx = [...children].indexOf(node);
+  return idx >= 0 && idx + 1 < children.length ? children[idx + 1] : null;
+}
+
+function clearPreMeasureClipBounds(el, prev, prevClip, restorePreMeasure) {
+  let cleared = false;
+  if (prevClip?.width) {
+    el.style?.removeProperty?.('--planner-max-width');
+    cleared = true;
+    if (prev?.maxWidth != null) {
+      restorePreMeasure.push(() => el.style?.setProperty?.('--planner-max-width', `${prev.maxWidth}px`));
+    }
+  }
+  if (prevClip?.height) {
+    el.style?.removeProperty?.('--planner-max-height');
+    cleared = true;
+    if (prev?.maxHeight != null) {
+      restorePreMeasure.push(() => el.style?.setProperty?.('--planner-max-height', `${prev.maxHeight}px`));
+    }
+  }
+  return cleared;
+}
+
+function reparentCardWithRestore(card, targetParent, restorePreMeasure) {
+  if (card.parentNode === targetParent) return;
+  const prevParent = card.parentNode;
+  const prevNext = resolveNextSibling(card);
+  targetParent.append(card);
+  if (prevParent) {
+    restorePreMeasure.push(() => {
+      prevParent.insertBefore(card, prevNext && prevNext.parentNode === prevParent ? prevNext : null);
+    });
+  }
+}
+
+function unwindPreMeasureRestores(restorePreMeasure) {
+  for (let i = restorePreMeasure.length - 1; i >= 0; i -= 1) {
+    restorePreMeasure[i]();
+  }
+}
 
 /** Panels and persistent flight controls share one 2D priority layout planner. */
 export class FlightUiPlanner {
@@ -202,6 +289,9 @@ export class FlightUiPlanner {
     this._roResetId = null;
     this._roStreak = 0;
     this._awaitingRoEcho = false;
+    this._roSeenStates = new Map();
+    this._pendingFromRo = false;
+    this._lastCommittedSignature = null;
     this._lastLayoutAt = -Infinity;
     this._lastLayoutCommitted = false;
     this._inLayout = false;
@@ -257,34 +347,67 @@ export class FlightUiPlanner {
     this._roResetId = null;
   }
 
+  _resetRoTracking() {
+    this._roStreak = 0;
+    this._awaitingRoEcho = false;
+    this._roSeenStates.clear();
+    this._cancelRoReset();
+  }
+
+  _scheduleRoReset(win) {
+    this._cancelRoReset();
+    const raf = win?.requestAnimationFrame ?? globalThis.requestAnimationFrame;
+    if (typeof raf !== 'function') return;
+    let ranSync = false;
+    let armed = false;
+    const resetHandle = raf(() => {
+      if (!armed) { ranSync = true; return; }
+      this._roResetId = null;
+      if (this._rafId === null) {
+        this._awaitingRoEcho = false;
+        this._roStreak = 0;
+        this._roSeenStates.clear();
+      }
+    });
+    armed = true;
+    if (!ranSync) this._roResetId = resetHandle;
+  }
+
   requestLayout({ fromResizeObserver = false } = {}) {
     if (!fromResizeObserver) {
-      this._roStreak = 0;
-      this._awaitingRoEcho = false;
-      this._cancelRoReset();
+      this._pendingFromRo = false;
+      this._resetRoTracking();
     }
     if (this._inLayout || this._rafId !== null) return;
 
     if (fromResizeObserver) {
-      if (!this._awaitingRoEcho || !this._lastLayoutCommitted || (this._now() - this._lastLayoutAt) > RO_LOOP_WINDOW_MS) {
+      const expired = !this._awaitingRoEcho
+        || !this._lastLayoutCommitted
+        || (this._now() - this._lastLayoutAt) > RO_LOOP_WINDOW_MS;
+      if (expired) {
         this._roStreak = 0;
+        this._roSeenStates.clear();
       }
-      this._roStreak = Math.min(4, this._roStreak + 1);
-      if (this._roStreak > 3) return;
+      this._roStreak += 1;
+      this._pendingFromRo = true;
       this._cancelRoReset();
     }
 
     const win = this.host?.ownerDocument?.defaultView ?? globalThis.window;
     const raf = win?.requestAnimationFrame ?? globalThis.requestAnimationFrame;
     if (typeof raf !== 'function') {
-      this.layout();
+      const fromRo = this._pendingFromRo;
+      this._pendingFromRo = false;
+      this.layout({ fromResizeObserver: fromRo });
       return;
     }
     let ranSync = false;
     const handle = raf(() => {
       ranSync = true;
       this._rafId = null;
-      this.layout();
+      const fromRo = this._pendingFromRo;
+      this._pendingFromRo = false;
+      this.layout({ fromResizeObserver: fromRo });
     });
     if (!ranSync && this._rafId === null) this._rafId = handle;
   }
@@ -431,6 +554,7 @@ export class FlightUiPlanner {
       }
     }
     this._clearManagedPlacement(this.disclosure);
+    this._lastCommittedSignature = null;
   }
 
   _applyElementPlacement(el, placement, {
@@ -524,13 +648,17 @@ export class FlightUiPlanner {
     rootStyle.setProperty('--flight-panels-top', `${next.top}px`);
   }
 
-  layout() {
+  layout({ fromResizeObserver = false } = {}) {
     if (this._inLayout) return;
     const doc = this.host.ownerDocument;
     const win = doc.defaultView ?? globalThis.window;
     if (this._rafId !== null && typeof (win?.cancelAnimationFrame ?? globalThis.cancelAnimationFrame) === 'function') {
       (win?.cancelAnimationFrame ?? globalThis.cancelAnimationFrame)(this._rafId);
       this._rafId = null;
+    }
+    this._pendingFromRo = false;
+    if (!fromResizeObserver) {
+      this._resetRoTracking();
     }
 
     this._inLayout = true;
@@ -539,10 +667,8 @@ export class FlightUiPlanner {
         this.disclosure.open = false;
         this._clearAllManagedPlacements();
         this.host.removeAttribute?.('data-viewport-planner');
-        this._roStreak = 0;
-        this._awaitingRoEcho = false;
         this._lastLayoutCommitted = false;
-        this._cancelRoReset();
+        this._resetRoTracking();
         return;
       }
 
@@ -555,12 +681,13 @@ export class FlightUiPlanner {
 
       if (!hasViewportDims) {
         this.host.removeAttribute?.('data-viewport-planner');
+        this._lastCommittedSignature = null;
         this._layoutStubDock();
         return;
       }
 
       this.host.setAttribute?.('data-viewport-planner', 'true');
-      this._layoutViewport(doc, win);
+      this._layoutViewport(doc, win, { fromResizeObserver });
     } finally {
       this._inLayout = false;
     }
@@ -615,7 +742,7 @@ export class FlightUiPlanner {
     }
   }
 
-  _layoutViewport(doc, win) {
+  _layoutViewport(doc, win, { fromResizeObserver = false } = {}) {
     const getStyle = typeof win.getComputedStyle === 'function'
       ? el => win.getComputedStyle(el)
       : (typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle : null);
@@ -633,6 +760,9 @@ export class FlightUiPlanner {
     const focus = doc.activeElement;
     const solverItems = [];
     const managedItems = [];
+    const restorePreMeasure = [];
+    const hiddenManagedEls = [];
+    const hiddenBottomCards = [];
 
     // Prepare managed elements: clear sticky clipping and update full-span width before measuring.
     const fullViewportWidth = Math.round(viewport.right - viewport.left);
@@ -640,23 +770,32 @@ export class FlightUiPlanner {
       for (const entry of map.values()) {
         const el = entry.element;
         if (!isManagedElementVisible(el, entry, getStyle)) {
-          this._clearManagedPlacement(el);
+          hiddenManagedEls.push(el);
           continue;
         }
+        const prev = this._lastApplied.get(el);
         const spanMode = typeof entry.span === 'function' ? entry.span(el) : (entry.span === 'full' ? 'full' : 'intrinsic');
         const prevClip = this._lastClipped.get(el);
-        let forceWrite = Boolean(prevClip?.width || prevClip?.height || (prevClip && prevClip.span !== spanMode));
-        if (prevClip?.width) el.style?.removeProperty?.('--planner-max-width');
-        if (prevClip?.height) el.style?.removeProperty?.('--planner-max-height');
+        let forceWrite = clearPreMeasureClipBounds(el, prev, prevClip, restorePreMeasure)
+          || Boolean(prevClip && prevClip.span !== spanMode);
         if (prevClip && prevClip.span !== spanMode) {
           el.style?.removeProperty?.('--planner-width');
           el.setAttribute?.('data-planner-span', spanMode);
+          restorePreMeasure.push(() => {
+            if (prev?.width != null) el.style?.setProperty?.('--planner-width', `${prev.width}px`);
+            else el.style?.removeProperty?.('--planner-width');
+            if (prev?.span) el.setAttribute?.('data-planner-span', prev.span);
+          });
         }
         if (spanMode === 'full' && el.getAttribute?.('data-planner-managed') === 'true') {
-          const prevW = this._lastApplied.get(el)?.width;
+          const prevW = prev?.width;
           if (prevW !== fullViewportWidth) {
             el.style?.setProperty?.('--planner-width', `${fullViewportWidth}px`);
             forceWrite = true;
+            restorePreMeasure.push(() => {
+              if (prevW != null) el.style?.setProperty?.('--planner-width', `${prevW}px`);
+              else el.style?.removeProperty?.('--planner-width');
+            });
           }
         }
         managedItems.push({ owner, entry, el, spanMode, forceWrite });
@@ -674,27 +813,17 @@ export class FlightUiPlanner {
     if (hostCssVisible) {
       for (const entry of panelEntries) {
         const { card } = entry;
-        const prevClip = this._lastClipped.get(card);
-        if (prevClip?.width) {
-          card.style?.removeProperty?.('--planner-max-width');
-          forcedCards.add(card);
-        }
-        if (prevClip?.height) {
-          card.style?.removeProperty?.('--planner-max-height');
+        if (clearPreMeasureClipBounds(card, this._lastApplied.get(card), this._lastClipped.get(card), restorePreMeasure)) {
           forcedCards.add(card);
         }
         if (entry.overlap && entry.preferredPosition === 'bottom-center') {
-          if (card.parentNode !== this.bottomCenter) this.bottomCenter.append(card);
+          reparentCardWithRestore(card, this.bottomCenter, restorePreMeasure);
           bottomCenterCards.push(entry);
         } else {
-          if (card.parentNode !== this.row) this.row.append(card);
+          reparentCardWithRestore(card, this.row, restorePreMeasure);
           dockCards.push(entry);
         }
       }
-    } else {
-      this.disclosure.open = false;
-      this.disclosure.hidden = true;
-      this._clearManagedPlacement(this.disclosure);
     }
 
     // Read phase: measure natural bounding boxes once.
@@ -739,7 +868,15 @@ export class FlightUiPlanner {
         const { card, panel } = entry;
         const minWidth = resolveMinWidth(panel);
         if (typeof panel.minWidth === 'function') {
-          card.style?.setProperty?.('--flight-ui-width', `${minWidth}px`);
+          const nextUiWidth = `${minWidth}px`;
+          const prevUiWidth = card.style?.getPropertyValue?.('--flight-ui-width') ?? '';
+          if (prevUiWidth !== nextUiWidth) {
+            card.style?.setProperty?.('--flight-ui-width', nextUiWidth);
+            restorePreMeasure.push(() => {
+              if (prevUiWidth) card.style?.setProperty?.('--flight-ui-width', prevUiWidth);
+              else card.style?.removeProperty?.('--flight-ui-width');
+            });
+          }
         }
         const rect = card.getBoundingClientRect?.();
         const measuredW = Math.ceil(rect?.width ?? 0);
@@ -774,7 +911,7 @@ export class FlightUiPlanner {
             || (typeof card.getClientRects === 'function' && card.getClientRects().length === 0))
           : (card.children?.length > 0 && [...card.children].every(child => child.hidden));
         if (hiddenCard) {
-          this._clearManagedPlacement(card, { isCard: true });
+          hiddenBottomCards.push(card);
           continue;
         }
         const rect = card.getBoundingClientRect?.();
@@ -801,6 +938,29 @@ export class FlightUiPlanner {
     }
 
     const result = planViewportLayout(solverItems, viewport, { gap: GAP });
+    const signature = buildLayoutSignature(solverItems, result, win.innerHeight);
+    if (fromResizeObserver && signature === this._lastCommittedSignature) {
+      unwindPreMeasureRestores(restorePreMeasure);
+      this._lastLayoutAt = this._now();
+      this._lastLayoutCommitted = false;
+      this._resetRoTracking();
+      return;
+    }
+    if (fromResizeObserver && this._awaitingRoEcho && (this._roSeenStates.get(signature) ?? 0) >= RO_MAX_SIGNATURE_VISITS) {
+      unwindPreMeasureRestores(restorePreMeasure);
+      this._lastLayoutAt = this._now();
+      this._scheduleRoReset(win);
+      return;
+    }
+
+    for (const el of hiddenManagedEls) this._clearManagedPlacement(el);
+    for (const card of hiddenBottomCards) this._clearManagedPlacement(card, { isCard: true });
+    if (!hostCssVisible) {
+      this.disclosure.open = false;
+      this.disclosure.hidden = true;
+      this._clearManagedPlacement(this.disclosure);
+    }
+
     this._publishSafePlayfield(doc, result.safePlayfield);
 
     let anyCommitted = false;
@@ -901,30 +1061,25 @@ export class FlightUiPlanner {
       }
     }
 
+    this._lastCommittedSignature = signature;
     this._lastLayoutAt = this._now();
     this._lastLayoutCommitted = anyCommitted;
     this._cancelRoReset();
     if (!anyCommitted) {
       this._awaitingRoEcho = false;
       this._roStreak = 0;
+      this._roSeenStates.clear();
       return;
     }
-    this._awaitingRoEcho = true;
-    const raf = win?.requestAnimationFrame ?? globalThis.requestAnimationFrame;
-    if (typeof raf === 'function') {
-      let ranSync = false;
-      let armed = false;
-      const resetHandle = raf(() => {
-        if (!armed) { ranSync = true; return; }
-        this._roResetId = null;
-        if (this._rafId === null) {
-          this._awaitingRoEcho = false;
-          this._roStreak = 0;
-        }
-      });
-      armed = true;
-      if (!ranSync) this._roResetId = resetHandle;
+    const nextVisits = (this._roSeenStates.get(signature) ?? 0) + 1;
+    if (this._roSeenStates.has(signature)) {
+      this._roSeenStates.delete(signature);
+    } else if (this._roSeenStates.size >= RO_SEEN_LIMIT) {
+      this._roSeenStates.delete(this._roSeenStates.keys().next().value);
     }
+    this._roSeenStates.set(signature, nextVisits);
+    this._awaitingRoEcho = true;
+    this._scheduleRoReset(win);
   }
 
   dispose() {
@@ -934,7 +1089,8 @@ export class FlightUiPlanner {
       cancel(this._rafId);
       this._rafId = null;
     }
-    this._cancelRoReset();
+    this._pendingFromRo = false;
+    this._resetRoTracking();
     if (typeof win?.removeEventListener === 'function') {
       win.removeEventListener('resize', this._onWindowResize);
     }

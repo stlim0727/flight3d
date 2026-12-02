@@ -786,7 +786,7 @@ test('non-urgent in-flight UI surfaces use default --flight-control-surface tran
 });
 
 
-test('ResizeObserver loop breaker resets across independent content resizes while blocking rapid loops', async t => {
+test('ResizeObserver tracking reconciles monotonic resizes and halts synchronous oscillation cycles', async t => {
   const previousResizeObserver = globalThis.ResizeObserver;
   const previousRaf = globalThis.requestAnimationFrame;
   const previousCancelRaf = globalThis.cancelAnimationFrame;
@@ -852,20 +852,52 @@ test('ResizeObserver loop breaker resets across independent content resizes whil
     assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
   }
 
-  // Rapid consecutive committing RO triggers within 120ms trip the > 3 breaker.
+  // Continuous 70-step rapid monotonic resizes within 120ms all reconcile (LRU caps _roSeenStates at 64 without dropping).
   clock += 200;
-  for (let i = 1; i <= 5; i += 1) {
-    clock += 10;
-    width = 300 + i * 20;
+  for (let i = 1; i <= 70; i += 1) {
+    clock += 1;
+    width = 200 + i * 2;
     planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
   }
-  assert.equal(planner._roStreak, 4);
-  assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
+  assert.equal(planner._roSeenStates.size, 64);
+
+  // Start a clean cycle check: a single transient bounce (420 -> 280 -> 420) reconciles,
+  // while a repeating oscillation (420 -> 280 -> 420 -> 280 -> 420) halts cleanly on the 3rd visit.
+  clock += 200;
+  width = 420;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 420}px`);
+
+  clock += 10;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 10;
+  width = 420;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 420}px`);
+
+  clock += 10;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 10;
+  width = 420;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  // Once the burst window expires (> 120ms), returning to 420 reconciles cleanly.
+  clock += 200;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 420}px`);
   planner.dispose();
 });
 
 
-test('async rAF resets ResizeObserver streak after one quiet frame and coalesces duplicate RO callbacks', t => {
+test('async rAF resets ResizeObserver tracking after one quiet frame, reconciles monotonic resizes, and halts oscillation cycles', t => {
   const previousResizeObserver = globalThis.ResizeObserver;
   const previousRaf = globalThis.requestAnimationFrame;
   const previousCancelRaf = globalThis.cancelAnimationFrame;
@@ -892,7 +924,7 @@ test('async rAF resets ResizeObserver streak after one quiet frame and coalesces
 
   let clock = 1000;
   let width = 120;
-  const height = 40;
+  let height = 40;
   const { doc, host } = createDomStub();
   const win = {
     innerWidth: 1200,
@@ -953,30 +985,116 @@ test('async rAF resets ResizeObserver streak after one quiet frame and coalesces
     assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
   }
 
-  // Genuine frame-to-frame RO echo loop (echo firing immediately after each commit before quiet frame) trips > 3,
-  // and one subsequent quiet frame recovers cleanly.
+  // Rapid consecutive monotonic frame-to-frame RO resizes without quiet frames all reconcile without stalling.
   width = 300;
   planner.requestLayout();
   flushFrame(); // Commits 300, queues quiet reset + arms _awaitingRoEcho.
-  for (let i = 1; i <= 3; i += 1) {
+  for (let i = 1; i <= 6; i += 1) {
     clock += 16;
     width = 300 + i * 10;
     planner.requestLayout({ fromResizeObserver: true });
     assert.equal(planner._roStreak, i);
     flushFrame();
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
   }
-  clock += 16;
-  width = 340;
-  planner.requestLayout({ fromResizeObserver: true });
-  assert.equal(planner._roStreak, 4);
-  assert.equal(el.style.values.get('--planner-left'), `${1192 - 330}px`);
 
-  // After one quiet frame without further echoes, the breaker resets and accepts the next resize.
+  // A single transient blip (360 -> 280 -> 360) reconciles cleanly, while a repeating
+  // oscillation (360 -> 280 -> 360 -> 280 -> 360) halts on the 3rd visit until a quiet frame.
+  clock += 16;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 16;
+  width = 360;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
+
+  clock += 16;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 16;
+  width = 360;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  // After one quiet frame without further echoes, tracking resets and accepts the next resize.
   flushFrame();
   assert.equal(planner._roStreak, 0);
-  width = 350;
+  assert.equal(planner._roSeenStates.size, 0);
+  width = 360;
   planner.requestLayout({ fromResizeObserver: true });
   flushFrame();
-  assert.equal(el.style.values.get('--planner-left'), `${1192 - 350}px`);
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
+
+  // Clipped width wrapping oscillation (40px <-> 60px under --planner-max-width) with a stacked sibling
+  // halts the repeating loop and restores pre-measure --planner-max-width cleanly.
+  const el2 = doc.createElement('div');
+  el2.setAttribute = (k, v) => el2.attributes.set(k, String(v));
+  el2.getAttribute = k => el2.attributes.get(k) ?? null;
+  el2.removeAttribute = k => el2.attributes.delete(k);
+  el2.style.getPropertyValue = k => el2.style.values.get(k) ?? '';
+  el2.getBoundingClientRect = () => ({ left: 0, top: 0, right: 120, bottom: 32, width: 120, height: 32 });
+  el2.getClientRects = () => [{ width: 120, height: 32 }];
+  win.innerWidth = 320;
+  width = 400;
+  height = 40;
+  planner.setElements('widget', [
+    {
+      id: 'box',
+      element: el,
+      priority: 100,
+      preferredPosition: 'top-right',
+      minWidth: 80,
+      minHeight: 32,
+      spill: 'never',
+    },
+    {
+      id: 'below',
+      element: el2,
+      priority: 50,
+      preferredPosition: 'top-right',
+      minWidth: 80,
+      minHeight: 32,
+      spill: 'never',
+    },
+  ]);
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-max-width'), '304px');
+  assert.equal(el2.style.values.get('--planner-top'), '54px');
+
+  clock += 16;
+  height = 60;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el2.style.values.get('--planner-top'), '74px');
+
+  clock += 16;
+  height = 40;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el2.style.values.get('--planner-top'), '54px');
+
+  clock += 16;
+  height = 60;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el2.style.values.get('--planner-top'), '74px');
+
+  clock += 16;
+  height = 40;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-max-width'), '304px');
+  assert.equal(el2.style.values.get('--planner-top'), '74px');
+  assert.equal(planner._roSeenStates.size, 2);
+  flushFrame();
+  assert.equal(planner._roSeenStates.size, 0);
   planner.dispose();
 });
