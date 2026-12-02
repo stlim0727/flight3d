@@ -937,11 +937,11 @@ body.squadron-spectating .flight-ui-overflow {
 }
 .flight-ui-card.mission-banner-card h2 { display: none; }
 .flight-ui-card.mission-banner-card .demo-banner {
-  position: absolute;
-  top: var(--demo-row-top, calc(var(--edge-top) + (100px * var(--ui-scale, 1))));
-  left: 50%;
+  position: static;
+  top: auto;
+  left: auto;
   right: auto;
-  transform: translateX(-50%);
+  transform: none;
   width: 100%;
   box-sizing: border-box;
   max-width: none;
