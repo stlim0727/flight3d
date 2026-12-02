@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Quaternion, Vector3 } from 'three';
+import { resolvePersonaProfile } from '../src/persona/pacificPilotPersonas.js';
+import { SquadronDogfightPilot, canFightDogfight } from '../src/persona/SquadronDogfight.js';
+
+const profile = resolvePersonaProfile('f6f-dogfight');
+const makePilot = () => new SquadronDogfightPilot(profile, 1, 37, 0, 1800, 100, new Vector3(45, 0, 35));
+const makePlane = (key, faction, z) => ({
+  key, faction, alive: true, position: new Vector3(0, 1800, z),
+  velocity: new Vector3(0, 0, -100), quaternion: new Quaternion(), heading: 0, iasKnots: 190,
+});
+
+test('visual tracks need acquisition time, expire, and are reacquired without hidden target data', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -7000);
+  const sample = tick => pilot.observe(self, [self, enemy], tick * 0.2, tick);
+
+  sample(0);
+  assert.equal(pilot.tracks.size, 0);
+  enemy.position.z = -400;
+  sample(1);
+  assert.equal(pilot.contact, null);
+  for (let tick = 2; tick <= 8; tick++) sample(tick);
+  assert.ok(pilot.fresh);
+  assert.notEqual(pilot.contact.position.z, enemy.position.z);
+
+  enemy.position.z = 400;
+  sample(9);
+  assert.equal(pilot.fresh, false);
+  assert.ok(pilot.contact);
+  assert.equal(pilot.trigger(self, [self], new Vector3(0, 0, -400), 1.8), false);
+  for (let tick = 10; tick <= 16; tick++) sample(tick);
+  assert.equal(pilot.contact, null);
+  assert.equal(pilot.tracks.size, 0);
+  pilot.guidance(self, null, 3.2);
+  assert.equal(pilot.mode, 'search');
+
+  enemy.position.z = -400;
+  sample(17);
+  assert.equal(pilot.fresh, false);
+  for (let tick = 18; tick <= 24; tick++) sample(tick);
+  assert.ok(pilot.fresh);
+});
+
+test('a delayed call prompts wingman support without giving it firing authority', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  pilot.receiveCall(4, { ready: 1.3, expires: 4.3, observedAt: 0, position: new Vector3(500, 1800, -500), velocity: new Vector3() });
+  assert.equal(pilot.guidance(self, null, 1.2).heading, 0);
+  assert.equal(pilot.guidance(self, null, 1.4).heading, Math.PI / 4);
+  assert.equal(pilot.mode, 'support');
+  assert.equal(pilot.trigger(self, [self], new Vector3(0, 0, -400), 1.4), false);
+  pilot.guidance(self, null, 4.4);
+  assert.equal(pilot.mode, 'search');
+});
+
+test('a friendly crossing the line of fire holds the burst even with visual contact', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  const wingman = makePlane(3, 'friendly', -200);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy, wingman], tick * 0.2, tick);
+  const aim = new Vector3(0, 0, -400);
+  assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 1.4), false);
+  wingman.position.x = 150;
+  assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 1.4), true);
+  assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 1.8), false);
+});
+
+test('a Hellcat extends, turns back to its last sighting, and attacks after reacquiring', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  const sample = tick => pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  for (let tick = 0; tick <= 7; tick++) sample(tick);
+  assert.ok(pilot.guidance(self, null, 1.4).aim);
+
+  self.position.z = -550;
+  sample(8);
+  assert.equal(pilot.guidance(self, null, 1.6).aim, undefined);
+  assert.equal(pilot.mode, 'extend');
+
+  self.position.z = -1700;
+  enemy.position.x = 8000;
+  sample(80);
+  const search = pilot.guidance(self, null, 16);
+  assert.equal(pilot.mode, 'search');
+  assert.ok(Math.cos(search.heading) < 0, 'the search turns back toward the recorded encounter');
+  assert.equal(search.aim, undefined);
+
+  self.heading = Math.PI;
+  enemy.position.set(0, 1800, -1200);
+  for (let tick = 81; tick <= 89; tick++) sample(tick);
+  assert.equal(pilot.guidance(self, null, 17.8).aim?.z > 0, true);
+  assert.equal(pilot.mode, 'engage');
+});
+
+test('a wingman follows a newer radio position while searching for a lost contact', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -1400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  assert.ok(pilot.guidance(self, null, 1.4).aim);
+  pilot.observe(self, [self], 3, 15);
+
+  const position = new Vector3(1000, 1900, -1000);
+  pilot.call = { ready: 3.5, expires: 6.5, observedAt: 2.2, position, velocity: new Vector3() };
+  pilot.guidance(self, null, 3.4);
+  assert.equal(pilot.mode, 'search');
+  const support = pilot.guidance(self, null, 3.6);
+  assert.equal(pilot.mode, 'support');
+  assert.equal(support.heading, Math.PI / 4);
+  assert.equal(support.altitude, 1900);
+  assert.equal(support.aim, undefined);
+
+  pilot.call.observedAt = 1;
+  pilot.guidance(self, null, 3.8);
+  assert.equal(pilot.mode, 'search');
+
+  pilot.call.observedAt = 2.2;
+  pilot.guidance(self, null, 6.5);
+  assert.equal(pilot.mode, 'search');
+});
+
+test('a delayed second report preserves the first report until delivery', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const first = { ready: 1, expires: 4, observedAt: 0, position: new Vector3(0, 1800, -1000), velocity: new Vector3() };
+  const second = { ready: 3, expires: 6, observedAt: 2, position: new Vector3(1000, 1800, 0), velocity: new Vector3() };
+  pilot.receiveCall(2, first);
+  pilot.guidance(self, null, 1.2);
+  pilot.receiveCall(3, second);
+  assert.equal(pilot.guidance(self, null, 2.8).heading, 0);
+  assert.equal(pilot.guidance(self, null, 3).heading, Math.PI / 2);
+  assert.equal(pilot.mode, 'support');
+
+  const withdrawal = pilot.guidance({ ...self, canFight: false }, null, 3.2);
+  assert.equal(withdrawal.heading, Math.PI);
+  assert.equal(withdrawal.aim, undefined);
+  assert.equal(pilot.mode, 'withdraw');
+});
+
+test('rounds and working aircraft are both required to keep fighting', () => {
+  const target = { alive: true, damage: 0.79, dogfightCannon: { rounds: 1 } };
+  assert.equal(canFightDogfight(target), true);
+  assert.equal(canFightDogfight({ ...target, damage: 0.8 }), false);
+  assert.equal(canFightDogfight({ ...target, alive: false }), false);
+  assert.equal(canFightDogfight({ ...target, dogfightCannon: { rounds: 0 } }), false);
+});

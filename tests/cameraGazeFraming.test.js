@@ -210,6 +210,32 @@ test('the viewport constraint keeps an opposite-side jump visible at a corner', 
   assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1);
 });
 
+test('gaze keeps the target at least 12 CSS pixels from each edge after a viewport resize', () => {
+  const camera = cameraLookingForward();
+  const canvas = { clientWidth: 1440, clientHeight: 810, addEventListener() {}, style: {} };
+  const system = new CameraSystem(camera, canvas);
+  system.setCustomViewUpdater(() => true);
+
+  for (const [width, height] of [[1440, 810], [390, 660], [568, 320]]) {
+    canvas.clientWidth = width;
+    canvas.clientHeight = height;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+
+    for (const side of [-1, 1]) {
+      const target = targetAtCorner(camera.position, side * 2, side * 2);
+      system.setGazeTarget({ position: target });
+      update(system, camera);
+      const projected = target.clone().project(camera);
+      const horizontalMargin = (1 - Math.abs(projected.x)) * width / 2;
+      const verticalMargin = (1 - Math.abs(projected.y)) * height / 2;
+
+      assert.ok(horizontalMargin >= 12 - 1e-6, `horizontal margin: ${horizontalMargin}px`);
+      assert.ok(verticalMargin >= 12 - 1e-6, `vertical margin: ${verticalMargin}px`);
+    }
+  }
+});
+
 test('gaze release rate cap applies from a settled diagonal offset', () => {
   const camera = cameraLookingForward();
   const system = new CameraSystem(camera, null);

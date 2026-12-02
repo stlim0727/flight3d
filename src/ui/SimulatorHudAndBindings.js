@@ -7,7 +7,7 @@ import { prepareCockpitShadowDepth } from '../aircraft/CockpitDepth.js';
 import { RENDER_QUALITY, RENDER_QUALITY_KEY, resolveRenderQuality, effectiveShadowMapSizes, renderPixelRatio, applyFlatShading } from '../config/renderQuality.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { updateControlState, touchLabel } from './FlightPanels.js';
-import { syncGazeExitButton as syncGazeExitOverlay } from './gazeExitOverlay.js';
+import { syncCameraBackButton } from './cameraBackButton.js';
 import { setToolbarIcon } from './toolbarIcons.js';
 import { FLOW } from './GameFlowController.js';
 import { ReplayPanel } from './ReplayPanel.js';
@@ -643,26 +643,15 @@ class SimulatorHudAndBindingsMethods {
     document.getElementById('btn-cam-reset')?.addEventListener('click', () => {
       this.cameraSystem.resetLook();
       this.showToast(() => t('camera.view.centered'));
-      this.syncGazeExitButton();
     });
-    document.getElementById('btn-reset-pov')?.addEventListener('click', (e) => {
-      e?.stopPropagation?.();
+    document.getElementById('btn-camera-back')?.addEventListener('click', (event) => {
+      event.stopPropagation();
       this.cameraSystem.resetLook();
       this.showToast(() => t('camera.view.centered'));
-      const btn = document.getElementById('btn-reset-pov');
-      if (btn) btn.hidden = true;
-      this.syncGazeExitButton();
-    });
-    document.getElementById('btn-gaze-exit')?.addEventListener('click', (e) => {
-      e?.stopPropagation?.();
-      if (this.cameraSystem?.clearGaze?.() && !document.body.classList.contains('flight-strip-v2')) {
-        this.showToast(() => t('notice.gaze.off'));
-      }
-      this.syncGazeExitButton();
     });
     if (this.cameraSystem) {
-      this.cameraSystem.onGazeChange = () => this.syncGazeExitButton();
-      this.syncGazeExitButton();
+      this.cameraSystem.onGazeChange = () => syncCameraBackButton(this.cameraSystem);
+      syncCameraBackButton(this.cameraSystem);
     }
     document.getElementById('btn-mute')?.addEventListener('click', () => {
       this.audio.setMuted(!this.audio.isMuted);
@@ -1182,10 +1171,6 @@ class SimulatorHudAndBindingsMethods {
         this.showToast(() => t(`notice.bandit.${locked ? 'on' : 'off'}`));
       }
     });
-  }
-
-  syncGazeExitButton() {
-    syncGazeExitOverlay(this.cameraSystem);
   }
 
   handleResize() {

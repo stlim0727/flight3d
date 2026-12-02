@@ -1,6 +1,24 @@
 import { REGIONAL_CRUISES } from '../../../config/regionalCruises.js';
 
 export default {
+  'flight.ui.more': 'More flight panels',
+  'demo.sihwa.targets': 'Tour targets',
+  'demo.sihwa.target.ias': 'Indicated airspeed {value} kt',
+  'demo.sihwa.target.altitude': 'Nominal altitude {value} m',
+  'spectator.title': 'Spectator',
+  'spectator.side.friendly': 'Friendly',
+  'spectator.side.hostile': 'Hostile',
+  'spectator.contact.spotted': 'spotted',
+  'spectator.contact.searching': 'searching',
+  'spectator.status': '{friendly} {friendlyCount} · {friendlyContact} | {hostile} {hostileCount} · {hostileContact}',
+  'spectator.result.withdrawn': '{side} can no longer fight',
+  'spectator.result.bothWithdrawn': 'Neither squadron can continue',
+  'spectator.result.sideAirborne': '{side} still airborne',
+  'spectator.result.noneAirborne': 'Both squadrons lost',
+  'spectator.following': 'Following {callsign}',
+  'spectator.action.next': 'Next aircraft',
+  'spectator.action.restart': 'Restart',
+  'spectator.action.lobby': 'Lobby',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [
     `regional.cruise.${id}`, `${region.en} cruise · ${region.altitudeM.toLocaleString('en-US')} m`,
   ])),

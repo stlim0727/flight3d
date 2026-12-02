@@ -1,3 +1,4 @@
+import { resolvePersonaProfile } from '../persona/pacificPilotPersonas.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 export const ADDON_SCHEMA_VERSION = 1;
 export const CATALOG_SCHEMA_VERSION = 1;
@@ -378,6 +379,9 @@ function validateAircraftBinding(aircraft, errors, manifest) {
     errors.push('aircraft.model.yawOffsetDeg must be finite and within ±360');
   }
   if (aircraft.cockpit !== undefined) validResource(aircraft.cockpit, errors, 'aircraft.cockpit');
+  if (aircraft.cockpit?.showExterior !== undefined && typeof aircraft.cockpit.showExterior !== 'boolean') {
+    errors.push('aircraft.cockpit.showExterior must be a boolean');
+  }
   const bindings = aircraft.controlBindings;
   if (!hasExtends || bindings !== undefined) {
     if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) {
@@ -619,6 +623,13 @@ function validateScenarioFormations(formations, errors) {
     if (typeof formation.aircraftId !== 'string' || !formation.aircraftId.trim()) {
       errors.push(`${where}.aircraftId is required`);
     }
+    if (formation.pilotPersonaId !== undefined) {
+      const profile = typeof formation.pilotPersonaId === 'string'
+        ? resolvePersonaProfile(formation.pilotPersonaId) : null;
+      if (profile?.pilot?.task !== 'dogfight' || profile.aircraftId !== formation.aircraftId) {
+        errors.push(`${where}.pilotPersonaId must be a dogfight persona for its aircraftId`);
+      }
+    }
     if (!Number.isInteger(formation.count) || formation.count < 1 || formation.count > 12) {
       errors.push(`${where}.count must be an integer between 1 and 12`);
     }
@@ -708,12 +719,54 @@ function validateVesselDeclaration(vessel, errors) {
   }
 }
 
+const FLIGHT_UI_PANEL_KEYS = new Set(['id', 'title', 'text', 'essential', 'priority', 'minWidth']);
+
+function validateScenarioFlightUi(panels, errors) {
+  if (!Array.isArray(panels) || panels.length > 12) {
+    errors.push('scenario.flightUi must be an array of at most 12 panels');
+    return;
+  }
+  const ids = new Set();
+  panels.forEach((panel, index) => {
+    const where = `scenario.flightUi[${index}]`;
+    if (!panel || typeof panel !== 'object' || Array.isArray(panel)) {
+      errors.push(`${where} must be a panel object`);
+      return;
+    }
+    for (const key of Object.keys(panel)) {
+      if (!FLIGHT_UI_PANEL_KEYS.has(key)) {
+        errors.push(`${where}.${key} is not an allowed panel field`);
+      }
+    }
+    if (typeof panel.id !== 'string' || !IDENTIFIER.test(panel.id) || ids.has(panel.id)) {
+      errors.push(`${where}.id must be a unique panel identifier`);
+    }
+    ids.add(panel.id);
+    for (const [field, maxLength] of [['title', 100], ['text', 2000]]) {
+      if (typeof panel[field] !== 'string' || !panel[field].trim() || panel[field].length > maxLength) {
+        errors.push(`${where}.${field} must be non-empty text of at most ${maxLength} characters`);
+      }
+    }
+    if (panel.essential !== undefined && typeof panel.essential !== 'boolean') {
+      errors.push(`${where}.essential must be a boolean`);
+    }
+    if (panel.priority !== undefined && !Number.isSafeInteger(panel.priority)) {
+      errors.push(`${where}.priority must be an integer`);
+    }
+    if (panel.minWidth !== undefined
+      && (!Number.isInteger(panel.minWidth) || panel.minWidth < 160 || panel.minWidth > 480)) {
+      errors.push(`${where}.minWidth must be an integer between 160 and 480`);
+    }
+  });
+}
+
 function validateScenarioDeclaration(scenario, errors) {
   if (!scenario || typeof scenario !== 'object') {
     errors.push('scenario declaration is required');
     return;
   }
   if (!IDENTIFIER.test(scenario.id ?? '')) errors.push('scenario.id is invalid');
+  if (scenario.flightUi !== undefined) validateScenarioFlightUi(scenario.flightUi, errors);
   if (scenario.title !== undefined && (typeof scenario.title !== 'string' || !scenario.title.trim())) {
     errors.push('scenario.title must be a non-empty string');
   }
@@ -726,6 +779,17 @@ function validateScenarioDeclaration(scenario, errors) {
   }
   if (scenario.description !== undefined && (typeof scenario.description !== 'string' || !scenario.description.trim())) {
     errors.push('scenario.description must be a non-empty string');
+  }
+  if (scenario.spectator !== undefined && typeof scenario.spectator !== 'boolean') {
+    errors.push('scenario.spectator must be a boolean');
+  }
+  if (scenario.spectator === true) {
+    const formations = Array.isArray(scenario.formations) ? scenario.formations : [];
+    if (!['friendly', 'hostile'].every(faction => formations.some(formation => formation?.faction === faction))
+      || formations.some(formation => !formation?.pilotPersonaId || formation.respawn)
+      || new Set(formations.map(formation => formation?.id)).size !== formations.length) {
+      errors.push('scenario.spectator needs distinct persona formations on both factions with respawn disabled');
+    }
   }
   if (!['preset', 'tour', 'challenge'].includes(scenario.kind)) {
     errors.push('scenario.kind must be preset, tour or challenge');

@@ -152,19 +152,14 @@
       </div>
     </div>
 
-    <!-- Immediate POV Reset & Gaze Exit Controls -->
+    <button id="btn-camera-back" class="btn btn-camera-back" type="button" hidden title="카메라 시선 정면 초기화 (O)" data-i18n-title="reset.pov.title" aria-label="카메라 시선 정면 초기화 (O)" data-i18n-aria-label="reset.pov.title">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 9l-5 5 5 5M4 14h11a5 5 0 0 0 0-10h-3" />
+      </svg>
+    </button>
+
+    <!-- Cockpit View Controls -->
     <div id="pov-actions-bar" class="pov-actions-bar">
-      <button id="btn-reset-pov" class="btn btn-reset-pov" type="button" hidden title="카메라 시선 정면 초기화 (O)" data-i18n-title="reset.pov.title" aria-label="카메라 시선 정면 초기화 (O)" data-i18n-aria-label="reset.pov.title">
-        <span class="pov-arrow-icon" id="pov-arrow-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-            <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" />
-          </svg>
-        </span>
-        <span id="pov-reset-label" class="pov-label" data-i18n="reset.pov">Reset POV</span>
-      </button>
-      <button id="btn-gaze-exit" class="btn btn-gaze-exit" type="button" hidden aria-label="Exit gaze lock mode" title="Exit gaze lock mode" data-i18n-aria-label="gaze.exit.title" data-i18n-title="gaze.exit.title">
-        <span class="gaze-exit-close" aria-hidden="true"><i></i><i></i></span>
-      </button>
       <button id="btn-cockpit-pov" class="btn btn-cockpit-pov" type="button" hidden title="조종석 시점 조절" data-i18n-title="ui.cockpitPov.title" aria-label="조종석 시점 조절" data-i18n-aria-label="ui.cockpitPov.title" aria-controls="cockpit-pov-panel" aria-expanded="false">
         <span class="btn-icon" aria-hidden="true">👁️</span>
         <span id="cockpit-pov-label" class="pov-label" data-i18n="ui.camera.cockpitPov">시점 조절</span>
@@ -304,6 +299,8 @@
         </div>
       </div>
     </div>
+
+    <div id="flight-ui" class="flight-ui" hidden></div>
 
     <!-- Stall Warning Alert Banner -->
     <div id="hud-warning" class="flight-warning" role="alert" hidden></div>

@@ -1,6 +1,7 @@
 import { regionalCruise } from './config/regionalCruises.js';
 import { ExternalAirportStreamer } from './world/ExternalAirportStreamer.js';
 import { UnifiedWorld } from './world/UnifiedWorld.js';
+import { FlightUiPlanner } from './ui/FlightUiPlanner.js';
 import { LandmarkPins } from './ui/LandmarkPins.js';
 import { StartupProgressView } from './ui/StartupProgressView.js';
 import { compileVisibleScene } from './core/sceneShaderWarmup.js';
@@ -82,6 +83,7 @@ import {
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
+import { SquadronSpectator } from './ui/SquadronSpectator.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
 import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from './ui/missionDialogue.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
@@ -423,6 +425,7 @@ class FlightSimulator {
       this.diagnostics.show();
     }
     this.joystickDialog = new JoystickCheckDialog(this);
+    this.flightUi = new FlightUiPlanner(document.getElementById('flight-ui'));
     this.demoDirector = new DemoFlightDirector(this);
     this.voiceChallengeOverlay = new VoiceChallengeOverlay({ sim: this });
     this.shadowDemo = new CockpitShadowDemo(this, () => this.updateShadowDemoUi());
@@ -805,7 +808,10 @@ class FlightSimulator {
     this.frameTransitions?.flowChanged(state, this.gameFlow.canResumeFromLobby(), {
       renderQuality: this.renderQuality, camera: this.cameraSystem.mode,
     });
-    if (state === FLOW.LOBBY) this.crashDebriefRemaining = null;
+    if (state === FLOW.LOBBY) {
+      this.crashDebriefRemaining = null;
+      if (this.squadronSpectator && !this.gameFlow.canResumeFromLobby()) this.stopAddonScenario();
+    }
     // Pause retains the judged attempt; leaving flight for a menu ends it.
     // The arena runner gates every physics step on flow/background state.
     if (state !== FLOW.FLIGHT && state !== FLOW.PAUSED) this.pilotMissionStarter?.cancel('flight-held');
@@ -1677,7 +1683,8 @@ class FlightSimulator {
   /** Combat exists in a live, human-flown armed sortie; pausing freezes it. */
   combatActive() {
     const inSortie = this.gameFlow?.state === FLOW.FLIGHT || this.gameFlow?.state === FLOW.PAUSED;
-    return this.aircraftHasCombatWeapons()
+    return !this.squadronSpectator
+      && this.aircraftHasCombatWeapons()
       && inSortie
       && !regionalCruise(this.lastPresetType)
       && !this.demoDirector?.isActive
@@ -1694,6 +1701,8 @@ class FlightSimulator {
   combatWorld() {
     return {
       active: this.combatActive(),
+      spectator: Boolean(this.squadronSpectator),
+      spectatorFinished: this.squadronSpectator?.finished,
       formationsActive: Boolean(
         this.addonScenarioRunner?.active
         && this.addonScenarioRunner.scenario?.formations?.length > 0
@@ -1845,7 +1854,7 @@ class FlightSimulator {
     if (poseDriver) {
       this.physicsAccumulator = 0;
       if (!this.gameFlow.isPhysicsFrozen()) poseDriver.update(frameDelta);
-    } else if (this.freezePhysics || this.startingFlight || this.replayDirector?.loading || this.multiplayer?.modalOpen || this.multiplayer?.room?.session.state === 'starting' || this.gameFlow.isPhysicsFrozen() || this.devRunner.blocksPhysics || this.pilotArena?.active || this.demoDirector?.isRestartConfirmOpen) {
+    } else if (this.squadronSpectator || this.freezePhysics || this.startingFlight || this.replayDirector?.loading || this.multiplayer?.modalOpen || this.multiplayer?.room?.session.state === 'starting' || this.gameFlow.isPhysicsFrozen() || this.devRunner.blocksPhysics || this.pilotArena?.active || this.demoDirector?.isRestartConfirmOpen) {
       this.physicsAccumulator = 0;
     } else {
       try {
@@ -1904,7 +1913,8 @@ class FlightSimulator {
     // 1b. Air-to-air combat advances on its own fixed 120 Hz clock so a slow
     // render frame cannot tunnel a missile through the proximity fuse.
     this.updateRearm(frameDelta);
-    const combatDt = this.gameFlow.isPhysicsFrozen() ? 0 : frameDelta;
+    const spectatorHeld = this.squadronSpectator && (this.startingFlight || this.gameFlow.state !== FLOW.FLIGHT);
+    const combatDt = this.gameFlow.isPhysicsFrozen() || spectatorHeld ? 0 : frameDelta;
     this.missileCombat.setGunTrigger(
       this.combatActive() && this.aircraftHasGuns() && !this.gameFlow.isPhysicsFrozen() && this.controls.gunTrigger,
     );
@@ -1918,6 +1928,11 @@ class FlightSimulator {
     }
     for (const event of combatEvents) this.handleCombatEvent(event);
     this.updateAddonScenario(combatDt);
+    const spectating = this.squadronSpectator;
+    const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
+    if (spectating && this.cameraSystem.mode !== CameraSystem.MODES.CHASE) {
+      this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
+    }
 
     // 4. Update Cockpit Visibility & Audio
     let isCockpit = this.cameraSystem.mode === CameraSystem.MODES.COCKPIT;
@@ -1982,7 +1997,7 @@ class FlightSimulator {
         this.aircraft.cockpit.group.visible = false;
       }
     }
-    this.contactShadow.setEnabled(!isCockpit && this.renderQuality === 'ultraLow'
+    this.contactShadow.setEnabled(!spectating && !isCockpit && this.renderQuality === 'ultraLow'
       && (!this.replayDirector.active || this.aircraft.group.visible));
     const { x: shadowX, z: shadowZ } = this.aircraft.group.position;
     this.contactShadow.update(this.aircraft.group.position, this.aircraft.group.quaternion,
@@ -2029,7 +2044,7 @@ class FlightSimulator {
     }
     this.cameraSystem.applyBaseFov(targetFov);
     this.mobileHeadTracking?.update(performance.now());
-    this.cameraSystem.update(frameDelta, this.aircraft.group, this.telemetry, (x, z) => this.currentTerrain.getHeight(x, z));
+    this.cameraSystem.update(frameDelta, cameraAnchor, spectating ? {} : this.telemetry, (x, z) => this.currentTerrain.getHeight(x, z));
     // Audio samples the camera after its motion for this frame, so the
     // listener displacement and frameDelta share one time base.
     const cameraToAircraftMeters = this.camera.position.distanceTo(this.aircraft.group.position);
@@ -2135,6 +2150,15 @@ class FlightSimulator {
     this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     this._carrierTrapResult = null;
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
+    this.flightUi?.setPanels('addon-scenario', scenarioDescriptor.flightUi);
+    if (scenarioDescriptor.spectator) {
+      this.squadronSpectator?.dispose();
+      this.squadronSpectator = new SquadronSpectator(this, scenarioDescriptor);
+      this.aircraft.group.visible = false;
+      this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
+      this.inputCoordinator.updateInputBlocked(this);
+      return state;
+    }
     showMissionDialogue(this.demoDirector ?? {}, {
       title: scenarioDescriptor.title ?? scenarioDescriptor.id,
       description: scenarioDescriptor.briefing ?? '',
@@ -2168,8 +2192,15 @@ class FlightSimulator {
   }
 
   stopAddonScenario() {
+    if (this.squadronSpectator) {
+      this.squadronSpectator.dispose();
+      this.squadronSpectator = null;
+      this.aircraft.group.visible = !this.isCrashed;
+      this.inputCoordinator.updateInputBlocked(this);
+    }
     if (this.pilotArena?.record?.manifest?.type === 'carrier-landing') this.pilotArena.stop('scenario-ended');
     this.addonScenarioRunner?.stop?.();
+    this.flightUi?.setPanels('addon-scenario');
     clearVesselDeckSurface(this, this._scenarioDeckProvider);
     this._scenarioDeckProvider = null;
     this.addonVessels?.clear?.();
@@ -2178,6 +2209,7 @@ class FlightSimulator {
   }
 
   updateAddonScenario(dt, missionTrapResult) {
+    if (this.squadronSpectator) return;
     if (missionTrapResult === undefined && this.addonVessels?.missionOwned
       && this.addonScenarioRunner?.scenario?.recovery) return;
     if (!this.addonScenarioRunner?.active || this.gameFlow?.state !== FLOW.FLIGHT) return;

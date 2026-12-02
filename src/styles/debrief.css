@@ -460,8 +460,7 @@ body[data-flow="debrief"] :is(.menu-toggle, .hud-strip, .hud-top-actions, .ap-ba
    fixed offsets the debrief view has always used. */
 body[data-flow="debrief"] .pov-actions-bar { top: calc(var(--edge-top, 8px) + (54px * var(--ui-scale, 1))); z-index: 100 !important; }
 body[data-flow="debrief"].compact-ui .pov-actions-bar { top: calc(var(--edge-top, 8px) + (100px * var(--ui-scale, 1))); }
-body[data-flow="debrief"] .btn-reset-pov:not([hidden]),
-body[data-flow="debrief"] .btn-gaze-exit:not([hidden]) { display: inline-flex !important; pointer-events: auto !important; z-index: 100 !important; }
+body[data-flow="debrief"] .btn-camera-back:not([hidden]) { display: inline-flex !important; pointer-events: auto !important; z-index: 100 !important; }
 
 @media (max-width: 600px) {
   #debrief-overlay { justify-content: center; padding: 12px; }

@@ -240,10 +240,9 @@ body[data-flow="flight"] .audio-start-hint { top: calc(var(--demo-row-top, calc(
 .toast { top: auto; bottom: calc(var(--edge-bottom) + (144px * var(--ui-scale, 1))); max-width: calc(100vw - var(--edge-left) - var(--edge-right)); font-size: calc(12px * var(--ui-scale, 1)); text-align: center; }
 body[data-flow="flight"] .audio-start-hint { top: auto; bottom: calc(var(--edge-bottom) + (190px * var(--ui-scale, 1))); }
 
-/* Warnings keep the first notice slot. Expanded guides and open panels move
-   below them; the compact folded pill stays beside the control strip. */
+/* Warnings draw on top of any UI; other panels never relocate for them.
+   */
 /* Body also owns the pilot arena, which is a sibling of the HUD overlay. */
-body:has(#hud-warning:not([hidden]), #hud-stall[style*="block"]) { --flight-alert-space: calc(48px * var(--ui-scale, 1)); }
 .flight-warning {
   position: fixed;
   top: var(--demo-row-top, calc(var(--edge-top) + (100px * var(--ui-scale, 1))));
@@ -258,9 +257,9 @@ body:has(#hud-warning:not([hidden]), #hud-stall[style*="block"]) { --flight-aler
   font: 700 calc(12px * var(--ui-scale, 1))/1.3 monospace;
   text-align: center;
   pointer-events: none;
-  z-index: 96;
+  z-index: 2000;
 }
-.stall-banner { max-width: calc(100vw - var(--edge-left) - var(--edge-right)); font-size: calc(12px * var(--ui-scale, 1)); padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1)); pointer-events: none; }
+.stall-banner { z-index: 2000; max-width: calc(100vw - var(--edge-left) - var(--edge-right)); font-size: calc(12px * var(--ui-scale, 1)); padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1)); pointer-events: none; }
 #hud-overlay:has(#hud-warning:not([hidden])) .stall-banner { display: none !important; }
 #hud-overlay:has(#hud-warning:not([hidden]), #hud-stall[style*="block"]) :is(.toast, .audio-start-hint) { visibility: hidden; }
 
@@ -304,7 +303,7 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
 }
 .demo-actions .btn-demo-close::after { transform: translate(-50%, -50%) rotate(-45deg); }
 
-/* Immediate Reset POV, Gaze Exit and Cockpit POV Adjust controls. They follow
+/* Cockpit POV adjustment controls follow
    the measured bottom of the control rows, like the AP and overflow panels, so
    they clear the toolbar whether the camera strip shares its row or wraps onto
    a second one, and drop below the demo guide while it occupies that row. */
@@ -320,8 +319,7 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   pointer-events: none;
   z-index: 75;
 }
-.btn-reset-pov,
-.btn-gaze-exit,
+.btn-camera-back,
 .btn-cockpit-pov {
   display: inline-flex;
   align-items: center;
@@ -343,53 +341,26 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   user-select: none;
   -webkit-user-select: none;
 }
-.btn-reset-pov {
+.btn-camera-back {
   position: fixed;
-  left: 50%;
+  right: max(calc(16px * var(--ui-scale, 1)), calc(env(safe-area-inset-right) + 8px));
   top: 50%;
   margin: 0;
-  z-index: 79;
-  width: calc(36px * var(--ui-scale, 1));
-  height: calc(36px * var(--ui-scale, 1));
+  translate: 0 -50%;
+  z-index: 99;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   background: rgba(15, 23, 42, 0.5);
   border-color: rgba(56, 189, 248, 0.72);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), 0 0 10px rgba(56, 189, 248, 0.3);
 }
-.btn-reset-pov .pov-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-.btn-gaze-exit {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  margin: 0;
-  z-index: 80;
-  width: calc(24px * var(--ui-scale, 1));
-  height: calc(24px * var(--ui-scale, 1));
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none;
-  color: #b8ff9b;
-  box-shadow: none;
-}
 .btn-cockpit-pov {
   border-color: rgba(56, 189, 248, 0.6);
   color: #e0f2fe;
 }
-.btn-reset-pov:hover,
+.btn-camera-back:hover,
 .btn-cockpit-pov:hover,
 .btn-cockpit-pov[aria-expanded="true"] {
   background: rgba(30, 41, 59, 0.55);
@@ -397,18 +368,11 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   color: #ffffff;
   box-shadow: 0 4px 20px rgba(56, 189, 248, 0.55);
 }
-.btn-gaze-exit:hover {
-  background: transparent;
-  color: #ffcc66;
-  box-shadow: none;
-}
-.btn-reset-pov:active,
-.btn-gaze-exit:active,
+.btn-camera-back:active,
 .btn-cockpit-pov:active {
   transform: scale(0.96);
 }
-.btn-reset-pov[hidden],
-.btn-gaze-exit[hidden],
+.btn-camera-back[hidden],
 .btn-cockpit-pov[hidden] {
   display: none !important;
 }
@@ -587,52 +551,6 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   .cockpit-pov-step { display: none; }
   .cockpit-pov-actions { grid-column: 1 / -1; margin-top: 0; }
 }
-.btn-gaze-exit .gaze-exit-close {
-  position: relative;
-  display: block;
-  width: calc(16px * var(--ui-scale, 1));
-  height: calc(16px * var(--ui-scale, 1));
-}
-.btn-gaze-exit .gaze-exit-close i {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: calc(16px * var(--ui-scale, 1));
-  height: 2px;
-  border-top: 2px solid currentColor;
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-.btn-gaze-exit .gaze-exit-close i + i { transform: translate(-50%, -50%) rotate(-45deg); }
-.btn-reset-pov .pov-arrow-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(18px * var(--ui-scale, 1));
-  height: calc(18px * var(--ui-scale, 1));
-  color: #38bdf8;
-  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.8));
-  transform-origin: 50% 50%;
-  transition: transform 0.05s linear;
-}
-.btn-reset-pov .pov-arrow-icon svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.compact-ui .btn-reset-pov {
-  width: calc(34px * var(--ui-scale, 1));
-  height: calc(34px * var(--ui-scale, 1));
-  padding: 0;
-}
-.compact-ui .btn-gaze-exit {
-  width: calc(22px * var(--ui-scale, 1));
-  height: calc(22px * var(--ui-scale, 1));
-}
-.compact-ui .btn-reset-pov .pov-arrow-icon {
-  width: calc(16px * var(--ui-scale, 1));
-  height: calc(16px * var(--ui-scale, 1));
-}
-
 /* Portrait notices share the strips' left inset and measured bottom edge. */
 @media (max-width: 1024px) and (orientation: portrait) {
   .compact-ui .demo-banner,
@@ -759,3 +677,173 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
      content: ' [' attr(data-key-hint) ']';
    }
  }
+
+/* Scenario and feature panels share the measured notice area below the HUD. */
+.flight-ui {
+  --flight-ui-top: calc(var(--flight-panels-top, 108px) + var(--flight-alert-space, 0px) + var(--demo-guide-space, 0px) + 6px);
+  position: fixed;
+  --flight-ui-anchor: min(var(--flight-ui-top), calc(100dvh - var(--edge-bottom) - 110px));
+  top: var(--flight-ui-anchor);
+  right: var(--edge-right);
+  width: min(760px, calc(100% - var(--edge-left) - var(--edge-right)));
+  --flight-ui-height: clamp(44px, calc(70dvh - var(--flight-ui-top) - var(--edge-bottom)), 180px);
+  height: var(--flight-ui-height);
+  z-index: 50;
+  pointer-events: none;
+  color: #e0f2fe;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.flight-ui[data-disclosure-beside] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  align-items: start;
+  gap: 6px;
+}
+.flight-ui[data-disclosure-beside] details {
+  grid-area: 1 / 2;
+  width: 100%;
+  margin: 0;
+}
+.flight-ui[data-disclosure-beside] .flight-ui-row { grid-area: 1 / 1; }
+.flight-ui[hidden],
+body:not([data-flow="flight"]) .flight-ui,
+body:is(.booting, .hud-folded, .replaying) .flight-ui,
+body:has(
+  #ap-panel:not([hidden]),
+  #flight-more-panel:not([hidden]),
+  #pilotage-map[open]:not([hidden]),
+  #cockpit-pov-panel:not([hidden]),
+  .mobile-menu.is-open
+) .flight-ui {
+  display: none;
+}
+.flight-ui-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.flight-ui-card,
+.flight-ui summary,
+.flight-ui-overflow {
+  pointer-events: auto;
+  background: rgba(10, 22, 36, .92);
+  border: 1px solid rgba(181, 211, 234, .25);
+  border-radius: 8px;
+}
+.flight-ui-card {
+  box-sizing: border-box;
+  width: var(--flight-ui-width);
+  max-width: 100%;
+  max-height: min(104px, var(--flight-ui-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  padding: 8px 10px;
+}
+.flight-ui:not([data-disclosure-beside]):has(details:not([hidden])) .flight-ui-row .flight-ui-card {
+  max-height: min(104px, calc(var(--flight-ui-height) - 50px));
+}
+.flight-ui-card h2 {
+  margin: 0 0 4px;
+  font: inherit;
+  font-weight: 700;
+}
+.flight-ui details {
+  margin: 0 0 6px auto;
+  width: fit-content;
+  max-width: 100%;
+}
+.flight-ui summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 12px;
+  cursor: pointer;
+}
+.flight-ui-overflow {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  width: min(340px, 100%);
+  max-height: min(30dvh, calc(100dvh - var(--flight-ui-anchor) - var(--edge-bottom) - 46px));
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+.flight-ui-overflow .flight-ui-card {
+  width: 100%;
+  max-height: none;
+  margin-bottom: 6px;
+}
+.flight-ui-overflow .flight-ui-card:last-child { margin-bottom: 0; }
+@media (max-width: 1024px) and (orientation: portrait) {
+  .flight-ui { width: min(440px, calc(100% - var(--edge-left) - var(--edge-right))); }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .flight-ui { width: min(560px, calc(100% - var(--edge-left) - var(--edge-right))); }
+}
+
+/* Spectator mode hides pilot-HUD chrome while keeping #hud-overlay, #menu-toggle, #lobby-screen, and #flight-ui live. */
+body.squadron-spectating :is(
+  .hud-strip,
+  .hud-top-actions,
+  .flight-toolbar,
+  .flight-more-panel,
+  .flight-strip-panel,
+  #camera-strip,
+  #ap-bar,
+  #ap-panel,
+  #pov-actions-bar,
+  #cockpit-pov-panel,
+  #pilotage-map,
+  #presets-bar,
+  #action-panel,
+  #demo-banner,
+  .demo-pill-btn,
+  #shadow-demo,
+  #voice-challenge-overlay,
+  #hud-view,
+  #hud-warning,
+  #hud-stall,
+  .flight-alert-stack,
+  .hud-unfold-pill,
+  #touch-controls-overlay,
+  .touch-controls-overlay
+) {
+  display: none !important;
+}
+body.squadron-spectating .flight-ui {
+  --flight-ui-top: calc(var(--edge-top, 8px) + 50px);
+}
+.flight-ui-card:has(.spectator-panel) {
+  padding: 6px 10px;
+}
+.flight-ui-card:has(.spectator-panel) h2 {
+  margin-bottom: 2px;
+}
+.spectator-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.spectator-status,
+.spectator-follow {
+  overflow-wrap: anywhere;
+}
+.spectator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+.spectator-actions .btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  box-shadow: none;
+}

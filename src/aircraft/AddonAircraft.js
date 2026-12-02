@@ -52,6 +52,7 @@ export class AddonAircraft {
       onModelReady: null,
       ensureCockpitModel: () => this.ensureCockpitModel(),
     };
+    this.cockpit.group.visible = false;
     this.group.add(this.cockpit.group);
     this.loadingGltf = Boolean(descriptor.model);
     this.modelLoaded = false;
@@ -117,8 +118,7 @@ export class AddonAircraft {
         applyAircraftLivery(gltf.scene, this.group, this.gltfGroup, this.descriptor.livery);
       }
       this.modelLoaded = true;
-      this.gltfGroup.visible = !this.cockpitMode || !this.descriptor.cockpit;
-      this.proceduralGroup.visible = false;
+      this.setCockpitMode(this.cockpitMode);
       if (!this.descriptor.cockpit) {
         this.cockpit.gltfCockpitGroup = gltf.scene;
         this.cockpit.gltfCockpitLoaded = true;
@@ -237,7 +237,9 @@ export class AddonAircraft {
   setCockpitMode(isCockpit) {
     this.cockpitMode = Boolean(isCockpit);
     this.cockpit.group.visible = this.cockpitMode;
-    this.gltfGroup.visible = this.modelLoaded && (!this.cockpitMode || !this.descriptor.cockpit);
+    const cockpit = this.descriptor.cockpit;
+    this.gltfGroup.visible = this.modelLoaded
+      && (!this.cockpitMode || !cockpit || cockpit.showExterior === true);
     this.proceduralGroup.visible = !this.modelLoaded && !this.cockpitMode;
   }
 
@@ -247,8 +249,7 @@ export class AddonAircraft {
   }
   resetCrashVisuals() {
     this.isCrashed = false;
-    this.gltfGroup.visible = this.modelLoaded;
-    this.proceduralGroup.visible = !this.modelLoaded;
+    this.setCockpitMode(this.cockpitMode);
   }
 
   setFlatShading(flatShading) {

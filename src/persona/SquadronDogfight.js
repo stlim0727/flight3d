@@ -1,0 +1,226 @@
+import { MathUtils, Vector3 } from 'three';
+
+const { clamp, degToRad, radToDeg } = MathUtils;
+const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+const headingOf = v => Math.atan2(v.x, -v.z);
+export const DOGFIGHT_SAMPLE_SEC = 0.2;
+const LOOKOUT_HALF_ANGLE = degToRad(115);
+const CONTACT_PREDICTION_SEC = 3;
+const WITHDRAW_DAMAGE = 0.8;
+const SEARCH_SWEEP_RAD = degToRad(55);
+
+export function canFightDogfight(target) {
+  return target.alive && target.damage < WITHDRAW_DAMAGE && target.dogfightCannon?.rounds > 0;
+}
+
+function noise(seed, sample, slot) {
+  let bits = Math.imul(seed ^ sample, 1597334677) ^ Math.imul(slot, 3812015801);
+  bits = Math.imul(bits ^ (bits >>> 16), 2246822519);
+  return ((bits ^ (bits >>> 13)) >>> 0) / 0xffffffff * 2 - 1;
+}
+
+export class SquadronDogfightPilot {
+  constructor(profile, slot, seed, course, altitude, speed, offset) {
+    Object.assign(this, { profile, slot, seed, course, altitude, speed, offset });
+    this.tracks = new Map();
+    this.lastContact = null;
+    this.call = null;
+    this.pendingCalls = new Map();
+    this.mode = 'formation';
+    this.shotUntil = 0;
+    this.nextBurst = 0;
+    this.extendUntil = 0;
+  }
+
+  observe(self, aircraft, time, sample) {
+    const { perception, reactionSec } = this.profile.pilot;
+    for (const other of aircraft) {
+      if (!other.alive || other.faction === self.faction) continue;
+      const delta = other.position.clone().sub(self.position);
+      const range = delta.length();
+      const bearing = headingOf(delta);
+      if (range > perception.opticalRangeM || Math.abs(wrap(bearing - self.heading)) > LOOKOUT_HALF_ANGLE) continue;
+      const previous = this.tracks.get(other.key);
+      const track = previous && time - previous.seen <= perception.contactTtlSec ? previous : null;
+      // A slowly changing visual bias preserves motion cues across samples.
+      const bearingNoise = 0.7 * noise(this.seed, 0, other.key) + 0.3 * noise(this.seed, sample, other.key);
+      const rangeNoise = 0.8 * noise(this.seed + 1, 0, other.key) + 0.2 * noise(this.seed + 1, sample, other.key);
+      const error = bearingNoise * degToRad(perception.opticalBearingErrorDeg);
+      const measuredRange = range * (1 + 0.06 * rangeNoise);
+      const measured = self.position.clone().add(delta.normalize().applyAxisAngle(UP, -error).multiplyScalar(measuredRange));
+      this.tracks.set(other.key, {
+        key: other.key,
+        first: track?.sample === sample - 1 ? track.first : time,
+        seen: time,
+        sample,
+        position: measured,
+        range: measuredRange,
+        bearing: wrap(bearing + error),
+        velocity: track?.sample === sample - 1
+          ? track.velocity.clone().lerp(measured.clone().sub(track.position).multiplyScalar(1 / DOGFIGHT_SAMPLE_SEC).clampLength(0, 180), 0.25)
+          : new Vector3(),
+        ...(track?.confirmed ? { confirmed: true } : {}),
+      });
+    }
+    for (const [key, track] of this.tracks) {
+      if (time - track.seen > perception.contactTtlSec) {
+        this.tracks.delete(key);
+        continue;
+      }
+      const delay = reactionSec.nominal + (reactionSec.startleMaximum - reactionSec.nominal)
+        * (noise(this.seed, Math.round(track.first / DOGFIGHT_SAMPLE_SEC), key) + 1) * 0.5;
+      if (track.sample === sample && time - track.first >= delay) track.confirmed = true;
+    }
+    const confirmed = [...this.tracks.values()].filter(track => track.confirmed);
+    const fresh = confirmed.filter(track => track.sample === sample);
+    // Pairs distribute their attention across the visible contacts.
+    fresh.sort((a, b) => a.range - b.range || a.key - b.key);
+    const assigned = fresh.length ? fresh[Math.floor(this.slot / 2) % fresh.length] : null;
+    const prior = fresh.find(track => track.key === this.lastContact?.key);
+    const selected = prior && prior.range <= assigned.range + 450 ? prior : assigned;
+    if (selected) {
+      this.lastContact = selected;
+      const turn = wrap(selected.bearing - self.heading);
+      if (Math.abs(turn) > degToRad(12)) this.searchSide = Math.sign(turn);
+    }
+    this.contact = selected ?? confirmed.find(track => track.key === this.lastContact?.key) ?? null;
+    this.fresh = Boolean(selected);
+  }
+
+  receiveCall(sender, call) {
+    this.pendingCalls.set(sender, call);
+  }
+
+  updateCalls(time) {
+    for (const [sender, call] of this.pendingCalls) {
+      if (time < call.ready) continue;
+      this.pendingCalls.delete(sender);
+      if (time < call.expires && call.observedAt > (this.call?.observedAt ?? -Infinity)) this.call = call;
+    }
+  }
+
+  guidance(self, leader, time) {
+    this.updateCalls(time);
+    const contact = this.fresh ? this.contact : null;
+    const hellcat = this.profile.id === 'f6f-dogfight';
+    const speed = self.iasKnots * 0.514444;
+    const stall = this.profile.aircraft.performance.stallKts.clean * 0.514444;
+    const bankLimit = this.profile.pilot.control.bankLimitDeg;
+    if (self.canFight === false) {
+      this.mode = 'withdraw';
+      return {
+        heading: this.course + Math.PI, altitude: Math.max(self.position.y, this.altitude),
+        speed: this.speed, bankLimit: 25,
+      };
+    }
+    if (hellcat && this.mode === 'engage' && (speed < stall * 1.55
+      || (!this.fresh && this.lastContact?.range < 1000))) {
+      this.extendUntil = time + 5;
+      this.extendHeading = self.heading;
+    }
+
+    if (time < this.extendUntil) {
+      this.mode = 'extend';
+      return { heading: this.extendHeading, altitude: Math.max(this.altitude, self.position.y), speed: this.speed + 18, bankLimit: 25 };
+    }
+    if (contact) {
+      this.mode = 'engage';
+      const relative = contact.position.clone().sub(self.position);
+      const relativeVelocity = contact.velocity.clone().sub(self.velocity);
+      const flightTime = Math.min(contact.range / 700, 0.8);
+      const aim = relative.addScaledVector(relativeVelocity, flightTime);
+      aim.y += 4.9 * flightTime ** 2;
+      const horizontalRange = Math.hypot(aim.x, aim.z);
+      const elevation = Math.atan2(aim.y, horizontalRange);
+      const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
+      const closing = -relativeVelocity.dot(aim) / Math.max(1, aim.length());
+      const pursuitSpeed = hellcat ? this.speed + 12 : Math.max(stall * 1.65, this.speed - 8);
+      const speedDemand = this.hasTurnedBack && horizontalRange < 850 && closing > 25
+        ? Math.max(stall * (hellcat ? 1.8 : 1.65), pursuitSpeed - (closing - 25) * 0.3) : pursuitSpeed;
+      return {
+        heading: headingOf(aim),
+        altitude: self.position.y + (this.hasTurnedBack && horizontalRange < 650
+          ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0)),
+        speed: speedDemand,
+        bankLimit,
+        aim,
+      };
+    }
+    const call = this.call;
+    const lastSeen = this.lastContact?.seen ?? -Infinity;
+    if (call && time >= call.ready && time < call.expires
+      && time - lastSeen > this.profile.pilot.perception.contactTtlSec
+      && call.observedAt > lastSeen) {
+      this.mode = 'support';
+      const position = call.position.clone()
+        .addScaledVector(call.velocity, Math.min(time - call.observedAt, CONTACT_PREDICTION_SEC));
+      const bearing = headingOf(position.sub(self.position));
+      return { heading: bearing, altitude: call.position.y, speed: this.speed + 6, bankLimit: 45 };
+    }
+
+    const searchContact = call?.observedAt > lastSeen
+      ? { ...call, seen: call.observedAt } : this.lastContact;
+    if (searchContact) {
+      this.mode = 'search';
+      this.hasTurnedBack = true;
+      // Turn back toward the last visual track. Once there, keep sweeping
+      // around that point instead of departing along the original approach.
+      const age = time - searchContact.seen;
+      const center = searchContact.position.clone()
+        .addScaledVector(searchContact.velocity, Math.min(age, CONTACT_PREDICTION_SEC));
+      const delta = center.sub(self.position);
+      const range = Math.hypot(delta.x, delta.z);
+      const senderBearing = searchContact.senderPosition
+        ? headingOf(searchContact.senderPosition.clone().sub(self.position)) : null;
+      const awayFromCaller = senderBearing === null ? 0 : -Math.sign(wrap(senderBearing - headingOf(delta)));
+      const side = this.searchSide ?? (awayFromCaller || (this.slot < 2 ? 1 : -1));
+      const sweep = side * SEARCH_SWEEP_RAD * clamp(1 - (range - 450) / 900, 0, 1);
+      const bearing = headingOf(delta);
+      const error = wrap(bearing + sweep - self.heading);
+      // Resolve the nearly reciprocal turn consistently through the first bank.
+      const heading = Math.abs(error) > degToRad(155)
+        ? self.heading + side * degToRad(150) : bearing + sweep;
+      return {
+        heading, altitude: searchContact.position.y,
+        speed: hellcat ? this.speed : Math.max(stall * 1.65, this.speed - 8),
+        bankLimit,
+      };
+    }
+    this.mode = 'formation';
+    if (!leader || leader.key === self.key) {
+      return { heading: this.course, altitude: this.altitude, speed: this.speed, bankLimit: 25 };
+    }
+    const slot = this.offset.clone().sub(leader.offset).applyAxisAngle(UP, this.course - leader.heading);
+    const error = leader.position.clone().add(slot).sub(self.position);
+    const forward = new Vector3(Math.sin(leader.heading), 0, -Math.cos(leader.heading));
+    const right = new Vector3(-forward.z, 0, forward.x);
+    return {
+      heading: leader.heading + clamp(error.dot(right) * 0.003, -0.7, 0.7),
+      altitude: leader.position.y + slot.y,
+      speed: clamp(leader.velocity.length() + error.dot(forward) * 0.12, stall * 1.5, this.speed + 28),
+      bankLimit: 35,
+    };
+  }
+
+  trigger(self, aircraft, aim, time) {
+    if (!this.fresh || !aim || aim.length() > 500) return false;
+    const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
+    if (forward.angleTo(aim) > degToRad(4)) return false;
+    const blocked = aircraft.some(other => {
+      if (!other.alive || other.key === self.key || other.faction !== self.faction) return false;
+      const delta = other.position.clone().sub(self.position);
+      const along = delta.dot(forward);
+      return along > 0 && along < aim.length() + 80 && delta.angleTo(forward) < degToRad(9);
+    });
+    if (blocked) return false;
+    if (time < this.shotUntil) return true;
+    if (time >= this.nextBurst) {
+      this.shotUntil = time + 0.24;
+      this.nextBurst = time + 0.95;
+      return true;
+    }
+    return false;
+  }
+}
+
+const UP = new Vector3(0, 1, 0);

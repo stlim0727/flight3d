@@ -1,6 +1,24 @@
 import { REGIONAL_CRUISES } from '../../../config/regionalCruises.js';
 
 export default {
+  'flight.ui.more': '비행 패널 더 보기',
+  'demo.sihwa.targets': '투어 목표',
+  'demo.sihwa.target.ias': '지시대기속도 {value} kt',
+  'demo.sihwa.target.altitude': '기준 고도 {value} m',
+  'spectator.title': '관전',
+  'spectator.side.friendly': '아군',
+  'spectator.side.hostile': '적군',
+  'spectator.contact.spotted': '포착',
+  'spectator.contact.searching': '탐색 중',
+  'spectator.status': '{friendly} {friendlyCount} · {friendlyContact} | {hostile} {hostileCount} · {hostileContact}',
+  'spectator.result.withdrawn': '{side} 편대 전투 불가',
+  'spectator.result.bothWithdrawn': '양측 편대 전투 불가',
+  'spectator.result.sideAirborne': '{side} 편대 생존',
+  'spectator.result.noneAirborne': '양측 편대 전멸',
+  'spectator.following': '추적 중: {callsign}',
+  'spectator.action.next': '다음 기체',
+  'spectator.action.restart': '재시작',
+  'spectator.action.lobby': '로비',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [
     `regional.cruise.${id}`, `${region.ko} 상공 순항 · ${region.altitudeM.toLocaleString('ko-KR')} m`,
   ])),
