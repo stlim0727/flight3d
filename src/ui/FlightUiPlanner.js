@@ -75,22 +75,29 @@ export class FlightUiPlanner {
       card.className = 'flight-ui-card';
       card.tabIndex = -1;
       card.style.setProperty('--flight-ui-width', `${panel.minWidth ?? 240}px`);
+      const unbinds = [];
       const heading = doc.createElement('h2');
-      if (typeof panel.title === 'function') bindText(heading, panel.title);
+      if (typeof panel.title === 'function') unbinds.push(bindText(heading, panel.title));
       else heading.textContent = panel.title;
       const content = doc.createElement('div');
       let cleanup;
-      if (panel.render) cleanup = panel.render(content);
-      else if (typeof panel.text === 'function') bindText(content, panel.text);
-      else content.textContent = panel.text ?? '';
+      try {
+        if (typeof panel.render === 'function') cleanup = panel.render(content);
+        else if (typeof panel.text === 'function') unbinds.push(bindText(content, panel.text));
+        else content.textContent = panel.text ?? '';
+      } catch (error) {
+        for (const unbind of unbinds) unbind();
+        throw error;
+      }
       card.append(heading, content);
       entries.set(panel.id, {
-        panel, card, cleanup, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
+        panel, card, cleanup, unbinds, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
       });
     }
 
     for (const [id, entry] of previous ?? []) {
       if (entries.get(id) === entry) continue;
+      for (const unbind of entry.unbinds) unbind();
       if (typeof entry.cleanup === 'function') entry.cleanup();
       entry.card.remove();
     }

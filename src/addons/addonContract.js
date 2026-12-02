@@ -719,6 +719,8 @@ function validateVesselDeclaration(vessel, errors) {
   }
 }
 
+const FLIGHT_UI_PANEL_KEYS = new Set(['id', 'title', 'text', 'essential', 'priority', 'minWidth']);
+
 function validateScenarioFlightUi(panels, errors) {
   if (!Array.isArray(panels) || panels.length > 12) {
     errors.push('scenario.flightUi must be an array of at most 12 panels');
@@ -730,6 +732,11 @@ function validateScenarioFlightUi(panels, errors) {
     if (!panel || typeof panel !== 'object' || Array.isArray(panel)) {
       errors.push(`${where} must be a panel object`);
       return;
+    }
+    for (const key of Object.keys(panel)) {
+      if (!FLIGHT_UI_PANEL_KEYS.has(key)) {
+        errors.push(`${where}.${key} is not an allowed panel field`);
+      }
     }
     if (typeof panel.id !== 'string' || !IDENTIFIER.test(panel.id) || ids.has(panel.id)) {
       errors.push(`${where}.id must be a unique panel identifier`);

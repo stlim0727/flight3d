@@ -115,11 +115,24 @@ test('scenario panels are validated and carried through the pinned descriptor', 
   assert.deepEqual(descriptor.flightUi, [panel]);
   assert.equal(Object.isFrozen(descriptor.flightUi[0]), true);
 
-  manifest.scenario.flightUi.push({ ...panel, text: '', essential: 'true', minWidth: 100, priority: '10' });
-  const { errors } = validateAddonManifest(manifest, { coreVersion: profile.coreVersion });
-  for (const field of ['id', 'text', 'essential', 'minWidth', 'priority']) {
+  manifest.scenario.flightUi.push({
+    ...panel,
+    text: '',
+    essential: 'true',
+    minWidth: 100,
+    priority: '10',
+    render: true,
+    html: '<b>bad</b>',
+  });
+  const { ok, errors } = validateAddonManifest(manifest, { coreVersion: profile.coreVersion });
+  assert.equal(ok, false);
+  for (const field of ['id', 'text', 'essential', 'minWidth', 'priority', 'render', 'html']) {
     assert.ok(errors.some(error => error.startsWith(`scenario.flightUi[1].${field} `)), field);
   }
+
+  manifest.scenario.flightUi = [{ ...panel, render: true }];
+  assert.equal(validateAddonManifest(manifest, { coreVersion: profile.coreVersion }).ok, false);
+  assert.throws(() => scenarioPackFromProfile(profile, manifest.id, { coreVersion: profile.coreVersion }), /render/);
 });
 
 test('scenarioPackFromProfile resolves aircraft, landmarks, and lobby bookmarks', () => {
