@@ -3,6 +3,10 @@ import { FLIGHT_UI_PREFERRED_POSITIONS } from '../addons/addonContract.js';
 
 const renderer = value => (typeof value === 'function' ? value : () => value ?? '');
 
+function missionFlightUi(elements) {
+  return elements.sim?.flightUi ?? elements.flightUi ?? null;
+}
+
 function badgeTextElement(elements) {
   return elements.badgeTextEl ?? elements.badgeEl?.querySelector?.('.demo-badge-text') ?? null;
 }
@@ -49,20 +53,20 @@ export function expandMissionDialogue(elements) {
 export function minimizeMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'inline-flex';
-  elements.sim?.flightUi?.setPanels('mission-banner');
+  missionFlightUi(elements)?.setPanels('mission-banner');
 }
 
 export function hideMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'none';
-  elements.sim?.flightUi?.setPanels('mission-banner');
+  missionFlightUi(elements)?.setPanels('mission-banner');
 }
 
 export function showMissionDialogue(elements, options = {}) {
   setMissionDialogueMode(elements, 'mission', options);
   updateMissionDialogue(elements, options);
   expandMissionDialogue(elements);
-  const flightUi = elements.sim?.flightUi ?? elements.flightUi;
+  const flightUi = missionFlightUi(elements);
   if (flightUi && !flightUi.owners?.has('mission-banner')) {
     flightUi.setPanels('mission-banner', [missionDialoguePanel(elements)]);
   }
@@ -83,6 +87,7 @@ export function missionDialoguePanel(elements) {
       if (!banner) return;
       container.append(banner);
       return () => {
+        if (banner.parentNode !== container) return;
         const originalParent = elements.bannerOriginalParent ?? null;
         if (originalParent && document.contains(originalParent)) originalParent.append(banner);
       };
