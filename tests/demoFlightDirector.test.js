@@ -139,13 +139,20 @@ describe('DemoFlightDirector (Nepal Lukla & Coastal Autonomous Demos)', () => {
   it('updates the active demo panels with each stage and clears them on handoff', () => {
     const sim = createMockSimulator('coastal');
     const panels = new Map();
-    sim.flightUi = { setPanels(owner, next) { panels.set(owner, next); } };
+    sim.flightUi = {
+      setPanels(owner, next) {
+        for (const panel of next ?? []) panel.render?.({ closest: () => null, append() {} });
+        panels.set(owner, next);
+      },
+    };
     const director = new DemoFlightDirector(sim);
+    director.bannerEl = { style: {} };
     const scenario = director.coastalScenario;
     scenario.flightUi = stage => [{ id: 'test-panel', title: String(stage) }];
 
     director.start('coastal');
     assert.deepStrictEqual(panels.get('demo'), scenario.flightUi(director.currentStage));
+    assert.strictEqual(director.bannerEl.style.display, 'flex');
 
     const nextStage = DemoFlightDirector.COASTAL_STAGES.TAKEOFF_ROLL;
     director.setStage(nextStage);

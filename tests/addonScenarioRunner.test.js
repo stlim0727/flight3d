@@ -130,6 +130,11 @@ test('scenario panels are validated and carried through the pinned descriptor', 
     assert.ok(errors.some(error => error.startsWith(`scenario.flightUi[1].${field} `)), field);
   }
 
+  for (const overlap of [undefined, false, true]) {
+    manifest.scenario.flightUi = [{ ...panel, preferredPosition: 'bottom-center', overlap }];
+    assert.equal(validateAddonManifest(manifest, { coreVersion: profile.coreVersion }).ok, overlap === true);
+  }
+
   manifest.scenario.flightUi = [{ ...panel, render: true }];
   assert.equal(validateAddonManifest(manifest, { coreVersion: profile.coreVersion }).ok, false);
   assert.throws(() => scenarioPackFromProfile(profile, manifest.id, { coreVersion: profile.coreVersion }), /render/);
