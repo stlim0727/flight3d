@@ -269,3 +269,163 @@ test('FlightUiPlanner ignores non-function panel.render and limits keydown propa
     globalThis.ResizeObserver = PreviousResizeObserver;
   }
 });
+
+test('FlightUiPlanner rolls back all staged entries when a later panel throws', () => {
+  const PreviousResizeObserver = globalThis.ResizeObserver;
+  const previousLanguage = getLanguage();
+  const storage = { setItem() {} };
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+
+  try {
+    setLanguage('ko', storage);
+    const { host } = createDomStub();
+    const planner = new FlightUiPlanner(host);
+
+    let keptTitleCalls = 0;
+    let keptCleanedUp = false;
+    const kept = {
+      id: 'kept',
+      title: () => {
+        keptTitleCalls += 1;
+        return t('demo.sihwa.targets');
+      },
+      render() {
+        return () => { keptCleanedUp = true; };
+      },
+    };
+    planner.setPanels('demo', [kept]);
+    assert.equal(keptTitleCalls, 1);
+
+    let stagedTitleCalls = 0;
+    let stagedCleanedUp = false;
+    const stagedPanel = {
+      id: 'staged',
+      title: () => {
+        stagedTitleCalls += 1;
+        return t('demo.sihwa.targets');
+      },
+      render() {
+        return () => { stagedCleanedUp = true; };
+      },
+    };
+    let failingTitleCalls = 0;
+    const failingPanel = {
+      id: 'failing',
+      title: () => {
+        failingTitleCalls += 1;
+        return t('demo.sihwa.targets');
+      },
+      render() {
+        throw new Error('second render failed');
+      },
+    };
+
+    assert.throws(() => planner.setPanels('demo', [kept, stagedPanel, failingPanel]), /second render failed/);
+    assert.equal(stagedCleanedUp, true);
+    assert.equal(keptCleanedUp, false);
+
+    setLanguage('en', storage);
+    assert.equal(keptTitleCalls, 2);
+    assert.equal(stagedTitleCalls, 1);
+    assert.equal(failingTitleCalls, 1);
+
+    // Also rolls back earlier staged entries when a later panel's title() throws.
+    let earlyTitleCalls = 0;
+    let earlyCleanedUp = false;
+    const earlyStaged = {
+      id: 'early',
+      title: () => {
+        earlyTitleCalls += 1;
+        return t('demo.sihwa.targets');
+      },
+      render() {
+        return () => { earlyCleanedUp = true; };
+      },
+    };
+    const throwingTitle = {
+      id: 'bad-title',
+      title() {
+        throw new Error('title boom');
+      },
+    };
+
+    assert.throws(() => planner.setPanels('demo', [kept, earlyStaged, throwingTitle]), /title boom/);
+    assert.equal(earlyCleanedUp, true);
+    assert.equal(keptCleanedUp, false);
+
+    setLanguage('ko', storage);
+    assert.equal(keptTitleCalls, 3);
+    assert.equal(earlyTitleCalls, 1);
+  } finally {
+    globalThis.ResizeObserver = PreviousResizeObserver;
+    setLanguage(previousLanguage, storage);
+  }
+});
+
+test('FlightUiPlanner finishes teardown and owner cleanup when a panel cleanup throws', () => {
+  const PreviousResizeObserver = globalThis.ResizeObserver;
+  const previousConsoleError = console.error;
+  const previousLanguage = getLanguage();
+  const storage = { setItem() {} };
+  const loggedErrors = [];
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  console.error = (...args) => {
+    loggedErrors.push(args);
+  };
+
+  try {
+    setLanguage('ko', storage);
+    const { host } = createDomStub();
+    const planner = new FlightUiPlanner(host);
+
+    let throwingTitleCalls = 0;
+    let siblingTitleCalls = 0;
+    let siblingCleanedUp = false;
+    const throwingPanel = {
+      id: 'throwing',
+      title: () => {
+        throwingTitleCalls += 1;
+        return t('demo.sihwa.targets');
+      },
+      render() {
+        return () => { throw new Error('cleanup boom'); };
+      },
+    };
+    const siblingPanel = {
+      id: 'sibling',
+      title: () => {
+        siblingTitleCalls += 1;
+        return t('demo.sihwa.targets');
+      },
+      render() {
+        return () => { siblingCleanedUp = true; };
+      },
+    };
+
+    planner.setPanels('demo', [throwingPanel, siblingPanel]);
+    assert.equal(throwingTitleCalls, 1);
+    assert.equal(siblingTitleCalls, 1);
+
+    planner.setPanels('demo');
+    assert.equal(loggedErrors.length, 1);
+    assert.equal(siblingCleanedUp, true);
+    assert.equal(planner.owners.size, 0);
+    assert.equal(host.hidden, true);
+    assert.equal(planner.row.children.length, 0);
+    assert.equal(planner.overflow.children.length, 0);
+
+    setLanguage('en', storage);
+    assert.equal(throwingTitleCalls, 1);
+    assert.equal(siblingTitleCalls, 1);
+  } finally {
+    console.error = previousConsoleError;
+    globalThis.ResizeObserver = PreviousResizeObserver;
+    setLanguage(previousLanguage, storage);
+  }
+});

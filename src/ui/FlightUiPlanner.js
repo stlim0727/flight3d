@@ -33,6 +33,16 @@ export function planFlightUi(panels, { width, height }) {
   return { visible, collapsed, disclosureBeside: reserveDisclosureWidth && visible.length > 0 };
 }
 
+function disposeEntry(entry) {
+  for (const unbind of entry.unbinds) unbind();
+  try {
+    if (typeof entry.cleanup === 'function') entry.cleanup();
+  } catch (error) {
+    console.error('FlightUiPlanner panel cleanup failed:', error);
+  }
+  entry.card.remove();
+}
+
 /** Panels share one dock. Owners can replace their panels independently. */
 export class FlightUiPlanner {
   constructor(host) {
@@ -63,46 +73,49 @@ export class FlightUiPlanner {
   setPanels(owner, panels = []) {
     const previous = this.owners.get(owner);
     const entries = new Map();
-    for (const panel of panels) {
-      const existing = previous?.get(panel.id);
-      if (existing?.panel === panel) {
-        entries.set(panel.id, existing);
-        continue;
-      }
+    const created = [];
+    const doc = this.host.ownerDocument;
+    try {
+      for (const panel of panels) {
+        const existing = previous?.get(panel.id);
+        if (existing?.panel === panel) {
+          entries.set(panel.id, existing);
+          continue;
+        }
 
-      const doc = this.host.ownerDocument;
-      const card = doc.createElement('section');
-      card.className = 'flight-ui-card';
-      card.tabIndex = -1;
-      card.style.setProperty('--flight-ui-width', `${panel.minWidth ?? 240}px`);
-      const unbinds = [];
-      const heading = doc.createElement('h2');
-      if (typeof panel.title === 'function') unbinds.push(bindText(heading, panel.title));
-      else heading.textContent = panel.title;
-      const content = doc.createElement('div');
-      let cleanup;
-      try {
-        if (typeof panel.render === 'function') cleanup = panel.render(content);
+        const card = doc.createElement('section');
+        card.className = 'flight-ui-card';
+        card.tabIndex = -1;
+        card.style.setProperty('--flight-ui-width', `${panel.minWidth ?? 240}px`);
+        const unbinds = [];
+        const entry = {
+          panel, card, cleanup: null, unbinds, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
+        };
+        created.push(entry);
+        const heading = doc.createElement('h2');
+        if (typeof panel.title === 'function') unbinds.push(bindText(heading, panel.title));
+        else heading.textContent = panel.title;
+        const content = doc.createElement('div');
+        if (typeof panel.render === 'function') entry.cleanup = panel.render(content);
         else if (typeof panel.text === 'function') unbinds.push(bindText(content, panel.text));
         else content.textContent = panel.text ?? '';
-      } catch (error) {
-        for (const unbind of unbinds) unbind();
-        throw error;
+        card.append(heading, content);
+        entries.set(panel.id, entry);
       }
-      card.append(heading, content);
-      entries.set(panel.id, {
-        panel, card, cleanup, unbinds, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
-      });
+    } catch (error) {
+      for (const entry of created) disposeEntry(entry);
+      throw error;
     }
 
-    for (const [id, entry] of previous ?? []) {
-      if (entries.get(id) === entry) continue;
-      for (const unbind of entry.unbinds) unbind();
-      if (typeof entry.cleanup === 'function') entry.cleanup();
-      entry.card.remove();
-    }
     if (entries.size) this.owners.set(owner, entries);
     else this.owners.delete(owner);
+    for (const entry of created) {
+      if (entries.get(entry.panel.id) !== entry) disposeEntry(entry);
+    }
+    for (const [id, entry] of previous ?? []) {
+      if (entries.get(id) === entry) continue;
+      disposeEntry(entry);
+    }
     this.host.hidden = this.owners.size === 0;
     this.layout();
   }
