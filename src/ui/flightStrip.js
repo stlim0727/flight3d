@@ -72,6 +72,7 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
       && !document.body.classList.contains('replaying');
     if (enabled === active) {
       if (enabled && (document.body.classList.contains('hud-folded')
+        || document.body.classList.contains('squadron-spectating')
         || (open === 'ap' && document.body.classList.contains('demo-active')))) setOpen('');
       return;
     }

@@ -938,30 +938,3 @@ body.booting .audio-start-hint { display: none; }
 .btn-voice-skip:hover {
   background: linear-gradient(135deg, #0369a1, #075985);
 }
-
-.squadron-spectator {
-  position: fixed;
-  z-index: 12;
-  left: 50%;
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100vw - 2rem);
-  padding: 0.85rem 1rem;
-  border-radius: 0.6rem;
-  background: rgba(11, 24, 36, 0.92);
-  color: white;
-  text-align: center;
-}
-.squadron-spectator-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-top: 0.6rem;
-}
-body:not([data-flow="flight"]) .squadron-spectator,
-body.squadron-spectating #hud-overlay,
-body.squadron-spectating #touch-controls-overlay {
-  display: none;
-}
