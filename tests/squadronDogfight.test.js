@@ -68,3 +68,31 @@ test('a friendly crossing the line of fire holds the burst even with visual cont
   assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 1.4), true);
   assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 1.8), false);
 });
+
+test('a Hellcat extends, turns back to its last sighting, and attacks after reacquiring', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  const sample = tick => pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  for (let tick = 0; tick <= 7; tick++) sample(tick);
+  assert.ok(pilot.guidance(self, null, 1.4).aim);
+
+  self.position.z = -550;
+  sample(8);
+  assert.equal(pilot.guidance(self, null, 1.6).aim, undefined);
+  assert.equal(pilot.mode, 'extend');
+
+  self.position.z = -1700;
+  enemy.position.x = 8000;
+  sample(80);
+  const search = pilot.guidance(self, null, 16);
+  assert.equal(pilot.mode, 'search');
+  assert.ok(Math.cos(search.heading) < 0, 'the search turns back toward the recorded encounter');
+  assert.equal(search.aim, undefined);
+
+  self.heading = Math.PI;
+  enemy.position.set(0, 1800, -1200);
+  for (let tick = 81; tick <= 89; tick++) sample(tick);
+  assert.equal(pilot.guidance(self, null, 17.8).aim?.z > 0, true);
+  assert.equal(pilot.mode, 'engage');
+});
