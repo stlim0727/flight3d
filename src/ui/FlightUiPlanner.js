@@ -271,14 +271,15 @@ export class FlightUiPlanner {
     this.host = host;
     this._isActive = typeof options?.isActive === 'function' ? options.isActive : null;
     this._now = typeof options?.now === 'function' ? options.now : defaultNowMs;
-    host.addEventListener('keydown', event => {
+    this._onHostKeydown = event => {
       if (event.key === 'Escape') return;
       const target = event.target;
       const editing = target.isContentEditable || target.closest('input, textarea, select');
       const activating = (event.key === 'Enter' || event.key === ' ')
         && target.closest('summary, button, a[href]');
       if (editing || activating) event.stopPropagation();
-    });
+    };
+    host.addEventListener('keydown', this._onHostKeydown);
     this.owners = new Map();
     this.elementOwners = new Map();
     this._observedElements = new Set();
@@ -303,7 +304,7 @@ export class FlightUiPlanner {
     this.row.className = 'flight-ui-row';
     this.disclosure = doc.createElement('details');
     this.summary = doc.createElement('summary');
-    bindText(this.summary, () => t('flight.ui.more'));
+    this._unbindSummary = bindText(this.summary, () => t('flight.ui.more'));
     this.overflow = doc.createElement('div');
     this.overflow.className = 'flight-ui-overflow';
     this.disclosure.append(this.summary, this.overflow);
@@ -665,6 +666,18 @@ export class FlightUiPlanner {
     rootStyle.setProperty('--flight-panels-top', `${next.top}px`);
   }
 
+  _resetSafePlayfield(doc) {
+    this._safePlayfield = { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 };
+    this._lastPlayfieldVars = null;
+    const rootStyle = doc?.documentElement?.style;
+    if (!rootStyle) return;
+    rootStyle.removeProperty?.('--flight-safe-top');
+    rootStyle.removeProperty?.('--flight-safe-right');
+    rootStyle.removeProperty?.('--flight-safe-bottom');
+    rootStyle.removeProperty?.('--flight-safe-left');
+    rootStyle.removeProperty?.('--flight-panels-top');
+  }
+
   layout({ fromResizeObserver = false } = {}) {
     if (this._inLayout) return;
     const doc = this.host.ownerDocument;
@@ -683,6 +696,7 @@ export class FlightUiPlanner {
       if (this._isActive && !this._isActive()) {
         this.disclosure.open = false;
         this._clearAllManagedPlacements();
+        this._resetSafePlayfield(doc);
         this.host.removeAttribute?.('data-viewport-planner');
         this._lastLayoutCommitted = false;
         this._resetRoTracking();
@@ -699,6 +713,7 @@ export class FlightUiPlanner {
       if (!hasViewportDims) {
         this.host.removeAttribute?.('data-viewport-planner');
         this._lastCommittedSignature = null;
+        this._resetSafePlayfield(doc);
         this._layoutStubDock();
         return;
       }
@@ -1100,7 +1115,8 @@ export class FlightUiPlanner {
   }
 
   dispose() {
-    const win = this.host?.ownerDocument?.defaultView ?? globalThis.window;
+    const doc = this.host?.ownerDocument;
+    const win = doc?.defaultView ?? globalThis.window;
     const cancel = win?.cancelAnimationFrame ?? globalThis.cancelAnimationFrame;
     if (this._rafId !== null && typeof cancel === 'function') {
       cancel(this._rafId);
@@ -1111,9 +1127,26 @@ export class FlightUiPlanner {
     if (typeof win?.removeEventListener === 'function') {
       win.removeEventListener('resize', this._onWindowResize);
     }
+    this.host?.removeEventListener?.('keydown', this._onHostKeydown);
+    this._unbindSummary?.();
+    this._unbindSummary = null;
     this.observer?.disconnect?.();
     this._observedElements.clear();
     this._mutationObserver?.disconnect?.();
     this._clearAllManagedPlacements();
+    this._resetSafePlayfield(doc);
+    for (const map of this.owners.values()) {
+      for (const entry of map.values()) {
+        this._lastApplied.delete(entry.card);
+        this._lastClipped.delete(entry.card);
+        disposeEntry(entry);
+      }
+    }
+    this.owners.clear();
+    this.elementOwners.clear();
+    this.disclosure.open = false;
+    this.disclosure.hidden = true;
+    this.host.hidden = true;
+    this.host.removeAttribute?.('data-viewport-planner');
   }
 }
