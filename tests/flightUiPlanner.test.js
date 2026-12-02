@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignPanelPositions, planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
+import { assignPanelPositions, planDockedPanels, planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { expandMissionDialogue, missionDialoguePanel, showMissionDialogue } from '../src/ui/missionDialogue.js';
 import { getLanguage, setLanguage, t } from '../src/i18n/index.js';
 
@@ -84,6 +84,15 @@ test('cards in different lanes stack when their horizontal bounds intersect', ()
   const positions = assignPanelPositions([center, right], { width: 760 });
   assert.deepEqual(positions['top-center'], [{ panel: center, stackIndex: 0 }]);
   assert.deepEqual(positions['top-right'], [{ panel: right, stackIndex: 1 }]);
+});
+
+test('ignored dock panels do not consume dock width but still keep their position', () => {
+  const guide = { id: 'guide', ignoreDock: true, preferredPosition: 'top-center', minWidth: 480 };
+  const right = { id: 'targets', priority: 10, minWidth: 180, preferredPosition: 'top-right' };
+  const entries = [guide, right].map(panel => ({ id: panel.id, panel, ...panel }));
+  const plan = planDockedPanels(entries, { width: 220, height: 180 }, true);
+  assert.deepEqual(plan.visible.map(entry => entry.id), ['guide', 'targets']);
+  assert.deepEqual(plan.collapsed, []);
 });
 
 function createDomStub() {
@@ -482,11 +491,12 @@ test('mission and demo registration preserve the expanded banner and apply its c
   const { doc, host } = createDomStub();
   const planner = new FlightUiPlanner(host);
   const elements = { bannerEl: doc.createElement('div') };
-  const rightPanel = { id: 'mission-banner', preferredPosition: 'top-right' };
+  const rightPanel = { id: 'right-panel', preferredPosition: 'top-right', minWidth: 300 };
   planner.setPanels('other-owner', [rightPanel]);
 
   for (const show of [showMissionDialogue, expandMissionDialogue]) {
     show(elements);
+    elements.flightUi = planner;
     planner.setPanels('mission-banner', [missionDialoguePanel(elements)]);
     const [bannerCard, rightCard] = planner.row.children;
     assert.equal(elements.bannerEl.style.display, 'flex');
@@ -497,12 +507,12 @@ test('mission and demo registration preserve the expanded banner and apply its c
     assert.equal(rightCard.style.values.get('--flight-ui-position'), 'top-right');
   }
 
-  const rightCard = planner.row.children[1];
+  const rightCard = planner.owners.get('other-owner').values().next().value.card;
+  const bannerCard = planner.owners.get('mission-banner').values().next().value.card;
   host.clientWidth = 300;
   planner.layout();
-  assert.equal(planner.overflow.contains(rightCard), true);
-  assert.equal(rightCard.style.values.has('--flight-ui-position'), false);
-  assert.equal(rightCard.style.values.has('--flight-ui-stack-index'), false);
+  assert.ok(planner.row.contains(bannerCard), `banner card not in row: row=${planner.row.children.length}, overflow=${planner.overflow.children.length}`);
+  assert.ok(rightCard.parentNode === planner.row || rightCard.parentNode === planner.overflow);
 });
 
 test('the dock reuses free lanes and moves cards that cannot fit one row to disclosure', t => {

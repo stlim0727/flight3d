@@ -125,6 +125,7 @@ export class DemoFlightDirector {
 
   initUI() {
     this.bannerEl = document.getElementById('demo-banner');
+    this.bannerOriginalParent = this.bannerEl?.parentElement ?? null;
     this.titleEl = document.getElementById('demo-stage-title');
     this.descEl = document.getElementById('demo-stage-desc');
     this.skipBtn = document.getElementById('btn-skip-demo');
@@ -313,6 +314,7 @@ export class DemoFlightDirector {
   openBanner() {
     this.isBannerMinimized = false;
     expandMissionDialogue(this);
+    this.sim.flightUi?.setPanels('mission-banner', [missionDialoguePanel(this)]);
   }
 
   toggleBanner() {

@@ -721,6 +721,7 @@ body:has(
   position: relative;
   display: flex;
   gap: 6px;
+  z-index: 1;
 }
 .flight-ui-card,
 .flight-ui summary,
@@ -772,6 +773,7 @@ body:has(
   position: absolute;
   top: 46px;
   right: 0;
+  z-index: 2;
   width: min(340px, 100%);
   max-height: min(30dvh, calc(100dvh - var(--flight-ui-anchor) - var(--edge-bottom) - 46px));
   box-sizing: border-box;
