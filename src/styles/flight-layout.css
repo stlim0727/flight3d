@@ -819,6 +819,13 @@ body.squadron-spectating .flight-ui {
 .flight-ui-card:has(.spectator-panel) {
   padding: 6px 10px;
 }
+.flight-ui-card.spectator-foldable.is-folded {
+  width: fit-content;
+  min-width: 0;
+}
+.flight-ui-card.spectator-foldable.is-folded h2 {
+  display: none;
+}
 .flight-ui-card:has(.spectator-panel) h2 {
   margin-bottom: 2px;
 }
@@ -829,6 +836,17 @@ body.squadron-spectating .flight-ui {
   white-space: normal;
   font-size: 12px;
   line-height: 1.25;
+}
+.spectator-header {
+  display: flex;
+  justify-content: flex-end;
+}
+.spectator-fold-btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  box-shadow: none;
 }
 .spectator-status,
 .spectator-follow {
