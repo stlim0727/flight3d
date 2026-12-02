@@ -107,6 +107,41 @@ test('AddonAircraft with separate cockpit URL preserves cockpit loading and togg
   }
 });
 
+test('AddonAircraft keeps the exterior visible with a separate cockpit that opts in', async () => {
+  const originalLoad = GLTFLoader.prototype.load;
+  const loads = new Map();
+  GLTFLoader.prototype.load = (url, onLoad) => loads.set(url, onLoad);
+
+  try {
+    const descriptor = makeAddonDescriptor();
+    descriptor.cockpit.showExterior = true;
+    const aircraft = new AddonAircraft(descriptor);
+    const cockpit = new THREE.Group();
+    const exterior = new THREE.Group();
+
+    aircraft.ensureCockpitModel();
+    loads.get(descriptor.cockpit.url)({ scene: cockpit });
+    assert.equal(aircraft.cockpit.group.visible, false);
+    aircraft.setCockpitMode(true);
+    assert.equal(aircraft.cockpit.group.visible, true);
+    assert.equal(aircraft.proceduralGroup.visible, false);
+
+    loads.get(descriptor.model.url)({ scene: exterior });
+    await aircraft.ready;
+    assert.equal(aircraft.gltfGroup.visible, true);
+    assert.equal(aircraft.proceduralGroup.visible, false);
+
+    aircraft.setCockpitMode(false);
+    assert.equal(aircraft.cockpit.group.visible, false);
+    assert.equal(aircraft.gltfGroup.visible, true);
+    aircraft.setCockpitMode(true);
+    assert.equal(aircraft.cockpit.group.visible, true);
+    assert.equal(aircraft.gltfGroup.visible, true);
+  } finally {
+    GLTFLoader.prototype.load = originalLoad;
+  }
+});
+
 test('AddonAircraft.buildProceduralFallback aligns to -Z nose, +/-X span, +Z tail and honors config.lengthM', () => {
   const aircraft = new AddonAircraft(makeAddonDescriptor({
     model: null,

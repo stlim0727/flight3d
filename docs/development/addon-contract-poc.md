@@ -166,3 +166,5 @@ Vulkan renderer passed `scripts/verify-browser-gpu.mjs` (WebGL2, shader draw,
 `readPixels [255,0,0,255]`, GL error 0) and booted a pinned region pack in both
 lobby and flight. `flight-persona` reported no anomalies on a four-tick
 C172/Neon sortie; that sortie does not exercise region-specific terrain.
+
+An aircraft with a separate cockpit GLB can set `aircraft.cockpit.showExterior` to `true` to draw its exterior GLB alongside the interior in cockpit view. This is intended for cockpit assets that rely on the exterior model for the fuselage, canopy, or wings.
