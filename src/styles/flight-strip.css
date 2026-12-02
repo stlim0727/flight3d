@@ -126,7 +126,9 @@ body.flight-strip-v2.demo-active .flight-toolbar > #btn-skip-demo {
   border-radius: 8px;
   pointer-events: auto;
   z-index: 95;
-  background: rgba(10, 22, 36, .94);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 .flight-strip-v2 .flight-strip-close {
   display: block !important;

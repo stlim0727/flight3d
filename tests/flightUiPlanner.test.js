@@ -758,3 +758,108 @@ test('viewport planner orchestrates registered elements and cards blindly with i
   assert.equal(rightSpanWidth > 0, true);
   planner.dispose();
 });
+
+
+test('non-urgent in-flight UI surfaces use default --flight-control-surface transparency while urgent warnings stay opaque', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = rel => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+
+  const filesUsingDefaultSurface = [
+    'src/styles/flight-layout.css',
+    'src/styles/flight-strip.css',
+    'src/styles/hud-and-modals.css',
+    'src/styles/replay.css',
+    'src/styles/diagnostics-and-crash.css',
+    'src/styles/lobby-and-overlays.css',
+    'src/styles/multiplayer.css',
+    'src/styles/pilot-arena.css',
+    'src/cameras/HeadTrackingUi.js',
+  ];
+  for (const file of filesUsingDefaultSurface) {
+    assert.match(read(file), /var\(--flight-control-surface/, `${file} must reference --flight-control-surface`);
+  }
+
+  const flightLayoutCss = read('src/styles/flight-layout.css');
+  const hudCss = read('src/styles/hud-and-modals.css');
+  assert.match(flightLayoutCss, /\.flight-warning\s*\{[^}]*rgba\(10,\s*22,\s*36,\s*\.95\)/);
+  assert.match(hudCss, /\.stall-banner\s*\{[^}]*rgba\(220,\s*38,\s*38,\s*0\.92\)/);
+});
+
+
+test('ResizeObserver loop breaker resets across independent content resizes while blocking rapid loops', async t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => { cb(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  let clock = 1000;
+  let width = 120;
+  let height = 40;
+  const { doc, host } = createDomStub();
+  const win = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      scrollPaddingTop: '8px',
+      scrollPaddingRight: '8px',
+      scrollPaddingBottom: '8px',
+      scrollPaddingLeft: '8px',
+      getPropertyValue: () => '8px',
+    }),
+  };
+  doc.defaultView = win;
+  doc.body = doc.createElement('body');
+  doc.documentElement = doc.createElement('html');
+  host.hidden = true;
+
+  const el = doc.createElement('div');
+  el.setAttribute = (k, v) => el.attributes.set(k, String(v));
+  el.getAttribute = k => el.attributes.get(k) ?? null;
+  el.removeAttribute = k => el.attributes.delete(k);
+  el.style.getPropertyValue = k => el.style.values.get(k) ?? '';
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: height, width, height });
+  el.getClientRects = () => [{ width, height }];
+  doc.documentElement.setAttribute = () => {};
+  doc.body.nodeType = 1;
+
+  const planner = new FlightUiPlanner(host, { now: () => clock });
+  planner.setElements('widget', [{
+    id: 'box',
+    element: el,
+    priority: 100,
+    preferredPosition: 'top-right',
+    minWidth: 80,
+    minHeight: 32,
+    spill: 'never',
+  }]);
+
+  // Independent content resizes spaced > 120ms apart (6 times in a row) all apply without dropping.
+  for (let i = 1; i <= 6; i += 1) {
+    clock += 200;
+    width = 120 + i * 20;
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
+  }
+
+  // Rapid consecutive committing RO triggers within 120ms trip the > 3 breaker.
+  clock += 200;
+  for (let i = 1; i <= 5; i += 1) {
+    clock += 10;
+    width = 300 + i * 20;
+    planner.requestLayout({ fromResizeObserver: true });
+  }
+  assert.equal(planner._roStreak, 4);
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
+  planner.dispose();
+});

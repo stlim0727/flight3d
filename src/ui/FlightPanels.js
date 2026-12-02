@@ -435,30 +435,29 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
       && compact.matches
       && document.getElementById('btn-demo-open')?.style.display === 'inline-flex';
     if (!flightStrip?.active()) bar.scrollLeft = foldedCompactDemo ? 0 : bar.scrollWidth;
-    if (flightUi) {
-      flightUi.requestLayout();
-      return;
-    }
     const topBarRect = topBar.getBoundingClientRect();
-    const controlsBottom = bar.getBoundingClientRect().bottom;
-    const noticeTop = Math.max(topBarRect.bottom, controlsBottom) + 6;
-    document.documentElement.style.setProperty('--menu-row-top', `${topBarRect.top}px`);
-    document.documentElement.style.setProperty('--ap-row-top', `${topBarRect.top}px`);
-    const demoPillTop = flightStrip?.active() ? noticeTop : topBarRect.bottom + 4;
-    document.documentElement.style.setProperty('--demo-pill-top', `${demoPillTop}px`);
-    document.documentElement.style.setProperty('--demo-row-top', `${noticeTop}px`);
-    document.documentElement.style.setProperty('--flight-panels-top', `${noticeTop}px`);
-    // The demo guide owns the notice row under the controls: the expanded banner
-    // always, the folded pill only on wide layouts (compact ones dock it beside the
-    // first strip). The POV pills then take the row beneath it. Height alone is
-    // reserved because the guide's own offset already follows warnings.
-    const guide = [demoBanner, demoPill].find(node =>
-      node?.getClientRects().length && !node.closest('.flight-ui'));
-    const guideSpace = guide && (guide === demoBanner || !compact.matches)
-      ? guide.getBoundingClientRect().height + 6 : 0;
-    const plannerBannerSpace = demoBanner?.closest('.flight-ui')
-      ? demoBanner.getBoundingClientRect().height + 6 : 0;
-    document.documentElement.style.setProperty('--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`);
+    if (topBarRect.height > 0) {
+      const controlsBottom = bar.getBoundingClientRect().bottom;
+      const noticeTop = Math.max(topBarRect.bottom, controlsBottom) + 6;
+      document.documentElement.style.setProperty('--menu-row-top', `${topBarRect.top}px`);
+      document.documentElement.style.setProperty('--ap-row-top', `${topBarRect.top}px`);
+      const demoPillTop = flightStrip?.active() ? noticeTop : topBarRect.bottom + 4;
+      document.documentElement.style.setProperty('--demo-pill-top', `${demoPillTop}px`);
+      document.documentElement.style.setProperty('--demo-row-top', `${noticeTop}px`);
+      if (!flightUi) document.documentElement.style.setProperty('--flight-panels-top', `${noticeTop}px`);
+      // The demo guide owns the notice row under the controls: the expanded banner
+      // always, the folded pill only on wide layouts (compact ones dock it beside the
+      // first strip). The POV pills then take the row beneath it. Height alone is
+      // reserved because the guide's own offset already follows warnings.
+      const guide = [demoBanner, demoPill].find(node =>
+        node?.getClientRects().length && !node.closest('.flight-ui'));
+      const guideSpace = guide && (guide === demoBanner || !compact.matches)
+        ? guide.getBoundingClientRect().height + 6 : 0;
+      const plannerBannerSpace = demoBanner?.closest('.flight-ui')
+        ? demoBanner.getBoundingClientRect().height + 6 : 0;
+      document.documentElement.style.setProperty('--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`);
+    }
+    flightUi?.requestLayout?.();
   }
   const observer = new ResizeObserver(positionEdgeButtons);
   for (const node of [topBar, strip, bar, menu, ap, demoBanner, demoPill, document.documentElement]) {

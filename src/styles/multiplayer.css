@@ -85,7 +85,7 @@
 #mp-start[hidden] { display: none; }
 #mp-dialog .mp-engine-volume { flex: 1 0 100%; min-height: 44px; font-size: 14px; }
 #mp-microphone[aria-pressed="true"], #mp-mute[aria-pressed="true"] { background: #226c63; border-color: #8fffe2; }
-#mp-room-menu { position: fixed; right: 10px; top: 110px; z-index: 125; background: #0b1829ed; color: #e7f5ff; border: 1px solid #67d8f0; }
+#mp-room-menu { position: fixed; right: 10px; top: 110px; z-index: 125; background: var(--flight-control-surface, rgba(10, 22, 36, .5)); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #e7f5ff; border: 1px solid #67d8f0; }
 .mp-nameplate {
   position: fixed;
   z-index: 120;

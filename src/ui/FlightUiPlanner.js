@@ -173,11 +173,17 @@ function snapshotEquals(prev, next) {
     && prev.maxHeight === next.maxHeight;
 }
 
+const RO_LOOP_WINDOW_MS = 120;
+const defaultNowMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
+  ? performance.now()
+  : Date.now());
+
 /** Panels and persistent flight controls share one 2D priority layout planner. */
 export class FlightUiPlanner {
   constructor(host, options = {}) {
     this.host = host;
     this._isActive = typeof options?.isActive === 'function' ? options.isActive : null;
+    this._now = typeof options?.now === 'function' ? options.now : defaultNowMs;
     host.addEventListener('keydown', event => {
       if (event.key === 'Escape') return;
       const target = event.target;
@@ -194,6 +200,8 @@ export class FlightUiPlanner {
     this._lastClipped = new WeakMap();
     this._rafId = null;
     this._roStreak = 0;
+    this._lastLayoutAt = -Infinity;
+    this._lastLayoutCommitted = false;
     this._inLayout = false;
     this._safePlayfield = { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 };
     this._lastPlayfieldVars = null;
@@ -241,7 +249,10 @@ export class FlightUiPlanner {
 
   requestLayout({ fromResizeObserver = false } = {}) {
     if (fromResizeObserver) {
-      this._roStreak += 1;
+      if (!this._lastLayoutCommitted || (this._now() - this._lastLayoutAt) > RO_LOOP_WINDOW_MS) {
+        this._roStreak = 0;
+      }
+      this._roStreak = Math.min(4, this._roStreak + 1);
       if (this._roStreak > 3) return;
     } else {
       this._roStreak = 0;
@@ -872,6 +883,8 @@ export class FlightUiPlanner {
       }
     }
 
+    this._lastLayoutAt = this._now();
+    this._lastLayoutCommitted = anyCommitted;
     if (!anyCommitted) {
       this._roStreak = 0;
     }
