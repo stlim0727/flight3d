@@ -378,6 +378,9 @@ function validateAircraftBinding(aircraft, errors, manifest) {
     errors.push('aircraft.model.yawOffsetDeg must be finite and within ±360');
   }
   if (aircraft.cockpit !== undefined) validResource(aircraft.cockpit, errors, 'aircraft.cockpit');
+  if (aircraft.cockpit?.showExterior !== undefined && typeof aircraft.cockpit.showExterior !== 'boolean') {
+    errors.push('aircraft.cockpit.showExterior must be a boolean');
+  }
   const bindings = aircraft.controlBindings;
   if (!hasExtends || bindings !== undefined) {
     if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) {
