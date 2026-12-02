@@ -695,10 +695,13 @@ export class AirToAirMissileSystem {
   }
 
   _stepDogfightGuns(dt, world, events) {
+    // Once a side cannot fight, resolve existing rounds without starting another burst.
+    const ceaseFire = world.spectator && !['friendly', 'hostile'].every(faction =>
+      this.targets.some(target => target.faction === faction && canFightDogfight(target)));
     for (const target of this.targets) {
       const gun = target.dogfightCannon;
       if (!gun) continue;
-      gun.setTrigger(canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
+      gun.setTrigger(!ceaseFire && canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
         && (this.dogfightTick * dt) < target.dogfight.shotUntil);
       const gunWorld = {
         active: true, position: target.position, velocity: target.velocity,

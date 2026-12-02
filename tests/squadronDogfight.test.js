@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import { resolvePersonaProfile } from '../src/persona/pacificPilotPersonas.js';
-import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
+import { SquadronDogfightPilot, canFightDogfight } from '../src/persona/SquadronDogfight.js';
 
 const profile = resolvePersonaProfile('f6f-dogfight');
 const makePilot = () => new SquadronDogfightPilot(profile, 1, 37, 0, 1800, 100, new Vector3(45, 0, 35));
@@ -140,4 +140,12 @@ test('a delayed second report preserves the first report until delivery', () => 
   assert.equal(withdrawal.heading, Math.PI);
   assert.equal(withdrawal.aim, undefined);
   assert.equal(pilot.mode, 'withdraw');
+});
+
+test('rounds and working aircraft are both required to keep fighting', () => {
+  const target = { alive: true, damage: 0.79, dogfightCannon: { rounds: 1 } };
+  assert.equal(canFightDogfight(target), true);
+  assert.equal(canFightDogfight({ ...target, damage: 0.8 }), false);
+  assert.equal(canFightDogfight({ ...target, alive: false }), false);
+  assert.equal(canFightDogfight({ ...target, dogfightCannon: { rounds: 0 } }), false);
 });
