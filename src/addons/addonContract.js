@@ -762,6 +762,9 @@ function validateScenarioFlightUi(panels, errors) {
       && !FLIGHT_UI_PREFERRED_POSITIONS.includes(panel.preferredPosition)) {
       errors.push(`${where}.preferredPosition must be one of ${FLIGHT_UI_PREFERRED_POSITIONS.join(', ')}`);
     }
+    if (panel.preferredPosition === 'bottom-center' && panel.overlap !== true) {
+      errors.push(`${where}.preferredPosition bottom-center requires overlap: true`);
+    }
     if (panel.overlap !== undefined && typeof panel.overlap !== 'boolean') {
       errors.push(`${where}.overlap must be a boolean`);
     }

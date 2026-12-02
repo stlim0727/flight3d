@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assignPanelPositions, planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
+import { expandMissionDialogue, missionDialoguePanel, showMissionDialogue } from '../src/ui/missionDialogue.js';
 import { getLanguage, setLanguage, t } from '../src/i18n/index.js';
 
 const notes = { id: 'notes', minWidth: 180 };
@@ -63,6 +64,20 @@ test('preferredPosition and priority assign each card a lane and stack index', (
   assert.deepEqual(positions['top-center'][0].stackIndex, 0);
 });
 
+test('numeric priority wins across docked lanes under width pressure', () => {
+  const left = { ...notes, preferredPosition: 'top-left' };
+  const right = { ...targets, preferredPosition: 'top-right' };
+  assert.deepEqual(planFlightUi([left, right], { width: 300, height: 180 }).visible, [right]);
+});
+
+test('lane assignment falls back to a lane with enough room', () => {
+  const first = { ...targets, preferredPosition: 'top-center' };
+  const second = { ...map, preferredPosition: 'top-center' };
+  const positions = assignPanelPositions([first, second], { width: 400 });
+  assert.deepEqual(positions['top-center'], [{ panel: first, stackIndex: 0 }]);
+  assert.deepEqual(positions['top-left'], [{ panel: second, stackIndex: 0 }]);
+});
+
 function createDomStub() {
   class StubElement {
     constructor(tagName, ownerDocument) {
@@ -73,6 +88,10 @@ function createDomStub() {
       this.listeners = new Map();
       this.attributes = new Map();
       this.className = '';
+      this.classList = {
+        add: name => { this.className += ` ${name}`; },
+        contains: name => this.className.split(/\s+/).includes(name),
+      };
       this.textContent = '';
       this.hidden = false;
       this.open = false;
@@ -84,6 +103,7 @@ function createDomStub() {
       this.style = {
         values: new Map(),
         setProperty: (name, value) => this.style.values.set(name, value),
+        removeProperty: name => this.style.values.delete(name),
       };
     }
 
@@ -125,7 +145,8 @@ function createDomStub() {
       const tags = selector.split(',').map(part => part.trim().split('[')[0]);
       let current = this;
       while (current) {
-        if (tags.includes(current.tagName)) return current;
+        if (tags.some(tag => tag.startsWith('.')
+          ? current.classList.contains(tag.slice(1)) : tag === current.tagName)) return current;
         current = current.parentNode;
       }
       return null;
@@ -443,4 +464,35 @@ test('FlightUiPlanner finishes teardown and owner cleanup when a panel cleanup t
     globalThis.ResizeObserver = PreviousResizeObserver;
     setLanguage(previousLanguage, storage);
   }
+});
+
+
+test('mission and demo registration preserve the expanded banner and apply its card placement', t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { observe() {} };
+  t.after(() => { globalThis.ResizeObserver = previousResizeObserver; });
+  const { doc, host } = createDomStub();
+  const planner = new FlightUiPlanner(host);
+  const elements = { bannerEl: doc.createElement('div') };
+  const rightPanel = { id: 'mission-banner', preferredPosition: 'top-right' };
+  planner.setPanels('other-owner', [rightPanel]);
+
+  for (const show of [showMissionDialogue, expandMissionDialogue]) {
+    show(elements);
+    planner.setPanels('mission-banner', [missionDialoguePanel(elements)]);
+    const [bannerCard, rightCard] = planner.row.children;
+    assert.equal(elements.bannerEl.style.display, 'flex');
+    assert.equal(bannerCard.contains(elements.bannerEl), true);
+    assert.equal(bannerCard.classList.contains('mission-banner-card'), true);
+    assert.equal(bannerCard.style.values.get('--flight-ui-position'), 'top-center');
+    assert.equal(bannerCard.style.values.get('--flight-ui-stack-index'), '0');
+    assert.equal(rightCard.style.values.get('--flight-ui-position'), 'top-right');
+  }
+
+  const rightCard = planner.row.children[1];
+  host.clientWidth = 300;
+  planner.layout();
+  assert.equal(planner.overflow.contains(rightCard), true);
+  assert.equal(rightCard.style.values.has('--flight-ui-position'), false);
+  assert.equal(rightCard.style.values.has('--flight-ui-stack-index'), false);
 });

@@ -78,7 +78,6 @@ export function missionDialoguePanel(elements) {
       const card = container.closest('.flight-ui-card');
       card?.classList.add('mission-banner-card');
       container.append(banner);
-      banner.style.display = 'none';
     },
   };
 }

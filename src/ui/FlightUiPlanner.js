@@ -10,7 +10,8 @@ const DOCKED_POSITIONS = FLIGHT_UI_PREFERRED_POSITIONS.filter(position => positi
 const POSITION_RANK = Object.fromEntries(DOCKED_POSITIONS.map((position, index) => [position, index]));
 
 function preferredPosition(panel) {
-  return FLIGHT_UI_PREFERRED_POSITIONS.includes(panel.preferredPosition)
+  if (panel.overlap && panel.preferredPosition === 'bottom-center') return 'bottom-center';
+  return DOCKED_POSITIONS.includes(panel.preferredPosition)
     ? panel.preferredPosition
     : 'top-right';
 }
@@ -18,8 +19,9 @@ function preferredPosition(panel) {
 export function planFlightUi(panels, { width, height }) {
   const ordered = [...panels].sort((a, b) =>
     Number(Boolean(b.essential)) - Number(Boolean(a.essential))
-    || POSITION_RANK[preferredPosition(a)] - POSITION_RANK[preferredPosition(b)]
-    || (b.priority ?? 0) - (a.priority ?? 0));
+    || (b.priority ?? 0) - (a.priority ?? 0)
+    || (POSITION_RANK[preferredPosition(a)] ?? DOCKED_POSITIONS.length)
+      - (POSITION_RANK[preferredPosition(b)] ?? DOCKED_POSITIONS.length));
   const totalWidth = ordered.reduce((sum, panel) => sum + (panel.minWidth ?? 240) + GAP, -GAP);
   const needsDisclosure = totalWidth > width || height < CARD_HEIGHT;
   const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
@@ -50,10 +52,10 @@ export function assignPanelPositions(visible, { width }) {
   const remaining = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, width]));
   for (const panel of visible) {
     const preferred = preferredPosition(panel);
-    const position = remaining[preferred] > 0 ? preferred
-      : DOCKED_POSITIONS.find(candidate => remaining[candidate] > 0) ?? preferred;
     const minWidth = panel.minWidth ?? 240;
-    if (minWidth > remaining[position]) continue;
+    const position = remaining[preferred] >= minWidth ? preferred
+      : DOCKED_POSITIONS.find(candidate => remaining[candidate] >= minWidth);
+    if (!position) continue;
     remaining[position] -= minWidth + GAP;
     positions[position].push({ panel, stackIndex: positions[position].length });
   }
@@ -126,11 +128,11 @@ export class FlightUiPlanner {
         if (typeof panel.title === 'function') unbinds.push(bindText(heading, panel.title));
         else heading.textContent = panel.title;
         const content = doc.createElement('div');
+        if (panel.title) card.append(heading);
+        card.append(content);
         if (typeof panel.render === 'function') entry.cleanup = panel.render(content);
         else if (typeof panel.text === 'function') unbinds.push(bindText(content, panel.text));
         else content.textContent = panel.text ?? '';
-        if (panel.title) card.append(heading);
-        card.append(content);
         entries.set(panel.id, entry);
       }
     } catch (error) {
@@ -173,22 +175,21 @@ export class FlightUiPlanner {
     if (this.disclosure.hidden) this.disclosure.open = false;
     const assignments = new Map();
     for (const [position, positioned] of Object.entries(positions)) {
-      for (const { panel, stackIndex } of positioned) assignments.set(panel.id, { position, stackIndex });
+      for (const { panel, stackIndex } of positioned) assignments.set(panel, { position, stackIndex });
     }
-    for (const [target, panels, positioned] of [
-      [this.row, visible, true],
-      [this.overflow, collapsed, false],
-      [this.bottomCenter, bottomCenter, null],
+    for (const [target, panels] of [
+      [this.row, visible],
+      [this.overflow, collapsed],
+      [this.bottomCenter, bottomCenter],
     ]) {
-      panels.forEach(({ card, panel }, index) => {
+      panels.forEach((entry, index) => {
+        const { card } = entry;
         const current = target.children[index];
-        if (positioned) {
-          const assignment = assignments.get(panel.id);
-          if (assignment) {
-            card.style.setProperty('--flight-ui-position', assignment.position);
-            card.style.setProperty('--flight-ui-stack-index', String(assignment.stackIndex));
-          }
-        } else if (positioned === false) {
+        const assignment = assignments.get(entry);
+        if (assignment) {
+          card.style.setProperty('--flight-ui-position', assignment.position);
+          card.style.setProperty('--flight-ui-stack-index', String(assignment.stackIndex));
+        } else {
           card.style.removeProperty('--flight-ui-position');
           card.style.removeProperty('--flight-ui-stack-index');
         }
