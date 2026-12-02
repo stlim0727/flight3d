@@ -32,6 +32,8 @@ export class SquadronSpectator {
     this.status = null;
     this.followLabel = null;
     this.next = null;
+    this.radio = null;
+    this.radioCalls = [];
 
     this.panelDescriptor = {
       id: 'spectator-controls',
@@ -94,7 +96,31 @@ export class SquadronSpectator {
       },
     };
 
-    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor]);
+    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor, {
+      id: 'spectator-radio',
+      overlap: true,
+      preferredPosition: 'bottom-center',
+      render: container => {
+        const doc = container.ownerDocument;
+        const radio = doc.createElement('div');
+        radio.className = 'spectator-radio';
+        radio.setAttribute('role', 'log');
+        radio.setAttribute('aria-live', 'polite');
+        radio.hidden = true;
+        const unbinds = [0, 1].map(index => {
+          const line = doc.createElement('div');
+          line.hidden = true;
+          radio.append(line);
+          return bindText(line, () => this._formatCall(index));
+        });
+        container.append(radio);
+        this.radio = radio;
+        return () => {
+          for (const unbind of unbinds) unbind();
+          this.radio = null;
+        };
+      },
+    }]);
     globalThis.document?.body?.classList?.add('squadron-spectating');
     this.sim.flightUi?.layout?.();
   }
@@ -147,6 +173,21 @@ export class SquadronSpectator {
     }
   }
 
+  _formatCall(index) {
+    const call = this.radioCalls[index];
+    return call ? t('spectator.radio.contact', call) : '';
+  }
+
+  _syncRadio(calls) {
+    if (!this.radio || (this.radioCalls.at(-2) === calls.at(-2) && this.radioCalls.at(-1) === calls.at(-1))) return;
+    this.radioCalls = calls.slice(-2);
+    this.radio.hidden = this.radioCalls.length === 0;
+    Array.from(this.radio.children).forEach((line, index) => {
+      line.hidden = !this.radioCalls[index];
+      line.textContent = this._formatCall(index);
+    });
+  }
+
   refresh(combat) {
     const live = combat.targets.filter(target => target.alive);
     const friendlyCount = live.filter(target => target.faction === 'friendly').length;
@@ -174,6 +215,7 @@ export class SquadronSpectator {
       callsign: this.followed?.callsign ?? '',
     };
     this._syncText();
+    this._syncRadio(combat.dogfightRadio ?? []);
     if (this.next) this.next.disabled = live.length < 2;
     return this.anchor;
   }

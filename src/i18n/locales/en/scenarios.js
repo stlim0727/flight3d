@@ -16,6 +16,7 @@ export default {
   'spectator.result.sideAirborne': '{side} still airborne',
   'spectator.result.noneAirborne': 'Both squadrons lost',
   'spectator.following': 'Following {callsign}',
+  'spectator.radio.contact': '{callsign} · Contact {bearingDeg}° / {rangeKm} km',
   'spectator.action.next': 'Next aircraft',
   'spectator.action.restart': 'Restart',
   'spectator.action.lobby': 'Lobby',

@@ -307,6 +307,7 @@ export class AirToAirMissileSystem {
     this._events = [];
     this.dogfightTick = 0;
     this.dogfightSightings = new Set();
+    this.dogfightRadio = [];
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._up = new THREE.Vector3();
@@ -336,6 +337,7 @@ export class AirToAirMissileSystem {
     this.cannon.reset();
     this.dogfightTick = 0;
     this.dogfightSightings = new Set();
+    this.dogfightRadio = [];
     this.rwr.reset();
     this._events.length = 0;
   }
@@ -745,6 +747,12 @@ export class AirToAirMissileSystem {
         this.dogfightSightings.add(self.faction);
         if (time - (pilot.lastCallAt ?? -Infinity) >= 2) {
           pilot.lastCallAt = time;
+          this.dogfightRadio.push({
+            callsign: target.callsign,
+            bearingDeg: (Math.round(THREE.MathUtils.radToDeg(pilot.contact.bearing)) + 360) % 360,
+            rangeKm: (pilot.contact.range / 1000).toFixed(1),
+          });
+          if (this.dogfightRadio.length > 2) this.dogfightRadio.shift();
           for (const wingman of pilots) {
             if (wingman === target || wingman.groupId !== self.groupId || wingman.faction !== self.faction) continue;
             const ready = time + 0.8 + wingman.dogfight.profile.pilot.reactionSec.nominal;
