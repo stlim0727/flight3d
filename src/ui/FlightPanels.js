@@ -447,7 +447,9 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
       node?.getClientRects().length && !node.closest('.flight-ui'));
     const guideSpace = guide && (guide === demoBanner || !compact.matches)
       ? guide.getBoundingClientRect().height + 6 : 0;
-    document.documentElement.style.setProperty('--demo-guide-space', `${guideSpace}px`);
+    const plannerBannerSpace = demoBanner?.closest('.flight-ui')
+      ? demoBanner.getBoundingClientRect().height + 6 : 0;
+    document.documentElement.style.setProperty('--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`);
   }
   const observer = new ResizeObserver(positionEdgeButtons);
   for (const node of [topBar, strip, bar, menu, ap, demoBanner, demoPill, document.documentElement]) {
