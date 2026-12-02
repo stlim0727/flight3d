@@ -31,7 +31,12 @@ export class FlightUiPlanner {
   constructor(host) {
     this.host = host;
     host.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') event.stopPropagation();
+      if (event.key === 'Escape') return;
+      const target = event.target;
+      const editing = target.isContentEditable || target.closest('input, textarea, select');
+      const activating = (event.key === 'Enter' || event.key === ' ')
+        && target.closest('summary, button, a[href]');
+      if (editing || activating) event.stopPropagation();
     });
     this.owners = new Map();
     const doc = host.ownerDocument;
