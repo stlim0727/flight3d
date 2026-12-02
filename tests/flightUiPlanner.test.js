@@ -863,3 +863,120 @@ test('ResizeObserver loop breaker resets across independent content resizes whil
   assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
   planner.dispose();
 });
+
+
+test('async rAF resets ResizeObserver streak after one quiet frame and coalesces duplicate RO callbacks', t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  let nextRafId = 1;
+  const queuedRaf = new Map();
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => {
+    const id = nextRafId++;
+    queuedRaf.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = id => { queuedRaf.delete(id); };
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  const flushFrame = () => {
+    const callbacks = [...queuedRaf.entries()];
+    queuedRaf.clear();
+    for (const [, cb] of callbacks) cb();
+  };
+
+  let clock = 1000;
+  let width = 120;
+  const height = 40;
+  const { doc, host } = createDomStub();
+  const win = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      scrollPaddingTop: '8px',
+      scrollPaddingRight: '8px',
+      scrollPaddingBottom: '8px',
+      scrollPaddingLeft: '8px',
+      getPropertyValue: () => '8px',
+    }),
+  };
+  doc.defaultView = win;
+  doc.body = doc.createElement('body');
+  doc.documentElement = doc.createElement('html');
+  host.hidden = true;
+
+  const el = doc.createElement('div');
+  el.setAttribute = (k, v) => el.attributes.set(k, String(v));
+  el.getAttribute = k => el.attributes.get(k) ?? null;
+  el.removeAttribute = k => el.attributes.delete(k);
+  el.style.getPropertyValue = k => el.style.values.get(k) ?? '';
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: height, width, height });
+  el.getClientRects = () => [{ width, height }];
+  doc.documentElement.setAttribute = () => {};
+  doc.body.nodeType = 1;
+
+  const planner = new FlightUiPlanner(host, { now: () => clock });
+  planner.setElements('widget', [{
+    id: 'box',
+    element: el,
+    priority: 100,
+    preferredPosition: 'top-right',
+    minWidth: 80,
+    minHeight: 32,
+    spill: 'never',
+  }]);
+  flushFrame(); // Initial layout commits and schedules quiet-frame reset.
+  flushFrame(); // Quiet frame clears _awaitingRoEcho & _roStreak.
+  assert.equal(planner._roStreak, 0);
+
+  // Even only 16ms apart (< 120ms), 6 independent content resizes separated by one quiet frame all commit,
+  // and multiple coalesced RO callbacks before the frame runs do not inflate _roStreak.
+  for (let i = 1; i <= 6; i += 1) {
+    clock += 16;
+    width = 140 + i * 10;
+    planner.requestLayout({ fromResizeObserver: true });
+    planner.requestLayout({ fromResizeObserver: true });
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(planner._roStreak, 1);
+    flushFrame(); // Commits new width.
+    flushFrame(); // Quiet frame resets _roStreak -> 0.
+    assert.equal(planner._roStreak, 0);
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
+  }
+
+  // Genuine frame-to-frame RO echo loop (echo firing immediately after each commit before quiet frame) trips > 3,
+  // and one subsequent quiet frame recovers cleanly.
+  width = 300;
+  planner.requestLayout();
+  flushFrame(); // Commits 300, queues quiet reset + arms _awaitingRoEcho.
+  for (let i = 1; i <= 3; i += 1) {
+    clock += 16;
+    width = 300 + i * 10;
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(planner._roStreak, i);
+    flushFrame();
+  }
+  clock += 16;
+  width = 340;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(planner._roStreak, 4);
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 330}px`);
+
+  // After one quiet frame without further echoes, the breaker resets and accepts the next resize.
+  flushFrame();
+  assert.equal(planner._roStreak, 0);
+  width = 350;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 350}px`);
+  planner.dispose();
+});
