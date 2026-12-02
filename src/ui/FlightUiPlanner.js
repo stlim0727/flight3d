@@ -18,7 +18,8 @@ function preferredPosition(panel) {
 }
 
 export function planFlightUi(panels, { width, height, forceDisclosure = false }) {
-  const ordered = [...panels].sort((a, b) =>
+  const placed = panels.filter(panel => !panel.ignoreDock);
+  const ordered = [...placed].sort((a, b) =>
     Number(Boolean(b.essential)) - Number(Boolean(a.essential))
     || (b.priority ?? 0) - (a.priority ?? 0)
     || (POSITION_RANK[preferredPosition(a)] ?? DOCKED_POSITIONS.length)
@@ -75,7 +76,8 @@ export function assignPanelPositions(visible, { width, maxRows = Infinity }) {
   return positions;
 }
 
-function planDockedPanels(panels, { width, height }, forceDisclosure = false) {
+export function planDockedPanels(panels, { width, height }, forceDisclosure = false) {
+  const ignored = panels.filter(panel => panel.ignoreDock);
   const { visible, collapsed, disclosureBeside } = planFlightUi(panels, { width, height, forceDisclosure });
   const dockedWidth = width - (disclosureBeside ? DISCLOSURE_SPACE : 0);
   // The dock is at most 180px high, enough for one full card row.
@@ -89,7 +91,7 @@ function planDockedPanels(panels, { width, height }, forceDisclosure = false) {
     return planDockedPanels(panels, { width, height }, true);
   }
   return {
-    visible: visible.filter(entry => assignments.has(entry)),
+    visible: [...ignored, ...visible.filter(entry => assignments.has(entry))],
     collapsed: [...unplaced, ...collapsed],
     disclosureBeside,
     positions,
@@ -169,6 +171,7 @@ export class FlightUiPlanner {
         else if (typeof panel.text === 'function') unbinds.push(bindText(content, panel.text));
         else content.textContent = panel.text ?? '';
         entries.set(panel.id, entry);
+        if (panel.onCard) panel.onCard(card);
       }
     } catch (error) {
       for (const entry of created) disposeEntry(entry);
@@ -216,7 +219,10 @@ export class FlightUiPlanner {
         const { card } = entry;
         const current = target.children[index];
         const assignment = assignments.get(entry);
-        if (assignment) {
+        if (entry.panel.ignoreDock) {
+          card.style.setProperty('--flight-ui-position', entry.preferredPosition ?? 'top-right');
+          card.style.setProperty('--flight-ui-stack-index', '0');
+        } else if (assignment) {
           card.style.setProperty('--flight-ui-position', assignment.position);
           card.style.setProperty('--flight-ui-stack-index', String(assignment.stackIndex));
         } else {

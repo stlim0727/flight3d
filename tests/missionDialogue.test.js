@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setLanguage } from '../src/i18n/index.js';
 import {
   missionDialoguePanel,
+  expandMissionDialogue,
   hideMissionDialogue,
   minimizeMissionDialogue,
   setMissionDialogueMode,
@@ -102,4 +103,23 @@ test('mission banner declares a prioritized top-center panel', () => {
   };
   panel.render(container);
   assert.equal(container.child, elements.bannerEl);
+  assert.equal(panel.ignoreDock, true);
+  assert.equal(typeof panel.onCard, 'function');
+  const card = { classList: { add(name) { this.name = name; } } };
+  panel.onCard(card);
+  assert.equal(card.classList.name, 'mission-banner-card');
+});
+
+test('minimizing or hiding the banner releases its planner panel', () => {
+  const elements = createElements();
+  const released = [];
+  elements.flightUi = { setPanels: (owner, panels) => released.push([owner, panels]) };
+  expandMissionDialogue(elements);
+  showMissionDialogue(elements, { title: 'Carrier Landing' });
+  assert.equal(released.length, 1);
+  minimizeMissionDialogue(elements);
+  hideMissionDialogue(elements);
+  assert.deepEqual(released.map(([owner]) => owner), ['mission-banner', 'mission-banner', 'mission-banner']);
+  assert.equal(released[1][1], undefined);
+  assert.equal(released[2][1], undefined);
 });

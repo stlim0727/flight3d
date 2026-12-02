@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignPanelPositions, planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
+import { assignPanelPositions, planDockedPanels, planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { expandMissionDialogue, missionDialoguePanel, showMissionDialogue } from '../src/ui/missionDialogue.js';
 import { getLanguage, setLanguage, t } from '../src/i18n/index.js';
 
@@ -84,6 +84,15 @@ test('cards in different lanes stack when their horizontal bounds intersect', ()
   const positions = assignPanelPositions([center, right], { width: 760 });
   assert.deepEqual(positions['top-center'], [{ panel: center, stackIndex: 0 }]);
   assert.deepEqual(positions['top-right'], [{ panel: right, stackIndex: 1 }]);
+});
+
+test('ignored dock panels do not consume dock width but still keep their position', () => {
+  const guide = { id: 'guide', ignoreDock: true, preferredPosition: 'top-center', minWidth: 480 };
+  const right = { id: 'targets', priority: 10, minWidth: 180, preferredPosition: 'top-right' };
+  const entries = [guide, right].map(panel => ({ id: panel.id, panel, ...panel }));
+  const plan = planDockedPanels(entries, { width: 220, height: 180 }, true);
+  assert.deepEqual(plan.visible.map(entry => entry.id), ['guide', 'targets']);
+  assert.deepEqual(plan.collapsed, []);
 });
 
 function createDomStub() {
