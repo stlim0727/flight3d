@@ -82,10 +82,14 @@ await withBrowserSession({}, async ({ cdpPort, origin, evaluate, send, delay, sc
     if (width === 320) {
       assert.ok(await evaluate(() => window.simulator.autopilot.master), 'AP panel does not disengage the master');
       const back = await evaluate(() => {
-        const { left, top, width, height } = document.getElementById('btn-camera-back').getBoundingClientRect();
-        return { x: left + width / 2, y: top + height / 2 };
+        const { left, top, right, width, height } = document.getElementById('btn-camera-back').getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        return { left, right, y: top + height / 2, hit: hit?.id, viewportWidth: innerWidth, viewportHeight: innerHeight };
       });
-      assert.deepEqual(back, { x: width / 2, y: height / 2 }, 'camera back button is centered');
+      assert.ok(back.left >= 0 && back.right <= back.viewportWidth, `camera back button fits inside the viewport: ${JSON.stringify(back)}`);
+      assert.ok(back.viewportWidth - back.right >= 8, `camera back button keeps an edge gap: ${JSON.stringify(back)}`);
+      assert.equal(back.y, back.viewportHeight / 2, 'camera back button is vertically centered');
+      assert.equal(back.hit, 'btn-camera-back', 'camera back button is not covered by other UI');
       await click('#btn-camera-back', 32);
       assert.ok(await evaluate(() => !window.simulator.cameraSystem.isGazeActive()), 'gaze can clear while AP is open');
     }

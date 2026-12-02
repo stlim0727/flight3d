@@ -344,10 +344,10 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
 }
 .btn-camera-back {
   position: fixed;
-  left: 50%;
+  right: max(calc(16px * var(--ui-scale, 1)), calc(env(safe-area-inset-right) + 8px));
   top: 50%;
   margin: 0;
-  translate: -50% -50%;
+  translate: 0 -50%;
   z-index: 99;
   width: 44px;
   height: 44px;
