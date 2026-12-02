@@ -504,3 +504,26 @@ test('mission and demo registration preserve the expanded banner and apply its c
   assert.equal(rightCard.style.values.has('--flight-ui-position'), false);
   assert.equal(rightCard.style.values.has('--flight-ui-stack-index'), false);
 });
+
+test('the dock reuses free lanes and moves cards that cannot fit one row to disclosure', t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { observe() {} };
+  t.after(() => { globalThis.ResizeObserver = previousResizeObserver; });
+  const { host } = createDomStub();
+  const planner = new FlightUiPlanner(host);
+  const leftCards = ['first', 'second', 'third'].map(id => ({
+    id, minWidth: 160, preferredPosition: 'top-left',
+  }));
+  planner.setPanels('demo', leftCards);
+  assert.deepEqual(planner.row.children.map(card => card.style.values.get('--flight-ui-position')),
+    ['top-left', 'top-center', 'top-right']);
+  assert.equal(planner.disclosure.hidden, true);
+
+  planner.setPanels('demo', [
+    { id: 'center', minWidth: 240, preferredPosition: 'top-center', priority: 1 },
+    { id: 'wide', minWidth: 480, preferredPosition: 'top-right' },
+  ]);
+  assert.equal(planner.row.children.length, 1);
+  assert.equal(planner.overflow.children.length, 1);
+  assert.equal(planner.disclosure.hidden, false);
+});

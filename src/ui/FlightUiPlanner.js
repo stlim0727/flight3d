@@ -17,17 +17,17 @@ function preferredPosition(panel) {
     : 'top-right';
 }
 
-export function planFlightUi(panels, { width, height }) {
+export function planFlightUi(panels, { width, height, forceDisclosure = false }) {
   const ordered = [...panels].sort((a, b) =>
     Number(Boolean(b.essential)) - Number(Boolean(a.essential))
     || (b.priority ?? 0) - (a.priority ?? 0)
     || (POSITION_RANK[preferredPosition(a)] ?? DOCKED_POSITIONS.length)
       - (POSITION_RANK[preferredPosition(b)] ?? DOCKED_POSITIONS.length));
   const totalWidth = ordered.reduce((sum, panel) => sum + (panel.minWidth ?? 240) + GAP, -GAP);
-  const needsDisclosure = totalWidth > width || height < CARD_HEIGHT;
+  const needsDisclosure = forceDisclosure || totalWidth > width || height < CARD_HEIGHT;
   const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
   const essentialOnly = !canShowCards && height >= ESSENTIAL_CARD_HEIGHT;
-  const allEssentialFit = essentialOnly && ordered.every(panel => panel.essential) && totalWidth <= width;
+  const allEssentialFit = !forceDisclosure && essentialOnly && ordered.every(panel => panel.essential) && totalWidth <= width;
   const reserveDisclosureWidth = essentialOnly && !allEssentialFit
     && height < ESSENTIAL_CARD_HEIGHT + DISCLOSURE_HEIGHT;
   const visible = [];
@@ -47,30 +47,54 @@ export function planFlightUi(panels, { width, height }) {
   return { visible, collapsed, disclosureBeside: reserveDisclosureWidth && visible.length > 0 };
 }
 
-/** Assigns visible cards to their requested lanes; a later card may share a lane but cannot displace an earlier one. */
-export function assignPanelPositions(visible, { width }) {
+/** Assigns cards in priority order, trying other lanes when the preferred lane is full. */
+export function assignPanelPositions(visible, { width, maxRows = Infinity }) {
   const positions = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, []]));
   const remaining = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, width]));
   const rows = [];
   for (const panel of visible) {
     const preferred = preferredPosition(panel);
     const minWidth = panel.minWidth ?? 240;
-    const position = remaining[preferred] >= minWidth ? preferred
-      : DOCKED_POSITIONS.find(candidate => remaining[candidate] >= minWidth);
-    if (!position) continue;
-    remaining[position] -= minWidth + GAP;
-    let left = 0;
-    if (position === 'top-center') left = (width - minWidth) / 2;
-    else if (position === 'top-right') left = width - minWidth;
-    const right = left + minWidth;
-    const freeRow = rows.findIndex(row =>
-      row.every(bounds => right + GAP <= bounds.left || left >= bounds.right + GAP));
-    const stackIndex = freeRow === -1 ? rows.length : freeRow;
-    rows[stackIndex] ??= [];
-    rows[stackIndex].push({ left, right });
-    positions[position].push({ panel, stackIndex });
+    for (const position of [preferred, ...DOCKED_POSITIONS.filter(lane => lane !== preferred)]) {
+      if (!(remaining[position] >= minWidth)) continue;
+      let left = 0;
+      if (position === 'top-center') left = (width - minWidth) / 2;
+      else if (position === 'top-right') left = width - minWidth;
+      const right = left + minWidth;
+      const freeRow = rows.findIndex(row =>
+        row.every(bounds => right + GAP <= bounds.left || left >= bounds.right + GAP));
+      const stackIndex = freeRow === -1 ? rows.length : freeRow;
+      if (stackIndex >= maxRows) continue;
+      remaining[position] -= minWidth + GAP;
+      rows[stackIndex] ??= [];
+      rows[stackIndex].push({ left, right });
+      positions[position].push({ panel, stackIndex });
+      break;
+    }
   }
   return positions;
+}
+
+function planDockedPanels(panels, { width, height }, forceDisclosure = false) {
+  const { visible, collapsed, disclosureBeside } = planFlightUi(panels, { width, height, forceDisclosure });
+  const dockedWidth = width - (disclosureBeside ? DISCLOSURE_SPACE : 0);
+  // The dock is at most 180px high, enough for one full card row.
+  const positions = assignPanelPositions(visible, { width: dockedWidth, maxRows: 1 });
+  const assignments = new Map();
+  for (const [position, positioned] of Object.entries(positions)) {
+    for (const { panel, stackIndex } of positioned) assignments.set(panel, { position, stackIndex });
+  }
+  const unplaced = visible.filter(entry => !assignments.has(entry));
+  if (unplaced.length && !collapsed.length && !forceDisclosure) {
+    return planDockedPanels(panels, { width, height }, true);
+  }
+  return {
+    visible: visible.filter(entry => assignments.has(entry)),
+    collapsed: [...unplaced, ...collapsed],
+    disclosureBeside,
+    positions,
+    assignments,
+  };
 }
 
 function disposeEntry(entry) {
@@ -172,12 +196,10 @@ export class FlightUiPlanner {
     const entries = [...this.owners.values()].flatMap(owner => [...owner.values()]);
     const bottomCenter = entries.filter(entry => entry.overlap && entry.preferredPosition === 'bottom-center');
     const docked = entries.filter(entry => !bottomCenter.includes(entry));
-    const { visible, collapsed, disclosureBeside } = planFlightUi(docked, {
+    const { visible, collapsed, disclosureBeside, positions, assignments } = planDockedPanels(docked, {
       width: this.host.clientWidth,
       height: this.host.clientHeight,
     });
-    const dockedWidth = this.host.clientWidth - (disclosureBeside ? DISCLOSURE_SPACE : 0);
-    const positions = assignPanelPositions(visible, { width: dockedWidth });
     const focus = this.host.ownerDocument.activeElement;
     this.host.toggleAttribute('data-disclosure-beside', disclosureBeside);
     for (const position of DOCKED_POSITIONS) {
@@ -185,10 +207,6 @@ export class FlightUiPlanner {
     }
     this.disclosure.hidden = collapsed.length === 0;
     if (this.disclosure.hidden) this.disclosure.open = false;
-    const assignments = new Map();
-    for (const [position, positioned] of Object.entries(positions)) {
-      for (const { panel, stackIndex } of positioned) assignments.set(panel, { position, stackIndex });
-    }
     for (const [target, panels] of [
       [this.row, visible],
       [this.overflow, collapsed],
