@@ -63,6 +63,46 @@ test('later emissions use their real tick time instead of expiring immediately',
   assert.equal(view.count, 1);
 });
 
+test('successive carrier wakes refresh one stern-anchored foam trail and expire after the last emission', () => {
+  const { root, view } = setup();
+  const trail = {
+    type: 'wake-trail', localPosition: [0, 1.5, 112], drift: [0, 0, 17],
+    width: 28, length: 174, opacity: 0.42, lifeSec: 9.7,
+  };
+  const emit = (effect, time) => view.emit({ state: 'emitting', effects: [effect] }, time);
+  emit(trail, 0);
+  const mesh = root.getObjectByName('CarrierEffects').children[0];
+  const texture = mesh.material.map;
+  let disposed = 0;
+  texture.addEventListener('dispose', () => disposed++);
+  for (let tick = 72; tick <= 1200; tick += 72) {
+    emit(trail, tick / 120);
+    view.update(tick / 120);
+  }
+  view.update(10);
+  assert.equal(view.count, 1);
+  assert.deepEqual(root.getObjectByName('CarrierEffects').children, [mesh]);
+  assert.deepEqual(mesh.position.toArray(), trail.localPosition);
+  const { uv, position } = mesh.geometry.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    assert.ok(Math.abs(uv.getY(i) - position.getZ(i)) < 1e-6);
+  }
+  emit({ ...trail, width: 32, length: 150, drift: [17, 0, 0] }, 10);
+  assert.deepEqual(mesh.scale.toArray(), [32, 1, 150]);
+  assert.equal(mesh.rotation.y, Math.PI / 2);
+  view.update(15);
+  assert.ok(mesh.material.opacity > 0 && mesh.material.opacity < trail.opacity);
+  view.update(20);
+  assert.equal(view.count, 0);
+  assert.equal(disposed, 1);
+  emit(trail, 21);
+  assert.equal(view.count, 1);
+  const nextTexture = root.getObjectByName('CarrierEffects').children[0].material.map;
+  nextTexture.addEventListener('dispose', () => disposed++);
+  view.dispose();
+  assert.equal(disposed, 2);
+});
+
 test('a failed guest removes its effects and records the failure', async () => {
   const bad = module({ state: 'emitting', effects: [{ ...steam, opacity: 9 }] });
   const { record, view, runtime } = setup(bad);

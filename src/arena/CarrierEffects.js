@@ -1,4 +1,5 @@
 import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry, DoubleSide } from 'three';
+import { createWakeTexture } from '../environment/ShipAssets.js';
 import { createCarrierBehaviorWorker } from './CarrierBehaviorWorker.js';
 import { CARRIER_EFFECTS_KIND, MAX_BEHAVIOR_SOURCE_BYTES } from './carrierBehaviorProtocol.js';
 import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
@@ -57,35 +58,49 @@ export function mountCarrierEffects(root, deck) {
   group.visible = true;
   root?.add(group);
   const live = [];
+  let wake = null;
 
   const remove = emitter => {
+    if (emitter === wake) {
+      wake.mesh.material.map.dispose();
+      wake = null;
+    }
     emitter.mesh.removeFromParent();
     emitter.mesh.geometry.dispose();
     emitter.mesh.material.dispose();
   };
   const emit = (effect, elapsed) => {
-    if (!group || live.length >= MAX_LIVE_EMITTERS) return;
     const steam = effect.type === 'steam-puff';
-    const geometry = steam
-      ? new SphereGeometry(effect.radius, 8, 6)
-      : new PlaneGeometry(effect.width, effect.length);
-    const material = new MeshBasicMaterial({
-      color: new Color(steam ? 0xdbe6ea : 0xe8f3f7),
-      transparent: true,
-      opacity: effect.opacity,
-      depthWrite: false,
-      depthTest: !steam,
-      side: DoubleSide,
-      ...(steam ? { blending: AdditiveBlending } : {}),
-    });
-    const mesh = new Mesh(geometry, material);
-    if (!steam) mesh.rotation.x = -Math.PI / 2;
-    mesh.renderOrder = steam ? 10 : 9;
-    group.add(mesh);
-    live.push({
-      mesh, effect: structuredClone(effect), elapsed,
-      duration: Math.min(effect.lifeSec, MAX_LIFE_SEC),
-    });
+    let emitter = steam ? null : wake;
+    if (!emitter) {
+      if (live.length >= MAX_LIVE_EMITTERS) return;
+      // The wake starts at UV y=0 on the stern and widens along local +Z.
+      const geometry = steam ? new SphereGeometry(effect.radius, 8, 6)
+        : new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0, 0.5);
+      const material = new MeshBasicMaterial({
+        color: new Color(steam ? 0xdbe6ea : 0xe8f3f7),
+        transparent: true,
+        opacity: effect.opacity,
+        depthWrite: false,
+        depthTest: !steam,
+        side: DoubleSide,
+        ...(steam ? { blending: AdditiveBlending } : { map: createWakeTexture() }),
+      });
+      const mesh = new Mesh(geometry, material);
+      mesh.renderOrder = steam ? 10 : 9;
+      group.add(mesh);
+      emitter = { mesh };
+      live.push(emitter);
+      if (!steam) wake = emitter;
+    }
+    emitter.effect = structuredClone(effect);
+    emitter.elapsed = elapsed;
+    if (!steam) {
+      emitter.mesh.position.fromArray(effect.localPosition);
+      emitter.mesh.scale.set(effect.width, 1, effect.length);
+      emitter.mesh.rotation.y = Math.atan2(effect.drift[0], effect.drift[2]);
+      emitter.mesh.material.opacity = effect.opacity;
+    }
   };
 
   return {
@@ -97,20 +112,19 @@ export function mountCarrierEffects(root, deck) {
       for (let index = live.length - 1; index >= 0; index--) {
         const emitter = live[index];
         const age = Math.max(0, elapsed - emitter.elapsed);
-        const life = age / emitter.duration;
+        const life = age / emitter.effect.lifeSec;
         if (life >= 1) {
           remove(emitter);
           live.splice(index, 1);
           continue;
         }
+        emitter.mesh.material.opacity = emitter.effect.opacity * (1 - life);
+        if (emitter === wake) continue;
         const [x, y, z] = emitter.effect.localPosition;
         const [dx, dy, dz] = emitter.effect.drift;
         emitter.mesh.position.set(x + dx * age, y + dy * age, z + dz * age);
-        emitter.mesh.material.opacity = emitter.effect.opacity * (1 - life) * (emitter.effect.type === 'steam-puff' ? 1 - life : 1);
-        if (emitter.effect.type === 'steam-puff') {
-          const scale = 1 + life * 1.8;
-          emitter.mesh.scale.setScalar(scale);
-        }
+        emitter.mesh.material.opacity *= 1 - life;
+        emitter.mesh.scale.setScalar(1 + life * 1.8);
       }
     },
     get count() { return live.length; },
