@@ -77,6 +77,7 @@ The same scenario can declare a different set of panels in each version.
     "text": "Follow the shoreline to the village.",
     "essential": true,
     "priority": 10,
+    "preferredPosition": "top-right",
     "minWidth": 220
   }
 ]
@@ -86,8 +87,14 @@ IDs are unique within the scenario. Titles and body text are rendered as plain
 text. Panels default to optional. Set `essential: true` to give a panel first
 claim on a visible slot. Higher numeric priority wins within each tier and
 defaults to 0. Minimum card width defaults to 240 CSS pixels. Panels that do
-not fit are available under **More flight panels**. In short viewports, the
-disclosure can sit beside essential panels to keep them visible.
+not fit are available under **More flight panels**. `preferredPosition` accepts
+`top-center`, `top-left`, `top-right`, or `bottom-center`; the default is
+`top-right`. `bottom-center` is an overlay lane (set `overlap: true`) that does
+not consume top-dock space. Docked cards keep their preferred lane when space
+allows, and a lower-priority panel cannot displace a higher-priority panel in
+the same lane. In short viewports, the disclosure can sit beside essential
+panels to keep them visible. The mission banner declares itself as a
+top-center, essential, priority-1000 panel.
 
 A built-in demo can return panel descriptors from `flightUi(stage)`. The director
 updates that demo's panels at each stage and clears them on handoff. In-app features

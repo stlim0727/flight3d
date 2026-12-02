@@ -719,7 +719,12 @@ function validateVesselDeclaration(vessel, errors) {
   }
 }
 
-const FLIGHT_UI_PANEL_KEYS = new Set(['id', 'title', 'text', 'essential', 'priority', 'minWidth']);
+export const FLIGHT_UI_PREFERRED_POSITIONS = Object.freeze([
+  'top-center', 'top-left', 'top-right', 'bottom-center',
+]);
+const FLIGHT_UI_PANEL_KEYS = new Set([
+  'id', 'title', 'text', 'essential', 'priority', 'minWidth', 'preferredPosition', 'overlap',
+]);
 
 function validateScenarioFlightUi(panels, errors) {
   if (!Array.isArray(panels) || panels.length > 12) {
@@ -752,6 +757,13 @@ function validateScenarioFlightUi(panels, errors) {
     }
     if (panel.priority !== undefined && !Number.isSafeInteger(panel.priority)) {
       errors.push(`${where}.priority must be an integer`);
+    }
+    if (panel.preferredPosition !== undefined
+      && !FLIGHT_UI_PREFERRED_POSITIONS.includes(panel.preferredPosition)) {
+      errors.push(`${where}.preferredPosition must be one of ${FLIGHT_UI_PREFERRED_POSITIONS.join(', ')}`);
+    }
+    if (panel.overlap !== undefined && typeof panel.overlap !== 'boolean') {
+      errors.push(`${where}.overlap must be a boolean`);
     }
     if (panel.minWidth !== undefined
       && (!Number.isInteger(panel.minWidth) || panel.minWidth < 160 || panel.minWidth > 480)) {

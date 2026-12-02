@@ -1,4 +1,5 @@
 import { bindText, t } from '../i18n/index.js';
+import { FLIGHT_UI_PREFERRED_POSITIONS } from '../addons/addonContract.js';
 
 const renderer = value => (typeof value === 'function' ? value : () => value ?? '');
 
@@ -59,4 +60,25 @@ export function showMissionDialogue(elements, options = {}) {
   setMissionDialogueMode(elements, 'mission', options);
   updateMissionDialogue(elements, options);
   expandMissionDialogue(elements);
+}
+
+export function missionDialoguePanel(elements) {
+  const position = FLIGHT_UI_PREFERRED_POSITIONS.includes(elements.preferredPosition)
+    ? elements.preferredPosition
+    : 'top-center';
+  return {
+    id: 'mission-banner',
+    preferredPosition: position,
+    essential: true,
+    priority: 1000,
+    title: () => t('mission.dialogue.badge'),
+    render: container => {
+      const banner = elements.bannerEl;
+      if (!banner) return;
+      const card = container.closest('.flight-ui-card');
+      card?.classList.add('mission-banner-card');
+      container.append(banner);
+      banner.style.display = 'none';
+    },
+  };
 }

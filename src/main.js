@@ -85,7 +85,7 @@ import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
 import { SquadronSpectator } from './ui/SquadronSpectator.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
-import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from './ui/missionDialogue.js';
+import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue, missionDialoguePanel } from './ui/missionDialogue.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
   BASE_ADDON_CATALOG_URL,
@@ -2163,6 +2163,8 @@ class FlightSimulator {
       title: scenarioDescriptor.title ?? scenarioDescriptor.id,
       description: scenarioDescriptor.briefing ?? '',
     });
+    this.demoDirector.preferredPosition = 'top-center';
+    this.flightUi?.setPanels('mission-banner', [missionDialoguePanel(this.demoDirector ?? {})]);
     return state;
   }
 
@@ -2206,6 +2208,7 @@ class FlightSimulator {
     this.addonVessels?.clear?.();
     this.missileCombat?.reset?.();
     hideMissionDialogue(this.demoDirector ?? {});
+    this.flightUi?.setPanels('mission-banner');
   }
 
   updateAddonScenario(dt, missionTrapResult) {

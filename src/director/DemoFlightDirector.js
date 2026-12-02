@@ -6,7 +6,7 @@ import { IncheonDepartureScenario } from './scenarios/IncheonDepartureScenario.j
 import { JejuBangkokDepartureScenario } from './scenarios/JejuBangkokDepartureScenario.js';
 import { IncheonCessnaScenario } from './scenarios/IncheonCessnaScenario.js';
 import { t } from '../i18n/index.js';
-import { setMissionDialogueMode, updateMissionDialogue, expandMissionDialogue, minimizeMissionDialogue, hideMissionDialogue } from '../ui/missionDialogue.js';
+import { setMissionDialogueMode, updateMissionDialogue, expandMissionDialogue, minimizeMissionDialogue, hideMissionDialogue, missionDialoguePanel } from '../ui/missionDialogue.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { LuklaCircuitScenario } from './scenarios/LuklaCircuitScenario.js';
 import { CessnaDemoScenario } from './scenarios/CessnaDemoScenario.js';
@@ -133,6 +133,7 @@ export class DemoFlightDirector {
     this.badgeEl = this.bannerEl?.querySelector('.demo-badge');
     this.badgeTextEl = document.getElementById('demo-badge-text');
     this.pillTextEl = document.getElementById('demo-pill-text');
+    this.preferredPosition = 'top-center';
 
     if (this.skipBtn) {
       this.skipBtn.addEventListener('click', () => {
@@ -375,6 +376,7 @@ export class DemoFlightDirector {
 
     setMissionDialogueMode(this, 'demo');
     expandMissionDialogue(this);
+    this.sim.flightUi?.setPanels('mission-banner', [missionDialoguePanel(this)]);
 
     // Keep the constructor's auto-start request alive while the asynchronous
     // region or DEM loads. isActive lets Esc, presets and airport changes cancel it.
@@ -494,6 +496,7 @@ export class DemoFlightDirector {
     const retainSpeedBrakes=this.getActiveScenario()===this.sihwaTourScenario;
     this.getActiveScenario().stop?.();
     this.sim.flightUi?.setPanels('demo');
+    this.sim.flightUi?.setPanels('mission-banner');
     if (this.activeDemoAircraft === 'B738' && this.activeDemoAirport === 'lukla' &&
         ['pending', 'running'].includes(this.luklaScenario.result.status)) {
       this.luklaScenario.result.status = 'cancelled';
@@ -553,6 +556,7 @@ export class DemoFlightDirector {
     }
 
     hideMissionDialogue(this);
+    this.sim.flightUi?.setPanels('mission-banner');
 
     this.userCameraOverridden = false;
     if (this.sim?.cameraSystem?.onCycleMode === this._boundOnCycleMode) {

@@ -48,6 +48,7 @@ function createDomStub() {
       this.style = {
         values: new Map(),
         setProperty: (name, value) => this.style.values.set(name, value),
+        removeProperty: name => this.style.values.delete(name),
       };
     }
 

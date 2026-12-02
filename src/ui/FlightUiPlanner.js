@@ -1,14 +1,25 @@
 import { bindText, t } from '../i18n/index.js';
+import { FLIGHT_UI_PREFERRED_POSITIONS } from '../addons/addonContract.js';
 
 const GAP = 6;
 const CARD_HEIGHT = 104;
 const DISCLOSURE_HEIGHT = 50;
 const DISCLOSURE_WIDTH = 160;
 const ESSENTIAL_CARD_HEIGHT = 64;
+const DOCKED_POSITIONS = FLIGHT_UI_PREFERRED_POSITIONS.filter(position => position !== 'bottom-center');
+const POSITION_RANK = Object.fromEntries(DOCKED_POSITIONS.map((position, index) => [position, index]));
+
+function preferredPosition(panel) {
+  return FLIGHT_UI_PREFERRED_POSITIONS.includes(panel.preferredPosition)
+    ? panel.preferredPosition
+    : 'top-right';
+}
 
 export function planFlightUi(panels, { width, height }) {
   const ordered = [...panels].sort((a, b) =>
-    Number(Boolean(b.essential)) - Number(Boolean(a.essential)) || (b.priority ?? 0) - (a.priority ?? 0));
+    Number(Boolean(b.essential)) - Number(Boolean(a.essential))
+    || POSITION_RANK[preferredPosition(a)] - POSITION_RANK[preferredPosition(b)]
+    || (b.priority ?? 0) - (a.priority ?? 0));
   const totalWidth = ordered.reduce((sum, panel) => sum + (panel.minWidth ?? 240) + GAP, -GAP);
   const needsDisclosure = totalWidth > width || height < CARD_HEIGHT;
   const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
@@ -31,6 +42,22 @@ export function planFlightUi(panels, { width, height }) {
   }
 
   return { visible, collapsed, disclosureBeside: reserveDisclosureWidth && visible.length > 0 };
+}
+
+/** Assigns visible cards to their requested lanes; a later card may share a lane but cannot displace an earlier one. */
+export function assignPanelPositions(visible, { width }) {
+  const positions = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, []]));
+  const remaining = Object.fromEntries(DOCKED_POSITIONS.map(position => [position, width]));
+  for (const panel of visible) {
+    const preferred = preferredPosition(panel);
+    const position = remaining[preferred] > 0 ? preferred
+      : DOCKED_POSITIONS.find(candidate => remaining[candidate] > 0) ?? preferred;
+    const minWidth = panel.minWidth ?? 240;
+    if (minWidth > remaining[position]) continue;
+    remaining[position] -= minWidth + GAP;
+    positions[position].push({ panel, stackIndex: positions[position].length });
+  }
+  return positions;
 }
 
 function disposeEntry(entry) {
@@ -92,7 +119,7 @@ export class FlightUiPlanner {
         const unbinds = [];
         const entry = {
           panel, card, cleanup: null, unbinds, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
-          overlap: panel.overlap, preferredPosition: panel.preferredPosition,
+          overlap: panel.overlap, preferredPosition: preferredPosition(panel),
         };
         created.push(entry);
         const heading = doc.createElement('h2');
@@ -136,13 +163,35 @@ export class FlightUiPlanner {
       width: this.host.clientWidth,
       height: this.host.clientHeight,
     });
+    const positions = assignPanelPositions(visible, { width: this.host.clientWidth });
     const focus = this.host.ownerDocument.activeElement;
     this.host.toggleAttribute('data-disclosure-beside', disclosureBeside);
+    for (const position of DOCKED_POSITIONS) {
+      this.host.toggleAttribute(`data-${position}-used`, positions[position].length > 0);
+    }
     this.disclosure.hidden = collapsed.length === 0;
     if (this.disclosure.hidden) this.disclosure.open = false;
-    for (const [target, panels] of [[this.row, visible], [this.overflow, collapsed], [this.bottomCenter, bottomCenter]]) {
-      panels.forEach(({ card }, index) => {
+    const assignments = new Map();
+    for (const [position, positioned] of Object.entries(positions)) {
+      for (const { panel, stackIndex } of positioned) assignments.set(panel.id, { position, stackIndex });
+    }
+    for (const [target, panels, positioned] of [
+      [this.row, visible, true],
+      [this.overflow, collapsed, false],
+      [this.bottomCenter, bottomCenter, null],
+    ]) {
+      panels.forEach(({ card, panel }, index) => {
         const current = target.children[index];
+        if (positioned) {
+          const assignment = assignments.get(panel.id);
+          if (assignment) {
+            card.style.setProperty('--flight-ui-position', assignment.position);
+            card.style.setProperty('--flight-ui-stack-index', String(assignment.stackIndex));
+          }
+        } else if (positioned === false) {
+          card.style.removeProperty('--flight-ui-position');
+          card.style.removeProperty('--flight-ui-stack-index');
+        }
         if (current !== card) target.insertBefore(card, current ?? null);
       });
     }

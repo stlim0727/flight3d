@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
+import { assignPanelPositions, planFlightUi, FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { getLanguage, setLanguage, t } from '../src/i18n/index.js';
 
 const notes = { id: 'notes', minWidth: 180 };
@@ -46,6 +46,21 @@ test('essential panels take the first slot even with a lower numeric priority', 
   assert.deepEqual(planFlightUi([targets, essential], { width: 320, height: 90 }), {
     visible: [], collapsed: [essential, targets], disclosureBeside: false,
   });
+});
+
+test('preferredPosition and priority assign each card a lane and stack index', () => {
+  const center = { id: 'center', preferredPosition: 'top-center', priority: 10, minWidth: 240 };
+  const right = { id: 'right', preferredPosition: 'top-right', priority: 20, minWidth: 200 };
+  const left = { id: 'left', preferredPosition: 'top-left', priority: 30, minWidth: 200 };
+  const positions = assignPanelPositions([center, right, left], { width: 1000 });
+  assert.deepEqual(Object.fromEntries(
+    Object.entries(positions).map(([position, entries]) => [position, entries.map(entry => entry.panel.id)]),
+  ), {
+    'top-center': ['center'],
+    'top-left': ['left'],
+    'top-right': ['right'],
+  });
+  assert.deepEqual(positions['top-center'][0].stackIndex, 0);
 });
 
 function createDomStub() {

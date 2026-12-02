@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/i18n/index.js';
 import {
+  missionDialoguePanel,
   hideMissionDialogue,
   minimizeMissionDialogue,
   setMissionDialogueMode,
@@ -86,4 +87,19 @@ test('the shared utility is safe when the HUD has no banner elements', () => {
     updateMissionDialogue({}, { title: 'Carrier Landing', description: 'Cleared to land.' });
     hideMissionDialogue({});
   });
+});
+
+test('mission banner declares a prioritized top-center panel', () => {
+  const elements = createElements();
+  const panel = missionDialoguePanel(elements);
+  assert.equal(panel.id, 'mission-banner');
+  assert.equal(panel.preferredPosition, 'top-center');
+  assert.equal(panel.priority, 1000);
+  assert.equal(panel.essential, true);
+  const container = {
+    closest: () => ({ classList: { add() {} } }),
+    append(node) { this.child = node; },
+  };
+  panel.render(container);
+  assert.equal(container.child, elements.bannerEl);
 });
