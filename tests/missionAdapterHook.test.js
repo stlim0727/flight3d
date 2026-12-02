@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { createHeadlessSimulation } from '../src/core/HeadlessSimulation.js';
 import { MissionRunner } from '../src/arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../src/arena/PilotMissionAdapter.js';
@@ -8,6 +9,8 @@ import { createMissionManifest } from '../src/arena/missionConfig.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from '../src/arena/missionAdapterApi.js';
 import { createGroundSurfaceQueries } from '../src/environment/TerrainProvider.js';
 import { effectiveCarrierTrapLimits } from '../src/arena/carrierTrap.js';
+import { aircraftPackFromProfile } from '../src/addons/aircraftPackBinding.js';
+import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
 
 const adapterMethods = () => ({
   async prepare() {}, acquire() {}, apply() {}, step() {}, snapshot() {}, pose() {}, release() {},
@@ -247,6 +250,62 @@ test('arrestor wire slows the airframe without propping it above its gear', asyn
   assert.ok(Math.abs(sim.linearVelocity.z - (-40 + 18 * sim.physicsDt)) < 1e-9, 'the wire decelerates the deck-relative speed');
   assert.equal(sim.position.y, 12 + 1.56, 'the gear, not a CG floor, supports the airframe');
   assert.equal(sim.linearVelocity.y, -0.4, 'the gear owns the vertical rebound');
+});
+
+function tailwheelDescriptor() {
+  const wheel = (id, x, y, z, wheelRadius, restLength, kSpring, cDamper) => ({
+    id, localPos: { x, y, z }, wheelRadius, restLength, kSpring, cDamper,
+  });
+  const manifest = {
+    schemaVersion: 1, id: 'demo/aircraft/tailwheel', publisher: 'demo', version: '1.0.0',
+    coreRange: { min: '1.8.0', maxExclusive: '2.0.0' }, dependencies: [],
+    license: 'CC-BY-4.0', attribution: 'demo',
+    aircraft: { id: 'tailwheel-deck-demo', extends: 'C172', physics: { landingGear: {
+      // Hellcat-like geometry: the level spawn clearance sits above the three-point rest.
+      cgGroundHeightM: 2.2,
+      contacts: [
+        wheel('mainLeft', -1.2, -1.9, -2.08, 0.31, 0.28, 180000, 20000),
+        wheel('mainRight', 1.2, -1.9, -2.08, 0.31, 0.28, 180000, 20000),
+        wheel('tail', 0, -0.8, 3.71, 0.12, 0.3, 120000, 9000),
+      ],
+    } } },
+  };
+  const profile = { schemaVersion: 1, coreVersion: '1.8.0', pins: [{
+    id: manifest.id, version: manifest.version, url: 'https://packs.example/tailwheel/addon.json',
+    sha256: 'a'.repeat(64), manifest,
+  }] };
+  return aircraftPackFromProfile(profile, manifest.id, { coreVersion: '1.8.0' });
+}
+
+test('firm deck contacts keep a dropped tailwheel airframe above the deck without a CG floor', () => {
+  const descriptor = tailwheelDescriptor();
+  registerAddonAircraft([descriptor]);
+  try {
+    const deckY = 16.5;
+    const deckSurfaceAt = (x, z) => Math.abs(x) < 20 && Math.abs(z) < 120
+      ? { heightM: deckY, vesselId: 'cv6', deckVelocity: { x: 0, y: 0, z: 0 } } : null;
+    // Up to three times the trap sink limit, well past any gear rebound a trap allows.
+    for (const sinkMs of [effectiveCarrierTrapLimits().maximumSinkRateMps, 12]) {
+      const sim = createHeadlessSimulation({ aircraftId: descriptor.id });
+      const provider = installVesselDeckSurface(sim, {
+        wrapTerrainHeight: base => (x, z) => deckSurfaceAt(x, z)?.heightM ?? base(x, z),
+        deckSurfaceAt,
+      });
+      sim.position.set(0, deckY + 2.4, 0);
+      sim.quaternion.setFromEuler(new THREE.Euler(3 * Math.PI / 180, 0, 0, 'YXZ'));
+      sim.linearVelocity.set(0, -sinkMs, 0);
+      sim.angularVelocity.set(0, 0, 0);
+      let lowest = Infinity;
+      for (let i = 0; i < 6 * 120; i++) {
+        sim.integratePhysics(sim.physicsDt);
+        lowest = Math.min(lowest, sim.position.y - deckY);
+      }
+      clearVesselDeckSurface(sim, provider);
+      assert.ok(lowest > 0.3, `sink ${sinkMs} m/s left the CG ${lowest.toFixed(2)} m above the deck`);
+    }
+  } finally {
+    unregisterAddonAircraft(descriptor.id);
+  }
 });
 
 test('nested deck providers restore the scenario provider on release', () => {
