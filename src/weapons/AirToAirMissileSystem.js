@@ -27,7 +27,7 @@ import { VulcanCannon, M61A1_VULCAN, buildGunSpec } from './VulcanCannon.js';
 import { F16_MISSILE_STATIONS, MISSILE_TYPES } from './missileSpecs.js';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
 import { resolvePersonaProfile } from '../persona/pacificPilotPersonas.js';
-import { SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC } from '../persona/SquadronDogfight.js';
+import { SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC, canFightDogfight } from '../persona/SquadronDogfight.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
@@ -695,10 +695,13 @@ export class AirToAirMissileSystem {
   }
 
   _stepDogfightGuns(dt, world, events) {
+    // Once a side cannot fight, resolve existing rounds without starting another burst.
+    const ceaseFire = world.spectator && !['friendly', 'hostile'].every(faction =>
+      this.targets.some(target => target.faction === faction && canFightDogfight(target)));
     for (const target of this.targets) {
       const gun = target.dogfightCannon;
       if (!gun) continue;
-      gun.setTrigger(target.alive && !target.flight.pilotPhysiology.isGLOC
+      gun.setTrigger(!ceaseFire && canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
         && (this.dogfightTick * dt) < target.dogfight.shotUntil);
       const gunWorld = {
         active: true, position: target.position, velocity: target.velocity,
@@ -727,6 +730,7 @@ export class AirToAirMissileSystem {
         heading: THREE.MathUtils.degToRad(instruments.headingDeg.mean),
         altitude: instruments.altitudeFt.mean * 0.3048,
         iasKnots: instruments.iasKnots.mean,
+        canFight: canFightDogfight(target),
       };
     });
     for (let i = 0; i < pilots.length; i++) pilots[i].dogfight.observe(aircraft[i], aircraft, time, sample);
@@ -739,15 +743,16 @@ export class AirToAirMissileSystem {
         && other.key === self.key - 1 && pilot.slot % 2 === 1) ?? groupLeader;
       if (pilot.fresh) {
         this.dogfightSightings.add(self.faction);
-        if (self.key === groupLeader.key && time - (pilot.lastCallAt ?? -Infinity) >= 2) {
+        if (time - (pilot.lastCallAt ?? -Infinity) >= 2) {
           pilot.lastCallAt = time;
           for (const wingman of pilots) {
-            if (wingman === target || wingman.groupId !== self.groupId) continue;
+            if (wingman === target || wingman.groupId !== self.groupId || wingman.faction !== self.faction) continue;
             const ready = time + 0.8 + wingman.dogfight.profile.pilot.reactionSec.nominal;
-            wingman.dogfight.call = {
+            wingman.dogfight.receiveCall(self.key, {
               ready, expires: ready + 3, observedAt: pilot.contact.seen,
+              senderPosition: self.position.clone().divideScalar(100).round().multiplyScalar(100),
               position: pilot.contact.position.clone(), velocity: pilot.contact.velocity.clone(),
-            };
+            });
           }
         }
       }

@@ -147,6 +147,8 @@ function makeTarget(callsign, faction, x = 0, alive = true) {
     callsign,
     faction,
     alive,
+    damage: 0,
+    dogfightCannon: { rounds: 100, bullets: [] },
     position: new Vector3(x, 1850, 0),
     quaternion: new Quaternion(),
   };
@@ -239,7 +241,7 @@ test('SquadronSpectator coexists with addon scenario.flightUi in the shared dock
   });
 });
 
-test('SquadronSpectator derives generic side labels and objective survive durationSec with 180s fallback', () => {
+test('SquadronSpectator continues past the old time limit and ends when a side cannot fight', () => {
   withSpectatorEnv(({ host }) => {
     const planner = new FlightUiPlanner(host);
     const customTargets = [
@@ -262,16 +264,28 @@ test('SquadronSpectator derives generic side labels and objective survive durati
       ],
       objectives: [{ id: 'time-cap', type: 'survive', durationSec: 90 }],
     });
-    assert.equal(customSpectator.timeLimitSec, 90);
     customSpectator.refresh(combat);
     assert.equal(customSpectator.status.textContent, 'Blue Flight 1 · searching | Red Flight 1 · searching');
     assert.equal(customSpectator.finished, false);
 
-    combat.elapsed = 90;
+    combat.elapsed = 240;
+    customSpectator.refresh(combat);
+    assert.equal(customSpectator.finished, false);
+
+    customTargets[1].dogfightCannon.rounds = 0;
+    customTargets[1].dogfightCannon.bullets = [{}];
+    customSpectator.refresh(combat);
+    assert.equal(customSpectator.finished, false);
+    customTargets[1].dogfightCannon.bullets = [];
     customSpectator.refresh(combat);
     assert.equal(customSpectator.finished, true);
-    assert.equal(customSpectator.status.textContent, 'Time limit reached');
+    assert.equal(customSpectator.status.textContent, 'Red Flight can no longer fight');
 
+    customTargets[0].dogfightCannon.bullets = [{}];
+    customSpectator.refresh(combat);
+    assert.equal(customSpectator.finished, true);
+
+    customTargets[0].dogfightCannon.bullets = [];
     customTargets[1].alive = false;
     combat.elapsed = 45;
     customSpectator.refresh(combat);
@@ -280,7 +294,6 @@ test('SquadronSpectator derives generic side labels and objective survive durati
     customSpectator.dispose();
 
     const fallbackSpectator = new SquadronSpectator(sim, { title: 'Fallback' });
-    assert.equal(fallbackSpectator.timeLimitSec, 180);
     fallbackSpectator.refresh({
       targets: [makeTarget('A', 'friendly', 0, false), makeTarget('B', 'hostile', 10, true)],
       elapsed: 10,

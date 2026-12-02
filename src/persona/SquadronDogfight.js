@@ -6,7 +6,12 @@ const headingOf = v => Math.atan2(v.x, -v.z);
 export const DOGFIGHT_SAMPLE_SEC = 0.2;
 const LOOKOUT_HALF_ANGLE = degToRad(115);
 const CONTACT_PREDICTION_SEC = 3;
+const WITHDRAW_DAMAGE = 0.8;
 const SEARCH_SWEEP_RAD = degToRad(55);
+
+export function canFightDogfight(target) {
+  return target.alive && target.damage < WITHDRAW_DAMAGE && target.dogfightCannon?.rounds > 0;
+}
 
 function noise(seed, sample, slot) {
   let bits = Math.imul(seed ^ sample, 1597334677) ^ Math.imul(slot, 3812015801);
@@ -20,6 +25,7 @@ export class SquadronDogfightPilot {
     this.tracks = new Map();
     this.lastContact = null;
     this.call = null;
+    this.pendingCalls = new Map();
     this.mode = 'formation';
     this.shotUntil = 0;
     this.nextBurst = 0;
@@ -81,12 +87,32 @@ export class SquadronDogfightPilot {
     this.fresh = Boolean(selected);
   }
 
+  receiveCall(sender, call) {
+    this.pendingCalls.set(sender, call);
+  }
+
+  updateCalls(time) {
+    for (const [sender, call] of this.pendingCalls) {
+      if (time < call.ready) continue;
+      this.pendingCalls.delete(sender);
+      if (time < call.expires && call.observedAt > (this.call?.observedAt ?? -Infinity)) this.call = call;
+    }
+  }
+
   guidance(self, leader, time) {
+    this.updateCalls(time);
     const contact = this.fresh ? this.contact : null;
     const hellcat = this.profile.id === 'f6f-dogfight';
     const speed = self.iasKnots * 0.514444;
     const stall = this.profile.aircraft.performance.stallKts.clean * 0.514444;
     const bankLimit = this.profile.pilot.control.bankLimitDeg;
+    if (self.canFight === false) {
+      this.mode = 'withdraw';
+      return {
+        heading: this.course + Math.PI, altitude: Math.max(self.position.y, this.altitude),
+        speed: this.speed, bankLimit: 25,
+      };
+    }
     if (hellcat && this.mode === 'engage' && (speed < stall * 1.55
       || (!this.fresh && this.lastContact?.range < 1000))) {
       this.extendUntil = time + 5;
@@ -132,17 +158,22 @@ export class SquadronDogfightPilot {
       return { heading: bearing, altitude: call.position.y, speed: this.speed + 6, bankLimit: 45 };
     }
 
-    if (this.lastContact) {
+    const searchContact = call?.observedAt > lastSeen
+      ? { ...call, seen: call.observedAt } : this.lastContact;
+    if (searchContact) {
       this.mode = 'search';
       this.hasTurnedBack = true;
       // Turn back toward the last visual track. Once there, keep sweeping
       // around that point instead of departing along the original approach.
-      const age = time - this.lastContact.seen;
-      const center = this.lastContact.position.clone()
-        .addScaledVector(this.lastContact.velocity, Math.min(age, CONTACT_PREDICTION_SEC));
+      const age = time - searchContact.seen;
+      const center = searchContact.position.clone()
+        .addScaledVector(searchContact.velocity, Math.min(age, CONTACT_PREDICTION_SEC));
       const delta = center.sub(self.position);
       const range = Math.hypot(delta.x, delta.z);
-      const side = this.searchSide ?? (this.slot < 2 ? 1 : -1);
+      const senderBearing = searchContact.senderPosition
+        ? headingOf(searchContact.senderPosition.clone().sub(self.position)) : null;
+      const awayFromCaller = senderBearing === null ? 0 : -Math.sign(wrap(senderBearing - headingOf(delta)));
+      const side = this.searchSide ?? (awayFromCaller || (this.slot < 2 ? 1 : -1));
       const sweep = side * SEARCH_SWEEP_RAD * clamp(1 - (range - 450) / 900, 0, 1);
       const bearing = headingOf(delta);
       const error = wrap(bearing + sweep - self.heading);
@@ -150,7 +181,7 @@ export class SquadronDogfightPilot {
       const heading = Math.abs(error) > degToRad(155)
         ? self.heading + side * degToRad(150) : bearing + sweep;
       return {
-        heading, altitude: this.lastContact.position.y,
+        heading, altitude: searchContact.position.y,
         speed: hellcat ? this.speed : Math.max(stall * 1.65, this.speed - 8),
         bankLimit,
       };
