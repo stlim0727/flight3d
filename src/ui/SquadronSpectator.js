@@ -1,7 +1,6 @@
 import { Object3D } from 'three';
 import { bindText, t } from '../i18n/index.js';
-
-const DEFAULT_TIME_LIMIT_SEC = 180;
+import { canFightDogfight } from '../persona/SquadronDogfight.js';
 
 function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
@@ -10,20 +9,12 @@ function formationLabel(formations, faction, fallbackKey) {
   return raw.trim().replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
 }
 
-function resolveTimeLimitSec(descriptor) {
-  const survive = (descriptor?.objectives ?? []).find(
-    objective => objective?.type === 'survive' && Number.isFinite(objective.durationSec) && objective.durationSec > 0,
-  );
-  return survive?.durationSec ?? DEFAULT_TIME_LIMIT_SEC;
-}
-
 /** Coordinates camera tracking and shared-dock controls for spectator scenarios. */
 export class SquadronSpectator {
   constructor(sim, descriptor) {
     this.sim = sim;
     this.descriptor = descriptor;
     this.anchor = new Object3D();
-    this.timeLimitSec = resolveTimeLimitSec(descriptor);
     this.followed = sim.missileCombat?.targets?.find(target => target.faction === 'friendly')
       ?? sim.missileCombat?.targets?.[0]
       ?? null;
@@ -34,6 +25,8 @@ export class SquadronSpectator {
       friendlySpotted: false,
       hostileSpotted: false,
       finished: false,
+      friendlyCanFight: true,
+      hostileCanFight: true,
       callsign: this.followed?.callsign ?? '',
     };
     this.status = null;
@@ -115,9 +108,16 @@ export class SquadronSpectator {
       friendlySpotted,
       hostileSpotted,
       finished,
+      friendlyCanFight,
+      hostileCanFight,
     } = this._snapshot;
     if (finished) {
-      if (friendlyCount && hostileCount) return t('spectator.result.timeLimit');
+      if (friendlyCount && hostileCount) {
+        if (friendlyCanFight || hostileCanFight) {
+          return t('spectator.result.withdrawn', { side: friendlyCanFight ? hostile : friendly });
+        }
+        return t('spectator.result.bothWithdrawn');
+      }
       if (friendlyCount) return t('spectator.result.sideAirborne', { side: friendly });
       if (hostileCount) return t('spectator.result.sideAirborne', { side: hostile });
       return t('spectator.result.noneAirborne');
@@ -151,8 +151,10 @@ export class SquadronSpectator {
     const live = combat.targets.filter(target => target.alive);
     const friendlyCount = live.filter(target => target.faction === 'friendly').length;
     const hostileCount = live.length - friendlyCount;
-    const timedOut = combat.elapsed >= this.timeLimitSec;
-    this.finished = !friendlyCount || !hostileCount || timedOut;
+    const friendlyCanFight = live.some(target => target.faction === 'friendly' && canFightDogfight(target));
+    const hostileCanFight = live.some(target => target.faction === 'hostile' && canFightDogfight(target));
+    const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
+    this.finished = !roundsInFlight && (!friendlyCanFight || !hostileCanFight);
 
     if (!this.followed?.alive) this.followed = live[0] ?? null;
     if (this.followed) {
@@ -167,6 +169,8 @@ export class SquadronSpectator {
       friendlySpotted: combat.dogfightSightings.has('friendly'),
       hostileSpotted: combat.dogfightSightings.has('hostile'),
       finished: this.finished,
+      friendlyCanFight,
+      hostileCanFight,
       callsign: this.followed?.callsign ?? '',
     };
     this._syncText();

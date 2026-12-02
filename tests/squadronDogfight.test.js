@@ -47,13 +47,13 @@ test('visual tracks need acquisition time, expire, and are reacquired without hi
 test('a delayed call prompts wingman support without giving it firing authority', () => {
   const pilot = makePilot();
   const self = makePlane(1, 'friendly', 0);
-  pilot.call = { ready: 1.3, expires: 4.3, observedAt: 0, position: new Vector3(500, 1800, -500), velocity: new Vector3() };
+  pilot.receiveCall(4, { ready: 1.3, expires: 4.3, observedAt: 0, position: new Vector3(500, 1800, -500), velocity: new Vector3() });
   assert.equal(pilot.guidance(self, null, 1.2).heading, 0);
   assert.equal(pilot.guidance(self, null, 1.4).heading, Math.PI / 4);
   assert.equal(pilot.mode, 'support');
   assert.equal(pilot.trigger(self, [self], new Vector3(0, 0, -400), 1.4), false);
   pilot.guidance(self, null, 4.4);
-  assert.equal(pilot.mode, 'formation');
+  assert.equal(pilot.mode, 'search');
 });
 
 test('a friendly crossing the line of fire holds the burst even with visual contact', () => {
@@ -122,4 +122,22 @@ test('a wingman follows a newer radio position while searching for a lost contac
   pilot.call.observedAt = 2.2;
   pilot.guidance(self, null, 6.5);
   assert.equal(pilot.mode, 'search');
+});
+
+test('a delayed second report preserves the first report until delivery', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const first = { ready: 1, expires: 4, observedAt: 0, position: new Vector3(0, 1800, -1000), velocity: new Vector3() };
+  const second = { ready: 3, expires: 6, observedAt: 2, position: new Vector3(1000, 1800, 0), velocity: new Vector3() };
+  pilot.receiveCall(2, first);
+  pilot.guidance(self, null, 1.2);
+  pilot.receiveCall(3, second);
+  assert.equal(pilot.guidance(self, null, 2.8).heading, 0);
+  assert.equal(pilot.guidance(self, null, 3).heading, Math.PI / 2);
+  assert.equal(pilot.mode, 'support');
+
+  const withdrawal = pilot.guidance({ ...self, canFight: false }, null, 3.2);
+  assert.equal(withdrawal.heading, Math.PI);
+  assert.equal(withdrawal.aim, undefined);
+  assert.equal(pilot.mode, 'withdraw');
 });
