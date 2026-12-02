@@ -1,7 +1,11 @@
 /* One layout owner for all camera modes. Header children use flow layout;
    notification positions are measured below both control rows. */
 /* Buttons sit on top of the scene, so they use a lighter surface than panels. */
-body { --flight-control-surface: rgba(10, 22, 36, .5); --flight-button-surface: rgba(10, 22, 36, .16); }
+body {
+  --flight-control-surface: rgba(10, 22, 36, .5);
+  --flight-button-surface: rgba(10, 22, 36, .16);
+  scroll-padding: var(--edge-top, 8px) var(--edge-right, 8px) var(--edge-bottom, 8px) var(--edge-left, 8px);
+}
 .hud-top-bar {
   position: fixed;
   top: var(--edge-top);
@@ -228,7 +232,6 @@ body.demo-active .flight-toolbar :is(#btn-gear, #btn-flaps-ret, #btn-flaps-ext, 
 .demo-banner { transition-property: background-color, opacity; }
 .demo-banner .demo-actions .btn { min-height: calc(44px * var(--ui-scale, 1)); min-width: calc(44px * var(--ui-scale, 1)); }
 .stall-banner { top: var(--demo-row-top, calc(var(--edge-top) + (100px * var(--ui-scale, 1)))); }
-body:has(#ap-panel:not([hidden]), #flight-more-panel:not([hidden])) :is(.demo-banner, .demo-pill-btn) { visibility: hidden; }
 body[data-flow="flight"] .audio-start-hint { top: calc(var(--demo-row-top, calc(108px * var(--ui-scale, 1))) + (88px * var(--ui-scale, 1))); font-size: calc(11px * var(--ui-scale, 1)); padding: calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1)); }
 @media (max-width: 1024px) {
   .hud-top-bar .menu-toggle { padding: 0; width: 44px; }
@@ -707,12 +710,9 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
 .flight-ui[data-disclosure-beside] .flight-ui-row { grid-area: 1 / 1; }
 .flight-ui[hidden],
 body:not([data-flow="flight"]) .flight-ui,
-body:is(.booting, .hud-folded, .replaying) .flight-ui,
+body:is(.booting, .hud-folded) .flight-ui,
 body:has(
-  #ap-panel:not([hidden]),
-  #flight-more-panel:not([hidden]),
   #pilotage-map[open]:not([hidden]),
-  #cockpit-pov-panel:not([hidden]),
   .mobile-menu.is-open
 ) .flight-ui {
   display: none;
@@ -727,7 +727,9 @@ body:has(
 .flight-ui summary,
 .flight-ui-overflow {
   pointer-events: auto;
-  background: rgba(10, 22, 36, .92);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(181, 211, 234, .25);
   border-radius: 8px;
 }
@@ -785,6 +787,9 @@ body:has(
   width: 100%;
   max-height: none;
   margin-bottom: 6px;
+  background: rgba(10, 22, 36, .22);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .flight-ui-overflow .flight-ui-card:last-child { margin-bottom: 0; }
 @media (max-width: 1024px) and (orientation: portrait) {
@@ -792,6 +797,71 @@ body:has(
 }
 @media (max-height: 560px) and (orientation: landscape) {
   .flight-ui { width: min(560px, calc(100% - var(--edge-left) - var(--edge-right))); }
+}
+
+/* Unified viewport layout planner bindings (applied generically via data attributes). */
+[data-planner-managed="true"] {
+  position: fixed !important;
+  left: var(--planner-left) !important;
+  top: var(--planner-top) !important;
+  right: auto !important;
+  bottom: auto !important;
+  max-width: var(--planner-max-width, none) !important;
+  max-height: var(--planner-max-height, none) !important;
+  transform: none !important;
+  translate: none !important;
+  margin: 0 !important;
+}
+[data-planner-managed="true"][data-planner-span="full"] {
+  width: var(--planner-width) !important;
+}
+.stall-banner[data-planner-managed="true"] {
+  animation: flight-strip-stall-pulse 0.6s ease-in-out infinite alternate;
+}
+.flight-ui[data-viewport-planner="true"] {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  right: 0;
+  width: auto;
+  height: auto;
+  --flight-ui-height: 180px;
+}
+.flight-ui-card[data-planner-card="true"] {
+  position: fixed !important;
+  left: var(--planner-left) !important;
+  top: var(--planner-top) !important;
+  right: auto !important;
+  bottom: auto !important;
+  max-width: var(--planner-max-width, none) !important;
+  max-height: var(--planner-max-height, none) !important;
+  transform: none !important;
+  translate: none !important;
+  margin: 0 !important;
+}
+[data-planner-managed="true"][data-planner-edge="bottom"],
+.flight-ui-card[data-planner-card="true"][data-planner-edge="bottom"] {
+  top: auto !important;
+  bottom: var(--planner-bottom) !important;
+}
+.flight-ui details[data-planner-disclosure="true"] {
+  position: fixed !important;
+  left: var(--planner-left) !important;
+  top: var(--planner-top) !important;
+  right: auto !important;
+  bottom: auto !important;
+  max-width: var(--planner-max-width, none) !important;
+  margin: 0 !important;
+  pointer-events: auto;
+  z-index: 2;
+}
+.flight-ui details[data-planner-disclosure="true"] .flight-ui-overflow {
+  width: min(320px, calc(100vw - var(--edge-left, 8px) - var(--edge-right, 8px)));
+  max-height: min(36dvh, calc(100dvh - var(--planner-top, 108px) - var(--edge-bottom, 8px) - 52px));
+}
+.flight-ui details[data-planner-disclosure="true"][data-planner-position="top-left"] .flight-ui-overflow {
+  left: 0;
+  right: auto;
 }
 
 /* Spectator mode hides pilot-HUD chrome while keeping #hud-overlay, #menu-toggle, #lobby-screen, and #flight-ui live. */
@@ -825,15 +895,11 @@ body.squadron-spectating :is(
 }
 body.squadron-spectating .flight-ui {
   --flight-ui-top: var(--edge-top, 8px);
+  z-index: 50;
 }
-/* The standalone Map button stays visible in spectator mode. */
-body.squadron-spectating .flight-ui:is([data-disclosure-beside], [data-top-left-used]:has(details[hidden])) .flight-ui-row {
-  margin-top: calc(44px * var(--ui-scale, 1) + 6px);
-}
-@media (max-width: 440px) {
-  body.squadron-spectating .flight-ui:has(details[hidden]) .flight-ui-row {
-    margin-top: calc(44px * var(--ui-scale, 1) + 6px);
-  }
+body.squadron-spectating .hud-top-bar {
+  width: fit-content;
+  right: auto;
 }
 body.squadron-spectating .flight-ui :is(summary, .flight-ui-overflow, .flight-ui-card:has(.spectator-panel)) {
   background: rgba(10, 22, 36, .45);
@@ -928,10 +994,14 @@ body.squadron-spectating .flight-ui-overflow {
 
 .flight-ui-card.mission-banner-card {
   display: block;
+  width: min(440px, calc(100vw - var(--edge-left, 8px) - var(--edge-right, 8px)));
   max-width: calc(100% - var(--edge-left) - var(--edge-right));
   height: auto;
+  max-height: none;
   padding: 0;
   background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: 0;
   border-radius: 0;
 }

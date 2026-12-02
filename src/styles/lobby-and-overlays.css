@@ -881,7 +881,7 @@ dialog.lobby-map-dialog::backdrop {
 .dev-enable { display: flex; gap: calc(8px * var(--ui-scale, 1)); align-items: center; min-height: calc(32px * var(--ui-scale, 1)); color: #bbf7d0; font-size: calc(11px * var(--ui-scale, 1)); }
 .dev-build { overflow-wrap: anywhere; color: #94a3b8; font-size: calc(11px * var(--ui-scale, 1)); }
 .dev-description, #dev-live-result { white-space: pre-line; line-height: 1.45; font-size: calc(12px * var(--ui-scale, 1)); }
-.dev-live { position: fixed; right: 12px; top: 110px; z-index: 80; width: min(calc(360px * var(--ui-scale, 1)), calc(100vw - 24px)); padding: calc(14px * var(--ui-scale, 1)); box-sizing: border-box; color: #e2e8f0; background: rgba(10, 24, 35, .94); border: 1px solid #4ade80; border-radius: calc(12px * var(--ui-scale, 1)); }
+.dev-live { position: fixed; right: 12px; top: 110px; z-index: 80; width: min(calc(360px * var(--ui-scale, 1)), calc(100vw - 24px)); padding: calc(14px * var(--ui-scale, 1)); box-sizing: border-box; color: #e2e8f0; background: var(--flight-control-surface, rgba(10, 22, 36, .5)); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #4ade80; border-radius: calc(12px * var(--ui-scale, 1)); }
 .dev-live[hidden], body[data-flow="paused"] .dev-live { display: none; }
 .dev-live .btn { min-height: calc(36px * var(--ui-scale, 1)); }
 body[data-dev-scenario="true"] #ap-bar,
@@ -1754,7 +1754,9 @@ body[data-flow="lobby"] .menu-toggle {
   padding: 10px 12px;
   border: 1px solid #56758b;
   border-radius: 10px;
-  background: rgba(15, 25, 37, .94);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: #e6f0fa;
   font-size: 12px;
 }
@@ -1787,7 +1789,9 @@ body[data-flow="lobby"] .menu-toggle {
   box-sizing: border-box;
   padding: 3px 5px;
   border-radius: 6px;
-  background: #0f172acc;
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: #e2e8f0;
   font: 10px/1.4 system-ui, sans-serif;
   pointer-events: none;
@@ -1833,7 +1837,8 @@ body[data-flow="lobby"] #map-attribution {
   position: fixed; top: 145px; right: 12px; z-index: 75;
   width: min(340px, calc(100vw - 24px)); max-height: calc(100dvh - 160px);
   overflow: hidden; box-sizing: border-box; padding: 12px;
-  color: #e2e8f0; background: rgba(10, 20, 34, .97);
+  color: #e2e8f0; background: var(--flight-control-surface, rgba(10, 22, 36, .5));
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border: 1px solid #475569; border-radius: 10px; font-size: 12px;
 }
 #render-trials[hidden] { display: none; }

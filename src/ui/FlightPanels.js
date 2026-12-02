@@ -53,8 +53,11 @@ export function commitFlightCamera(select, onSelectCamera) {
   select.blur();
 }
 
+let activeFlightUi = null;
+
 /** One stable set of controls, shared by narrow, touch and desktop layouts. */
-export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParkingBrake, onMapUnfold, onMapFold, toolbarHidden, onToolbarHiddenChange }) {
+export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParkingBrake, onMapUnfold, onMapFold, toolbarHidden, onToolbarHiddenChange, flightUi = null }) {
+  activeFlightUi = flightUi;
   const hud = document.getElementById('hud-overlay');
   const map = document.getElementById('pilotage-map');
   bindPilotageMapFold(map, {
@@ -120,6 +123,7 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
     const isFolded = Boolean(folded);
     document.body.classList.toggle('hud-folded', isFolded);
     hudUnfold.hidden = !isFolded;
+    flightUi?.requestLayout?.();
     if (focus) {
       if (isFolded) hudUnfold.focus();
       else (hudFold.getClientRects().length ? hudFold : moreButton).focus();
@@ -247,6 +251,7 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   const setMoreOpen = open => {
     more.hidden = !open;
     moreButton.setAttribute('aria-expanded', String(open));
+    flightUi?.requestLayout?.();
     if (open) more.querySelector('button').focus({ preventScroll: true });
   };
   moreButton.addEventListener('click', () => {
@@ -431,25 +436,28 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
       && document.getElementById('btn-demo-open')?.style.display === 'inline-flex';
     if (!flightStrip?.active()) bar.scrollLeft = foldedCompactDemo ? 0 : bar.scrollWidth;
     const topBarRect = topBar.getBoundingClientRect();
-    const controlsBottom = bar.getBoundingClientRect().bottom;
-    const noticeTop = Math.max(topBarRect.bottom, controlsBottom) + 6;
-    document.documentElement.style.setProperty('--menu-row-top', `${topBarRect.top}px`);
-    document.documentElement.style.setProperty('--ap-row-top', `${topBarRect.top}px`);
-    const demoPillTop = flightStrip?.active() ? noticeTop : topBarRect.bottom + 4;
-    document.documentElement.style.setProperty('--demo-pill-top', `${demoPillTop}px`);
-    document.documentElement.style.setProperty('--demo-row-top', `${noticeTop}px`);
-    document.documentElement.style.setProperty('--flight-panels-top', `${noticeTop}px`);
-    // The demo guide owns the notice row under the controls: the expanded banner
-    // always, the folded pill only on wide layouts (compact ones dock it beside the
-    // first strip). The POV pills then take the row beneath it. Height alone is
-    // reserved because the guide's own offset already follows warnings.
-    const guide = [demoBanner, demoPill].find(node =>
-      node?.getClientRects().length && !node.closest('.flight-ui'));
-    const guideSpace = guide && (guide === demoBanner || !compact.matches)
-      ? guide.getBoundingClientRect().height + 6 : 0;
-    const plannerBannerSpace = demoBanner?.closest('.flight-ui')
-      ? demoBanner.getBoundingClientRect().height + 6 : 0;
-    document.documentElement.style.setProperty('--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`);
+    if (topBarRect.height > 0) {
+      const controlsBottom = bar.getBoundingClientRect().bottom;
+      const noticeTop = Math.max(topBarRect.bottom, controlsBottom) + 6;
+      document.documentElement.style.setProperty('--menu-row-top', `${topBarRect.top}px`);
+      document.documentElement.style.setProperty('--ap-row-top', `${topBarRect.top}px`);
+      const demoPillTop = flightStrip?.active() ? noticeTop : topBarRect.bottom + 4;
+      document.documentElement.style.setProperty('--demo-pill-top', `${demoPillTop}px`);
+      document.documentElement.style.setProperty('--demo-row-top', `${noticeTop}px`);
+      if (!flightUi) document.documentElement.style.setProperty('--flight-panels-top', `${noticeTop}px`);
+      // The demo guide owns the notice row under the controls: the expanded banner
+      // always, the folded pill only on wide layouts (compact ones dock it beside the
+      // first strip). The POV pills then take the row beneath it. Height alone is
+      // reserved because the guide's own offset already follows warnings.
+      const guide = [demoBanner, demoPill].find(node =>
+        node?.getClientRects().length && !node.closest('.flight-ui'));
+      const guideSpace = guide && (guide === demoBanner || !compact.matches)
+        ? guide.getBoundingClientRect().height + 6 : 0;
+      const plannerBannerSpace = demoBanner?.closest('.flight-ui')
+        ? demoBanner.getBoundingClientRect().height + 6 : 0;
+      document.documentElement.style.setProperty('--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`);
+    }
+    flightUi?.requestLayout?.();
   }
   const observer = new ResizeObserver(positionEdgeButtons);
   for (const node of [topBar, strip, bar, menu, ap, demoBanner, demoPill, document.documentElement]) {
@@ -472,7 +480,112 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
     hud, topBar, topActions, bar, cameraStrip, cameraToggle: cameraToggleBtn,
     more, moreButton, mute, hudFold, fullscreen, apPanel,
     onLayoutChange: updateCameraToggleState,
+    flightUi,
   });
+  if (flightUi) {
+    flightUi.setElements('top-strip', [
+      {
+        id: 'top-bar',
+        element: topBar,
+        priority: 10000,
+        preferredPosition: 'top-strip',
+        span: () => (document.body.classList.contains('squadron-spectating') ? 'intrinsic' : 'full'),
+        minWidth: 44,
+        minHeight: 44,
+        spill: 'never',
+        reservePlayfield: true,
+        isVisible: () => !document.body.classList.contains('hud-folded'),
+      },
+      {
+        id: 'flight-toolbar',
+        element: bar,
+        priority: 9800,
+        preferredPosition: 'top-right',
+        span: 'intrinsic',
+        minWidth: 44,
+        minHeight: 44,
+        spill: 'never',
+        reservePlayfield: true,
+        isVisible: el => el.parentElement !== topBar
+          && !document.body.classList.contains('hud-folded')
+          && !document.body.classList.contains('squadron-spectating'),
+      },
+      {
+        id: 'hud-unfold',
+        element: hudUnfold,
+        priority: 9700,
+        preferredPosition: 'top-right',
+        span: 'intrinsic',
+        minWidth: 44,
+        minHeight: 36,
+        spill: 'never',
+      },
+    ]);
+    flightUi.setElements('strip-popovers', [
+      {
+        id: 'ap-panel',
+        element: apPanel,
+        priority: 6000,
+        preferredPosition: 'top-right',
+        minWidth: 200,
+        minHeight: 60,
+        spill: 'never',
+      },
+      {
+        id: 'camera-strip',
+        element: cameraStrip,
+        priority: 6000,
+        preferredPosition: 'top-right',
+        minWidth: 200,
+        minHeight: 60,
+        spill: 'never',
+        isVisible: el => Boolean(flightStrip?.active()) && !el.hidden,
+      },
+      {
+        id: 'more-panel',
+        element: more,
+        priority: 6000,
+        preferredPosition: 'top-right',
+        minWidth: 180,
+        minHeight: 60,
+        spill: 'never',
+      },
+      {
+        id: 'display-panel',
+        element: () => document.getElementById('flight-display-panel'),
+        priority: 6000,
+        preferredPosition: 'top-right',
+        minWidth: 160,
+        minHeight: 60,
+        spill: 'never',
+      },
+    ]);
+    flightUi.setElements('camera-controls', [
+      {
+        id: 'pov-actions-bar',
+        element: () => document.getElementById('pov-actions-bar'),
+        priority: 900,
+        preferredPosition: 'top-left',
+        minWidth: 64,
+        minHeight: 28,
+        spill: 'never',
+        isVisible: el => !document.body.classList.contains('hud-folded')
+          && !document.body.classList.contains('squadron-spectating')
+          && Boolean(el?.querySelector('#btn-cockpit-pov:not([hidden])')),
+      },
+      {
+        id: 'camera-back',
+        element: () => document.getElementById('btn-camera-back'),
+        priority: 2500,
+        preferredPosition: 'right-edge',
+        preferredWidth: 44,
+        preferredHeight: 44,
+        minWidth: 44,
+        minHeight: 44,
+        spill: 'never',
+      },
+    ]);
+  }
   flightStrip.sync();
   positionEdgeButtons();
 }
@@ -560,18 +673,24 @@ export function updateControlState(telemetry, camera, options = {}) {
   }
   const toggle = document.getElementById('btn-touch-toggle');
   toggle?.setAttribute('aria-pressed', String(document.body.classList.contains('touch-mode')));
-  syncCameraBackButton(camera);
+  syncCameraBackButton(camera, activeFlightUi);
   const isCockpit = Boolean(camera && camera.mode === 0);
+  let layoutDirty = false;
   const povAdjustBtn = document.getElementById('btn-open-cockpit-pov');
   if (povAdjustBtn) povAdjustBtn.hidden = !isCockpit;
   const povPillBtn = document.getElementById('btn-cockpit-pov');
-  if (povPillBtn) povPillBtn.hidden = !isCockpit;
+  if (povPillBtn && povPillBtn.hidden !== !isCockpit) {
+    povPillBtn.hidden = !isCockpit;
+    layoutDirty = true;
+  }
   if (!isCockpit) {
     const povPanel = document.getElementById('cockpit-pov-panel');
     if (povPanel && !povPanel.hidden) {
       povPanel.hidden = true;
       povAdjustBtn?.setAttribute('aria-expanded', 'false');
       povPillBtn?.setAttribute('aria-expanded', 'false');
+      layoutDirty = true;
     }
   }
+  if (layoutDirty) activeFlightUi?.requestLayout?.();
 }

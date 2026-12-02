@@ -48,18 +48,35 @@ export function updateMissionDialogue(elements, { title, description } = {}) {
 export function expandMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'flex';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'none';
+  missionFlightUi(elements)?.setElements?.('mission-banner');
 }
 
 export function minimizeMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'inline-flex';
-  missionFlightUi(elements)?.setPanels('mission-banner');
+  const flightUi = missionFlightUi(elements);
+  flightUi?.setPanels('mission-banner');
+  if (elements.openBtn) {
+    flightUi?.setElements?.('mission-banner', [{
+      id: 'mission-pill',
+      element: elements.openBtn,
+      priority: 2000,
+      preferredPosition: () => (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1024px)')?.matches
+        ? 'top-left'
+        : 'top-center'),
+      minWidth: 96,
+      minHeight: 36,
+      spill: 'never',
+    }]);
+  }
 }
 
 export function hideMissionDialogue(elements) {
   if (elements.bannerEl?.style) elements.bannerEl.style.display = 'none';
   if (elements.openBtn?.style) elements.openBtn.style.display = 'none';
-  missionFlightUi(elements)?.setPanels('mission-banner');
+  const flightUi = missionFlightUi(elements);
+  flightUi?.setPanels('mission-banner');
+  flightUi?.setElements?.('mission-banner');
 }
 
 export function showMissionDialogue(elements, options = {}) {
@@ -81,6 +98,7 @@ export function missionDialoguePanel(elements) {
     preferredPosition: position,
     essential: true,
     priority: 1000,
+    minWidth: 260,
     title: () => t('mission.dialogue.badge'),
     render: container => {
       const banner = elements.bannerEl;
@@ -92,7 +110,6 @@ export function missionDialoguePanel(elements) {
         if (originalParent && document.contains(originalParent)) originalParent.append(banner);
       };
     },
-    ignoreDock: true,
     onCard: card => card?.classList.add('mission-banner-card'),
   };
 }

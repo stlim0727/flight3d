@@ -491,7 +491,7 @@ test('mission and demo registration preserve the expanded banner and apply its c
   const { doc, host } = createDomStub();
   const planner = new FlightUiPlanner(host);
   const elements = { bannerEl: doc.createElement('div') };
-  const rightPanel = { id: 'right-panel', preferredPosition: 'top-right', minWidth: 300 };
+  const rightPanel = { id: 'right-panel', preferredPosition: 'top-right', minWidth: 220 };
   planner.setPanels('other-owner', [rightPanel]);
 
   for (const show of [showMissionDialogue, expandMissionDialogue]) {
@@ -536,4 +536,820 @@ test('the dock reuses free lanes and moves cards that cannot fit one row to disc
   assert.equal(planner.row.children.length, 1);
   assert.equal(planner.overflow.children.length, 1);
   assert.equal(planner.disclosure.hidden, false);
+});
+
+
+test('viewport planner orchestrates registered elements and cards blindly with isActive and dynamic minWidth', async t => {
+  const { readFileSync } = await import('node:fs');
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => { cb(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  // Verify zero element IDs or UI feature class references leaked into solver or planner.
+  const plannerSrc = readFileSync(new URL('../src/ui/FlightUiPlanner.js', import.meta.url), 'utf8');
+  const solverSrc = readFileSync(new URL('../src/ui/flightUiLayoutSolver.js', import.meta.url), 'utf8');
+  assert.equal(
+    /hud-|touch-|replay-panel|spectator|demo-banner|pov-|ap-panel|flight-toolbar|pilot-arena|valley-|diagnostics|render-trials|dev-live|mp-room|map-attribution|head-tracking|voice-challenge|audio-start|toast|shadow-demo|menu-toggle|squadron-spectating/.test(plannerSrc + solverSrc),
+    false,
+    'planner and solver must remain element-blind',
+  );
+
+  function makeViewportDom({ innerWidth = 1280, innerHeight = 720, active = true } = {}) {
+    class VpEl {
+      constructor(tagName, ownerDocument, dims = { width: 120, height: 40 }) {
+        this.tagName = tagName.toLowerCase();
+        this.ownerDocument = ownerDocument;
+        this.children = [];
+        this.parentNode = null;
+        this.listeners = new Map();
+        this.attributes = new Map();
+        this.className = '';
+        this.classList = {
+          add: name => { this.className += ` ${name}`; },
+          contains: name => this.className.split(/\s+/).includes(name),
+        };
+        this.hidden = false;
+        this.open = false;
+        this.isConnected = true;
+        this.dims = dims;
+        this.clientWidth = innerWidth;
+        this.clientHeight = innerHeight;
+        this.style = {
+          values: new Map(),
+          setProperty: (k, v) => this.style.values.set(k, v),
+          removeProperty: k => this.style.values.delete(k),
+          getPropertyValue: k => this.style.values.get(k) ?? '',
+        };
+      }
+      append(...nodes) { for (const n of nodes) this.insertBefore(n, null); }
+      insertBefore(node, ref) {
+        if (node.parentNode) {
+          const i = node.parentNode.children.indexOf(node);
+          if (i !== -1) node.parentNode.children.splice(i, 1);
+        }
+        node.parentNode = this;
+        if (ref && this.children.includes(ref)) this.children.splice(this.children.indexOf(ref), 0, node);
+        else this.children.push(node);
+        return node;
+      }
+      remove() {
+        if (!this.parentNode) return;
+        const i = this.parentNode.children.indexOf(this);
+        if (i !== -1) this.parentNode.children.splice(i, 1);
+        this.parentNode = null;
+      }
+      contains(node) {
+        let cur = node;
+        while (cur) { if (cur === this) return true; cur = cur.parentNode; }
+        return false;
+      }
+      setAttribute(k, v) { this.attributes.set(k, String(v)); }
+      getAttribute(k) { return this.attributes.get(k) ?? null; }
+      removeAttribute(k) { this.attributes.delete(k); }
+      toggleAttribute(k, force) {
+        const next = force ?? !this.attributes.has(k);
+        if (next) this.attributes.set(k, ''); else this.attributes.delete(k);
+        return next;
+      }
+      getBoundingClientRect() {
+        const fullW = this.style.values.get('--planner-width');
+        const maxW = this.style.values.get('--planner-max-width');
+        let width = fullW ? Number.parseFloat(fullW) : this.dims.width;
+        if (maxW) width = Math.min(width, Number.parseFloat(maxW));
+        const left = Number.parseFloat(this.style.values.get('--planner-left')) || 0;
+        const top = Number.parseFloat(this.style.values.get('--planner-top')) || 0;
+        return { left, top, right: left + width, bottom: top + this.dims.height, width, height: this.dims.height };
+      }
+      getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
+      focus() {}
+      addEventListener(type, fn) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      dispatchEvent(ev) { for (const fn of this.listeners.get(ev.type) ?? []) fn(ev); }
+    }
+
+    const win = {
+      innerWidth,
+      innerHeight,
+      addEventListener() {},
+      removeEventListener() {},
+      getComputedStyle: el => ({
+        display: el.hidden ? 'none' : 'block',
+        visibility: 'visible',
+        scrollPaddingTop: '8px',
+        scrollPaddingRight: '8px',
+        scrollPaddingBottom: '8px',
+        scrollPaddingLeft: '8px',
+        getPropertyValue: () => '8px',
+      }),
+    };
+    const doc = {
+      activeElement: null,
+      documentElement: null,
+      body: null,
+      createElement: tag => new VpEl(tag, doc),
+    };
+    doc.documentElement = new VpEl('html', doc);
+    doc.body = new VpEl('body', doc);
+    doc.defaultView = win;
+    const host = new VpEl('div', doc);
+    host.hidden = true;
+    const makeManagedEl = (width, height) => new VpEl('div', doc, { width, height });
+    return { win, doc, host, makeManagedEl, isActive: () => active, setActive: next => { active = next; } };
+  }
+
+  const env = makeViewportDom({ innerWidth: 1000, innerHeight: 700, active: true });
+  const planner = new FlightUiPlanner(env.host, { isActive: env.isActive });
+
+  // Register managed elements even while host.hidden === true (no dynamic cards yet).
+  const topEl = env.makeManagedEl(984, 44);
+  const rightEl = env.makeManagedEl(200, 120);
+  const bottomEl = env.makeManagedEl(180, 48);
+  const rightPos = () => rightEl.style.values.get('--planner-top');
+
+  let rightSpanWidth = 300;
+  let dynamicPanelMinW = 300;
+  planner.setElements('strip', [{
+    id: 'strip',
+    element: topEl,
+    priority: 10000,
+    preferredPosition: 'top-strip',
+    span: 'full',
+    minWidth: 44,
+    minHeight: 44,
+    spill: 'never',
+    reservePlayfield: true,
+  }]);
+  planner.setElements('widget', [{
+    id: 'box',
+    element: rightEl,
+    priority: 5000,
+    preferredPosition: 'top-right',
+    minWidth: 150,
+    minHeight: 80,
+    spill: 'never',
+  }]);
+  planner.setElements('bottom-bar', [{
+    id: 'bottom-center',
+    element: bottomEl,
+    priority: 9400,
+    preferredPosition: 'bottom-center',
+    minWidth: 120,
+    minHeight: 36,
+    spill: 'never',
+    reservePlayfield: true,
+  }]);
+
+  assert.equal(env.host.hidden, true);
+  assert.equal(topEl.getAttribute('data-planner-managed'), 'true');
+  assert.equal(topEl.getAttribute('data-planner-span'), 'full');
+  assert.equal(topEl.style.values.get('--planner-width'), '984px');
+  assert.equal(rightEl.getAttribute('data-planner-managed'), 'true');
+  assert.equal(rightPos(), '58px');
+  assert.equal(bottomEl.getAttribute('data-planner-edge'), 'bottom');
+  assert.equal(bottomEl.style.values.get('--planner-bottom'), '8px');
+  assert.equal(env.doc.documentElement.style.values.get('--flight-safe-top'), '58px');
+
+  // Dynamic card with function minWidth updates cleanly.
+  planner.setPanels('dyn', [{
+    id: 'dyn-card',
+    preferredPosition: 'top-left',
+    priority: 4000,
+    minWidth: () => dynamicPanelMinW,
+    render: () => {},
+  }]);
+  const dynCard = planner.owners.get('dyn').values().next().value.card;
+  assert.equal(dynCard.getAttribute('data-planner-card'), 'true');
+  assert.equal(dynCard.style.values.get('--flight-ui-width'), '300px');
+
+  dynamicPanelMinW = 44;
+  planner.layout();
+  assert.equal(dynCard.style.values.get('--flight-ui-width'), '44px');
+
+  // Sticky clipping clears on viewport growth & inactive state cleans all placements.
+  env.win.innerWidth = 320;
+  planner.layout();
+  assert.equal(topEl.style.values.get('--planner-width'), '304px');
+  env.win.innerWidth = 1280;
+  planner.layout();
+  assert.equal(topEl.style.values.get('--planner-width'), '1264px');
+
+  // Calling ResizeObserver-flagged layout converges without runaway streak.
+  planner._roStreak = 0;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(planner._roStreak, 0);
+
+  env.setActive(false);
+  planner.layout();
+  assert.equal(topEl.getAttribute('data-planner-managed'), null);
+  assert.equal(bottomEl.getAttribute('data-planner-edge'), null);
+  assert.equal(bottomEl.style.values.get('--planner-bottom'), undefined);
+  assert.equal(dynCard.getAttribute('data-planner-card'), null);
+  assert.deepEqual(planner.getSafePlayfield(), { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 });
+  assert.equal(env.doc.documentElement.style.values.get('--flight-safe-top'), undefined);
+  assert.equal(env.doc.documentElement.style.values.get('--flight-panels-top'), undefined);
+
+  // Returning to active flight mode republishes safe playfield bounds cleanly.
+  env.setActive(true);
+  planner.layout();
+  assert.equal(env.doc.documentElement.style.values.get('--flight-safe-top'), '58px');
+  assert.equal(env.doc.documentElement.style.values.get('--flight-panels-top'), '58px');
+  assert.equal(planner.getSafePlayfield().top, 58);
+
+  assert.equal(rightSpanWidth > 0, true);
+  planner.dispose();
+});
+
+
+test('non-urgent in-flight UI surfaces use default --flight-control-surface transparency while urgent warnings stay opaque', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = rel => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+
+  const filesUsingDefaultSurface = [
+    'src/styles/flight-layout.css',
+    'src/styles/flight-strip.css',
+    'src/styles/hud-and-modals.css',
+    'src/styles/replay.css',
+    'src/styles/diagnostics-and-crash.css',
+    'src/styles/lobby-and-overlays.css',
+    'src/styles/multiplayer.css',
+    'src/styles/pilot-arena.css',
+    'src/cameras/HeadTrackingUi.js',
+  ];
+  for (const file of filesUsingDefaultSurface) {
+    assert.match(read(file), /var\(--flight-control-surface/, `${file} must reference --flight-control-surface`);
+  }
+
+  const flightLayoutCss = read('src/styles/flight-layout.css');
+  const hudCss = read('src/styles/hud-and-modals.css');
+  assert.match(flightLayoutCss, /\.flight-warning\s*\{[^}]*rgba\(10,\s*22,\s*36,\s*\.95\)/);
+  assert.match(hudCss, /\.stall-banner\s*\{[^}]*rgba\(220,\s*38,\s*38,\s*0\.92\)/);
+});
+
+
+test('ResizeObserver tracking reconciles monotonic resizes and halts synchronous oscillation cycles', async t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => { cb(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  let clock = 1000;
+  let width = 120;
+  let height = 40;
+  const { doc, host } = createDomStub();
+  const win = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      scrollPaddingTop: '8px',
+      scrollPaddingRight: '8px',
+      scrollPaddingBottom: '8px',
+      scrollPaddingLeft: '8px',
+      getPropertyValue: () => '8px',
+    }),
+  };
+  doc.defaultView = win;
+  doc.body = doc.createElement('body');
+  doc.documentElement = doc.createElement('html');
+  host.hidden = true;
+
+  const el = doc.createElement('div');
+  el.setAttribute = (k, v) => el.attributes.set(k, String(v));
+  el.getAttribute = k => el.attributes.get(k) ?? null;
+  el.removeAttribute = k => el.attributes.delete(k);
+  el.style.getPropertyValue = k => el.style.values.get(k) ?? '';
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: height, width, height });
+  el.getClientRects = () => [{ width, height }];
+  doc.documentElement.setAttribute = () => {};
+  doc.body.nodeType = 1;
+
+  const planner = new FlightUiPlanner(host, { now: () => clock });
+  planner.setElements('widget', [{
+    id: 'box',
+    element: el,
+    priority: 100,
+    preferredPosition: 'top-right',
+    minWidth: 80,
+    minHeight: 32,
+    spill: 'never',
+  }]);
+
+  // Independent content resizes spaced > 120ms apart (6 times in a row) all apply without dropping.
+  for (let i = 1; i <= 6; i += 1) {
+    clock += 200;
+    width = 120 + i * 20;
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
+  }
+
+  // Continuous 70-step rapid monotonic resizes within 120ms all reconcile (LRU caps _roSeenStates at 64 without dropping).
+  clock += 200;
+  for (let i = 1; i <= 70; i += 1) {
+    clock += 1;
+    width = 200 + i * 2;
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
+  }
+  assert.equal(planner._roSeenStates.size, 64);
+
+  // Start a clean cycle check: a single transient bounce (420 -> 280 -> 420) reconciles,
+  // while a repeating oscillation (420 -> 280 -> 420 -> 280 -> 420) halts cleanly on the 3rd visit.
+  clock += 200;
+  width = 420;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 420}px`);
+
+  clock += 10;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 10;
+  width = 420;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 420}px`);
+
+  clock += 10;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 10;
+  width = 420;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  // Once the burst window expires (> 120ms), returning to 420 reconciles cleanly.
+  clock += 200;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 420}px`);
+  planner.dispose();
+});
+
+
+test('async rAF resets ResizeObserver tracking after one quiet frame, reconciles monotonic resizes, and halts oscillation cycles', t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  let nextRafId = 1;
+  const queuedRaf = new Map();
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => {
+    const id = nextRafId++;
+    queuedRaf.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = id => { queuedRaf.delete(id); };
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  const flushFrame = () => {
+    const callbacks = [...queuedRaf.entries()];
+    queuedRaf.clear();
+    for (const [, cb] of callbacks) cb();
+  };
+
+  let clock = 1000;
+  let width = 120;
+  let height = 40;
+  const { doc, host } = createDomStub();
+  const win = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      scrollPaddingTop: '8px',
+      scrollPaddingRight: '8px',
+      scrollPaddingBottom: '8px',
+      scrollPaddingLeft: '8px',
+      getPropertyValue: () => '8px',
+    }),
+  };
+  doc.defaultView = win;
+  doc.body = doc.createElement('body');
+  doc.documentElement = doc.createElement('html');
+  host.hidden = true;
+
+  const el = doc.createElement('div');
+  el.setAttribute = (k, v) => el.attributes.set(k, String(v));
+  el.getAttribute = k => el.attributes.get(k) ?? null;
+  el.removeAttribute = k => el.attributes.delete(k);
+  el.style.getPropertyValue = k => el.style.values.get(k) ?? '';
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: height, width, height });
+  el.getClientRects = () => [{ width, height }];
+  doc.documentElement.setAttribute = () => {};
+  doc.body.nodeType = 1;
+
+  const planner = new FlightUiPlanner(host, { now: () => clock });
+  planner.setElements('widget', [{
+    id: 'box',
+    element: el,
+    priority: 100,
+    preferredPosition: 'top-right',
+    minWidth: 80,
+    minHeight: 32,
+    spill: 'never',
+  }]);
+  flushFrame(); // Initial layout commits and schedules quiet-frame reset.
+  flushFrame(); // Quiet frame clears _awaitingRoEcho & _roStreak.
+  assert.equal(planner._roStreak, 0);
+
+  // Even only 16ms apart (< 120ms), 6 independent content resizes separated by one quiet frame all commit,
+  // and multiple coalesced RO callbacks before the frame runs do not inflate _roStreak.
+  for (let i = 1; i <= 6; i += 1) {
+    clock += 16;
+    width = 140 + i * 10;
+    planner.requestLayout({ fromResizeObserver: true });
+    planner.requestLayout({ fromResizeObserver: true });
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(planner._roStreak, 1);
+    flushFrame(); // Commits new width.
+    flushFrame(); // Quiet frame resets _roStreak -> 0.
+    assert.equal(planner._roStreak, 0);
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
+  }
+
+  // Rapid consecutive monotonic frame-to-frame RO resizes without quiet frames all reconcile without stalling.
+  width = 300;
+  planner.requestLayout();
+  flushFrame(); // Commits 300, queues quiet reset + arms _awaitingRoEcho.
+  for (let i = 1; i <= 6; i += 1) {
+    clock += 16;
+    width = 300 + i * 10;
+    planner.requestLayout({ fromResizeObserver: true });
+    assert.equal(planner._roStreak, i);
+    flushFrame();
+    assert.equal(el.style.values.get('--planner-left'), `${1192 - width}px`);
+  }
+
+  // A single transient blip (360 -> 280 -> 360) reconciles cleanly, while a repeating
+  // oscillation (360 -> 280 -> 360 -> 280 -> 360) halts on the 3rd visit until a quiet frame.
+  clock += 16;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 16;
+  width = 360;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
+
+  clock += 16;
+  width = 280;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  clock += 16;
+  width = 360;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 280}px`);
+
+  // After one quiet frame without further echoes, tracking resets and accepts the next resize.
+  flushFrame();
+  assert.equal(planner._roStreak, 0);
+  assert.equal(planner._roSeenStates.size, 0);
+  width = 360;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-left'), `${1192 - 360}px`);
+
+  // Clipped width wrapping oscillation (40px <-> 60px under --planner-max-width) with a stacked sibling
+  // halts the repeating loop and restores pre-measure --planner-max-width cleanly.
+  const el2 = doc.createElement('div');
+  el2.setAttribute = (k, v) => el2.attributes.set(k, String(v));
+  el2.getAttribute = k => el2.attributes.get(k) ?? null;
+  el2.removeAttribute = k => el2.attributes.delete(k);
+  el2.style.getPropertyValue = k => el2.style.values.get(k) ?? '';
+  el2.getBoundingClientRect = () => ({ left: 0, top: 0, right: 120, bottom: 32, width: 120, height: 32 });
+  el2.getClientRects = () => [{ width: 120, height: 32 }];
+  win.innerWidth = 320;
+  width = 400;
+  height = 40;
+  planner.setElements('widget', [
+    {
+      id: 'box',
+      element: el,
+      priority: 100,
+      preferredPosition: 'top-right',
+      minWidth: 80,
+      minHeight: 32,
+      spill: 'never',
+    },
+    {
+      id: 'below',
+      element: el2,
+      priority: 50,
+      preferredPosition: 'top-right',
+      minWidth: 80,
+      minHeight: 32,
+      spill: 'never',
+    },
+  ]);
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-max-width'), '304px');
+  assert.equal(el2.style.values.get('--planner-top'), '54px');
+
+  clock += 16;
+  height = 60;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el2.style.values.get('--planner-top'), '74px');
+
+  clock += 16;
+  height = 40;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el2.style.values.get('--planner-top'), '54px');
+
+  clock += 16;
+  height = 60;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el2.style.values.get('--planner-top'), '74px');
+
+  clock += 16;
+  height = 40;
+  planner.requestLayout({ fromResizeObserver: true });
+  flushFrame();
+  assert.equal(el.style.values.get('--planner-max-width'), '304px');
+  assert.equal(el2.style.values.get('--planner-top'), '74px');
+  assert.equal(planner._roSeenStates.size, 2);
+  flushFrame();
+  assert.equal(planner._roSeenStates.size, 0);
+  planner.dispose();
+});
+
+
+test('FlightUiPlanner observes generated panel cards, re-layouts on card size changes, and unobserves disposed cards', t => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  const observed = new Set();
+  const unobserved = [];
+  let disconnected = false;
+  let roCallback = null;
+  globalThis.ResizeObserver = class {
+    constructor(cb) { roCallback = cb; }
+    observe(target) { observed.add(target); }
+    unobserve(target) { observed.delete(target); unobserved.push(target); }
+    disconnect() { disconnected = true; }
+  };
+  globalThis.requestAnimationFrame = cb => { cb(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  const { doc, host } = createDomStub();
+  const win = {
+    innerWidth: 420,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      scrollPaddingTop: '8px',
+      scrollPaddingRight: '8px',
+      scrollPaddingBottom: '8px',
+      scrollPaddingLeft: '8px',
+      getPropertyValue: () => '8px',
+    }),
+  };
+  doc.defaultView = win;
+  doc.body = doc.createElement('body');
+  doc.documentElement = doc.createElement('html');
+  doc.documentElement.setAttribute = () => {};
+  doc.body.nodeType = 1;
+
+  const origCreateElement = doc.createElement.bind(doc);
+  doc.createElement = tagName => {
+    const el = origCreateElement(tagName);
+    el.setAttribute = (k, v) => el.attributes.set(k, String(v));
+    el.getAttribute = k => el.attributes.get(k) ?? null;
+    el.removeAttribute = k => el.attributes.delete(k);
+    el.style.getPropertyValue = k => el.style.values.get(k) ?? '';
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 140, bottom: 32, width: 140, height: 32 });
+    el.getClientRects = () => [{ width: 140, height: 32 }];
+    return el;
+  };
+
+  let card1Height = 104;
+  let card1 = null;
+  let card2 = null;
+  const elBelow = doc.createElement('div');
+  elBelow.getBoundingClientRect = () => ({ left: 0, top: 0, right: 240, bottom: 32, width: 240, height: 32 });
+  elBelow.getClientRects = () => [{ width: 240, height: 32 }];
+  const planner = new FlightUiPlanner(host, { now: () => 1000 });
+
+  // Thrown render() rolls back before observing any cards.
+  assert.throws(() => {
+    planner.setPanels('broken', [
+      { id: 'first', priority: 10, minWidth: 200, render: () => {} },
+      { id: 'second', priority: 5, minWidth: 200, render: () => { throw new Error('boom'); } },
+    ]);
+  }, /boom/);
+  assert.equal(observed.size, 1);
+  assert.equal(planner._observedElements.size, 1);
+
+  planner.setElements('widgetBelow', [{
+    id: 'below',
+    element: elBelow,
+    priority: 50,
+    preferredPosition: 'top-right',
+    fallbackPositions: [],
+    minWidth: 240,
+    minHeight: 32,
+    spill: 'never',
+  }]);
+  planner.setPanels('ownerA', [
+    {
+      id: 'topCard',
+      priority: 100,
+      preferredPosition: 'top-right',
+      minWidth: 240,
+      render: () => {},
+      onCard: el => {
+        card1 = el;
+        el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 240, bottom: card1Height, width: 240, height: card1Height });
+        el.getClientRects = () => [{ width: 240, height: card1Height }];
+      },
+    },
+    {
+      id: 'leftCard',
+      priority: 80,
+      preferredPosition: 'bottom-left',
+      minWidth: 140,
+      render: () => {},
+      onCard: el => {
+        card2 = el;
+      },
+    },
+  ]);
+
+  assert.equal(observed.has(card1), true);
+  assert.equal(observed.has(card2), true);
+  assert.equal(elBelow.style.values.get('--planner-top'), '118px');
+
+  // Growing card1 height triggers ResizeObserver and shifts elBelow down cleanly without overlap.
+  card1Height = 160;
+  roCallback();
+  assert.equal(elBelow.style.values.get('--planner-top'), '174px');
+
+  // Replacing or clearing panels unobserves disposed cards while leaving remaining owners observed.
+  const previousCard1 = card1;
+  planner.setPanels('ownerA', [
+    {
+      id: 'replacement',
+      priority: 100,
+      preferredPosition: 'top-right',
+      minWidth: 240,
+      render: () => {},
+    },
+  ]);
+  assert.equal(observed.has(previousCard1), false);
+  assert.equal(observed.has(card2), false);
+  assert.equal(unobserved.includes(previousCard1), true);
+  assert.equal(unobserved.includes(card2), true);
+
+  planner.setPanels('ownerA', []);
+  assert.equal(observed.size, 2); // host + elBelow
+  planner.setElements('widgetBelow', []);
+  assert.equal(observed.size, 1); // host only
+  assert.equal(planner._observedElements.size, 1);
+
+  planner.dispose();
+  assert.equal(disconnected, true);
+  assert.equal(planner._observedElements.size, 0);
+});
+
+
+test('FlightUiPlanner dispose unmounts cards, runs panel cleanups, unbinds localization, and resets safe playfield', ctx => {
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  const previousLanguage = getLanguage();
+  const storage = { setItem() {} };
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => { cb(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  ctx.after(() => {
+    setLanguage(previousLanguage, storage);
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  setLanguage('ko', storage);
+  const { doc, host } = createDomStub();
+  host.removeEventListener = (type, listener) => {
+    const list = host.listeners.get(type);
+    if (list) host.listeners.set(type, list.filter(fn => fn !== listener));
+  };
+  const win = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({
+      display: 'block',
+      visibility: 'visible',
+      scrollPaddingTop: '8px',
+      scrollPaddingRight: '8px',
+      scrollPaddingBottom: '8px',
+      scrollPaddingLeft: '8px',
+      getPropertyValue: () => '8px',
+    }),
+  };
+  doc.defaultView = win;
+  doc.body = doc.createElement('body');
+  doc.documentElement = doc.createElement('html');
+  doc.documentElement.setAttribute = () => {};
+  doc.body.nodeType = 1;
+
+  const origCreateElement = doc.createElement.bind(doc);
+  doc.createElement = tagName => {
+    const el = origCreateElement(tagName);
+    el.setAttribute = (k, v) => el.attributes.set(k, String(v));
+    el.getAttribute = k => el.attributes.get(k) ?? null;
+    el.removeAttribute = k => el.attributes.delete(k);
+    el.style.getPropertyValue = k => el.style.values.get(k) ?? '';
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 240, bottom: 104, width: 240, height: 104 });
+    el.getClientRects = () => [{ width: 240, height: 104 }];
+    return el;
+  };
+
+  let titleCalls = 0;
+  let cleanupCalls = 0;
+  let cardEl = null;
+  const planner = new FlightUiPlanner(host, { now: () => 1000 });
+  planner.setPanels('owner', [{
+    id: 'active-panel',
+    priority: 100,
+    preferredPosition: 'top-right',
+    minWidth: 240,
+    reservePlayfield: true,
+    title: () => {
+      titleCalls += 1;
+      return t('flight.ui.more');
+    },
+    render: () => () => { cleanupCalls += 1; },
+    onCard: el => { cardEl = el; },
+  }]);
+
+  assert.equal(titleCalls, 1);
+  assert.equal(planner.row.children.length, 1);
+  assert.equal(doc.documentElement.style.values.get('--flight-safe-top'), '118px');
+  assert.equal(doc.documentElement.style.values.get('--flight-panels-top'), '118px');
+  assert.equal(planner.getSafePlayfield().top, 118);
+
+  planner.dispose();
+
+  assert.equal(cleanupCalls, 1);
+  assert.equal(cardEl.parentNode, null);
+  assert.equal(planner.row.children.length, 0);
+  assert.equal(planner.owners.size, 0);
+  assert.equal(planner.elementOwners.size, 0);
+  assert.equal(planner.host.hidden, true);
+  assert.equal(planner.disclosure.hidden, true);
+  assert.deepEqual(planner.getSafePlayfield(), { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 });
+  assert.equal(doc.documentElement.style.values.get('--flight-safe-top'), undefined);
+  assert.equal(doc.documentElement.style.values.get('--flight-panels-top'), undefined);
+  assert.equal(host.listeners.get('keydown')?.length ?? 0, 0);
+
+  setLanguage('en', storage);
+  assert.equal(titleCalls, 1);
 });

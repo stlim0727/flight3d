@@ -394,8 +394,13 @@ class FlightSimulator {
     // 6. Audio & Controls & Camera & Diagnostics
     this.audio = new FlightAudio();
     this.audioCoordinator = new SimulatorAudioCoordinator(this.audio, this);
+    this.flightUi = new FlightUiPlanner(document.getElementById('flight-ui'), {
+      isActive: () => typeof document === 'undefined'
+        || (document.body?.dataset?.flow === 'flight' && !document.body.classList.contains('booting')),
+      observeBodyAttributes: ['class', 'data-flow', 'data-hud-preset'],
+    });
     this.controls = new FlightControls(this.renderer.domElement);
-    this.touchControls = new TouchFlightControls(this.controls);
+    this.touchControls = new TouchFlightControls(this.controls, { flightUi: this.flightUi });
     this.touchControls.onOptionsChange = () => this.lobby?.refresh?.();
     this.inputCoordinator = new SimulatorInputCoordinator(this);
     this.inputCoordinator.bindFlightPanels({
@@ -403,6 +408,7 @@ class FlightSimulator {
       aero: this.aero,
       audio: this.audio,
       isCrashedGetter: () => this.isCrashed,
+      flightUi: this.flightUi,
     });
     this.cameraSystem = new CameraSystem(this.camera, this.renderer.domElement, {
       logarithmicDepthBuffer: Boolean(this.renderer.capabilities?.logarithmicDepthBuffer ?? initialPreset.logarithmicDepthBuffer ?? true),
@@ -425,7 +431,6 @@ class FlightSimulator {
       this.diagnostics.show();
     }
     this.joystickDialog = new JoystickCheckDialog(this);
-    this.flightUi = new FlightUiPlanner(document.getElementById('flight-ui'));
     this.demoDirector = new DemoFlightDirector(this);
     this.voiceChallengeOverlay = new VoiceChallengeOverlay({ sim: this });
     this.shadowDemo = new CockpitShadowDemo(this, () => this.updateShadowDemoUi());
@@ -2150,7 +2155,12 @@ class FlightSimulator {
     this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     this._carrierTrapResult = null;
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
-    this.flightUi?.setPanels('addon-scenario', scenarioDescriptor.flightUi);
+    const addonPanels = Array.isArray(scenarioDescriptor.flightUi)
+      ? scenarioDescriptor.flightUi.map(panel => (panel && typeof panel === 'object'
+        ? { ...panel, priority: Math.max(-500, Math.min(499, panel.priority ?? 0)) }
+        : panel))
+      : scenarioDescriptor.flightUi;
+    this.flightUi?.setPanels('addon-scenario', addonPanels);
     if (scenarioDescriptor.spectator) {
       this.squadronSpectator?.dispose();
       this.squadronSpectator = new SquadronSpectator(this, scenarioDescriptor);

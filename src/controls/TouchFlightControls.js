@@ -44,6 +44,7 @@ export class TouchFlightControls {
   constructor(flightControls, options = {}) {
     this.controls = flightControls;
     this.options = options;
+    this.flightUi = options.flightUi ?? null;
 
     // Active state
     this.enabled = false;
@@ -110,12 +111,64 @@ export class TouchFlightControls {
     const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
     
     this.initDOM();
+    this.registerPlannerElements();
     this.bindEvents();
     this.initGyroSettings();
     this.syncGyroUI();
 
     if (isTouch || (window.matchMedia?.('(min-width: 1025px)').matches && gyroPreferences.touchControls !== false)) {
       this.enable();
+    }
+  }
+
+  registerPlannerElements() {
+    if (!this.flightUi?.setElements || !this.overlay?.querySelector) return;
+    const leftQuad = this.overlay.querySelector('.touch-quadrant.touch-left');
+    const rightQuad = this.overlay.querySelector('.touch-quadrant.touch-right');
+    const centerQuad = this.overlay.querySelector('.touch-quadrant.touch-center');
+    const isActive = () => this.enabled && this.overlay?.style?.display !== 'none';
+    const descriptors = [];
+    if (leftQuad) {
+      descriptors.push({
+        id: 'touch-left',
+        element: leftQuad,
+        priority: 9500,
+        preferredPosition: 'bottom-left',
+        minWidth: 48,
+        minHeight: 80,
+        spill: 'never',
+        reservePlayfield: true,
+        isVisible: isActive,
+      });
+    }
+    if (rightQuad) {
+      descriptors.push({
+        id: 'touch-right',
+        element: rightQuad,
+        priority: 9500,
+        preferredPosition: 'bottom-right',
+        minWidth: 48,
+        minHeight: 80,
+        spill: 'never',
+        reservePlayfield: true,
+        isVisible: isActive,
+      });
+    }
+    if (centerQuad) {
+      descriptors.push({
+        id: 'touch-center',
+        element: centerQuad,
+        priority: 9490,
+        preferredPosition: 'bottom-center',
+        minWidth: 48,
+        minHeight: 36,
+        spill: 'never',
+        reservePlayfield: true,
+        isVisible: isActive,
+      });
+    }
+    if (descriptors.length) {
+      this.flightUi.setElements('touch-controls', descriptors);
     }
   }
 
@@ -333,6 +386,7 @@ export class TouchFlightControls {
     if (this.gunBtn) this.gunBtn.hidden = !show || !hasGuns;
     if (this.targetBtn) this.targetBtn.hidden = !show || !hasMissiles;
     if (!show || !hasGuns) this.controls?.setGunTrigger?.(false);
+    this.flightUi?.requestLayout?.();
   }
 
   quickRecenterGyro() {
@@ -759,6 +813,7 @@ export class TouchFlightControls {
       this.recenterBtn.hidden = !this.gyroActive;
     }
     this.onOptionsChange?.();
+    this.flightUi?.requestLayout?.();
   }
 
   setGyroLabel(key) {
@@ -946,6 +1001,7 @@ export class TouchFlightControls {
     if (toggleBtn) {
       toggleBtn.classList.add('active');
     }
+    this.flightUi?.requestLayout?.();
   }
 
   disable() {
@@ -967,6 +1023,7 @@ export class TouchFlightControls {
     if (toggleBtn) {
       toggleBtn.classList.remove('active');
     }
+    this.flightUi?.requestLayout?.();
   }
 
   toggle() {

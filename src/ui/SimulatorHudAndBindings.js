@@ -283,7 +283,11 @@ class SimulatorHudAndBindingsMethods {
       elGForce.className = isGLOC ? 'hud-val status-danger' : (Math.abs(gZ) > 3.5 ? 'hud-val status-amber' : 'hud-val');
     }
     if (elStall) {
-      elStall.style.display = this.telemetry.isStalled ? 'block' : 'none';
+      const nextDisplay = this.telemetry.isStalled ? 'block' : 'none';
+      if (elStall.style.display !== nextDisplay) {
+        elStall.style.display = nextDisplay;
+        this.flightUi?.requestLayout?.();
+      }
     }
     if (elPapi && elPapiItem) {
       const papi = isWw2 ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
@@ -306,9 +310,13 @@ class SimulatorHudAndBindingsMethods {
     const warning = document.getElementById('hud-warning');
     if (warning) {
       const alert = this.isCrashed ? null : this.telemetry.warnings?.[0];
-      warning.textContent = alert?.text || '';
-      warning.hidden = !alert;
+      const nextHidden = !alert;
+      const nextText = alert?.text || '';
+      const changed = warning.hidden !== nextHidden || (alert && warning.textContent !== nextText);
+      warning.textContent = nextText;
+      warning.hidden = nextHidden;
       warning.style.color = alert?.priority >= 85 ? '#ff5555' : '#ffbe55';
+      if (changed) this.flightUi?.requestLayout?.();
     }
     if (elCam) elCam.textContent = this.cameraSystem.getModeName();
     if (elRegion) {
@@ -455,7 +463,11 @@ class SimulatorHudAndBindingsMethods {
     const collapsed = bar.classList.contains('ap-collapsed');
     btn.setAttribute('aria-expanded', String(!collapsed));
     btn.textContent = 'AP';
-    document.getElementById('ap-panel').hidden = collapsed;
+    const apPanel = document.getElementById('ap-panel');
+    if (apPanel && apPanel.hidden !== collapsed) {
+      apPanel.hidden = collapsed;
+      this.flightUi?.requestLayout?.();
+    }
     bindText(btn, () => t(collapsed ? 'ap.expand' : 'ap.collapse'), 'aria-label');
     bindText(btn, () => t(collapsed ? 'ap.expand.tip' : 'ap.collapse.tip'), 'title');
     btn.classList.toggle('ap-active', this.autopilot.master);
@@ -492,9 +504,11 @@ class SimulatorHudAndBindingsMethods {
     if (!toast) return;
     bindText(toast, () => typeof msg === 'function' ? msg() : msg);
     toast.classList.add('visible');
+    this.flightUi?.requestLayout?.();
     clearTimeout(this.toastTimeout);
     this.toastTimeout = setTimeout(() => {
       toast.classList.remove('visible');
+      this.flightUi?.requestLayout?.();
     }, 2500);
   }
 
@@ -535,7 +549,11 @@ class SimulatorHudAndBindingsMethods {
     const demo = this.shadowDemo;
     if (!demo) return;
     const panel = document.getElementById('shadow-demo');
+    const wasHidden = panel?.hidden;
     if (panel) panel.hidden = !demo.active;
+    if (panel && wasHidden !== panel.hidden) {
+      this.flightUi?.requestLayout?.();
+    }
     const status = document.getElementById('shadow-status');
     if (status) bindText(status, () => t('shadow.status', {
       step: demo.index + 1, total: SHADOW_VIEWS.length,
@@ -650,8 +668,8 @@ class SimulatorHudAndBindingsMethods {
       this.showToast(() => t('camera.view.centered'));
     });
     if (this.cameraSystem) {
-      this.cameraSystem.onGazeChange = () => syncCameraBackButton(this.cameraSystem);
-      syncCameraBackButton(this.cameraSystem);
+      this.cameraSystem.onGazeChange = () => syncCameraBackButton(this.cameraSystem, this.flightUi);
+      syncCameraBackButton(this.cameraSystem, this.flightUi);
     }
     document.getElementById('btn-mute')?.addEventListener('click', () => {
       this.audio.setMuted(!this.audio.isMuted);
@@ -688,7 +706,59 @@ class SimulatorHudAndBindingsMethods {
       });
       syncGazeReset();
     }
-    bindMapAttribution();
+    bindMapAttribution(document, this.flightUi);
+    if (this.flightUi?.setElements) {
+      const warningEl = document.getElementById('hud-warning');
+      const stallEl = document.getElementById('hud-stall');
+      const toastEl = document.getElementById('toast-msg');
+      const shadowDemoEl = document.getElementById('shadow-demo');
+      this.flightUi.setElements('flight-warnings', [
+        warningEl && {
+          id: 'hud-warning',
+          element: warningEl,
+          priority: 8000,
+          preferredPosition: 'top-center',
+          layer: 'overlay',
+          minWidth: 160,
+          minHeight: 32,
+          spill: 'never',
+        },
+        stallEl && {
+          id: 'hud-stall',
+          element: stallEl,
+          priority: 7990,
+          preferredPosition: 'top-center',
+          layer: 'overlay',
+          minWidth: 160,
+          minHeight: 32,
+          spill: 'never',
+        },
+      ].filter(Boolean));
+      if (toastEl) {
+        this.flightUi.setElements('toast', [{
+          id: 'toast-msg',
+          element: toastEl,
+          priority: 7500,
+          preferredPosition: 'bottom-center',
+          layer: 'overlay',
+          minWidth: 120,
+          minHeight: 30,
+          spill: 'never',
+          isVisible: el => el.classList.contains('visible'),
+        }]);
+      }
+      if (shadowDemoEl) {
+        this.flightUi.setElements('shadow-demo', [{
+          id: 'shadow-demo',
+          element: shadowDemoEl,
+          priority: 3000,
+          preferredPosition: 'top-left',
+          minWidth: 200,
+          minHeight: 60,
+          spill: 'never',
+        }]);
+      }
+    }
     const fullscreenButton = document.getElementById('btn-fullscreen');
     const syncFullscreenUI = () => {
       if (!fullscreenButton) return;

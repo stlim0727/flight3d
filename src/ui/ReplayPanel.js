@@ -73,6 +73,18 @@ export class ReplayPanel {
     this.sim.replayStore?.subscribe?.(() => {
       if (!this.library.hidden) this.renderList();
     });
+    sim.flightUi?.setElements?.('replay', [
+      {
+        id: 'replay-panel',
+        element: this.root,
+        priority: 9400,
+        preferredPosition: 'bottom-center',
+        minWidth: 220,
+        minHeight: 36,
+        spill: 'never',
+        reservePlayfield: true,
+      },
+    ]);
   }
 
   status(key) { bindText(this.library.querySelector('[data-status]'), () => key ? t(key) : ''); }
@@ -215,6 +227,7 @@ export class ReplayPanel {
     this.root.classList.toggle('is-folded', this.isFolded);
     const unfoldBtn = this.root.querySelector('[data-unfold]');
     if (unfoldBtn) unfoldBtn.hidden = !this.isFolded;
+    this.sim.flightUi?.requestLayout?.();
     if (this.isFolded) unfoldBtn?.focus();
     else this.root.querySelector('[data-fold]')?.focus();
   }
@@ -261,8 +274,10 @@ export class ReplayPanel {
 
   refresh() {
     const director = this.sim.replayDirector;
+    const wasHidden = this.root.hidden;
     this.root.hidden = !director.active;
     document.body.classList.toggle('replaying', director.active);
+    if (wasHidden !== this.root.hidden) this.sim.flightUi?.requestLayout?.();
     if (!director.active) return;
     this.root.querySelector('[data-play]').textContent = t(director.paused ? 'replay.play' : 'replay.pause');
     const seek = this.root.querySelector('[data-seek]');

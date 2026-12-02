@@ -333,7 +333,7 @@ body, html {
   top: 130px;
   left: 50%;
   transform: translateX(-50%) translateY(-20px);
-  background: rgba(15, 23, 42, 0.88);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
   backdrop-filter: blur(6px);
   border: 1px solid rgba(56, 189, 248, 0.4);
   color: #38bdf8;
@@ -621,7 +621,7 @@ kbd {
   padding: 8px 18px;
   border: 1px solid rgba(56, 189, 248, 0.35);
   border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: #f0f6fc;
@@ -733,7 +733,7 @@ body.booting .audio-start-hint { display: none; }
 }
 
 .voice-challenge-card {
-  background: rgba(15, 23, 42, 0.92);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(56, 189, 248, 0.5);

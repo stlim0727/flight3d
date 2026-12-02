@@ -55,17 +55,28 @@ export class RenderDiagnosticsPanel {
     this.root.addEventListener('focusin', () => sim.controls.releaseAllKeys());
     for (const event of ['keydown', 'pointerdown', 'wheel']) this.root.addEventListener(event, e => e.stopPropagation());
     this.trial.onSample = () => this.refresh();
+    sim.flightUi?.setElements?.('render-trials', [{
+      id: 'render-trials',
+      element: this.root,
+      priority: 4000,
+      preferredPosition: 'top-right',
+      minWidth: 220,
+      minHeight: 80,
+      spill: 'never',
+    }]);
   }
 
   open() {
     if (!this.trial.open()) return false;
     this.root.hidden = false; this.refresh();
+    this.sim.flightUi?.requestLayout?.();
     this.root.querySelector('select').focus();
     return true;
   }
 
   close() {
     this.trial.close(); this.root.hidden = true; this.baseline = null;
+    this.sim.flightUi?.requestLayout?.();
   }
 
   ready(metrics) {

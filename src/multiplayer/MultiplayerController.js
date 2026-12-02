@@ -34,7 +34,17 @@ export class MultiplayerController {
     this.modal = new MultiplayerDialog(sim, this.dialog, () => this.dismissDialog());
     document.getElementById('mp-open-create').onclick = () => this.openDialog('host');
     document.getElementById('mp-open-private').onclick = () => this.openDialog('join');
-    document.getElementById('mp-room-menu').onclick = () => this.openDialog();
+    const roomMenu = document.getElementById('mp-room-menu');
+    roomMenu.onclick = () => this.openDialog();
+    sim.flightUi?.setElements?.('multiplayer', [{
+      id: 'mp-room-menu',
+      element: roomMenu,
+      priority: 3500,
+      preferredPosition: 'top-right',
+      minWidth: 80,
+      minHeight: 36,
+      spill: 'never',
+    }]);
     document.getElementById('mp-dialog-close').onclick = () => this.dismissDialog();
     document.getElementById('mp-keep-waiting').onclick = () => this.room?.keepWaiting();
     this.audio = document.getElementById('mp-audio');
@@ -499,7 +509,11 @@ export class MultiplayerController {
     });
     document.getElementById('mp-connect').disabled = active;
     document.getElementById('mp-connect').hidden = active;
-    document.getElementById('mp-room-menu').hidden = !active;
+    const roomMenu = document.getElementById('mp-room-menu');
+    if (roomMenu && roomMenu.hidden !== !active) {
+      roomMenu.hidden = !active;
+      this.sim?.flightUi?.requestLayout?.();
+    }
     bindText(document.getElementById('mp-dialog-close'), () => t(active && s.state !== 'flying' ? 'mp.cancelAndClose' : 'mp.closeDialog'));
     const waiting = active && room.waiting;
     document.getElementById('mp-waiting').hidden = !waiting;
