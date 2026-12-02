@@ -34,8 +34,9 @@ export class SimulatorInputCoordinator {
   /**
    * Bind top/bottom flight panels toolbar events to flight controls, aero trim, and parking brake.
    */
-  bindFlightPanels({ controls, aero, audio, isCrashedGetter = () => false } = {}) {
+  bindFlightPanels({ controls, aero, audio, isCrashedGetter = () => false, flightUi = this.sim?.flightUi ?? null } = {}) {
     initFlightPanels({
+      flightUi,
       onMapUnfold: () => audio?.playMapUnfold?.(),
       onMapFold: () => audio?.playMapFold?.(),
       toolbarHidden: loadSimulatorPreferences().toolbarHidden,

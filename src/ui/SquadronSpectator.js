@@ -40,8 +40,8 @@ export class SquadronSpectator {
     this.panelDescriptor = {
       id: 'spectator-controls',
       essential: true,
-      priority: 100,
-      minWidth: 300,
+      priority: 500,
+      minWidth: () => (this.folded ? 44 : 300),
       title: () => this.descriptor?.title || t('spectator.title'),
       render: container => {
         const doc = container.ownerDocument;
@@ -132,6 +132,7 @@ export class SquadronSpectator {
     this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor, {
       id: 'spectator-radio',
       overlap: true,
+      priority: 400,
       preferredPosition: 'bottom-center',
       render: container => {
         const doc = container.ownerDocument;
@@ -178,6 +179,8 @@ export class SquadronSpectator {
     this.folded = Boolean(folded);
     this._refreshFoldText();
     this._syncFolded();
+    if (this.sim.flightUi?.requestLayout) this.sim.flightUi.requestLayout();
+    else this.sim.flightUi?.layout?.();
   }
 
   _refreshFoldText() {
@@ -243,12 +246,16 @@ export class SquadronSpectator {
 
   _syncRadio(calls) {
     if (!this.radio || (this.radioCalls.at(-2) === calls.at(-2) && this.radioCalls.at(-1) === calls.at(-1))) return;
+    const wasHidden = this.radio.hidden;
     this.radioCalls = calls.slice(-2);
     Array.from(this.radio.children).forEach((line, index) => {
       line.hidden = !this.radioCalls[index];
       line.textContent = this._formatCall(index);
     });
     this._syncFolded();
+    if (wasHidden !== this.radio.hidden) {
+      this.sim.flightUi?.requestLayout?.();
+    }
   }
 
   refresh(combat) {

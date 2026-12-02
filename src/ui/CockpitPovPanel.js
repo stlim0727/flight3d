@@ -104,6 +104,17 @@ export class CockpitPovPanel {
     });
 
     this.syncFromCamera();
+    this.simulator?.flightUi?.setElements?.('cockpit-pov', [
+      {
+        id: 'cockpit-pov-panel',
+        element: this.panel,
+        priority: 5500,
+        preferredPosition: 'bottom-right',
+        minWidth: 200,
+        minHeight: 80,
+        spill: 'never',
+      },
+    ]);
   }
 
   isOpen() {
@@ -120,6 +131,7 @@ export class CockpitPovPanel {
     this.toggleBtn?.setAttribute('aria-expanded', 'true');
     this.moreToggleBtn?.setAttribute('aria-expanded', 'true');
     this.syncFromCamera();
+    this.simulator?.flightUi?.requestLayout?.();
   }
 
   close() {
@@ -127,6 +139,7 @@ export class CockpitPovPanel {
     this.panel.hidden = true;
     this.toggleBtn?.setAttribute('aria-expanded', 'false');
     this.moreToggleBtn?.setAttribute('aria-expanded', 'false');
+    this.simulator?.flightUi?.requestLayout?.();
   }
 
   toggle() {

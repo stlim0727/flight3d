@@ -28,6 +28,19 @@ export class SimulatorAudioCoordinator {
 
   initInteractionListeners(audioHint = typeof document !== 'undefined' ? document.getElementById('audio-start-hint') : null) {
     this.audioHint = audioHint;
+    if (audioHint) {
+      this.sim?.flightUi?.setElements?.('audio-hint', [{
+        id: 'audio-start-hint',
+        element: audioHint,
+        priority: 7490,
+        preferredPosition: 'bottom-center',
+        layer: 'overlay',
+        minWidth: 160,
+        minHeight: 28,
+        spill: 'never',
+        isVisible: el => !el.hidden && el.style.opacity !== '0',
+      }]);
+    }
     this.attachInteractionListeners();
     this.audioHint?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -62,17 +75,20 @@ export class SimulatorAudioCoordinator {
         audioHint.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
         audioHint.style.opacity = '0';
         audioHint.style.transform = 'translate(-50%, 8px)';
+        this.sim?.flightUi?.requestLayout?.();
         setTimeout(() => {
           const stillRunning = this.audio?.ctx?.state === 'running';
           const stillBlocked = this.isMultiplayerVoiceBlocked();
           if ((stillRunning && !stillBlocked) || this.audio?.isMuted) {
             audioHint.hidden = true;
+            this.sim?.flightUi?.requestLayout?.();
           }
         }, 250);
       } else {
         audioHint.hidden = false;
         audioHint.style.opacity = '1';
         audioHint.style.transform = 'translate(-50%, 0)';
+        this.sim?.flightUi?.requestLayout?.();
       }
     }
     if (isRunning && !isVoiceBlocked) {

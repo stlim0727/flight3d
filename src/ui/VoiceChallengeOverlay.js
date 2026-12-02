@@ -31,6 +31,18 @@ export class VoiceChallengeOverlay {
     this.retryBtn = null;
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.initElements();
+    if (this.container) {
+      this.sim?.flightUi?.setElements?.('voice-challenge', [{
+        id: 'voice-challenge-overlay',
+        element: this.container,
+        priority: 5000,
+        preferredPosition: 'bottom-center',
+        minWidth: 260,
+        minHeight: 120,
+        spill: 'never',
+        isVisible: el => el.style?.display !== 'none',
+      }]);
+    }
   }
 
   initElements() {
@@ -77,6 +89,7 @@ export class VoiceChallengeOverlay {
 
     this.renderOptions();
     this.container.style.display = 'block';
+    this.sim?.flightUi?.requestLayout?.();
     if (this.bannerEl) this.bannerEl.className = 'voice-recognized-banner';
     if (this.recognizedTextEl) this.recognizedTextEl.textContent = t('voice.waiting.speech');
     if (this.scoreEl) this.scoreEl.textContent = '';
@@ -206,6 +219,7 @@ export class VoiceChallengeOverlay {
       this.container.style.display = 'none';
       this.optAEl?.classList.remove('matched');
       this.optBEl?.classList.remove('matched');
+      this.sim?.flightUi?.requestLayout?.();
     }
   }
 }

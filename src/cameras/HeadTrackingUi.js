@@ -3,8 +3,9 @@
  * Created lazily by FlightSimulator; no index.html changes required.
  */
 export class HeadTrackingUi {
-  constructor(controller) {
+  constructor(controller, options = {}) {
     this.controller = controller;
+    this.flightUi = options?.flightUi ?? null;
     this.collapsed = true;
 
     this.root = document.createElement('div');
@@ -60,6 +61,15 @@ export class HeadTrackingUi {
     this.root.appendChild(this.body);
 
     document.body.appendChild(this.root);
+    this.flightUi?.setElements?.('head-tracking', [{
+      id: 'head-tracking-panel',
+      element: this.root,
+      priority: 2200,
+      preferredPosition: 'top-left',
+      minWidth: 80,
+      minHeight: 32,
+      spill: 'never',
+    }]);
     this.update(controller.getStatus());
   }
 
@@ -68,6 +78,7 @@ export class HeadTrackingUi {
     this.body.style.display = this.collapsed ? 'none' : 'flex';
     this.collapseButton.setAttribute('aria-expanded', String(!this.collapsed));
     this.collapseButton.textContent = this.collapsed ? '+' : '−';
+    this.flightUi?.requestLayout?.();
   }
 
   _button(label, onClick) {
@@ -92,6 +103,7 @@ export class HeadTrackingUi {
   }
 
   dispose() {
+    this.flightUi?.setElements?.('head-tracking');
     this.root.remove();
   }
 }

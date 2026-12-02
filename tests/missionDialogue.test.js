@@ -103,28 +103,43 @@ test('mission banner declares a prioritized top-center panel', () => {
   };
   panel.render(container);
   assert.equal(container.child, elements.bannerEl);
-  assert.equal(panel.ignoreDock, true);
+  assert.equal(panel.minWidth, 260);
+  assert.equal(panel.ignoreDock, undefined);
   assert.equal(typeof panel.onCard, 'function');
   const card = { classList: { add(name) { this.name = name; } } };
   panel.onCard(card);
   assert.equal(card.classList.name, 'mission-banner-card');
 });
 
-test('minimizing or hiding the banner releases its planner panel', () => {
+test('minimizing or hiding the banner updates planner panel and pill elements', () => {
   const elements = createElements();
   const released = [];
-  elements.sim = { flightUi: { setPanels: (owner, panels) => released.push([owner, panels]) } };
+  const pillUpdates = [];
+  elements.sim = {
+    flightUi: {
+      setPanels: (owner, panels) => released.push([owner, panels]),
+      setElements: (owner, items) => pillUpdates.push([owner, items]),
+    },
+  };
   assert.equal(released.length, 0);
   showMissionDialogue(elements, { title: 'Carrier Landing' });
   assert.equal(released.length, 1);
+  assert.equal(pillUpdates.at(-1)[1], undefined);
+
   minimizeMissionDialogue(elements);
+  assert.equal(released.at(-1)[1], undefined);
+  assert.equal(pillUpdates.at(-1)[0], 'mission-banner');
+  assert.equal(pillUpdates.at(-1)[1]?.[0]?.id, 'mission-pill');
+  assert.equal(pillUpdates.at(-1)[1]?.[0]?.element, elements.openBtn);
+
   expandMissionDialogue(elements);
   assert.equal(released.length, 2);
-  assert.equal(released[1][1]?.[0]?.id, undefined);
+  assert.equal(pillUpdates.at(-1)[1], undefined);
+
   hideMissionDialogue(elements);
   assert.deepEqual(released.map(([owner]) => owner), [
     'mission-banner', 'mission-banner', 'mission-banner',
   ]);
-  assert.equal(released[1][1], undefined);
-  assert.equal(released[2][1], undefined);
+  assert.equal(released.at(-1)[1], undefined);
+  assert.equal(pillUpdates.at(-1)[1], undefined);
 });

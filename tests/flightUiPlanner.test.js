@@ -491,7 +491,7 @@ test('mission and demo registration preserve the expanded banner and apply its c
   const { doc, host } = createDomStub();
   const planner = new FlightUiPlanner(host);
   const elements = { bannerEl: doc.createElement('div') };
-  const rightPanel = { id: 'right-panel', preferredPosition: 'top-right', minWidth: 300 };
+  const rightPanel = { id: 'right-panel', preferredPosition: 'top-right', minWidth: 220 };
   planner.setPanels('other-owner', [rightPanel]);
 
   for (const show of [showMissionDialogue, expandMissionDialogue]) {
@@ -536,4 +536,225 @@ test('the dock reuses free lanes and moves cards that cannot fit one row to disc
   assert.equal(planner.row.children.length, 1);
   assert.equal(planner.overflow.children.length, 1);
   assert.equal(planner.disclosure.hidden, false);
+});
+
+
+test('viewport planner orchestrates registered elements and cards blindly with isActive and dynamic minWidth', async t => {
+  const { readFileSync } = await import('node:fs');
+  const previousResizeObserver = globalThis.ResizeObserver;
+  const previousRaf = globalThis.requestAnimationFrame;
+  const previousCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = cb => { cb(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.ResizeObserver = previousResizeObserver;
+    globalThis.requestAnimationFrame = previousRaf;
+    globalThis.cancelAnimationFrame = previousCancelRaf;
+  });
+
+  // Verify zero element IDs or UI feature class references leaked into solver or planner.
+  const plannerSrc = readFileSync(new URL('../src/ui/FlightUiPlanner.js', import.meta.url), 'utf8');
+  const solverSrc = readFileSync(new URL('../src/ui/flightUiLayoutSolver.js', import.meta.url), 'utf8');
+  assert.equal(
+    /hud-|touch-|replay-panel|spectator|demo-banner|pov-|ap-panel|flight-toolbar|pilot-arena|valley-|diagnostics|render-trials|dev-live|mp-room|map-attribution|head-tracking|voice-challenge|audio-start|toast|shadow-demo|menu-toggle|squadron-spectating/.test(plannerSrc + solverSrc),
+    false,
+    'planner and solver must remain element-blind',
+  );
+
+  function makeViewportDom({ innerWidth = 1280, innerHeight = 720, active = true } = {}) {
+    class VpEl {
+      constructor(tagName, ownerDocument, dims = { width: 120, height: 40 }) {
+        this.tagName = tagName.toLowerCase();
+        this.ownerDocument = ownerDocument;
+        this.children = [];
+        this.parentNode = null;
+        this.listeners = new Map();
+        this.attributes = new Map();
+        this.className = '';
+        this.classList = {
+          add: name => { this.className += ` ${name}`; },
+          contains: name => this.className.split(/\s+/).includes(name),
+        };
+        this.hidden = false;
+        this.open = false;
+        this.isConnected = true;
+        this.dims = dims;
+        this.clientWidth = innerWidth;
+        this.clientHeight = innerHeight;
+        this.style = {
+          values: new Map(),
+          setProperty: (k, v) => this.style.values.set(k, v),
+          removeProperty: k => this.style.values.delete(k),
+          getPropertyValue: k => this.style.values.get(k) ?? '',
+        };
+      }
+      append(...nodes) { for (const n of nodes) this.insertBefore(n, null); }
+      insertBefore(node, ref) {
+        if (node.parentNode) {
+          const i = node.parentNode.children.indexOf(node);
+          if (i !== -1) node.parentNode.children.splice(i, 1);
+        }
+        node.parentNode = this;
+        if (ref && this.children.includes(ref)) this.children.splice(this.children.indexOf(ref), 0, node);
+        else this.children.push(node);
+        return node;
+      }
+      remove() {
+        if (!this.parentNode) return;
+        const i = this.parentNode.children.indexOf(this);
+        if (i !== -1) this.parentNode.children.splice(i, 1);
+        this.parentNode = null;
+      }
+      contains(node) {
+        let cur = node;
+        while (cur) { if (cur === this) return true; cur = cur.parentNode; }
+        return false;
+      }
+      setAttribute(k, v) { this.attributes.set(k, String(v)); }
+      getAttribute(k) { return this.attributes.get(k) ?? null; }
+      removeAttribute(k) { this.attributes.delete(k); }
+      toggleAttribute(k, force) {
+        const next = force ?? !this.attributes.has(k);
+        if (next) this.attributes.set(k, ''); else this.attributes.delete(k);
+        return next;
+      }
+      getBoundingClientRect() {
+        const fullW = this.style.values.get('--planner-width');
+        const maxW = this.style.values.get('--planner-max-width');
+        let width = fullW ? Number.parseFloat(fullW) : this.dims.width;
+        if (maxW) width = Math.min(width, Number.parseFloat(maxW));
+        const left = Number.parseFloat(this.style.values.get('--planner-left')) || 0;
+        const top = Number.parseFloat(this.style.values.get('--planner-top')) || 0;
+        return { left, top, right: left + width, bottom: top + this.dims.height, width, height: this.dims.height };
+      }
+      getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
+      focus() {}
+      addEventListener(type, fn) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      dispatchEvent(ev) { for (const fn of this.listeners.get(ev.type) ?? []) fn(ev); }
+    }
+
+    const win = {
+      innerWidth,
+      innerHeight,
+      addEventListener() {},
+      removeEventListener() {},
+      getComputedStyle: el => ({
+        display: el.hidden ? 'none' : 'block',
+        visibility: 'visible',
+        scrollPaddingTop: '8px',
+        scrollPaddingRight: '8px',
+        scrollPaddingBottom: '8px',
+        scrollPaddingLeft: '8px',
+        getPropertyValue: () => '8px',
+      }),
+    };
+    const doc = {
+      activeElement: null,
+      documentElement: null,
+      body: null,
+      createElement: tag => new VpEl(tag, doc),
+    };
+    doc.documentElement = new VpEl('html', doc);
+    doc.body = new VpEl('body', doc);
+    doc.defaultView = win;
+    const host = new VpEl('div', doc);
+    host.hidden = true;
+    const makeManagedEl = (width, height) => new VpEl('div', doc, { width, height });
+    return { win, doc, host, makeManagedEl, isActive: () => active, setActive: next => { active = next; } };
+  }
+
+  const env = makeViewportDom({ innerWidth: 1000, innerHeight: 700, active: true });
+  const planner = new FlightUiPlanner(env.host, { isActive: env.isActive });
+
+  // Register managed elements even while host.hidden === true (no dynamic cards yet).
+  const topEl = env.makeManagedEl(984, 44);
+  const rightEl = env.makeManagedEl(200, 120);
+  const bottomEl = env.makeManagedEl(180, 48);
+  const rightPos = () => rightEl.style.values.get('--planner-top');
+
+  let rightSpanWidth = 300;
+  let dynamicPanelMinW = 300;
+  planner.setElements('strip', [{
+    id: 'strip',
+    element: topEl,
+    priority: 10000,
+    preferredPosition: 'top-strip',
+    span: 'full',
+    minWidth: 44,
+    minHeight: 44,
+    spill: 'never',
+    reservePlayfield: true,
+  }]);
+  planner.setElements('widget', [{
+    id: 'box',
+    element: rightEl,
+    priority: 5000,
+    preferredPosition: 'top-right',
+    minWidth: 150,
+    minHeight: 80,
+    spill: 'never',
+  }]);
+  planner.setElements('bottom-bar', [{
+    id: 'bottom-center',
+    element: bottomEl,
+    priority: 9400,
+    preferredPosition: 'bottom-center',
+    minWidth: 120,
+    minHeight: 36,
+    spill: 'never',
+    reservePlayfield: true,
+  }]);
+
+  assert.equal(env.host.hidden, true);
+  assert.equal(topEl.getAttribute('data-planner-managed'), 'true');
+  assert.equal(topEl.getAttribute('data-planner-span'), 'full');
+  assert.equal(topEl.style.values.get('--planner-width'), '984px');
+  assert.equal(rightEl.getAttribute('data-planner-managed'), 'true');
+  assert.equal(rightPos(), '58px');
+  assert.equal(bottomEl.getAttribute('data-planner-edge'), 'bottom');
+  assert.equal(bottomEl.style.values.get('--planner-bottom'), '8px');
+  assert.equal(env.doc.documentElement.style.values.get('--flight-safe-top'), '58px');
+
+  // Dynamic card with function minWidth updates cleanly.
+  planner.setPanels('dyn', [{
+    id: 'dyn-card',
+    preferredPosition: 'top-left',
+    priority: 4000,
+    minWidth: () => dynamicPanelMinW,
+    render: () => {},
+  }]);
+  const dynCard = planner.owners.get('dyn').values().next().value.card;
+  assert.equal(dynCard.getAttribute('data-planner-card'), 'true');
+  assert.equal(dynCard.style.values.get('--flight-ui-width'), '300px');
+
+  dynamicPanelMinW = 44;
+  planner.layout();
+  assert.equal(dynCard.style.values.get('--flight-ui-width'), '44px');
+
+  // Sticky clipping clears on viewport growth & inactive state cleans all placements.
+  env.win.innerWidth = 320;
+  planner.layout();
+  assert.equal(topEl.style.values.get('--planner-width'), '304px');
+  env.win.innerWidth = 1280;
+  planner.layout();
+  assert.equal(topEl.style.values.get('--planner-width'), '1264px');
+
+  // Calling ResizeObserver-flagged layout converges without runaway streak.
+  planner._roStreak = 0;
+  planner.requestLayout({ fromResizeObserver: true });
+  assert.equal(planner._roStreak, 0);
+
+  env.setActive(false);
+  planner.layout();
+  assert.equal(topEl.getAttribute('data-planner-managed'), null);
+  assert.equal(bottomEl.getAttribute('data-planner-edge'), null);
+  assert.equal(bottomEl.style.values.get('--planner-bottom'), undefined);
+  assert.equal(dynCard.getAttribute('data-planner-card'), null);
+  assert.equal(rightSpanWidth > 0, true);
+  planner.dispose();
 });

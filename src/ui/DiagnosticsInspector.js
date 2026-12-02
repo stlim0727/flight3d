@@ -129,6 +129,16 @@ export class DiagnosticsInspector {
 
     document.body.appendChild(this.panel);
     translateDOM(this.panel);
+    this.sim?.flightUi?.setElements?.('diagnostics', [{
+      id: 'diagnostics-panel',
+      element: this.panel,
+      priority: 4000,
+      preferredPosition: 'top-right',
+      minWidth: 240,
+      minHeight: 44,
+      spill: 'never',
+      isVisible: el => el.classList.contains('visible'),
+    }]);
 
     // Sparkline Canvas context
     const cvs = document.getElementById('diag-sparkline');
@@ -155,6 +165,7 @@ export class DiagnosticsInspector {
       const glyph = foldBtn.querySelector('.fold-glyph');
       if (glyph) glyph.textContent = isFolded ? '▴' : '▾';
       else foldBtn.textContent = isFolded ? '▴' : '▾';
+      this.sim?.flightUi?.requestLayout?.();
     });
 
     // Tuning Sliders
@@ -238,17 +249,20 @@ export class DiagnosticsInspector {
     } else {
       this.panel.classList.remove('visible');
     }
+    this.sim?.flightUi?.requestLayout?.();
   }
 
   hide() {
     this.visible = false;
     this.panel.classList.remove('visible');
+    this.sim?.flightUi?.requestLayout?.();
   }
 
   show() {
     if (this.sim.replayDirector?.active) return;
     this.visible = true;
     this.panel.classList.add('visible');
+    this.sim?.flightUi?.requestLayout?.();
   }
 
   update(dt, telemetry) {

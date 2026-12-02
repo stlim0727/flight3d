@@ -63,6 +63,7 @@ export function installPilotArena(sim) {
     .then(board => { globalBoard = board; });
   const updateToggle = () => {
     find('toggle-label').textContent = shell.open ? '− 최소화' : '+ 펼치기';
+    sim.flightUi?.requestLayout?.();
   };
   shell.addEventListener('toggle', updateToggle);
   updateToggle();
@@ -71,6 +72,26 @@ export function installPilotArena(sim) {
   navigationHud.hidden = true;
   navigationHud.setAttribute('aria-label', '계곡 미션 공통 항법 보조');
   document.body.append(navigationHud);
+  sim.flightUi?.setElements?.('pilot-arena', [
+    {
+      id: 'pilot-arena',
+      element: shell,
+      priority: 4000,
+      preferredPosition: 'top-right',
+      minWidth: 160,
+      minHeight: 40,
+      spill: 'never',
+    },
+    {
+      id: 'valley-navigation',
+      element: navigationHud,
+      priority: 1500,
+      preferredPosition: 'bottom-left',
+      minWidth: 160,
+      minHeight: 40,
+      spill: 'never',
+    },
+  ]);
   const scoreOverlay = document.createElement('div');
   scoreOverlay.id = 'pilot-score-overlay';
   scoreOverlay.hidden = true;
@@ -343,7 +364,11 @@ export function installPilotArena(sim) {
 
       if (!active) find('result').textContent = JSON.stringify(record.result?.metrics ?? { detail: record.detail ?? record.reason }, null, 2);
       if (!active) syncMode();
-      navigationHud.hidden = !valley || !active;
+      const nextNavHidden = !valley || !active;
+      if (navigationHud.hidden !== nextNavHidden) {
+        navigationHud.hidden = nextNavHidden;
+        sim.flightUi?.requestLayout?.();
+      }
       if (valley) navigationHud.textContent = valleyNavigationText(record.observations.at(-1)?.observation.navigation);
       const points = record.poses.map(p => `${Math.max(0, Math.min(400, (p.runwayS + (valley ? 0 : 3500)) / (valley ? record.manifest.courseLengthM : 6500) * 400))},${50 + Math.max(-45, Math.min(45, p.centerlineOffsetM * (valley ? 0.1 : 1)))}`).join(' ');
       find('plot').querySelector('polyline').setAttribute('points', points);

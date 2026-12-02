@@ -50,6 +50,18 @@ export class DeveloperPanel {
       bindText(document.getElementById(id), () => this.summary());
     }
     bindText(document.getElementById('dev-description'), () => this.description());
+    const devLive = document.getElementById('dev-live');
+    if (devLive) {
+      sim.flightUi?.setElements?.('dev-live', [{
+        id: 'dev-live',
+        element: devLive,
+        priority: 4000,
+        preferredPosition: 'top-right',
+        minWidth: 200,
+        minHeight: 60,
+        spill: 'never',
+      }]);
+    }
     this.refresh();
   }
 
@@ -81,7 +93,14 @@ export class DeveloperPanel {
     if (devEnabledCheckbox) devEnabledCheckbox.checked = enabled;
     const devPanel = document.getElementById('lobby-panel-dev');
     if (devPanel) devPanel.hidden = !enabled;
-    document.getElementById('dev-live').hidden = !enabled || !runner.active || sim.gameFlow.state === 'lobby';
+    const devLive = document.getElementById('dev-live');
+    if (devLive) {
+      const nextHidden = !enabled || !runner.active || sim.gameFlow.state === 'lobby';
+      if (devLive.hidden !== nextHidden) {
+        devLive.hidden = nextHidden;
+        sim.flightUi?.requestLayout?.();
+      }
+    }
     document.getElementById('dev-run').disabled = !sim.developerMode.canRun(DEV_SCENARIOS[this.select.value], runner.context);
     for (const id of ['dev-stop', 'dev-restart']) document.getElementById(id).disabled = !runner.active;
     document.getElementById('dev-description').textContent = this.description();

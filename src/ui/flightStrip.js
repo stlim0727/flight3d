@@ -1,7 +1,7 @@
 import { bindText, t } from '../i18n/index.js';
 
 export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, cameraToggle,
-  more, moreButton, mute, hudFold, fullscreen, apPanel, onLayoutChange }) {
+  more, moreButton, mute, hudFold, fullscreen, apPanel, onLayoutChange, flightUi = null }) {
   const apToggle = document.getElementById('btn-ap-toggle');
   const cameraBack = document.getElementById('btn-camera-back');
   const pov = document.getElementById('btn-cockpit-pov');
@@ -46,6 +46,7 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
       panel.hidden = open !== name;
       trigger.setAttribute('aria-expanded', String(open === name));
     }
+    flightUi?.requestLayout?.();
     if (restoreFocus) previous?.[0].focus({ preventScroll: true });
   }
 
@@ -65,6 +66,7 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
     if (singleRow.matches) topActions.insertBefore(cameraToggle, settingsToggle);
     else bar.append(cameraToggle);
     (desktop.matches ? topActions : settings).append(mute, fullscreen, hudFold);
+    flightUi?.requestLayout?.();
   }
 
   function sync() {
@@ -100,6 +102,7 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
       bindText(moreButton, () => t('ui.more'), 'aria-label');
     }
     onLayoutChange();
+    flightUi?.requestLayout?.();
   }
 
   apToggle.addEventListener('flight-strip-ap-toggle', () => toggle('ap'));
