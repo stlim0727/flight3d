@@ -5,6 +5,7 @@ const GAP = 6;
 const CARD_HEIGHT = 104;
 const DISCLOSURE_HEIGHT = 50;
 const DISCLOSURE_WIDTH = 160;
+const DISCLOSURE_SPACE = DISCLOSURE_WIDTH + GAP;
 const ESSENTIAL_CARD_HEIGHT = 64;
 const DOCKED_POSITIONS = FLIGHT_UI_PREFERRED_POSITIONS.filter(position => position !== 'bottom-center');
 const POSITION_RANK = Object.fromEntries(DOCKED_POSITIONS.map((position, index) => [position, index]));
@@ -31,7 +32,7 @@ export function planFlightUi(panels, { width, height }) {
     && height < ESSENTIAL_CARD_HEIGHT + DISCLOSURE_HEIGHT;
   const visible = [];
   const collapsed = [];
-  let remaining = width - (reserveDisclosureWidth ? DISCLOSURE_WIDTH + GAP : 0);
+  let remaining = width - (reserveDisclosureWidth ? DISCLOSURE_SPACE : 0);
 
   for (const panel of ordered) {
     const minWidth = panel.minWidth ?? 240;
@@ -165,7 +166,8 @@ export class FlightUiPlanner {
       width: this.host.clientWidth,
       height: this.host.clientHeight,
     });
-    const positions = assignPanelPositions(visible, { width: this.host.clientWidth });
+    const dockedWidth = this.host.clientWidth - (disclosureBeside ? DISCLOSURE_SPACE : 0);
+    const positions = assignPanelPositions(visible, { width: dockedWidth });
     const focus = this.host.ownerDocument.activeElement;
     this.host.toggleAttribute('data-disclosure-beside', disclosureBeside);
     for (const position of DOCKED_POSITIONS) {

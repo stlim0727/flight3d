@@ -718,6 +718,7 @@ body:has(
   display: none;
 }
 .flight-ui-row {
+  position: relative;
   display: flex;
   gap: 6px;
 }
@@ -892,7 +893,6 @@ body.squadron-spectating .flight-ui {
   max-width: calc(100% - var(--edge-left) - var(--edge-right));
   height: auto;
   padding: 0;
-  overflow: visible;
   background: none;
   border: 0;
   border-radius: 0;
