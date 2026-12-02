@@ -912,17 +912,23 @@ body.squadron-spectating .flight-ui {
   display: block;
   max-width: calc(100% - var(--edge-left) - var(--edge-right));
   height: auto;
+  max-height: none;
   padding: 0;
   background: none;
   border: 0;
   border-radius: 0;
+  overflow: visible;
 }
 .flight-ui-card.mission-banner-card h2 { display: none; }
 .flight-ui-card.mission-banner-card .demo-banner {
   position: static;
   top: auto;
   left: auto;
+  right: auto;
   transform: none;
   width: 100%;
   box-sizing: border-box;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
 }
