@@ -686,11 +686,25 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
   top: var(--flight-ui-anchor);
   right: var(--edge-right);
   width: min(760px, calc(100% - var(--edge-left) - var(--edge-right)));
-  height: clamp(44px, calc(70dvh - var(--flight-ui-top) - var(--edge-bottom)), 180px);
+  --flight-ui-height: clamp(44px, calc(70dvh - var(--flight-ui-top) - var(--edge-bottom)), 180px);
+  height: var(--flight-ui-height);
   z-index: 50;
+  pointer-events: none;
   color: #e0f2fe;
   font: 13px/1.4 system-ui, sans-serif;
 }
+.flight-ui[data-disclosure-beside] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  align-items: start;
+  gap: 6px;
+}
+.flight-ui[data-disclosure-beside] details {
+  grid-area: 1 / 2;
+  width: 100%;
+  margin: 0;
+}
+.flight-ui[data-disclosure-beside] .flight-ui-row { grid-area: 1 / 1; }
 .flight-ui[hidden],
 body:not([data-flow="flight"]) .flight-ui,
 body:is(.booting, .hud-folded, .replaying) .flight-ui,
@@ -720,12 +734,15 @@ body:has(
   box-sizing: border-box;
   width: var(--flight-ui-width);
   max-width: 100%;
-  max-height: 104px;
+  max-height: min(104px, var(--flight-ui-height));
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
   white-space: pre-line;
   padding: 8px 10px;
+}
+.flight-ui:not([data-disclosure-beside]):has(details:not([hidden])) .flight-ui-row .flight-ui-card {
+  max-height: min(104px, calc(var(--flight-ui-height) - 50px));
 }
 .flight-ui-card h2 {
   margin: 0 0 4px;

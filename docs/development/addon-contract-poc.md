@@ -75,6 +75,7 @@ The same scenario can declare a different set of panels in each version.
     "id": "coast-leg",
     "title": "Coastal approach",
     "text": "Follow the shoreline to the village.",
+    "essential": true,
     "priority": 10,
     "minWidth": 220
   }
@@ -82,10 +83,11 @@ The same scenario can declare a different set of panels in each version.
 ```
 
 IDs are unique within the scenario. Titles and body text are rendered as plain
-text. Priority defaults to 0, and minimum card width defaults to 240 CSS pixels.
-The dock displays the highest-priority cards that fit and puts the rest under
-**More flight panels**. The same content remains available when the viewport
-rotates or the dock shrinks.
+text. Panels default to optional. Set `essential: true` to give a panel first
+claim on a visible slot. Higher numeric priority wins within each tier and
+defaults to 0. Minimum card width defaults to 240 CSS pixels. Panels that do
+not fit are available under **More flight panels**. In short viewports, the
+disclosure can sit beside essential panels to keep them visible.
 
 A built-in demo can return panel descriptors from `flightUi(stage)`. The director
 updates that demo's panels at each stage and clears them on handoff. In-app features

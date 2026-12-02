@@ -740,6 +740,9 @@ function validateScenarioFlightUi(panels, errors) {
         errors.push(`${where}.${field} must be non-empty text of at most ${maxLength} characters`);
       }
     }
+    if (panel.essential !== undefined && typeof panel.essential !== 'boolean') {
+      errors.push(`${where}.essential must be a boolean`);
+    }
     if (panel.priority !== undefined && !Number.isSafeInteger(panel.priority)) {
       errors.push(`${where}.priority must be an integer`);
     }

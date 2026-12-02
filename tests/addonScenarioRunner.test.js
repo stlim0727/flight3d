@@ -108,16 +108,16 @@ function makeSampleProfile() {
 test('scenario panels are validated and carried through the pinned descriptor', () => {
   const profile = makeSampleProfile();
   const manifest = profile.pins[2].manifest;
-  const panel = { id: 'radio', title: 'Radio', text: 'Monitor the approach frequency.', priority: 10, minWidth: 200 };
+  const panel = { id: 'radio', title: 'Radio', text: 'Monitor the approach frequency.', essential: true, priority: 10, minWidth: 200 };
   manifest.scenario.flightUi = [panel];
   assert.equal(validateAddonManifest(manifest, { coreVersion: profile.coreVersion }).ok, true);
   const descriptor = scenarioPackFromProfile(profile, manifest.id, { coreVersion: profile.coreVersion });
   assert.deepEqual(descriptor.flightUi, [panel]);
   assert.equal(Object.isFrozen(descriptor.flightUi[0]), true);
 
-  manifest.scenario.flightUi.push({ ...panel, text: '', minWidth: 100, priority: '10' });
+  manifest.scenario.flightUi.push({ ...panel, text: '', essential: 'true', minWidth: 100, priority: '10' });
   const { errors } = validateAddonManifest(manifest, { coreVersion: profile.coreVersion });
-  for (const field of ['id', 'text', 'minWidth', 'priority']) {
+  for (const field of ['id', 'text', 'essential', 'minWidth', 'priority']) {
     assert.ok(errors.some(error => error.startsWith(`scenario.flightUi[1].${field} `)), field);
   }
 });

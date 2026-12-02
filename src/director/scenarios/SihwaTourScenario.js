@@ -54,6 +54,7 @@ export class SihwaTourScenario extends CessnaDemoScenario {
       const {profile,start,d}=this.route;
       this.targetPanel = {
         id: 'tour-targets',
+        essential: true,
         title: () => t('demo.sihwa.targets'),
         text: () => [
           t('demo.sihwa.target.ias', { value: profile.ias }),

@@ -3,19 +3,26 @@ import { bindText, t } from '../i18n/index.js';
 const GAP = 6;
 const CARD_HEIGHT = 104;
 const DISCLOSURE_HEIGHT = 50;
+const DISCLOSURE_WIDTH = 160;
+const ESSENTIAL_CARD_HEIGHT = 64;
 
 export function planFlightUi(panels, { width, height }) {
-  const ordered = [...panels].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  const ordered = [...panels].sort((a, b) =>
+    Number(Boolean(b.essential)) - Number(Boolean(a.essential)) || (b.priority ?? 0) - (a.priority ?? 0));
   const totalWidth = ordered.reduce((sum, panel) => sum + (panel.minWidth ?? 240) + GAP, -GAP);
   const needsDisclosure = totalWidth > width || height < CARD_HEIGHT;
+  const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
+  const essentialOnly = !canShowCards && height >= ESSENTIAL_CARD_HEIGHT;
+  const allEssentialFit = essentialOnly && ordered.every(panel => panel.essential) && totalWidth <= width;
+  const reserveDisclosureWidth = essentialOnly && !allEssentialFit
+    && height < ESSENTIAL_CARD_HEIGHT + DISCLOSURE_HEIGHT;
   const visible = [];
   const collapsed = [];
-  let remaining = width;
+  let remaining = width - (reserveDisclosureWidth ? DISCLOSURE_WIDTH + GAP : 0);
 
-  const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
   for (const panel of ordered) {
     const minWidth = panel.minWidth ?? 240;
-    if (canShowCards && minWidth <= remaining) {
+    if ((canShowCards || (essentialOnly && panel.essential)) && minWidth <= remaining) {
       visible.push(panel);
       remaining -= minWidth + GAP;
     } else {
@@ -23,7 +30,7 @@ export function planFlightUi(panels, { width, height }) {
     }
   }
 
-  return { visible, collapsed };
+  return { visible, collapsed, disclosureBeside: reserveDisclosureWidth && visible.length > 0 };
 }
 
 /** Panels share one dock. Owners can replace their panels independently. */
@@ -66,6 +73,7 @@ export class FlightUiPlanner {
       const doc = this.host.ownerDocument;
       const card = doc.createElement('section');
       card.className = 'flight-ui-card';
+      card.tabIndex = -1;
       card.style.setProperty('--flight-ui-width', `${panel.minWidth ?? 240}px`);
       const heading = doc.createElement('h2');
       if (typeof panel.title === 'function') bindText(heading, panel.title);
@@ -76,7 +84,9 @@ export class FlightUiPlanner {
       else if (typeof panel.text === 'function') bindText(content, panel.text);
       else content.textContent = panel.text ?? '';
       card.append(heading, content);
-      entries.set(panel.id, { panel, card, cleanup, priority: panel.priority, minWidth: panel.minWidth });
+      entries.set(panel.id, {
+        panel, card, cleanup, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
+      });
     }
 
     for (const [id, entry] of previous ?? []) {
@@ -96,11 +106,12 @@ export class FlightUiPlanner {
       return;
     }
     const entries = [...this.owners.values()].flatMap(owner => [...owner.values()]);
-    const { visible, collapsed } = planFlightUi(entries, {
+    const { visible, collapsed, disclosureBeside } = planFlightUi(entries, {
       width: this.host.clientWidth,
       height: this.host.clientHeight,
     });
     const focus = this.host.ownerDocument.activeElement;
+    this.host.toggleAttribute('data-disclosure-beside', disclosureBeside);
     this.disclosure.hidden = collapsed.length === 0;
     if (this.disclosure.hidden) this.disclosure.open = false;
     for (const [target, panels] of [[this.row, visible], [this.overflow, collapsed]]) {
@@ -109,7 +120,9 @@ export class FlightUiPlanner {
         if (current !== card) target.insertBefore(card, current ?? null);
       });
     }
-    if (this.host.contains(focus) && this.host.ownerDocument.activeElement !== focus) {
+    if (focus === this.summary && this.disclosure.hidden) {
+      visible[0]?.card.focus({ preventScroll: true });
+    } else if (this.host.contains(focus) && this.host.ownerDocument.activeElement !== focus) {
       const target = this.overflow.contains(focus) && !this.disclosure.open ? this.summary : focus;
       target.focus({ preventScroll: true });
     }
