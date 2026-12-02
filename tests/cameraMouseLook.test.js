@@ -1141,7 +1141,7 @@ describe('CameraSystem Mouse Look & Camera Gaze Controls', () => {
       const previousDocument = globalThis.document;
       const mockBtn = { hidden: true };
       globalThis.document = {
-        getElementById: (id) => (id === 'btn-reset-pov' ? mockBtn : null)
+        getElementById: (id) => (id === 'btn-camera-back' ? mockBtn : null)
       };
 
       try {

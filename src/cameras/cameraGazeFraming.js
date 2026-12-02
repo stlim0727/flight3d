@@ -12,7 +12,8 @@ const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const baseQuaternion = new THREE.Quaternion();
 
 const SCREEN_ASSIST_INSET = 0.90;
-const VIEWPORT_INSET = 0.995;
+const VIEWPORT_MARGIN_PX = 12;
+const FALLBACK_VIEWPORT_INSET = 0.995;
 const MAX_OFFSET = THREE.MathUtils.degToRad(25);
 const MAX_TURN_RATE = THREE.MathUtils.degToRad(45);
 const FOLLOW_RATE = 6;
@@ -21,6 +22,10 @@ const BEHIND_FADE_END = -0.05;
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
+}
+
+function viewportInset(size) {
+  return size > 0 ? Math.max(0, 1 - 2 * VIEWPORT_MARGIN_PX / size) : FALLBACK_VIEWPORT_INSET;
 }
 
 function behindFade(forward) {
@@ -68,15 +73,13 @@ function isInsideViewport(direction, halfTanX, halfTanY) {
   return depth > 0 && Math.abs(direction.x) <= depth * halfTanX && Math.abs(direction.y) <= depth * halfTanY;
 }
 
-function keepTargetInViewport(offset, halfTanX, halfTanY) {
+function keepTargetInViewport(offset, horizontalEdge, verticalEdge) {
   const direction = directionWithOffset(offset);
-  if (isInsideViewport(direction, halfTanX, halfTanY)) return;
+  if (isInsideViewport(direction, horizontalEdge, verticalEdge)) return;
 
   // Clamp the target ray to the viewport in the current view's coordinates.
   // A shortest-arc correction carries the current orientation through the
   // edge, without switching between yaw and pitch solutions.
-  const horizontalEdge = halfTanX * VIEWPORT_INSET;
-  const verticalEdge = halfTanY * VIEWPORT_INSET;
   const safeDepth = Math.max(-direction.z, 1e-4);
   viewportDirection.set(
     clamp(direction.x / safeDepth, -horizontalEdge, horizontalEdge),
@@ -108,6 +111,9 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0, target = targe
 
   const halfTanY = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV() * 0.5));
   const halfTanX = halfTanY * camera.aspect;
+  const viewport = state.domElement;
+  const horizontalEdge = halfTanX * viewportInset(viewport?.clientWidth);
+  const verticalEdge = halfTanY * viewportInset(viewport?.clientHeight);
   const desired = screenOffset(camera, targetPos, halfTanX, halfTanY);
   euler.set(desired?.y ?? 0, desired?.x ?? 0, 0, 'YXZ');
   const offset = easeOffset(state.gazeOffset, desiredOffset.setFromEuler(euler), dt);
@@ -118,7 +124,7 @@ export function applyGazeAssist(camera, state, targetPos, dt = 0, target = targe
       (localDirection.z < -1e-4 || isInsideViewport(directionWithOffset(state.gazeOffset), halfTanX, halfTanY))) {
     state.gazeTrackedTarget = target;
   }
-  if (desired && state.gazeTrackedTarget === target) keepTargetInViewport(offset, halfTanX, halfTanY);
+  if (desired && state.gazeTrackedTarget === target) keepTargetInViewport(offset, horizontalEdge, verticalEdge);
   applyOffset(camera, state, offset);
 }
 

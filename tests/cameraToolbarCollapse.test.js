@@ -120,8 +120,7 @@ test('camera toolbar collapse/expand toggle button lifecycle and interaction', (
   createElement('div', 'ap-panel');
   const povActions = createElement('div', 'pov-actions-bar');
   povActions.append(
-    createElement('button', 'btn-reset-pov'),
-    createElement('button', 'btn-gaze-exit'),
+    createElement('button', 'btn-camera-back'),
     createElement('button', 'btn-cockpit-pov'),
   );
   createElement('button', 'btn-skip-demo');
