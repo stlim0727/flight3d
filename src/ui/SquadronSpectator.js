@@ -34,6 +34,8 @@ export class SquadronSpectator {
     this.next = null;
     this.radio = null;
     this.radioCalls = [];
+    this.folded = false;
+    this.card = null;
 
     this.panelDescriptor = {
       id: 'spectator-controls',
@@ -43,10 +45,28 @@ export class SquadronSpectator {
       title: () => this.descriptor?.title || t('spectator.title'),
       render: container => {
         const doc = container.ownerDocument;
+        const card = container;
+        card.classList.add('spectator-foldable');
         const root = doc.createElement('div');
         root.className = 'spectator-panel';
         const unbinds = [];
 
+        const header = doc.createElement('div');
+        header.className = 'spectator-header';
+        const fold = doc.createElement('button');
+        fold.type = 'button';
+        fold.className = 'btn spectator-fold-btn';
+        const foldGlyph = doc.createElement('span');
+        foldGlyph.className = 'fold-glyph';
+        foldGlyph.setAttribute('aria-hidden', 'true');
+        unbinds.push(bindText(fold, () => this.folded ? t('ui.unfold') : t('ui.fold'), 'aria-label'));
+        unbinds.push(bindText(fold, () => this.folded ? t('ui.unfold') : t('ui.fold'), 'title'));
+        unbinds.push(bindText(foldGlyph, () => this.folded ? '▴' : '▾'));
+        fold.append(foldGlyph);
+        header.append(fold);
+
+        const details = doc.createElement('div');
+        details.className = 'spectator-details';
         const status = doc.createElement('div');
         status.className = 'spectator-status';
         status.setAttribute('role', 'status');
@@ -80,17 +100,30 @@ export class SquadronSpectator {
         const initialLiveCount = this.sim.missileCombat?.targets?.filter(target => target.alive).length ?? 0;
         nextBtn.disabled = initialLiveCount < 2;
 
-        root.append(status, followLabel, actions);
+        details.append(status, followLabel, actions);
+        root.append(header, details);
         container.append(root);
+        this.card = card;
         this.status = status;
         this.followLabel = followLabel;
         this.next = nextBtn;
+        this.fold = fold;
+        this.foldGlyph = foldGlyph;
+        this.details = details;
+        this._syncFolded();
+        fold.addEventListener('click', () => this.setFolded(!this.folded));
 
         return () => {
           for (const unbind of unbinds) unbind();
           this.status = null;
           this.followLabel = null;
           this.next = null;
+          this.fold = null;
+          this.foldGlyph = null;
+          this.details = null;
+          this.card = null;
+          card.classList.remove('spectator-foldable');
+          card.classList.remove('is-folded');
           root.remove();
         };
       },
@@ -115,6 +148,7 @@ export class SquadronSpectator {
         });
         container.append(radio);
         this.radio = radio;
+        this._syncFolded();
         return () => {
           for (const unbind of unbinds) unbind();
           this.radio = null;
@@ -123,6 +157,35 @@ export class SquadronSpectator {
     }]);
     globalThis.document?.body?.classList?.add('squadron-spectating');
     this.sim.flightUi?.layout?.();
+  }
+
+  _syncFolded() {
+    if (this.card) {
+      if (this.folded) this.card.classList.add('is-folded');
+      else this.card.classList.remove('is-folded');
+    }
+    if (this.fold) {
+      this.fold.setAttribute('aria-expanded', String(!this.folded));
+      if (this.folded) this.fold.classList.add('is-folded');
+      else this.fold.classList.remove('is-folded');
+      this._refreshFoldText();
+    }
+    if (this.details) this.details.hidden = this.folded;
+    if (this.radio) this.radio.hidden = this.folded || this.radioCalls.length === 0;
+  }
+
+  setFolded(folded) {
+    this.folded = Boolean(folded);
+    this._refreshFoldText();
+    this._syncFolded();
+  }
+
+  _refreshFoldText() {
+    if (!this.fold) return;
+    const label = this.folded ? t('ui.unfold') : t('ui.fold');
+    this.fold.setAttribute('aria-label', label);
+    this.fold.setAttribute('title', label);
+    if (this.foldGlyph) this.foldGlyph.textContent = this.folded ? '▴' : '▾';
   }
 
   _formatStatus() {
@@ -181,11 +244,11 @@ export class SquadronSpectator {
   _syncRadio(calls) {
     if (!this.radio || (this.radioCalls.at(-2) === calls.at(-2) && this.radioCalls.at(-1) === calls.at(-1))) return;
     this.radioCalls = calls.slice(-2);
-    this.radio.hidden = this.radioCalls.length === 0;
     Array.from(this.radio.children).forEach((line, index) => {
       line.hidden = !this.radioCalls[index];
       line.textContent = this._formatCall(index);
     });
+    this._syncFolded();
   }
 
   refresh(combat) {

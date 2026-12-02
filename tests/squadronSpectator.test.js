@@ -103,6 +103,14 @@ function createDomStub() {
       return this.attributes.get(name) ?? null;
     }
 
+    set className(value) {
+      this.classes = new Set(String(value).split(/\s+/).filter(Boolean));
+    }
+
+    get className() {
+      return [...this.classes].join(' ');
+    }
+
     toggleAttribute(name, force) {
       const present = force ?? !this.attributes.has(name);
       if (present) this.attributes.set(name, '');
@@ -473,5 +481,62 @@ test('radio captions occupy the planner bottom overlay and retain only the last 
     assert.equal(radio.hidden, true);
     spectator.dispose();
     assert.equal(planner.bottomCenter.children.length, 0);
+  });
+});
+
+test('SquadronSpectator folds into a compact, localized pill without rebuilding dock cards', () => {
+  withSpectatorEnv(({ host, storage }) => {
+    const planner = new FlightUiPlanner(host);
+    const combat = {
+      targets: [makeTarget('HELLCAT 1', 'friendly'), makeTarget('ZERO 1', 'hostile')],
+      dogfightSightings: new Set(),
+      dogfightRadio: [],
+    };
+    const spectator = new SquadronSpectator({
+      flightUi: planner,
+      missileCombat: combat,
+      gameFlow: { returnToLobby() {} },
+    }, {});
+
+    const card = planner.row.children[0];
+    const status = spectator.status;
+    const next = spectator.next;
+    const fold = spectator.fold;
+    assert.equal(spectator.card.classList.contains('spectator-foldable'), true);
+    assert.equal(fold.getAttribute('aria-expanded'), 'true');
+    assert.equal(fold.children[0].textContent, '▾');
+    assert.equal(fold.getAttribute('aria-label'), 'Fold');
+    assert.equal(spectator.details.hidden, false);
+
+    combat.dogfightRadio.push({ callsign: 'HELLCAT 1', bearingDeg: 90, rangeKm: '4.8' });
+    spectator.refresh(combat);
+    assert.equal(spectator.radio.hidden, false);
+
+    fold.click();
+    assert.equal(spectator.folded, true);
+    assert.equal(spectator.card.classList.contains('is-folded'), true);
+    assert.equal(spectator.details.hidden, true);
+    assert.equal(spectator.radio.hidden, true);
+    assert.equal(fold.getAttribute('aria-expanded'), 'false');
+    assert.equal(fold.getAttribute('aria-label'), 'Unfold');
+    assert.equal(planner.row.children[0], card);
+    assert.equal(spectator.status, status);
+    assert.equal(spectator.next, next);
+
+    spectator.refresh(combat);
+    assert.equal(spectator.radio.hidden, true);
+    setLanguage('ko', storage);
+    assert.equal(fold.getAttribute('aria-label'), '펼치기');
+    assert.equal(fold.children[0].textContent, '▴');
+
+    fold.click();
+    assert.equal(spectator.folded, false);
+    assert.equal(spectator.card.classList.contains('is-folded'), false);
+    assert.equal(spectator.details.hidden, false);
+    assert.equal(spectator.radio.hidden, false);
+    assert.equal(planner.row.children[0], card);
+
+    spectator.dispose();
+    assert.equal(spectator.card, null);
   });
 });
