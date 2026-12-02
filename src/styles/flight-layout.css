@@ -749,7 +749,7 @@ body:has(
 .flight-ui-card[style*="top-right"] { right: 0; }
 .flight-ui-row > .flight-ui-card:not([style*="--flight-ui-position"]) { margin-left: auto; }
 .flight-ui-card[style*="--flight-ui-stack-index"] { top: calc(var(--flight-ui-stack-index) * 110px); }
-.flight-ui:not([data-disclosure-beside]):has(details:not([hidden])) .flight-ui-row .flight-ui-card {
+.flight-ui:not([data-disclosure-beside]):has(details:not([hidden])) .flight-ui-row .flight-ui-card:not(:has(.spectator-panel)) {
   max-height: min(104px, calc(var(--flight-ui-height) - 50px));
 }
 .flight-ui-card h2 {
@@ -822,9 +822,22 @@ body.squadron-spectating :is(
   display: none !important;
 }
 body.squadron-spectating .flight-ui {
-  --flight-ui-top: calc(var(--edge-top, 8px) + 50px);
+  --flight-ui-top: var(--edge-top, 8px);
 }
-.flight-ui-card:has(.spectator-panel) {
+/* Keep the cards below the Map button when the disclosure does not create a row. */
+body.squadron-spectating .flight-ui:is([data-disclosure-beside], :has(details[hidden])) .flight-ui-row {
+  margin-top: calc(44px * var(--ui-scale, 1) + 6px);
+}
+body.squadron-spectating .flight-ui :is(summary, .flight-ui-card, .flight-ui-overflow) {
+  background: rgba(10, 22, 36, .45);
+}
+body.squadron-spectating .flight-ui-overflow {
+  /* The open disclosure sits in front of the docked cards. */
+  z-index: 1;
+}
+.flight-ui .flight-ui-card:has(.spectator-panel) {
+  max-height: none;
+  overflow: visible;
   padding: 6px 10px;
 }
 .flight-ui-card.spectator-foldable.is-folded {

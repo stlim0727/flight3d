@@ -731,6 +731,19 @@ describe('CameraSystem Mouse Look & Camera Gaze Controls', () => {
       assert.equal(cam.isPinching, false);
     });
 
+    it('leaves Flight UI planner disclosure taps to the browser', () => {
+      const camSys = new CameraSystem(new THREE.PerspectiveCamera(), mockDom);
+      const target = { closest: selector => selector.includes('#flight-ui') ? target : null };
+      const touch = { identifier: 404, clientX: 300, clientY: 25, target };
+      camSys.handleTouchStart({
+        touches: [touch],
+        cancelable: true,
+        preventDefault() { assert.fail('camera look cancelled the disclosure tap'); },
+      });
+      assert.equal(camSys.activeTouchId, null);
+      assert.equal(camSys.isDragging, false);
+    });
+
     it('leaves pilot panel summary taps and content scrolling to the browser', () => {
       const camSys = new CameraSystem(new THREE.PerspectiveCamera(), mockDom);
       for (const surface of ['summary span', 'textarea', 'log pre', 'panel padding']) {
