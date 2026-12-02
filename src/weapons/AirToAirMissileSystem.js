@@ -23,9 +23,11 @@ import {
   createDamageZones,
   toBodyOffset,
 } from '../physics/combatDamage.js';
-import { VulcanCannon, M61A1_VULCAN } from './VulcanCannon.js';
+import { VulcanCannon, M61A1_VULCAN, buildGunSpec } from './VulcanCannon.js';
 import { F16_MISSILE_STATIONS, MISSILE_TYPES } from './missileSpecs.js';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
+import { resolvePersonaProfile } from '../persona/pacificPilotPersonas.js';
+import { SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC } from '../persona/SquadronDogfight.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
@@ -149,7 +151,9 @@ export class BanditTarget {
           const { controls, equipment } = this.pendingPilotCommand;
           if (this.flight.applyCommand(controls)) this.countermeasureRequest = equipment;
         }
-        if (!incapacitated) this.pendingPilotCommand = this.samplePilotCommand(clearance, terrainHeight);
+        if (!incapacitated) {
+          this.pendingPilotCommand = this.dogfight ? this.dogfightCommand : this.samplePilotCommand(clearance, terrainHeight);
+        }
         this.pilotDecisionRemaining += 0.2;
         this.pilotSampleTick += 24;
       }
@@ -301,6 +305,8 @@ export class AirToAirMissileSystem {
     this.world = null;
 
     this._events = [];
+    this.dogfightTick = 0;
+    this.dogfightSightings = new Set();
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._up = new THREE.Vector3();
@@ -328,6 +334,8 @@ export class AirToAirMissileSystem {
     this.accumulator = 0;
     this.elapsed = 0;
     this.cannon.reset();
+    this.dogfightTick = 0;
+    this.dogfightSightings = new Set();
     this.rwr.reset();
     this._events.length = 0;
   }
@@ -412,17 +420,16 @@ export class AirToAirMissileSystem {
    */
   update(dt, world) {
     this.world = world;
-    this.elapsed += dt;
+    if (!world?.spectatorFinished) this.elapsed += dt;
     if (!world?.active) {
       this.cannon.setTrigger(false);
       this.rwr.reset();
-      if (world?.formationsActive) {
+      if (world?.formationsActive || world?.spectator) {
+        if (world?.spectatorFinished) return this._events.splice(0);
         if (dt > 0) {
           this.accumulator += dt;
           while (this.accumulator >= this.fixedDt) {
-            for (const target of this.targets) {
-              target.update(this.fixedDt, world.terrainHeight, this.missiles);
-            }
+            this._stepFormations(this.fixedDt, world, this._events);
             this.accumulator -= this.fixedDt;
           }
         }
@@ -601,6 +608,8 @@ export class AirToAirMissileSystem {
       ? formation.orbitRadiusM
       : 1200;
     const spawned = [];
+    const persona = resolvePersonaProfile(formation.pilotPersonaId);
+    const course = THREE.MathUtils.degToRad(formation.start.headingDeg ?? 0);
     for (const slot of slots) {
       const pos = new THREE.Vector3(slot.position.x, slot.position.y, slot.position.z);
       const vel = new THREE.Vector3(slot.velocity.x, slot.velocity.y, slot.velocity.z);
@@ -653,6 +662,15 @@ export class AirToAirMissileSystem {
           altitudeM: pos.y,
         },
       });
+      if (persona?.pilot?.task === 'dogfight' && persona.aircraftId === targetAircraftId) {
+        const key = this.targets.length + 1;
+        target.dogfightKey = key;
+        target.dogfight = new SquadronDogfightPilot(persona, slot.index, key * 37, course,
+          pos.y, speedMps, pos.clone().sub(slots[0].position));
+        target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: key * 37 });
+        const guns = resolveAircraftConfig(targetAircraftId)?.weapons?.guns;
+        if (guns?.length) target.dogfightCannon = new VulcanCannon(buildGunSpec(guns));
+      }
       this.targets.push(target);
       if (this.selectedTargetIndex < 0 && target.hostile) {
         this.selectedTargetIndex = this.targets.length - 1;
@@ -660,6 +678,95 @@ export class AirToAirMissileSystem {
       spawned.push(target);
     }
     return spawned;
+  }
+
+  _prepareDogfightStep(dt, world) {
+    if (this.targets.some(target => target.dogfight)) {
+      const ticksPerSample = Math.round(DOGFIGHT_SAMPLE_SEC / dt);
+      if (this.dogfightTick % ticksPerSample === 0) this._sampleSquadrons(world, this.dogfightTick / ticksPerSample);
+      this.dogfightTick++;
+    }
+  }
+
+  _stepFormations(dt, world, events) {
+    this._prepareDogfightStep(dt, world);
+    for (const target of this.targets) target.update(dt, world.terrainHeight, this.missiles);
+    this._stepDogfightGuns(dt, world, events);
+  }
+
+  _stepDogfightGuns(dt, world, events) {
+    for (const target of this.targets) {
+      const gun = target.dogfightCannon;
+      if (!gun) continue;
+      gun.setTrigger(target.alive && !target.flight.pilotPhysiology.isGLOC
+        && (this.dogfightTick * dt) < target.dogfight.shotUntil);
+      const gunWorld = {
+        active: true, position: target.position, velocity: target.velocity,
+        quaternion: target.quaternion, terrainHeight: world.terrainHeight,
+      };
+      if (!gun.trigger && !gun.firing && gun.bullets.length === 0) continue;
+      const opponents = this.targets.filter(other => other.faction !== target.faction);
+      this._applyGunHits(gun.update(dt, gunWorld, opponents, { includeFriendly: true }), events, true);
+    }
+  }
+
+  _sampleSquadrons(world, sample) {
+    const time = sample * DOGFIGHT_SAMPLE_SEC;
+    const pilots = this.targets.filter(target => target.alive && target.dogfight);
+    const aircraft = pilots.map(target => {
+      const attitude = target.flight.euler.setFromQuaternion(target.quaternion, 'YXZ');
+      const { instruments } = target.pilotPerception.sample({
+        headingDeg: -THREE.MathUtils.radToDeg(attitude.y),
+        altitudeFt: target.position.y / 0.3048,
+        iasKnots: Atmosphere.msToKnots(target.flight.aero.ias),
+      }, sample * 24);
+      return {
+        key: target.dogfightKey, groupId: target.groupId, faction: target.faction, offset: target.dogfight.offset,
+        position: target.position.clone(), velocity: target.velocity.clone(),
+        quaternion: target.quaternion.clone(), alive: true,
+        heading: THREE.MathUtils.degToRad(instruments.headingDeg.mean),
+        altitude: instruments.altitudeFt.mean * 0.3048,
+        iasKnots: instruments.iasKnots.mean,
+      };
+    });
+    for (let i = 0; i < pilots.length; i++) pilots[i].dogfight.observe(aircraft[i], aircraft, time, sample);
+    for (let i = 0; i < pilots.length; i++) {
+      const target = pilots[i];
+      const self = aircraft[i];
+      const pilot = target.dogfight;
+      const groupLeader = aircraft.find(other => other.groupId === self.groupId);
+      const leader = aircraft.find(other => other.groupId === self.groupId
+        && other.key === self.key - 1 && pilot.slot % 2 === 1) ?? groupLeader;
+      if (pilot.fresh) {
+        this.dogfightSightings.add(self.faction);
+        if (self.key === groupLeader.key && time - (pilot.lastCallAt ?? -Infinity) >= 2) {
+          pilot.lastCallAt = time;
+          for (const wingman of pilots) {
+            if (wingman === target || wingman.groupId !== self.groupId) continue;
+            const ready = time + 0.8 + wingman.dogfight.profile.pilot.reactionSec.nominal;
+            wingman.dogfight.call = { ready, expires: ready + 3, bearing: pilot.contact.bearing };
+          }
+        }
+      }
+      const visibleLeader = leader.position.distanceTo(self.position) <= pilot.profile.pilot.perception.opticalRangeM
+        ? leader : null;
+      const { heading, altitude, speed, bankLimit, aim } = pilot.guidance(self, visibleLeader, time);
+      const control = pilot.profile.pilot.control;
+      const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
+      const command = target.flight.computeGuidance(heading - (self.heading + target.flight.euler.y),
+        Math.max(terrain + 350, altitude - (self.altitude - self.position.y)), speed, {
+          ...control, bankLimitDeg: Math.min(control.bankLimitDeg, bankLimit),
+        });
+      const smoothing = 1 - Math.exp(-DOGFIGHT_SAMPLE_SEC / control.smoothSeconds);
+      const prior = target.dogfightCommand?.controls ?? target.flight.command;
+      for (const axis of ['elevator', 'aileron', 'rudder', 'throttle']) {
+        const vibration = axis === 'throttle' ? 0 : control.vibrationRms * Math.sin(sample * 2.39 + self.key * 1.67);
+        command[axis] = THREE.MathUtils.clamp(THREE.MathUtils.lerp(prior[axis], command[axis], smoothing)
+          + vibration, axis === 'throttle' ? 0 : -1, 1);
+      }
+      target.dogfightCommand = { controls: command, equipment: null };
+      if (!pilot.trigger(self, aircraft, aim, time)) pilot.shotUntil = time;
+    }
   }
 
   /** Map of groupId -> { total, alive, faction } for active scenario formations. */
@@ -775,6 +882,7 @@ export class AirToAirMissileSystem {
   }
 
   _step(dt, world, events) {
+    this._prepareDogfightStep(dt, world);
     const burstCount = this.countermeasurePolicy === 'burst'
       ? DECOY_BURST_COUNT
       : this.countermeasurePolicy === 'single' ? 1 : 0;
@@ -793,6 +901,8 @@ export class AirToAirMissileSystem {
         if (target.respawnTimer <= 0) this._placeBandit(target, world, this.targets.indexOf(target));
       }
     }
+
+    this._stepDogfightGuns(dt, world, events);
 
     for (const flare of this.flares) {
       flare.update(dt);
@@ -1029,10 +1139,13 @@ export class AirToAirMissileSystem {
   }
 
   _updateGun(dt, world, events) {
-    const gunEvents = this.cannon.update(dt, world, this.targets);
+    this._applyGunHits(this.cannon.update(dt, world, this.targets), events);
+  }
+
+  _applyGunHits(gunEvents, events, ai = false) {
     for (const event of gunEvents) {
       if (event.type !== 'bulletHit') {
-        events.push(event);
+        if (!ai) events.push(event);
         continue;
       }
       const damageScale = event.integrity || 1;

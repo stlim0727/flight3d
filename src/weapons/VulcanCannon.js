@@ -170,7 +170,7 @@ export class VulcanCannon {
    *   active:boolean, onGround:boolean, terrainHeight?:Function}} world
    * @param {Array<object>} targets live bandits
    */
-  update(dt, world, targets = []) {
+  update(dt, world, targets = [], { includeFriendly = false } = {}) {
     const events = [];
     const active = Boolean(world?.active);
     const canFire = Boolean(this.trigger && active && !world?.onGround);
@@ -233,7 +233,7 @@ export class VulcanCannon {
       bullet.position.addScaledVector(bullet.velocity, dt);
 
       for (const target of targets) {
-        if (!target?.alive || target.hostile === false) continue;
+        if (!target?.alive || (!includeFriendly && target.hostile === false)) continue;
         const approach = this._closestApproach(bullet, target.position);
         const missDistanceM = approach.distanceM;
         if (missDistanceM <= bSpec.hitRadiusM) {

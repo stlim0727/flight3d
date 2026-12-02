@@ -116,6 +116,7 @@ export class SimulatorInputCoordinator {
     sim.controls.inputBlocked = sim.multiplayer?.modalOpen ||
       sim.multiplayer?.room?.session.state === 'starting' ||
       sim.gameFlow.blocksFlightInput() ||
+      Boolean(sim.squadronSpectator) ||
       sim.shadowDemo.active ||
       Boolean(sim.devRunner?.blocksInput) ||
       Boolean(sim.pilotArena?.active && sim.pilotArena?.record?.pilotKind !== 'human') ||

@@ -93,20 +93,19 @@ export class CannonCombatView {
   }
 
   sync(dt) {
-    const bullets = this.system.cannon?.bullets || [];
-    const count = Math.min(CAPACITY, bullets.length);
-    for (let index = 0; index < count; index++) {
-      const position = bullets[index].position;
-      const offset = index * 3;
-      this.positions[offset] = position.x;
-      this.positions[offset + 1] = position.y;
-      this.positions[offset + 2] = position.z;
+    const cannons = [this.system.cannon, ...(this.system.targets ?? []).map(target => target.dogfightCannon)];
+    let count = 0;
+    for (const gun of cannons) {
+      for (const bullet of gun?.bullets ?? []) {
+        if (count === CAPACITY) break;
+        bullet.position.toArray(this.positions, count++ * 3);
+      }
     }
     this.geometry.setDrawRange(0, count);
     if (count) this.geometry.attributes.position.needsUpdate = true;
 
-    const cannon = this.system.cannon;
-    const firing = Boolean(cannon?.firing && cannon.rounds > 0);
+    const cannon = cannons.find(gun => gun?.firing);
+    const firing = Boolean(dt > 0 && cannon?.rounds > 0);
     this.flash.visible = firing;
     if (firing) {
       this.flashPhase += dt;
