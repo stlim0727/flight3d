@@ -5,7 +5,8 @@ const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
 const headingOf = v => Math.atan2(v.x, -v.z);
 export const DOGFIGHT_SAMPLE_SEC = 0.2;
 const LOOKOUT_HALF_ANGLE = degToRad(115);
-const SEARCH_SEC = 12;
+const CONTACT_PREDICTION_SEC = 3;
+const SEARCH_SWEEP_RAD = degToRad(55);
 
 function noise(seed, sample, slot) {
   let bits = Math.imul(seed ^ sample, 1597334677) ^ Math.imul(slot, 3812015801);
@@ -35,8 +36,11 @@ export class SquadronDogfightPilot {
       if (range > perception.opticalRangeM || Math.abs(wrap(bearing - self.heading)) > LOOKOUT_HALF_ANGLE) continue;
       const previous = this.tracks.get(other.key);
       const track = previous && time - previous.seen <= perception.contactTtlSec ? previous : null;
-      const error = noise(this.seed, sample, other.key) * degToRad(perception.opticalBearingErrorDeg);
-      const measuredRange = range * (1 + 0.06 * noise(this.seed + 1, sample, other.key));
+      // A slowly changing visual bias preserves motion cues across samples.
+      const bearingNoise = 0.7 * noise(this.seed, 0, other.key) + 0.3 * noise(this.seed, sample, other.key);
+      const rangeNoise = 0.8 * noise(this.seed + 1, 0, other.key) + 0.2 * noise(this.seed + 1, sample, other.key);
+      const error = bearingNoise * degToRad(perception.opticalBearingErrorDeg);
+      const measuredRange = range * (1 + 0.06 * rangeNoise);
       const measured = self.position.clone().add(delta.normalize().applyAxisAngle(UP, -error).multiplyScalar(measuredRange));
       this.tracks.set(other.key, {
         key: other.key,
@@ -65,19 +69,20 @@ export class SquadronDogfightPilot {
     const fresh = confirmed.filter(track => track.sample === sample);
     // Pairs distribute their attention across the visible contacts.
     fresh.sort((a, b) => a.range - b.range || a.key - b.key);
-    const selected = fresh.length ? fresh[Math.floor(this.slot / 2) % fresh.length] : null;
+    const assigned = fresh.length ? fresh[Math.floor(this.slot / 2) % fresh.length] : null;
+    const prior = fresh.find(track => track.key === this.lastContact?.key);
+    const selected = prior && prior.range <= assigned.range + 450 ? prior : assigned;
     if (selected) {
       this.lastContact = selected;
-      const side = Math.sign(wrap(selected.bearing - self.heading)) || 1;
-      if (selected.range < 1100) this.searchHeading = self.heading + side * Math.PI;
-      else this.searchHeading = selected.bearing;
+      const turn = wrap(selected.bearing - self.heading);
+      if (Math.abs(turn) > degToRad(12)) this.searchSide = Math.sign(turn);
     }
     this.contact = selected ?? confirmed.find(track => track.key === this.lastContact?.key) ?? null;
     this.fresh = Boolean(selected);
   }
 
   guidance(self, leader, time) {
-    const contact = this.contact;
+    const contact = this.fresh ? this.contact : null;
     const hellcat = this.profile.id === 'f6f-dogfight';
     const speed = self.iasKnots * 0.514444;
     const stall = this.profile.aircraft.performance.stallKts.clean * 0.514444;
@@ -95,18 +100,48 @@ export class SquadronDogfightPilot {
     if (contact) {
       this.mode = 'engage';
       const relative = contact.position.clone().sub(self.position);
-      const aim = relative.addScaledVector(contact.velocity.clone().sub(self.velocity), clamp(contact.range / 700, 0, 0.8));
+      const relativeVelocity = contact.velocity.clone().sub(self.velocity);
+      const flightTime = Math.min(contact.range / 700, 0.8);
+      const aim = relative.addScaledVector(relativeVelocity, flightTime);
+      aim.y += 4.9 * flightTime ** 2;
+      const horizontalRange = Math.hypot(aim.x, aim.z);
+      const elevation = Math.atan2(aim.y, horizontalRange);
+      const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
+      const closing = -relativeVelocity.dot(aim) / Math.max(1, aim.length());
+      const pursuitSpeed = hellcat ? this.speed + 12 : Math.max(stall * 1.65, this.speed - 8);
+      const speedDemand = this.hasTurnedBack && horizontalRange < 850 && closing > 25
+        ? Math.max(stall * (hellcat ? 1.8 : 1.65), pursuitSpeed - (closing - 25) * 0.3) : pursuitSpeed;
       return {
         heading: headingOf(aim),
-        altitude: self.position.y + clamp(aim.y, -450, 450) - (contact.range < 550 ? 25 : 0),
-        speed: hellcat ? this.speed + 12 : Math.max(stall * 1.65, this.speed - 8),
+        altitude: self.position.y + (this.hasTurnedBack && horizontalRange < 650
+          ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0)),
+        speed: speedDemand,
         bankLimit,
         aim,
       };
     }
-    if (this.lastContact && time - this.lastContact.seen < SEARCH_SEC) {
+    if (this.lastContact) {
       this.mode = 'search';
-      return { heading: this.searchHeading, altitude: this.altitude, speed: this.speed, bankLimit };
+      this.hasTurnedBack = true;
+      // Turn back toward the last visual track. Once there, keep sweeping
+      // around that point instead of departing along the original approach.
+      const age = time - this.lastContact.seen;
+      const center = this.lastContact.position.clone()
+        .addScaledVector(this.lastContact.velocity, Math.min(age, CONTACT_PREDICTION_SEC));
+      const delta = center.sub(self.position);
+      const range = Math.hypot(delta.x, delta.z);
+      const side = this.searchSide ?? (this.slot < 2 ? 1 : -1);
+      const sweep = side * SEARCH_SWEEP_RAD * clamp(1 - (range - 450) / 900, 0, 1);
+      const bearing = headingOf(delta);
+      const error = wrap(bearing + sweep - self.heading);
+      // Resolve the nearly reciprocal turn consistently through the first bank.
+      const heading = Math.abs(error) > degToRad(155)
+        ? self.heading + side * degToRad(150) : bearing + sweep;
+      return {
+        heading, altitude: this.lastContact.position.y,
+        speed: hellcat ? this.speed : Math.max(stall * 1.65, this.speed - 8),
+        bankLimit,
+      };
     }
     if (this.call && time >= this.call.ready && time < this.call.expires) {
       this.mode = 'support';
