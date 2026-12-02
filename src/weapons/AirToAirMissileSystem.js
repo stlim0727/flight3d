@@ -744,7 +744,10 @@ export class AirToAirMissileSystem {
           for (const wingman of pilots) {
             if (wingman === target || wingman.groupId !== self.groupId) continue;
             const ready = time + 0.8 + wingman.dogfight.profile.pilot.reactionSec.nominal;
-            wingman.dogfight.call = { ready, expires: ready + 3, bearing: pilot.contact.bearing };
+            wingman.dogfight.call = {
+              ready, expires: ready + 3, observedAt: pilot.contact.seen,
+              position: pilot.contact.position.clone(), velocity: pilot.contact.velocity.clone(),
+            };
           }
         }
       }
