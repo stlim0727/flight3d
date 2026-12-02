@@ -783,3 +783,67 @@ body:has(
 @media (max-height: 560px) and (orientation: landscape) {
   .flight-ui { width: min(560px, calc(100% - var(--edge-left) - var(--edge-right))); }
 }
+
+/* Spectator mode hides pilot-HUD chrome while keeping #hud-overlay, #menu-toggle, #lobby-screen, and #flight-ui live. */
+body.squadron-spectating :is(
+  .hud-strip,
+  .hud-top-actions,
+  .flight-toolbar,
+  .flight-more-panel,
+  .flight-strip-panel,
+  #camera-strip,
+  #ap-bar,
+  #ap-panel,
+  #pov-actions-bar,
+  #cockpit-pov-panel,
+  #pilotage-map,
+  #presets-bar,
+  #action-panel,
+  #demo-banner,
+  .demo-pill-btn,
+  #shadow-demo,
+  #voice-challenge-overlay,
+  #hud-view,
+  #hud-warning,
+  #hud-stall,
+  .flight-alert-stack,
+  .hud-unfold-pill,
+  #touch-controls-overlay,
+  .touch-controls-overlay
+) {
+  display: none !important;
+}
+body.squadron-spectating .flight-ui {
+  --flight-ui-top: calc(var(--edge-top, 8px) + 50px);
+}
+.flight-ui-card:has(.spectator-panel) {
+  padding: 6px 10px;
+}
+.flight-ui-card:has(.spectator-panel) h2 {
+  margin-bottom: 2px;
+}
+.spectator-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.spectator-status,
+.spectator-follow {
+  overflow-wrap: anywhere;
+}
+.spectator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+.spectator-actions .btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  box-shadow: none;
+}
