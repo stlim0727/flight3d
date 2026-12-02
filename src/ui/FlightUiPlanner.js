@@ -314,8 +314,7 @@ export class FlightUiPlanner {
     this.observer = typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => this.requestLayout({ fromResizeObserver: true }))
       : null;
-    this.observer?.observe?.(host);
-    this._observedElements.add(host);
+    this._observeElement(host);
 
     const win = doc.defaultView ?? globalThis.window;
     this._onWindowResize = () => this.requestLayout();
@@ -412,6 +411,18 @@ export class FlightUiPlanner {
     if (!ranSync && this._rafId === null) this._rafId = handle;
   }
 
+  _observeElement(el) {
+    if (!el || this._observedElements.has(el)) return;
+    this.observer?.observe?.(el);
+    this._observedElements.add(el);
+  }
+
+  _unobserveElement(el) {
+    if (!el || !this._observedElements.has(el)) return;
+    this.observer?.unobserve?.(el);
+    this._observedElements.delete(el);
+  }
+
   setElements(owner, descriptors = []) {
     const previous = this.elementOwners.get(owner);
     const entries = new Map();
@@ -423,19 +434,15 @@ export class FlightUiPlanner {
       const existing = previous?.get(descriptor.id);
       const order = existing?.element === element ? existing.order : this._orderCounter++;
       entries.set(descriptor.id, { ...descriptor, element, order });
-      if (!this._observedElements.has(element)) {
-        this.observer?.observe?.(element);
-        this._observedElements.add(element);
-      }
+      this._observeElement(element);
     }
 
     for (const [id, prev] of previous ?? []) {
       const kept = entries.get(id);
       if (kept?.element === prev.element) continue;
       this._clearManagedPlacement(prev.element);
-      if (prev.element && this._observedElements.has(prev.element) && !this._isObservedElsewhere(prev.element, entries, owner)) {
-        this.observer?.unobserve?.(prev.element);
-        this._observedElements.delete(prev.element);
+      if (prev.element && !this._isObservedElsewhere(prev.element, entries, owner)) {
+        this._unobserveElement(prev.element);
       }
     }
 
@@ -445,6 +452,7 @@ export class FlightUiPlanner {
   }
 
   _isObservedElsewhere(element, currentEntries, currentOwner) {
+    if (element === this.host) return true;
     for (const entry of currentEntries.values()) {
       if (entry.element === element) return true;
     }
@@ -452,6 +460,11 @@ export class FlightUiPlanner {
       if (owner === currentOwner) continue;
       for (const entry of map.values()) {
         if (entry.element === element) return true;
+      }
+    }
+    for (const map of this.owners.values()) {
+      for (const entry of map.values()) {
+        if (entry.card === element) return true;
       }
     }
     return false;
@@ -503,9 +516,13 @@ export class FlightUiPlanner {
     else this.owners.delete(owner);
     for (const entry of created) {
       if (entries.get(entry.panel.id) !== entry) disposeEntry(entry);
+      else this._observeElement(entry.card);
     }
     for (const [id, entry] of previous ?? []) {
       if (entries.get(id) === entry) continue;
+      if (!this._isObservedElsewhere(entry.card, new Map(), null)) {
+        this._unobserveElement(entry.card);
+      }
       this._lastApplied.delete(entry.card);
       this._lastClipped.delete(entry.card);
       disposeEntry(entry);
@@ -1095,6 +1112,7 @@ export class FlightUiPlanner {
       win.removeEventListener('resize', this._onWindowResize);
     }
     this.observer?.disconnect?.();
+    this._observedElements.clear();
     this._mutationObserver?.disconnect?.();
     this._clearAllManagedPlacements();
   }
