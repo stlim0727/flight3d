@@ -1,6 +1,10 @@
 import { REGIONAL_CRUISES } from '../../../config/regionalCruises.js';
 
 export default {
+  'flight.ui.more': '비행 패널 더 보기',
+  'demo.sihwa.targets': '투어 목표',
+  'demo.sihwa.target.ias': '지시대기속도 {value} kt',
+  'demo.sihwa.target.altitude': '기준 고도 {value} m',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [
     `regional.cruise.${id}`, `${region.ko} 상공 순항 · ${region.altitudeM.toLocaleString('ko-KR')} m`,
   ])),

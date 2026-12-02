@@ -1,6 +1,7 @@
 import { regionalCruise } from './config/regionalCruises.js';
 import { ExternalAirportStreamer } from './world/ExternalAirportStreamer.js';
 import { UnifiedWorld } from './world/UnifiedWorld.js';
+import { FlightUiPlanner } from './ui/FlightUiPlanner.js';
 import { LandmarkPins } from './ui/LandmarkPins.js';
 import { StartupProgressView } from './ui/StartupProgressView.js';
 import { compileVisibleScene } from './core/sceneShaderWarmup.js';
@@ -424,6 +425,7 @@ class FlightSimulator {
       this.diagnostics.show();
     }
     this.joystickDialog = new JoystickCheckDialog(this);
+    this.flightUi = new FlightUiPlanner(document.getElementById('flight-ui'));
     this.demoDirector = new DemoFlightDirector(this);
     this.voiceChallengeOverlay = new VoiceChallengeOverlay({ sim: this });
     this.shadowDemo = new CockpitShadowDemo(this, () => this.updateShadowDemoUi());
@@ -2148,6 +2150,7 @@ class FlightSimulator {
     this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     this._carrierTrapResult = null;
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
+    this.flightUi?.setPanels('addon-scenario', scenarioDescriptor.flightUi);
     if (scenarioDescriptor.spectator) {
       this.squadronSpectator?.dispose();
       this.squadronSpectator = new SquadronSpectator(this, scenarioDescriptor);
@@ -2197,6 +2200,7 @@ class FlightSimulator {
     }
     if (this.pilotArena?.record?.manifest?.type === 'carrier-landing') this.pilotArena.stop('scenario-ended');
     this.addonScenarioRunner?.stop?.();
+    this.flightUi?.setPanels('addon-scenario');
     clearVesselDeckSurface(this, this._scenarioDeckProvider);
     this._scenarioDeckProvider = null;
     this.addonVessels?.clear?.();

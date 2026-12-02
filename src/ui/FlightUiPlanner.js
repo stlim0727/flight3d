@@ -1,0 +1,112 @@
+import { bindText, t } from '../i18n/index.js';
+
+const GAP = 6;
+const CARD_HEIGHT = 104;
+const DISCLOSURE_HEIGHT = 50;
+
+export function planFlightUi(panels, { width, height }) {
+  const ordered = [...panels].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  const totalWidth = ordered.reduce((sum, panel) => sum + (panel.minWidth ?? 240) + GAP, -GAP);
+  const needsDisclosure = totalWidth > width || height < CARD_HEIGHT;
+  const visible = [];
+  const collapsed = [];
+  let remaining = width;
+
+  const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
+  for (const panel of ordered) {
+    const minWidth = panel.minWidth ?? 240;
+    if (canShowCards && minWidth <= remaining) {
+      visible.push(panel);
+      remaining -= minWidth + GAP;
+    } else {
+      collapsed.push(panel);
+    }
+  }
+
+  return { visible, collapsed };
+}
+
+/** Panels share one dock. Owners can replace their panels independently. */
+export class FlightUiPlanner {
+  constructor(host) {
+    this.host = host;
+    host.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') event.stopPropagation();
+    });
+    this.owners = new Map();
+    const doc = host.ownerDocument;
+    this.row = doc.createElement('div');
+    this.row.className = 'flight-ui-row';
+    this.disclosure = doc.createElement('details');
+    this.summary = doc.createElement('summary');
+    bindText(this.summary, () => t('flight.ui.more'));
+    this.overflow = doc.createElement('div');
+    this.overflow.className = 'flight-ui-overflow';
+    this.disclosure.append(this.summary, this.overflow);
+    host.append(this.disclosure, this.row);
+    this.observer = new ResizeObserver(() => this.layout());
+    this.observer.observe(host);
+  }
+
+  setPanels(owner, panels = []) {
+    const previous = this.owners.get(owner);
+    const entries = new Map();
+    for (const panel of panels) {
+      const existing = previous?.get(panel.id);
+      if (existing?.panel === panel) {
+        entries.set(panel.id, existing);
+        continue;
+      }
+
+      const doc = this.host.ownerDocument;
+      const card = doc.createElement('section');
+      card.className = 'flight-ui-card';
+      card.style.setProperty('--flight-ui-width', `${panel.minWidth ?? 240}px`);
+      const heading = doc.createElement('h2');
+      if (typeof panel.title === 'function') bindText(heading, panel.title);
+      else heading.textContent = panel.title;
+      const content = doc.createElement('div');
+      let cleanup;
+      if (panel.render) cleanup = panel.render(content);
+      else if (typeof panel.text === 'function') bindText(content, panel.text);
+      else content.textContent = panel.text ?? '';
+      card.append(heading, content);
+      entries.set(panel.id, { panel, card, cleanup, priority: panel.priority, minWidth: panel.minWidth });
+    }
+
+    for (const [id, entry] of previous ?? []) {
+      if (entries.get(id) === entry) continue;
+      if (typeof entry.cleanup === 'function') entry.cleanup();
+      entry.card.remove();
+    }
+    if (entries.size) this.owners.set(owner, entries);
+    else this.owners.delete(owner);
+    this.host.hidden = this.owners.size === 0;
+    this.layout();
+  }
+
+  layout() {
+    if (this.host.hidden || this.host.clientWidth === 0) {
+      this.disclosure.open = false;
+      return;
+    }
+    const entries = [...this.owners.values()].flatMap(owner => [...owner.values()]);
+    const { visible, collapsed } = planFlightUi(entries, {
+      width: this.host.clientWidth,
+      height: this.host.clientHeight,
+    });
+    const focus = this.host.ownerDocument.activeElement;
+    this.disclosure.hidden = collapsed.length === 0;
+    if (this.disclosure.hidden) this.disclosure.open = false;
+    for (const [target, panels] of [[this.row, visible], [this.overflow, collapsed]]) {
+      panels.forEach(({ card }, index) => {
+        const current = target.children[index];
+        if (current !== card) target.insertBefore(card, current ?? null);
+      });
+    }
+    if (this.host.contains(focus) && this.host.ownerDocument.activeElement !== focus) {
+      const target = this.overflow.contains(focus) && !this.disclosure.open ? this.summary : focus;
+      target.focus({ preventScroll: true });
+    }
+  }
+}

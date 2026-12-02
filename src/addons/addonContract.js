@@ -719,12 +719,44 @@ function validateVesselDeclaration(vessel, errors) {
   }
 }
 
+function validateScenarioFlightUi(panels, errors) {
+  if (!Array.isArray(panels) || panels.length > 12) {
+    errors.push('scenario.flightUi must be an array of at most 12 panels');
+    return;
+  }
+  const ids = new Set();
+  panels.forEach((panel, index) => {
+    const where = `scenario.flightUi[${index}]`;
+    if (!panel || typeof panel !== 'object' || Array.isArray(panel)) {
+      errors.push(`${where} must be a panel object`);
+      return;
+    }
+    if (typeof panel.id !== 'string' || !IDENTIFIER.test(panel.id) || ids.has(panel.id)) {
+      errors.push(`${where}.id must be a unique panel identifier`);
+    }
+    ids.add(panel.id);
+    for (const [field, maxLength] of [['title', 100], ['text', 2000]]) {
+      if (typeof panel[field] !== 'string' || !panel[field].trim() || panel[field].length > maxLength) {
+        errors.push(`${where}.${field} must be non-empty text of at most ${maxLength} characters`);
+      }
+    }
+    if (panel.priority !== undefined && !Number.isSafeInteger(panel.priority)) {
+      errors.push(`${where}.priority must be an integer`);
+    }
+    if (panel.minWidth !== undefined
+      && (!Number.isInteger(panel.minWidth) || panel.minWidth < 160 || panel.minWidth > 480)) {
+      errors.push(`${where}.minWidth must be an integer between 160 and 480`);
+    }
+  });
+}
+
 function validateScenarioDeclaration(scenario, errors) {
   if (!scenario || typeof scenario !== 'object') {
     errors.push('scenario declaration is required');
     return;
   }
   if (!IDENTIFIER.test(scenario.id ?? '')) errors.push('scenario.id is invalid');
+  if (scenario.flightUi !== undefined) validateScenarioFlightUi(scenario.flightUi, errors);
   if (scenario.title !== undefined && (typeof scenario.title !== 'string' || !scenario.title.trim())) {
     errors.push('scenario.title must be a non-empty string');
   }

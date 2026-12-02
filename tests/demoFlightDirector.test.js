@@ -136,6 +136,25 @@ describe('DemoFlightDirector (Nepal Lukla & Coastal Autonomous Demos)', () => {
     assert.strictEqual(sim.gear.brakes, 0.0);
   });
 
+  it('updates the active demo panels with each stage and clears them on handoff', () => {
+    const sim = createMockSimulator('coastal');
+    const panels = new Map();
+    sim.flightUi = { setPanels(owner, next) { panels.set(owner, next); } };
+    const director = new DemoFlightDirector(sim);
+    const scenario = director.coastalScenario;
+    scenario.flightUi = stage => [{ id: 'test-panel', title: String(stage) }];
+
+    director.start('coastal');
+    assert.deepStrictEqual(panels.get('demo'), scenario.flightUi(director.currentStage));
+
+    const nextStage = DemoFlightDirector.COASTAL_STAGES.TAKEOFF_ROLL;
+    director.setStage(nextStage);
+    assert.deepStrictEqual(panels.get('demo'), scenario.flightUi(nextStage));
+
+    director.stop();
+    assert.strictEqual(panels.get('demo'), undefined);
+  });
+
   it('keeps the demo hour on handoff and retains the snapshot for a new sortie', () => {
     const sim = createMockSimulator('coastal');
     sim.sky.timeOfDay = 12;
