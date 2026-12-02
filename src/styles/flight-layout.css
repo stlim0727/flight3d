@@ -902,7 +902,7 @@ body.squadron-spectating .hud-top-bar {
   right: auto;
 }
 body.squadron-spectating .flight-ui :is(summary, .flight-ui-overflow, .flight-ui-card:has(.spectator-panel)) {
-  background: rgba(10, 22, 36, .45);
+  background: var(--flight-control-surface, rgba(10, 22, 36, .5));
 }
 body.squadron-spectating .flight-ui-overflow {
   /* The open disclosure sits in front of the docked cards. */
@@ -913,12 +913,32 @@ body.squadron-spectating .flight-ui-overflow {
   overflow: visible;
   padding: 6px 10px;
 }
+.flight-ui-card.spectator-foldable {
+  position: relative;
+}
+.flight-ui-card.spectator-foldable:not(.is-folded) {
+  width: min(300px, var(--planner-max-width, 300px));
+}
+.flight-ui-card.spectator-foldable:not(.is-folded) h2 {
+  padding-right: 34px;
+}
+.flight-ui-card.spectator-foldable:not(.is-folded) .spectator-header {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+}
 .flight-ui-card.spectator-foldable.is-folded {
   width: fit-content;
-  min-width: 0;
+  min-width: 44px;
+  padding: 4px;
+  display: flex;
+  justify-content: center;
 }
 .flight-ui-card.spectator-foldable.is-folded h2 {
   display: none;
+}
+.flight-ui-card.spectator-foldable.is-folded .spectator-header {
+  position: static;
 }
 .flight-ui-card:has(.spectator-panel) h2 {
   margin-bottom: 2px;

@@ -316,6 +316,7 @@ export class FlightUiPlanner {
       ? new ResizeObserver(() => this.requestLayout({ fromResizeObserver: true }))
       : null;
     this._observeElement(host);
+    this._observeElement(this.summary);
 
     const win = doc.defaultView ?? globalThis.window;
     this._onWindowResize = () => this.requestLayout();
@@ -453,7 +454,7 @@ export class FlightUiPlanner {
   }
 
   _isObservedElsewhere(element, currentEntries, currentOwner) {
-    if (element === this.host) return true;
+    if (element === this.host || element === this.summary) return true;
     for (const entry of currentEntries.values()) {
       if (entry.element === element) return true;
     }
@@ -969,7 +970,17 @@ export class FlightUiPlanner {
       }
     }
 
-    const result = planViewportLayout(solverItems, viewport, { gap: GAP });
+    let disclosureSize;
+    if (hostCssVisible && !this.disclosure.hidden) {
+      const summaryRect = this.summary.getBoundingClientRect?.();
+      if (summaryRect && summaryRect.width > 0 && summaryRect.height > 0) {
+        disclosureSize = {
+          width: Math.max(44, Math.ceil(summaryRect.width)),
+          height: Math.max(44, Math.ceil(summaryRect.height)),
+        };
+      }
+    }
+    const result = planViewportLayout(solverItems, viewport, { gap: GAP, disclosureSize });
     const signature = buildLayoutSignature(solverItems, result, win.innerHeight);
     if (fromResizeObserver && signature === this._lastCommittedSignature) {
       unwindPreMeasureRestores(restorePreMeasure);

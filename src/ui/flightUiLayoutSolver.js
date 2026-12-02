@@ -434,6 +434,7 @@ function runLayoutQueue(sortedLayout, viewport, gap, disclosureSize, explicitDoc
     const placements = new Map(initialPlacements);
     const collapsed = [];
     let disclosureRect = null;
+    let disclosureFitInDock = true;
 
     if (reserveDisclosure) {
       const dockBounds = computeDockBounds(occupied, viewport, gap, explicitDockMaxBottom);
@@ -447,21 +448,17 @@ function runLayoutQueue(sortedLayout, viewport, gap, disclosureSize, explicitDoc
         fallbackPositions: ['top-left', 'top-center'],
         spill: 'never',
       }, -1);
-      disclosureRect = tryPlaceWithFallbacks(discItem, occupied, dockBounds, gap)
-        ?? tryPlaceWithFallbacks(discItem, occupied, viewport, gap);
+      disclosureRect = tryPlaceWithFallbacks(discItem, occupied, dockBounds, gap);
+      disclosureFitInDock = Boolean(disclosureRect);
+      disclosureRect ??= tryPlaceWithFallbacks(discItem, occupied, viewport, gap);
       if (disclosureRect) {
         occupied.push({ ...disclosureRect, id: '__disclosure__', priority: 0, reservePlayfield: false });
       }
     }
 
-    let snapshot = null;
+    const dockSnapshots = new Map();
+    let firstCollapsedIdx = -1;
     for (let i = startIdx; i < sortedLayout.length; i++) {
-      if (snapshot === null && i === firstDockIdx) {
-        snapshot = {
-          occupied: [...occupied],
-          placements: new Map(placements),
-        };
-      }
       const item = sortedLayout[i];
       if (item.spill === 'never') {
         const placed = tryPlaceWithFallbacks(item, occupied, viewport, gap)
@@ -474,6 +471,10 @@ function runLayoutQueue(sortedLayout, viewport, gap, disclosureSize, explicitDoc
         });
         placements.set(item.raw, placed);
       } else {
+        dockSnapshots.set(i, {
+          occupied: [...occupied],
+          placements: new Map(placements),
+        });
         const dockBounds = computeDockBounds(occupied, viewport, gap, explicitDockMaxBottom);
         const placed = tryPlaceWithFallbacks(item, occupied, dockBounds, gap);
         if (placed) {
@@ -485,17 +486,32 @@ function runLayoutQueue(sortedLayout, viewport, gap, disclosureSize, explicitDoc
           });
           placements.set(item.raw, placed);
         } else {
+          if (firstCollapsedIdx === -1) firstCollapsedIdx = i;
           collapsed.push(item.raw);
         }
       }
     }
 
-    return { occupied, placements, collapsed, disclosureRect, snapshot };
+    return { occupied, placements, collapsed, disclosureRect, disclosureFitInDock, dockSnapshots, firstCollapsedIdx };
   };
 
   const first = execute(0, [], new Map(), false);
   if (first.collapsed.length === 0 || firstDockIdx === -1) return first;
-  return execute(firstDockIdx, first.snapshot.occupied, first.snapshot.placements, true);
+
+  // Preserve higher-priority cards already placed before the first collapsed card when reserving disclosure;
+  // only roll back earlier cards if disclosure cannot fit within dock bounds alongside them.
+  const candidateIndices = [...first.dockSnapshots.keys()]
+    .filter(idx => idx <= first.firstCollapsedIdx)
+    .reverse();
+
+  let fallbackResult = null;
+  for (const idx of candidateIndices) {
+    const snap = first.dockSnapshots.get(idx);
+    const attempt = execute(idx, snap.occupied, snap.placements, true);
+    if (!fallbackResult) fallbackResult = attempt;
+    if (attempt.disclosureRect && attempt.disclosureFitInDock) return attempt;
+  }
+  return fallbackResult ?? execute(firstDockIdx, [], new Map(), true);
 }
 
 /**

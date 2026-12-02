@@ -484,3 +484,71 @@ test('overlay items clear higher-priority layout items and other overlays withou
   const toastRect = withOverlays.placements.get(toast);
   assert.equal(rectsOverlap(toastRect, withOverlays.placements.get(touchCenter), DEFAULT_GAP - 0.1), false);
 });
+
+test('portrait 390px top-right card fits beside intrinsic strip and keeps top-right priority when lower cards spill to disclosure', () => {
+  const viewport = { left: 8, top: 8, right: 382, bottom: 836 };
+  const topStrip = {
+    id: 'top-bar',
+    priority: 10000,
+    preferredPosition: 'top-strip',
+    span: 'intrinsic',
+    width: 84,
+    height: 44,
+    minWidth: 44,
+    minHeight: 44,
+    spill: 'never',
+    reservePlayfield: true,
+  };
+  const spectatorCard = {
+    id: 'card:spectator-controls',
+    priority: 500,
+    essential: true,
+    preferredPosition: 'top-right',
+    width: 300,
+    height: 112,
+    minWidth: 240,
+    minHeight: 64,
+    spill: 'disclosure',
+  };
+  const briefingCard = {
+    id: 'card:addon-brief',
+    priority: 10,
+    preferredPosition: 'top-center',
+    width: 240,
+    height: 110,
+    minWidth: 240,
+    minHeight: 104,
+    spill: 'disclosure',
+  };
+  const extraCard = {
+    id: 'card:extra-status',
+    priority: 5,
+    preferredPosition: 'top-right',
+    width: 240,
+    height: 110,
+    minWidth: 240,
+    minHeight: 104,
+    spill: 'disclosure',
+  };
+
+  // Expanded high-priority card shares row 1 with intrinsic strip (382 - 8 - 84 - 6 = 284 >= 240),
+  // and even when lower-priority cards spill into disclosure, disclosure sits below it rather than evicting it.
+  const items = [extraCard, topStrip, briefingCard, spectatorCard];
+  const res = planViewportLayout(items, viewport);
+  assertLayoutIntegrity(items, res, viewport, 'portrait-spectator-overflow');
+  const specRect = res.placements.get(spectatorCard);
+  assert.equal(specRect.top, 8);
+  assert.equal(specRect.left, 98);
+  assert.equal(specRect.width, 284);
+  assert.ok(res.collapsed.includes(extraCard));
+  assert.ok(res.disclosureRect);
+  assert.ok(res.disclosureRect.top >= specRect.bottom + DEFAULT_GAP - 0.05);
+
+  // Folded state collapses to compact corner pill at top-right.
+  const foldedCard = { ...spectatorCard, width: 44, height: 36, minWidth: 44, minHeight: 36 };
+  const foldedRes = planViewportLayout([topStrip, foldedCard], viewport);
+  assertLayoutIntegrity([topStrip, foldedCard], foldedRes, viewport, 'portrait-spectator-folded');
+  assert.equal(foldedRes.placements.get(foldedCard).top, 8);
+  assert.equal(foldedRes.placements.get(foldedCard).right, 382);
+  assert.equal(foldedRes.placements.get(foldedCard).width, 44);
+});
