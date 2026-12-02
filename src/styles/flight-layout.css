@@ -930,23 +930,19 @@ body.squadron-spectating .flight-ui-overflow {
   display: block;
   max-width: calc(100% - var(--edge-left) - var(--edge-right));
   height: auto;
-  max-height: none;
   padding: 0;
   background: none;
   border: 0;
   border-radius: 0;
-  overflow: visible;
 }
 .flight-ui-card.mission-banner-card h2 { display: none; }
 .flight-ui-card.mission-banner-card .demo-banner {
-  position: static;
-  top: auto;
-  left: auto;
+  position: absolute;
+  top: var(--demo-row-top, calc(var(--edge-top) + (100px * var(--ui-scale, 1))));
+  left: 50%;
   right: auto;
-  transform: none;
+  transform: translateX(-50%);
   width: 100%;
   box-sizing: border-box;
   max-width: none;
-  max-height: none;
-  overflow: visible;
 }
