@@ -64,6 +64,40 @@ contract needs capability-specific sections and a set-level linter:
 | Ocean/look palette | `examples/packs/palette/addon.json` | deep/shallow sea colors, haze color, roughness range; uniform overrides only, no shader source |
 | Scenario | `examples/packs/scenario/addon.json` | exact start frame, supported objective union, declarative events, pinned required addons |
 
+### Custom panels during flight
+
+Set `scenario.flightUi` in a scenario addon manifest to declare up to 12 panels.
+The same scenario can declare a different set of panels in each version.
+
+```json
+"flightUi": [
+  {
+    "id": "coast-leg",
+    "title": "Coastal approach",
+    "text": "Follow the shoreline to the village.",
+    "essential": true,
+    "priority": 10,
+    "minWidth": 220
+  }
+]
+```
+
+IDs are unique within the scenario. Titles and body text are rendered as plain
+text. Panels default to optional. Set `essential: true` to give a panel first
+claim on a visible slot. Higher numeric priority wins within each tier and
+defaults to 0. Minimum card width defaults to 240 CSS pixels. Panels that do
+not fit are available under **More flight panels**. In short viewports, the
+disclosure can sit beside essential panels to keep them visible.
+
+A built-in demo can return panel descriptors from `flightUi(stage)`. The director
+updates that demo's panels at each stage and clears them on handoff. In-app features
+can call `sim.flightUi.setPanels(owner, panels)` with their own owner key and clear
+their panels by omitting the second argument. Code-owned descriptors can supply
+functions for localized title and body text or a `render(container)` callback
+for interactive content. Return a cleanup function to remove external subscriptions.
+Keep the same descriptor object for panels whose DOM state should persist across
+updates. Addon scenario panels are cleared when the scenario is unloaded or replaced.
+
 ### Why the scenario contract is deliberately narrow
 
 v1 allows only declarative objectives (`reach-waypoint`, `maintain-altitude-band`,

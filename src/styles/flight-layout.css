@@ -677,3 +677,109 @@ body.hud-folded .hud-unfold-pill:not([hidden]) {
      content: ' [' attr(data-key-hint) ']';
    }
  }
+
+/* Scenario and feature panels share the measured notice area below the HUD. */
+.flight-ui {
+  --flight-ui-top: calc(var(--flight-panels-top, 108px) + var(--flight-alert-space, 0px) + var(--demo-guide-space, 0px) + 6px);
+  position: fixed;
+  --flight-ui-anchor: min(var(--flight-ui-top), calc(100dvh - var(--edge-bottom) - 110px));
+  top: var(--flight-ui-anchor);
+  right: var(--edge-right);
+  width: min(760px, calc(100% - var(--edge-left) - var(--edge-right)));
+  --flight-ui-height: clamp(44px, calc(70dvh - var(--flight-ui-top) - var(--edge-bottom)), 180px);
+  height: var(--flight-ui-height);
+  z-index: 50;
+  pointer-events: none;
+  color: #e0f2fe;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.flight-ui[data-disclosure-beside] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  align-items: start;
+  gap: 6px;
+}
+.flight-ui[data-disclosure-beside] details {
+  grid-area: 1 / 2;
+  width: 100%;
+  margin: 0;
+}
+.flight-ui[data-disclosure-beside] .flight-ui-row { grid-area: 1 / 1; }
+.flight-ui[hidden],
+body:not([data-flow="flight"]) .flight-ui,
+body:is(.booting, .hud-folded, .replaying) .flight-ui,
+body:has(
+  #ap-panel:not([hidden]),
+  #flight-more-panel:not([hidden]),
+  #pilotage-map[open]:not([hidden]),
+  #cockpit-pov-panel:not([hidden]),
+  .mobile-menu.is-open
+) .flight-ui {
+  display: none;
+}
+.flight-ui-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.flight-ui-card,
+.flight-ui summary,
+.flight-ui-overflow {
+  pointer-events: auto;
+  background: rgba(10, 22, 36, .92);
+  border: 1px solid rgba(181, 211, 234, .25);
+  border-radius: 8px;
+}
+.flight-ui-card {
+  box-sizing: border-box;
+  width: var(--flight-ui-width);
+  max-width: 100%;
+  max-height: min(104px, var(--flight-ui-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  padding: 8px 10px;
+}
+.flight-ui:not([data-disclosure-beside]):has(details:not([hidden])) .flight-ui-row .flight-ui-card {
+  max-height: min(104px, calc(var(--flight-ui-height) - 50px));
+}
+.flight-ui-card h2 {
+  margin: 0 0 4px;
+  font: inherit;
+  font-weight: 700;
+}
+.flight-ui details {
+  margin: 0 0 6px auto;
+  width: fit-content;
+  max-width: 100%;
+}
+.flight-ui summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 12px;
+  cursor: pointer;
+}
+.flight-ui-overflow {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  width: min(340px, 100%);
+  max-height: min(30dvh, calc(100dvh - var(--flight-ui-anchor) - var(--edge-bottom) - 46px));
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+.flight-ui-overflow .flight-ui-card {
+  width: 100%;
+  max-height: none;
+  margin-bottom: 6px;
+}
+.flight-ui-overflow .flight-ui-card:last-child { margin-bottom: 0; }
+@media (max-width: 1024px) and (orientation: portrait) {
+  .flight-ui { width: min(440px, calc(100% - var(--edge-left) - var(--edge-right))); }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .flight-ui { width: min(560px, calc(100% - var(--edge-left) - var(--edge-right))); }
+}

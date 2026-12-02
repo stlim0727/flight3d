@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import en from '../src/i18n/en.js';
 import ko from '../src/i18n/ko.js';
-import { locales, resolveLanguage, setLanguage, getLanguage, t, bindText, STORAGE_KEY } from '../src/i18n/index.js';
+import { locales, resolveLanguage, setLanguage, getLanguage, t, bindText, unbindText, STORAGE_KEY } from '../src/i18n/index.js';
 
 const storage = { setItem() {} };
 
@@ -91,4 +91,58 @@ test('a retained crash result changes language without changing collision codes 
   assert.equal(result.speedKnots, speed);
   setLanguage('ko', storage);
   assert.match(result.description, /기수/);
+});
+
+test('unbindText releases localized element bindings even while elements remain connected', () => {
+  const previousLanguage = getLanguage();
+  const element = { textContent: '', isConnected: true, setAttribute(key, value) { this[key] = value; } };
+  let titleCalls = 0;
+  let ariaCalls = 0;
+  let replacementCalls = 0;
+
+  try {
+    setLanguage('ko', storage);
+    const unbindTitle = bindText(element, () => {
+      titleCalls += 1;
+      return t('ui.environment');
+    });
+    bindText(element, () => {
+      ariaCalls += 1;
+      return t('ui.controls');
+    }, 'aria-label');
+    assert.equal(titleCalls, 1);
+    assert.equal(ariaCalls, 1);
+
+    setLanguage('en', storage);
+    assert.equal(titleCalls, 2);
+    assert.equal(ariaCalls, 2);
+
+    unbindTitle();
+    setLanguage('ko', storage);
+    assert.equal(titleCalls, 2);
+    assert.equal(ariaCalls, 3);
+
+    bindText(element, () => {
+      replacementCalls += 1;
+      return t('ui.environment');
+    });
+    assert.equal(replacementCalls, 1);
+    unbindTitle();
+    setLanguage('en', storage);
+    assert.equal(replacementCalls, 2);
+    assert.equal(ariaCalls, 4);
+
+    unbindText(element, 'aria-label');
+    setLanguage('ko', storage);
+    assert.equal(replacementCalls, 3);
+    assert.equal(ariaCalls, 4);
+
+    unbindText(element);
+    setLanguage('en', storage);
+    assert.equal(replacementCalls, 3);
+    assert.equal(ariaCalls, 4);
+  } finally {
+    unbindText(element);
+    setLanguage(previousLanguage, storage);
+  }
 });

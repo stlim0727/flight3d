@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scenarioPackFromProfile, pinnedAddonScenarioList, addonScenarioBookmarks } from '../src/addons/scenarioPackBinding.js';
+import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { AddonScenarioRunner } from '../src/addons/ScenarioRunner.js';
 import { buildAddonPackFromProfile } from '../src/addons/baseAddonRegistry.js';
 import { addonMapBookmarks } from '../src/addons/regionVisuals.js';
@@ -103,6 +104,36 @@ function makeSampleProfile() {
     ],
   };
 }
+
+test('scenario panels are validated and carried through the pinned descriptor', () => {
+  const profile = makeSampleProfile();
+  const manifest = profile.pins[2].manifest;
+  const panel = { id: 'radio', title: 'Radio', text: 'Monitor the approach frequency.', essential: true, priority: 10, minWidth: 200 };
+  manifest.scenario.flightUi = [panel];
+  assert.equal(validateAddonManifest(manifest, { coreVersion: profile.coreVersion }).ok, true);
+  const descriptor = scenarioPackFromProfile(profile, manifest.id, { coreVersion: profile.coreVersion });
+  assert.deepEqual(descriptor.flightUi, [panel]);
+  assert.equal(Object.isFrozen(descriptor.flightUi[0]), true);
+
+  manifest.scenario.flightUi.push({
+    ...panel,
+    text: '',
+    essential: 'true',
+    minWidth: 100,
+    priority: '10',
+    render: true,
+    html: '<b>bad</b>',
+  });
+  const { ok, errors } = validateAddonManifest(manifest, { coreVersion: profile.coreVersion });
+  assert.equal(ok, false);
+  for (const field of ['id', 'text', 'essential', 'minWidth', 'priority', 'render', 'html']) {
+    assert.ok(errors.some(error => error.startsWith(`scenario.flightUi[1].${field} `)), field);
+  }
+
+  manifest.scenario.flightUi = [{ ...panel, render: true }];
+  assert.equal(validateAddonManifest(manifest, { coreVersion: profile.coreVersion }).ok, false);
+  assert.throws(() => scenarioPackFromProfile(profile, manifest.id, { coreVersion: profile.coreVersion }), /render/);
+});
 
 test('scenarioPackFromProfile resolves aircraft, landmarks, and lobby bookmarks', () => {
   const profile = makeSampleProfile();

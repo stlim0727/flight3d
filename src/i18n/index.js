@@ -36,13 +36,28 @@ export function inLanguage(next, render) {
 
 /** Keep a localized label current without resetting simulation or DOM state. */
 export function bindText(element, render, attribute = 'textContent') {
-  if (!element) return;
+  if (!element) return () => {};
+  const value = render();
   let properties = bindings.get(element);
   if (!properties) bindings.set(element, properties = new Map());
   properties.set(attribute, render);
-  const value = render();
   if (attribute === 'textContent') element.textContent = value;
   else element.setAttribute(attribute, value);
+  return () => unbindText(element, attribute, render);
+}
+
+/** Stop updating localized text bindings for an element (or one attribute). */
+export function unbindText(element, attribute, render) {
+  if (!element) return;
+  if (attribute === undefined) {
+    bindings.delete(element);
+    return;
+  }
+  const properties = bindings.get(element);
+  if (!properties) return;
+  if (render !== undefined && properties.get(attribute) !== render) return;
+  properties.delete(attribute);
+  if (properties.size === 0) bindings.delete(element);
 }
 
 export function translateDOM(root) {

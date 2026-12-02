@@ -1,6 +1,10 @@
 import { REGIONAL_CRUISES } from '../../../config/regionalCruises.js';
 
 export default {
+  'flight.ui.more': 'More flight panels',
+  'demo.sihwa.targets': 'Tour targets',
+  'demo.sihwa.target.ias': 'Indicated airspeed {value} kt',
+  'demo.sihwa.target.altitude': 'Nominal altitude {value} m',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [
     `regional.cruise.${id}`, `${region.en} cruise · ${region.altitudeM.toLocaleString('en-US')} m`,
   ])),

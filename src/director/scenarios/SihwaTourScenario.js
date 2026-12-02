@@ -52,6 +52,15 @@ export class SihwaTourScenario extends CessnaDemoScenario {
       if(!features){this.result={status:'failed',reason:'Sihwa scenery unavailable'};this.director.stop();return;}
       this.route=sihwaTourRoute(features,sim.currentAircraftId);
       const {profile,start,d}=this.route;
+      this.targetPanel = {
+        id: 'tour-targets',
+        essential: true,
+        title: () => t('demo.sihwa.targets'),
+        text: () => [
+          t('demo.sihwa.target.ias', { value: profile.ias }),
+          t('demo.sihwa.target.altitude', { value: profile.altitude }),
+        ].join('\n'),
+      };
       sim.setPreset('cruise',true);
       sim.position.set(start[0],profile.altitude,start[1]);
       const speed=profile.ias*.514444/Math.sqrt(Atmosphere.getConditions(profile.altitude).densityRatio);
@@ -75,6 +84,10 @@ export class SihwaTourScenario extends CessnaDemoScenario {
     this.director.updateBanner(()=>t(`demo.sihwa.stage.${name}`),()=>t(`demo.sihwa.desc.${name}`));
     if(!this.director.userCameraOverridden)sim.cameraSystem?.setMode(CameraSystem.MODES.CHASE);
     this.cutIndex=-1;
+  }
+
+  flightUi() {
+    return this.targetPanel ? [this.targetPanel] : [];
   }
 
   flyFighter(targetVz,dt) {

@@ -493,6 +493,7 @@ export class DemoFlightDirector {
     this.sim?.voiceChallengeOverlay?.hide();
     const retainSpeedBrakes=this.getActiveScenario()===this.sihwaTourScenario;
     this.getActiveScenario().stop?.();
+    this.sim.flightUi?.setPanels('demo');
     if (this.activeDemoAircraft === 'B738' && this.activeDemoAirport === 'lukla' &&
         ['pending', 'running'].includes(this.luklaScenario.result.status)) {
       this.luklaScenario.result.status = 'cancelled';
@@ -590,6 +591,9 @@ export class DemoFlightDirector {
 
     const scenario = this.getActiveScenario();
     scenario.enterStage(newStage);
+    if (this.isActive && this.currentStage === newStage) {
+      this.sim.flightUi?.setPanels('demo', scenario.flightUi?.(newStage));
+    }
   }
 
   update(dt) {

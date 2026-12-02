@@ -1,0 +1,150 @@
+import { bindText, t } from '../i18n/index.js';
+
+const GAP = 6;
+const CARD_HEIGHT = 104;
+const DISCLOSURE_HEIGHT = 50;
+const DISCLOSURE_WIDTH = 160;
+const ESSENTIAL_CARD_HEIGHT = 64;
+
+export function planFlightUi(panels, { width, height }) {
+  const ordered = [...panels].sort((a, b) =>
+    Number(Boolean(b.essential)) - Number(Boolean(a.essential)) || (b.priority ?? 0) - (a.priority ?? 0));
+  const totalWidth = ordered.reduce((sum, panel) => sum + (panel.minWidth ?? 240) + GAP, -GAP);
+  const needsDisclosure = totalWidth > width || height < CARD_HEIGHT;
+  const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
+  const essentialOnly = !canShowCards && height >= ESSENTIAL_CARD_HEIGHT;
+  const allEssentialFit = essentialOnly && ordered.every(panel => panel.essential) && totalWidth <= width;
+  const reserveDisclosureWidth = essentialOnly && !allEssentialFit
+    && height < ESSENTIAL_CARD_HEIGHT + DISCLOSURE_HEIGHT;
+  const visible = [];
+  const collapsed = [];
+  let remaining = width - (reserveDisclosureWidth ? DISCLOSURE_WIDTH + GAP : 0);
+
+  for (const panel of ordered) {
+    const minWidth = panel.minWidth ?? 240;
+    if ((canShowCards || (essentialOnly && panel.essential)) && minWidth <= remaining) {
+      visible.push(panel);
+      remaining -= minWidth + GAP;
+    } else {
+      collapsed.push(panel);
+    }
+  }
+
+  return { visible, collapsed, disclosureBeside: reserveDisclosureWidth && visible.length > 0 };
+}
+
+function disposeEntry(entry) {
+  for (const unbind of entry.unbinds) unbind();
+  try {
+    if (typeof entry.cleanup === 'function') entry.cleanup();
+  } catch (error) {
+    console.error('FlightUiPlanner panel cleanup failed:', error);
+  }
+  entry.card.remove();
+}
+
+/** Panels share one dock. Owners can replace their panels independently. */
+export class FlightUiPlanner {
+  constructor(host) {
+    this.host = host;
+    host.addEventListener('keydown', event => {
+      if (event.key === 'Escape') return;
+      const target = event.target;
+      const editing = target.isContentEditable || target.closest('input, textarea, select');
+      const activating = (event.key === 'Enter' || event.key === ' ')
+        && target.closest('summary, button, a[href]');
+      if (editing || activating) event.stopPropagation();
+    });
+    this.owners = new Map();
+    const doc = host.ownerDocument;
+    this.row = doc.createElement('div');
+    this.row.className = 'flight-ui-row';
+    this.disclosure = doc.createElement('details');
+    this.summary = doc.createElement('summary');
+    bindText(this.summary, () => t('flight.ui.more'));
+    this.overflow = doc.createElement('div');
+    this.overflow.className = 'flight-ui-overflow';
+    this.disclosure.append(this.summary, this.overflow);
+    host.append(this.disclosure, this.row);
+    this.observer = new ResizeObserver(() => this.layout());
+    this.observer.observe(host);
+  }
+
+  setPanels(owner, panels = []) {
+    const previous = this.owners.get(owner);
+    const entries = new Map();
+    const created = [];
+    const doc = this.host.ownerDocument;
+    try {
+      for (const panel of panels) {
+        const existing = previous?.get(panel.id);
+        if (existing?.panel === panel) {
+          entries.set(panel.id, existing);
+          continue;
+        }
+
+        const card = doc.createElement('section');
+        card.className = 'flight-ui-card';
+        card.tabIndex = -1;
+        card.style.setProperty('--flight-ui-width', `${panel.minWidth ?? 240}px`);
+        const unbinds = [];
+        const entry = {
+          panel, card, cleanup: null, unbinds, priority: panel.priority, minWidth: panel.minWidth, essential: panel.essential,
+        };
+        created.push(entry);
+        const heading = doc.createElement('h2');
+        if (typeof panel.title === 'function') unbinds.push(bindText(heading, panel.title));
+        else heading.textContent = panel.title;
+        const content = doc.createElement('div');
+        if (typeof panel.render === 'function') entry.cleanup = panel.render(content);
+        else if (typeof panel.text === 'function') unbinds.push(bindText(content, panel.text));
+        else content.textContent = panel.text ?? '';
+        card.append(heading, content);
+        entries.set(panel.id, entry);
+      }
+    } catch (error) {
+      for (const entry of created) disposeEntry(entry);
+      throw error;
+    }
+
+    if (entries.size) this.owners.set(owner, entries);
+    else this.owners.delete(owner);
+    for (const entry of created) {
+      if (entries.get(entry.panel.id) !== entry) disposeEntry(entry);
+    }
+    for (const [id, entry] of previous ?? []) {
+      if (entries.get(id) === entry) continue;
+      disposeEntry(entry);
+    }
+    this.host.hidden = this.owners.size === 0;
+    this.layout();
+  }
+
+  layout() {
+    if (this.host.hidden || this.host.clientWidth === 0) {
+      this.disclosure.open = false;
+      return;
+    }
+    const entries = [...this.owners.values()].flatMap(owner => [...owner.values()]);
+    const { visible, collapsed, disclosureBeside } = planFlightUi(entries, {
+      width: this.host.clientWidth,
+      height: this.host.clientHeight,
+    });
+    const focus = this.host.ownerDocument.activeElement;
+    this.host.toggleAttribute('data-disclosure-beside', disclosureBeside);
+    this.disclosure.hidden = collapsed.length === 0;
+    if (this.disclosure.hidden) this.disclosure.open = false;
+    for (const [target, panels] of [[this.row, visible], [this.overflow, collapsed]]) {
+      panels.forEach(({ card }, index) => {
+        const current = target.children[index];
+        if (current !== card) target.insertBefore(card, current ?? null);
+      });
+    }
+    if (focus === this.summary && this.disclosure.hidden) {
+      visible[0]?.card.focus({ preventScroll: true });
+    } else if (this.host.contains(focus) && this.host.ownerDocument.activeElement !== focus) {
+      const target = this.overflow.contains(focus) && !this.disclosure.open ? this.summary : focus;
+      target.focus({ preventScroll: true });
+    }
+  }
+}
