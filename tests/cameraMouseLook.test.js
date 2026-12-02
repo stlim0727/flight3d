@@ -733,7 +733,7 @@ describe('CameraSystem Mouse Look & Camera Gaze Controls', () => {
 
     it('leaves Flight UI planner disclosure taps to the browser', () => {
       const camSys = new CameraSystem(new THREE.PerspectiveCamera(), mockDom);
-      const target = { closest: selector => selector.includes('#flight-ui') ? target : null };
+      const target = { closest: selector => selector.split(',').some(part => part.trim() === '#flight-ui details') ? target : null };
       const touch = { identifier: 404, clientX: 300, clientY: 25, target };
       camSys.handleTouchStart({
         touches: [touch],

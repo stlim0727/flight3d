@@ -824,9 +824,14 @@ body.squadron-spectating :is(
 body.squadron-spectating .flight-ui {
   --flight-ui-top: var(--edge-top, 8px);
 }
-/* Keep the cards below the Map button when the disclosure does not create a row. */
-body.squadron-spectating .flight-ui:is([data-disclosure-beside], :has(details[hidden])) .flight-ui-row {
+/* The standalone Map button stays visible in spectator mode. */
+body.squadron-spectating .flight-ui:is([data-disclosure-beside], [data-top-left-used]:has(details[hidden])) .flight-ui-row {
   margin-top: calc(44px * var(--ui-scale, 1) + 6px);
+}
+@media (max-width: 440px) {
+  body.squadron-spectating .flight-ui:has(details[hidden]) .flight-ui-row {
+    margin-top: calc(44px * var(--ui-scale, 1) + 6px);
+  }
 }
 body.squadron-spectating .flight-ui :is(summary, .flight-ui-overflow, .flight-ui-card:has(.spectator-panel)) {
   background: rgba(10, 22, 36, .45);
