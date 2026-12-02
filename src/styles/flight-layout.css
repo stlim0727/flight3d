@@ -940,7 +940,9 @@ body.squadron-spectating .flight-ui-overflow {
   position: static;
   top: auto;
   left: auto;
+  right: auto;
   transform: none;
   width: 100%;
   box-sizing: border-box;
+  max-width: none;
 }

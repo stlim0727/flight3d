@@ -443,7 +443,8 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
     // always, the folded pill only on wide layouts (compact ones dock it beside the
     // first strip). The POV pills then take the row beneath it. Height alone is
     // reserved because the guide's own offset already follows warnings.
-    const guide = [demoBanner, demoPill].find(node => node?.getClientRects().length);
+    const guide = [demoBanner, demoPill].find(node =>
+      node?.getClientRects().length && !node.closest('.flight-ui'));
     const guideSpace = guide && (guide === demoBanner || !compact.matches)
       ? guide.getBoundingClientRect().height + 6 : 0;
     document.documentElement.style.setProperty('--demo-guide-space', `${guideSpace}px`);
