@@ -178,7 +178,7 @@ export function updatePovReturn(cs, dt) {
     cs.constructor.MODES.WING,
     cs.constructor.MODES.GEAR
   ];
-  if (!povModes.includes(cs.mode)) return;
+  if (!povModes.includes(cs.mode) && !cs.fixedSpectatorViewActive) return;
 
   const defaultPitch = cs.aircraftLookPitch ?? -0.25;
   const returnSpeed = cs.povChangedByHat

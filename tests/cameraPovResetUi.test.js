@@ -242,3 +242,48 @@ test('CameraSystem autoResetGaze false holds the released POV until the option i
   assert.ok(Math.abs(cam.lookYaw) < Math.abs(heldYaw));
   assert.ok(Math.abs(cam.lookPitch - defaultPitch) < Math.abs(heldPitch - defaultPitch));
 });
+
+test('carrier tower look follows the moving anchor and recenters without leaving it', () => {
+  const camera = new THREE.PerspectiveCamera();
+  const system = new CameraSystem(camera, null);
+  const anchor = new THREE.Object3D();
+  anchor.position.set(38, 41, 60);
+  anchor.rotation.set(-0.15, -Math.PI / 2, 0, 'YXZ');
+  system.setMode(CameraSystem.MODES.TOWER, true);
+  system.autoResetGaze = false;
+  const frame = () => system.update(1 / 60, anchor, {}, null, true);
+
+  frame();
+  assert.equal(system.getModeName(), 'CARRIER TOWER');
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) < 1e-7);
+  system.applyDragDelta(100, 40, false);
+  frame();
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) > 0.1);
+  assert.deepEqual(camera.position.toArray(), anchor.position.toArray());
+  assert.equal(system.isPovModified(), true);
+
+  const relative = anchor.quaternion.clone().invert().multiply(camera.quaternion);
+  anchor.position.x += 20;
+  anchor.rotation.y += 0.3;
+  frame();
+  assert.deepEqual(camera.position.toArray(), anchor.position.toArray());
+  const movedRelative = anchor.quaternion.clone().invert().multiply(camera.quaternion);
+  assert.ok(relative.angleTo(movedRelative) < 1e-7);
+
+  system.resetLook();
+  frame();
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) < 1e-7);
+  system.applyTouchDragDelta(-80, 25);
+  frame();
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) > 0.1);
+  system.autoResetGaze = true;
+  for (let frameIndex = 0; frameIndex < 600; frameIndex++) frame();
+  assert.equal(system.isPovModified(), false);
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) < 1e-7);
+
+  system.setMode(CameraSystem.MODES.CHASE, true);
+  system.update(1 / 60, anchor);
+  assert.equal(system.fixedSpectatorViewActive, false);
+  assert.equal(system.isPovModified(), false);
+  assert.ok(camera.position.distanceTo(anchor.position) > 1);
+});
