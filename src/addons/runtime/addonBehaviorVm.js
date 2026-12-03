@@ -81,11 +81,14 @@ export async function createAddonBehaviorVm(source, descriptor, seed, {
     };
     const handle = own(withInput(descriptor, data => withInput(seed, value => invoke('create', [data, value]))));
     return {
-      step(tick, observation) {
-        return withInput(tick, tickHandle => withInput(observation, sample => ({
-          command: output(invoke('step', [handle, tickHandle, sample])),
-          checkpoint: output(invoke('snapshot', [handle])),
-        })));
+      step(tick, observation, { checkpoint = true } = {}) {
+        return withInput(tick, tickHandle => withInput(observation, sample => {
+          const command = output(invoke('step', [handle, tickHandle, sample]));
+          return { command, checkpoint: checkpoint ? output(invoke('snapshot', [handle])) : null };
+        }));
+      },
+      snapshot() {
+        return output(invoke('snapshot', [handle]));
       },
       restore(checkpoint) {
         withInput(checkpoint, data => invoke('restore', [handle, data]).dispose());

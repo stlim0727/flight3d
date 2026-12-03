@@ -82,11 +82,22 @@ export function createAddonBehaviorWorker(source, {
         },
       };
     },
-    async step(handle, tick, observation) {
+    /** Pass `{ checkpoint: false }` to skip serializing state on this step. */
+    async step(handle, tick, observation, { checkpoint: wantCheckpoint = true } = {}) {
       await handle.ready;
-      const { command, checkpoint } = await handle.request('step', { tick, observation });
-      handle.checkpoint = checkpoint;
+      const { command, checkpoint } = await handle.request('step', {
+        tick,
+        observation,
+        ...(wantCheckpoint ? {} : { options: { checkpoint: false } }),
+      });
+      if (wantCheckpoint) handle.checkpoint = checkpoint;
       return command;
+    },
+    /** Serialize current guest state on demand. */
+    async takeSnapshot(handle) {
+      await handle.ready;
+      handle.checkpoint = await handle.request('snapshot');
+      return handle.checkpoint;
     },
     snapshot(handle) { return handle.checkpoint; },
     async restore(handle, checkpoint) {
