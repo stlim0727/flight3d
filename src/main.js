@@ -13,7 +13,7 @@ import { createSimulatorFlightStart, recoverSimulatorFlightStart } from './core/
 import { MultiplayerController } from './multiplayer/MultiplayerController.js';
 import { FlightWarnings } from './systems/FlightWarnings.js';
 import { AircraftBreakup } from './effects/AircraftBreakup.js';
-import { t, bindText, getLanguage, initLocalization } from './i18n/index.js';
+import { t, bindText, initLocalization } from './i18n/index.js';
 import * as THREE from 'three';
 import { cockpitCasterState } from './aircraft/CockpitLighting.js';
 import { applyAircraftLivery } from './aircraft/applyAircraftLivery.js';
@@ -81,14 +81,10 @@ import {
   saveSavedAircraft,
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
-import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
+import { pinnedAddonAircraftList, pinnedAddonScenarioList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
-import { SquadronSpectator } from './ui/SquadronSpectator.js';
-import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
-import { createDeclarativeFlightUiPanel } from './ui/addonFlightUiRenderer.js';
-import { createScenarioFlightUiController, loadScenarioFlightUiController } from './addons/ScenarioFlightUiController.js';
-import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from './ui/missionDialogue.js';
-import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
+import { createAddonScenarioDriver } from './addons/addonScenarioDriver.js';
+import { ScenarioSession } from './core/ScenarioSession.js';
 import {
   BASE_ADDON_CATALOG_URL,
   loadDefaultBaseAddonCatalog,
@@ -100,8 +96,6 @@ import { PackModeController } from './addons/packModeController.js';
 import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
 import { applyRegionPalette, applyRegionPaletteIfChanged, regionPackForOrigin } from './addons/regionVisuals.js';
 import { AddonVesselLayer } from './environment/AddonVessels.js';
-import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from './arena/carrierTrap.js';
-import { installVesselDeckSurface, clearVesselDeckSurface } from './arena/missionAdapterApi.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
 import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
@@ -433,6 +427,7 @@ class FlightSimulator {
       this.diagnostics.show();
     }
     this.joystickDialog = new JoystickCheckDialog(this);
+    this.scenarioSession = new ScenarioSession();
     this.demoDirector = new DemoFlightDirector(this);
     this.voiceChallengeOverlay = new VoiceChallengeOverlay({ sim: this });
     this.shadowDemo = new CockpitShadowDemo(this, () => this.updateShadowDemoUi());
@@ -488,13 +483,9 @@ class FlightSimulator {
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
-    this.addonScenarioRunner = new AddonScenarioRunner();
+    this.addonScenarioDriver = createAddonScenarioDriver(this);
     this.playerFaction = 'friendly';
     this.playerDamage = 0;
-    this._addonUiController = null;
-    this._addonUiControllerSeq = 0;
-    this._addonUiControllerAbort = null;
-    this._addonStaticUiPanels = [];
     // A replay owns the combat feed: its recorded missile poses and bandit
     // states drive the director instead of the inactive live system.
     this.cameraSystem.setCombatStateProvider(() => {
@@ -1955,7 +1946,7 @@ class FlightSimulator {
     this.updateAddonScenario(combatDt);
     const spectating = this.squadronSpectator;
     const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
-    this._syncAddonUiController();
+    this.addonScenarioDriver?.syncUi?.();
     if (spectating && this.cameraSystem.mode !== CameraSystem.MODES.CHASE) {
       this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
     }
@@ -2150,7 +2141,7 @@ class FlightSimulator {
     switch (capability) {
       case 'camera.follow.cycle':
         this.squadronSpectator?.cycleFollowed?.();
-        this._syncAddonUiController(true);
+        this.addonScenarioDriver?.syncUi?.(true);
         return true;
       case 'control.takeover.followed':
         return this.takeControlOfSpectatedAircraft();
@@ -2163,19 +2154,6 @@ class FlightSimulator {
       default:
         return false;
     }
-  }
-
-  _resetAddonUiState() {
-    this._addonUiControllerSeq = (this._addonUiControllerSeq ?? 0) + 1;
-    this._addonUiControllerAbort?.abort();
-    this._addonUiControllerAbort = null;
-    this._addonUiController?.dispose?.();
-    this._addonUiController = null;
-    if (Array.isArray(this._addonStaticUiPanels)) {
-      for (const panel of this._addonStaticUiPanels) panel.dispose?.();
-    }
-    this._addonStaticUiPanels = [];
-    return this._addonUiControllerSeq;
   }
 
   applyPlayerCombatDamage(event) {
@@ -2217,7 +2195,7 @@ class FlightSimulator {
       ?? (Number.isFinite(target.dogfightCannon?.rounds) ? { rounds: target.dogfightCannon.rounds } : null);
 
     this.missileCombat?.removeTarget?.(target);
-    this._resetAddonUiState();
+    this.addonScenarioDriver?.resetUi?.();
     this.playerFaction = faction;
     this.playerDamage = savedDamage;
     this.flightUi?.setPanels('addon-scenario');
@@ -2294,172 +2272,9 @@ class FlightSimulator {
     return true;
   }
 
-  _buildAddonUiObservation(scenarioDescriptor) {
-    const locale = getLanguage();
-    if (this.squadronSpectator) {
-      return this.squadronSpectator.getObservation(locale);
-    }
-    const runnerState = this.addonScenarioRunner?.getState?.() ?? null;
-    return {
-      locale,
-      scenarioId: scenarioDescriptor?.id ?? null,
-      scenarioTitle: scenarioDescriptor?.title ?? scenarioDescriptor?.id ?? '',
-      status: runnerState?.status ?? 'active',
-      elapsedSec: Math.floor(runnerState?.elapsedSec ?? 0),
-    };
-  }
-
-  _syncAddonUiController(force = false) {
-    if (!this._addonUiController?.isActive?.()) return;
-    const scenarioDescriptor = this.addonScenarioRunner?.scenario ?? null;
-    const tick = Number.isSafeInteger(this.missileCombat?.dogfightTick)
-      ? this.missileCombat.dogfightTick
-      : Math.max(0, Math.round((this.totalSimTime ?? 0) * 120));
-    this._addonUiController.maybeStep(tick, this._buildAddonUiObservation(scenarioDescriptor), { force });
-  }
-
-  async _startAddonUiController(scenarioDescriptor, uiSeq) {
-    const descriptor = scenarioDescriptor?.uiController;
-    if (!descriptor) return;
-    this._addonUiControllerAbort?.abort();
-    const abortController = new AbortController();
-    this._addonUiControllerAbort = abortController;
-    try {
-      const module = await loadScenarioFlightUiController(descriptor, {
-        signal: abortController.signal,
-      });
-      if (abortController.signal.aborted || uiSeq !== this._addonUiControllerSeq
-        || this.addonScenarioRunner?.scenario !== scenarioDescriptor) {
-        return;
-      }
-      const controller = createScenarioFlightUiController(module, descriptor, {
-        flightUi: this.flightUi,
-        onCapabilityAction: capability => this.executeAddonUiCapability(capability),
-        onFoldChange: folded => this.squadronSpectator?.setRadioFolded?.(folded),
-        onFallback: () => {
-          if (uiSeq !== this._addonUiControllerSeq) return;
-          this._addonUiController = null;
-          this.squadronSpectator?.enableDefaultControlsPanel?.();
-          if (!this.squadronSpectator && this.addonScenarioRunner?.scenario === scenarioDescriptor) {
-            this.demoDirector.preferredPosition = 'top-center';
-            showMissionDialogue(this.demoDirector ?? {}, {
-              title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-              description: scenarioDescriptor.briefing ?? '',
-            });
-          }
-        },
-      });
-      if (abortController.signal.aborted || uiSeq !== this._addonUiControllerSeq
-        || this.addonScenarioRunner?.scenario !== scenarioDescriptor) {
-        controller.dispose();
-        return;
-      }
-      this._addonUiController = controller;
-      this._syncAddonUiController(true);
-    } catch {
-      if (abortController.signal.aborted || uiSeq !== this._addonUiControllerSeq) return;
-      this.squadronSpectator?.enableDefaultControlsPanel?.();
-      if (!this.squadronSpectator && this.addonScenarioRunner?.scenario === scenarioDescriptor) {
-        this.demoDirector.preferredPosition = 'top-center';
-        showMissionDialogue(this.demoDirector ?? {}, {
-          title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-          description: scenarioDescriptor.briefing ?? '',
-        });
-      }
-    }
-  }
-
   startAddonScenario(scenarioDescriptor) {
     if (!scenarioDescriptor) return null;
-    const uiSeq = this._resetAddonUiState();
-    this.playerFaction = 'friendly';
-    this.playerDamage = 0;
-
-    const playableIds = new Set((this.activePackState?.playableAircrafts ?? []).map(item => item.id));
-    const keepPlayerChoice = playableIds.has(this.currentAircraftId);
-    if (!keepPlayerChoice && scenarioDescriptor.aircraftId && this.currentAircraftId !== scenarioDescriptor.aircraftId
-      && this.addonAircraftDescriptors?.has(scenarioDescriptor.aircraftId)) {
-      this.setAircraft?.(scenarioDescriptor.aircraftId);
-    }
-    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
-    if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && this.missileCombat) {
-      this.missileCombat.reset?.();
-      for (const formation of scenarioDescriptor.formations) {
-        this.missileCombat.spawnFormation?.(formation, { origin });
-      }
-    }
-    if (Array.isArray(scenarioDescriptor.vessels) && scenarioDescriptor.vessels.length > 0 && this.addonVessels) {
-      this.addonVessels.clear?.();
-      const vesselList = pinnedAddonVesselList(this.pinnedAddonPack);
-      for (const placement of scenarioDescriptor.vessels) {
-        const descriptor = vesselList.find(v => v.id === placement.vesselId || v.packId === placement.vesselId);
-        if (descriptor) this.addonVessels.spawnVessel(placement, descriptor, { origin });
-      }
-    }
-    const trapObjective = Array.isArray(scenarioDescriptor?.objectives)
-      ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
-    clearVesselDeckSurface(this, this._scenarioDeckProvider);
-    this._scenarioDeckProvider = null;
-    if (trapObjective && this.addonVessels) {
-      this._scenarioDeckProvider = installVesselDeckSurface(this, this.addonVessels);
-    }
-    this._carrierTrapState = trapObjective ? createCarrierTrapState(this.tickCount ?? 0) : null;
-    this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
-    this._carrierTrapResult = null;
-    const state = this.addonScenarioRunner.start(scenarioDescriptor);
-
-    const hasUiController = Boolean(scenarioDescriptor.uiController);
-    const suppressDefaultUi = hasUiController
-      ? scenarioDescriptor.uiController.replaceDefaultUi !== false
-      : Boolean(Array.isArray(scenarioDescriptor.flightUi)
-        && scenarioDescriptor.flightUi.some(panel => panel?.replaceDefaultUi === true));
-
-    const addonPanels = Array.isArray(scenarioDescriptor.flightUi)
-      ? scenarioDescriptor.flightUi.map(panel => {
-        if (!panel || typeof panel !== 'object') return panel;
-        const boundedPriority = Math.max(-500, Math.min(499, panel.priority ?? 0));
-        const needsDeclarative = panel.foldable === true
-          || (Array.isArray(panel.actions) && panel.actions.length > 0)
-          || typeof panel.title === 'object'
-          || typeof panel.text === 'object';
-        if (!needsDeclarative) return { ...panel, priority: boundedPriority };
-        const wrapped = createDeclarativeFlightUiPanel({
-          ...panel,
-          priority: panel.replaceDefaultUi === true ? 500 : boundedPriority,
-        }, {
-          flightUi: this.flightUi,
-          initialFolded: panel.foldedDefault === true,
-          onAction: action => this.executeAddonUiCapability(action.capability),
-          onFoldChange: folded => {
-            if (panel.replaceDefaultUi === true) this.squadronSpectator?.setRadioFolded?.(folded);
-          },
-        });
-        this._addonStaticUiPanels.push(wrapped);
-        return wrapped.panelDescriptor;
-      })
-      : scenarioDescriptor.flightUi;
-    this.flightUi?.setPanels('addon-scenario', addonPanels);
-    if (scenarioDescriptor.spectator) {
-      this.squadronSpectator?.dispose();
-      this.squadronSpectator = new SquadronSpectator(this, scenarioDescriptor, {
-        mountControlsPanel: !suppressDefaultUi,
-        onTakeControl: () => this.takeControlOfSpectatedAircraft(),
-      });
-      this.aircraft.group.visible = false;
-      this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
-      this.inputCoordinator.updateInputBlocked(this);
-      if (hasUiController) void this._startAddonUiController(scenarioDescriptor, uiSeq);
-      return state;
-    }
-    if (hasUiController) void this._startAddonUiController(scenarioDescriptor, uiSeq);
-    if (!suppressDefaultUi) {
-      this.demoDirector.preferredPosition = 'top-center';
-      showMissionDialogue(this.demoDirector ?? {}, {
-        title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-        description: scenarioDescriptor.briefing ?? '',
-      });
-    }
-    return state;
+    return this.scenarioSession.start(this.addonScenarioDriver, scenarioDescriptor);
   }
 
   activeHudConfig() {
@@ -2488,119 +2303,11 @@ class FlightSimulator {
   }
 
   stopAddonScenario() {
-    this._resetAddonUiState();
-    this.playerFaction = 'friendly';
-    this.playerDamage = 0;
-    if (this.squadronSpectator) {
-      this.squadronSpectator.dispose();
-      this.squadronSpectator = null;
-      this.aircraft.group.visible = !this.isCrashed;
-      this.inputCoordinator.updateInputBlocked(this);
-    }
-    if (this.pilotArena?.record?.manifest?.type === 'carrier-landing') this.pilotArena.stop('scenario-ended');
-    this.addonScenarioRunner?.stop?.();
-    this.flightUi?.setPanels('addon-scenario');
-    clearVesselDeckSurface(this, this._scenarioDeckProvider);
-    this._scenarioDeckProvider = null;
-    this.addonVessels?.clear?.();
-    this.missileCombat?.reset?.();
-    hideMissionDialogue(this.demoDirector ?? {});
-    this.flightUi?.setPanels('mission-banner');
+    if (!this.scenarioSession?.stop(this.addonScenarioDriver)) this.addonScenarioDriver?.stop();
   }
 
   updateAddonScenario(dt, missionTrapResult) {
-    if (this.squadronSpectator) return;
-    if (missionTrapResult === undefined && this.addonVessels?.missionOwned
-      && this.addonScenarioRunner?.scenario?.recovery) return;
-    if (!this.addonScenarioRunner?.active || this.gameFlow?.state !== FLOW.FLIGHT) return;
-    const origin = this.world?.customOrigin ?? this.world?.activeOrigin ?? this.world?.origin ?? null;
-    let latitude = null;
-    let longitude = null;
-    if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && this.position) {
-      ({ latitude, longitude } = localToWgs84(this.position.x, this.position.z, origin));
-    }
-    const currentObjective = this.addonScenarioRunner.currentObjective;
-    const targetId = currentObjective?.type === 'land-on-vessel' ? currentObjective.vesselId : null;
-    if (this._carrierTrapObjectiveId !== currentObjective?.id) {
-      this._carrierTrapObjectiveId = currentObjective?.id ?? null;
-      this._carrierTrapState = targetId ? createCarrierTrapState(this.tickCount ?? 0) : null;
-      this._carrierTrapLimits = targetId ? effectiveCarrierTrapLimits(currentObjective.carrierTrap ?? {}) : null;
-      this._carrierTrapResult = null;
-    }
-    let carrierTrapResult = missionTrapResult ?? null;
-    if (missionTrapResult === undefined && this._carrierTrapState && this._carrierTrapLimits && this.addonVessels && this.position) {
-      const deck = this.addonVessels.deckSurfaceAt(this.position.x, this.position.z);
-      const vessel = (deck?.vesselId && this.addonVessels.vessels.find(item => item.id === deck.vesselId))
-        || (targetId && this.addonVessels.vessels.find(item => item.id === targetId)) || null;
-      const telemetry = this.telemetry ?? {};
-      const sinkRate = Math.max(0, -(this.linearVelocity?.y ?? 0) + (deck?.deckVelocity?.y ?? 0));
-      const deckVelocity = deck?.deckVelocity ?? { x: 0, y: 0, z: 0 };
-      const relVx = (this.linearVelocity?.x ?? NaN) - deckVelocity.x;
-      const relVz = (this.linearVelocity?.z ?? NaN) - deckVelocity.z;
-      carrierTrapResult = updateCarrierTrap(this._carrierTrapState, {
-        tick: (this.tickCount ?? 0) + 1,
-        vesselId: deck?.vesselId ?? null,
-        onDeck: Boolean(deck),
-        inArrestorZone: Boolean(deck?.inArrestorZone),
-        localX: deck?.localX ?? NaN,
-        localZ: deck?.localZ ?? NaN,
-        deckRelativeSpeedMps: Number.isFinite(relVx) && Number.isFinite(relVz) ? Math.hypot(relVx, relVz) : NaN,
-        sinkRateMps: Number.isFinite(sinkRate) ? sinkRate : NaN,
-        headingDeg: telemetry.headingDeg,
-        deckHeadingDeg: vessel?.headingDeg ?? NaN,
-        rollDeg: telemetry.rollDeg,
-        grounded: Boolean(telemetry.onGround),
-        crashed: Boolean(this.isCrashed),
-        damaged: Boolean((this.gear?.structuralDamage ?? 0) > 0
-          || (this.gear?.bodyDamage && Object.values(this.gear.bodyDamage).some(value => Number(value) > 0))),
-        bodyContact: Boolean(telemetry.bodyContacts?.length || this.missionPhysicsFrame?.gearResult?.bodyContacts?.length),
-        forwardProgressM: Number.isFinite(deck?.localZ) && Number.isFinite(this._carrierTrapState.touchdown?.localZ) ? Math.max(0, this._carrierTrapState.touchdown.localZ - deck.localZ) : NaN,
-      }, this._carrierTrapLimits, this._carrierTrapResult ?? {}) ?? this._carrierTrapResult;
-      this._carrierTrapResult = carrierTrapResult;
-    }
-    const hostileTargets = this.missileCombat?.targets?.filter(target => target.hostile !== false) ?? [];
-    const aliveHostiles = hostileTargets.filter(target => target.alive);
-    const destroyedGroups = typeof this.missileCombat?.destroyedGroups === 'function'
-      ? this.missileCombat.destroyedGroups()
-      : new Set();
-    const events = this.addonScenarioRunner.update(dt, {
-      latitude,
-      longitude,
-      altitudeM: this.position?.y ?? 0,
-      onGround: Boolean(this.telemetry?.onGround),
-      carrierTrapResult,
-      groundSpeedMps: this.linearVelocity?.length?.() ?? 0,
-      airportId: this.activeMapPlace?.code ?? this.activeAirport ?? null,
-      crashed: Boolean(this.isCrashed),
-      combat: {
-        remainingHostiles: hostileTargets.length ? aliveHostiles.length : null,
-        destroyedGroups,
-      },
-    });
-    for (const event of events) {
-      const title = () => this.addonScenarioRunner.scenario?.title ?? event.scenarioId ?? '';
-      if (event.type === 'briefing') {
-        const message = event.text ?? (event.textKey ? t(event.textKey) : null);
-        if (message) {
-          updateMissionDialogue(this.demoDirector ?? {}, {
-            title,
-            description: message,
-          });
-        }
-      } else if (event.type === 'complete') {
-        showMissionDialogue(this.demoDirector ?? {}, {
-          badgeKey: 'mission.dialogue.complete',
-          title,
-          description: t('mission.dialogue.complete.detail'),
-        });
-      } else if (event.type === 'fail') {
-        showMissionDialogue(this.demoDirector ?? {}, {
-          badgeKey: 'mission.dialogue.failed',
-          title,
-          description: t('mission.dialogue.failed.detail'),
-        });
-      }
-    }
+    return this.scenarioSession.update('after-combat', dt, missionTrapResult);
   }
 
   syncRegionVisuals() {

@@ -687,3 +687,26 @@ it('clears custom world origin and map place when demo starts directly', () => {
   assert.strictEqual(sim.activeMapPlace, null);
   assert.strictEqual(cleanups, 1, 'demo start must tear down addon scenario state');
 });
+
+it('ignores a rejected airport switch from a superseded demo at the same airport', async () => {
+  const sim = createMockSimulator('coastal');
+  const pending = [];
+  sim.setAirport = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  const director = new DemoFlightDirector(sim);
+  director.setStage = () => {};
+
+  director.start('lukla');
+  director.start('lukla');
+  assert.strictEqual(director.waitingForTerrain, true);
+  pending[0].reject(new Error('stale airport request'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.strictEqual(director.isActive, true);
+  assert.strictEqual(director.waitingForTerrain, true);
+
+  sim.activeAirport = 'lukla';
+  pending[1].resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.strictEqual(director.isActive, true);
+  assert.strictEqual(director.waitingForTerrain, false);
+  director.stop();
+});

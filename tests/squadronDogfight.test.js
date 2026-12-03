@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
-import { resolvePersonaProfile } from '../src/persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
 import { SquadronDogfightPilot, canFightDogfight } from '../src/persona/SquadronDogfight.js';
 
-const profile = resolvePersonaProfile('f6f-dogfight');
+const profile = legacyFormationPilotProfile({ aircraftId: 'f6f-hellcat', pilotPersonaId: 'f6f-dogfight' });
 const makePilot = () => new SquadronDogfightPilot(profile, 1, 37, 0, 1800, 100, new Vector3(45, 0, 35));
 const makePlane = (key, faction, z) => ({
   key, faction, alive: true, position: new Vector3(0, 1800, z),

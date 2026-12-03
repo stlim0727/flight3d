@@ -8,7 +8,7 @@ import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
 import { presentCombatEvent } from '../src/weapons/combatPresentation.js';
 import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
-import { resolvePersonaProfile } from '../src/persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
 import { getLanguage, setLanguage } from '../src/i18n/index.js';
 import { SimulatorClass } from './helpers/simulatorClass.js';
 
@@ -230,7 +230,7 @@ test('AirToAirMissileSystem removeTarget preserves remaining targets cleanly and
     allowRespawn: false,
   });
 
-  const persona = resolvePersonaProfile('a6m2-dogfight');
+  const persona = legacyFormationPilotProfile({ aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight' });
   f16b.flight = new BanditFlightModel(f16b.position, f16b.velocity);
   f16b.quaternion = f16b.flight.quaternion;
   f16b.pilotPerception = { sample: values => ({ instruments: {
