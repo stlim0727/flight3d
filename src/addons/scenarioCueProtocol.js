@@ -18,6 +18,10 @@ function effect(value) {
     const end = position(value.end);
     if (!end || !inRange(Math.hypot(end.x - at.x, end.y - at.y, end.z - at.z), 0.05, 1000)) return null;
     result.end = end;
+    if (value.trailM !== undefined) {
+      if (!inRange(value.trailM, 0.05, 100)) return null;
+      result.trailM = value.trailM;
+    }
   }
   return result;
 }

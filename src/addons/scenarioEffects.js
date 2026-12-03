@@ -25,16 +25,25 @@ export function createScenarioEffects(scene) {
       pool.slots.push(slot);
     }
     const { mesh } = slot;
-    Object.assign(slot, { owner, age: 0, life: spec.lifetimeSec, size: spec.sizeM });
+    Object.assign(slot, { owner, age: 0, life: spec.lifetimeSec, size: spec.sizeM, trailM: spec.trailM });
     mesh.material.color.set(spec.color);
     mesh.material.opacity = 0.65;
     mesh.position.copy(spec.position);
     mesh.scale.setScalar(spec.sizeM);
     if (spec.kind === 'beam') {
       const axis = new Vector3().copy(spec.end).sub(mesh.position);
-      mesh.position.addScaledVector(axis, 0.5);
-      mesh.scale.y = axis.length();
-      mesh.quaternion.setFromUnitVectors(UP, axis.normalize());
+      const distance = axis.length();
+      axis.normalize();
+      mesh.quaternion.setFromUnitVectors(UP, axis);
+      if (spec.trailM === undefined) {
+        mesh.position.addScaledVector(axis, distance / 2);
+        mesh.scale.y = distance;
+      } else {
+        slot.origin = spec.position;
+        slot.axis = axis;
+        slot.distance = distance;
+        mesh.scale.y = 0;
+      }
     }
     if (spec.kind === 'decal') mesh.position.y += 0.03;
     mesh.visible = true;
@@ -53,6 +62,13 @@ export function createScenarioEffects(scene) {
             continue;
           }
           slot.mesh.material.opacity = 0.65 * (1 - progress);
+          if (kind === 'beam' && slot.trailM !== undefined) {
+            const head = slot.distance * progress;
+            const length = Math.min(head, slot.trailM);
+            slot.mesh.position.copy(slot.origin).addScaledVector(slot.axis, head - length / 2);
+            slot.mesh.scale.y = length;
+            slot.mesh.material.opacity = 0.85 * Math.min(1, (1 - progress) * 5);
+          }
           if (kind === 'puff') slot.mesh.scale.setScalar(slot.size * (1 + progress));
         }
       }
