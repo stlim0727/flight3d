@@ -25,9 +25,9 @@ const bounded = (value, max) => Number.isFinite(value) && Math.abs(value) <= max
 
 function validatePose(pose) {
   if (!pose || ![pose.x, pose.y, pose.z].every(value => bounded(value, 1_000_000))) return null;
-  const headingDeg = pose.headingDeg ?? 0;
-  if (!bounded(headingDeg, 360)) return null;
-  return { x: pose.x, y: pose.y, z: pose.z, headingDeg };
+  const { headingDeg = 0, pitchDeg = 0, rollDeg = 0 } = pose;
+  if (!bounded(headingDeg, 360) || !bounded(pitchDeg, 90) || !bounded(rollDeg, 180)) return null;
+  return { x: pose.x, y: pose.y, z: pose.z, headingDeg, pitchDeg, rollDeg };
 }
 
 export function validateEntityOperations(operations, capabilities, assets) {

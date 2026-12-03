@@ -106,6 +106,15 @@ test('VesselInstance advances along heading and samples moving flightDeck + arre
   assert.equal(slot.y, 19.0);
   assert.equal(slot.headingDeg, 0);
   assert.ok(Math.abs(slot.z - (carrier.position.z + 90)) < 1e-6);
+
+  // A deck run leaves past the bow on the launch slot's line, clear of the deck.
+  const exit = carrier.bowExitWorldPose(0, 10);
+  assert.equal(exit.y, 19.0);
+  assert.equal(exit.headingDeg, 0);
+  const { lx, lz } = carrier.worldToLocalXZ(exit.x, exit.z);
+  assert.ok(Math.abs(lx - slot.x + carrier.position.x) < 1e-6);
+  assert.ok(Math.abs(lz + carrier.descriptor.flightDeck.lengthM / 2 + 10) < 1e-6);
+  assert.equal(carrier.sampleDeckSurface(exit.x, exit.z), null);
 });
 
 test('AddonVesselLayer wraps terrain height with moving carrier deck surface', () => {

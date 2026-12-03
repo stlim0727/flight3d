@@ -102,6 +102,16 @@ export class VesselInstance {
     };
   }
 
+  /** World pose where a deck run along a launch slot's line leaves the bow, clearanceM ahead of the deck. */
+  bowExitWorldPose(slotIndex = 0, clearanceM = 0) {
+    const deck = this.descriptor?.flightDeck;
+    const slot = this.launchSlotWorldPose(slotIndex);
+    if (!deck || !slot) return null;
+    const { lx } = this.worldToLocalXZ(slot.x, slot.z);
+    const { x, z } = this.localToWorldXZ(lx, (deck.offsetZ ?? 0) - deck.lengthM * 0.5 - clearanceM);
+    return { ...slot, x, z };
+  }
+
   /** World spawn pose for an aircraft positioned on a declared launch slot. */
   launchSlotWorldPose(slotIndex = 0) {
     const deck = this.descriptor?.flightDeck;

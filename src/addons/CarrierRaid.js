@@ -1,5 +1,7 @@
 // Two-second board turns. Cards carry game points, never firing solutions.
 const TURN_SECONDS = 2;
+// A staged defender leaves its deck spot and rolls this many turns before it flies.
+const ROLL_TURNS = 2;
 const finalPhases = new Set(['intercepted', 'withdrawn', 'returned']);
 
 export class CarrierRaid {
@@ -13,6 +15,7 @@ export class CarrierRaid {
     this.queue = rules.launchMode === 'staged' ? defenderCount : 0;
     this.launched = defenderCount - this.queue;
     this.nextLaunch = 1;
+    this.launching = null;
     this.closedUntil = 0;
     this.cover = 2;
     this.coverOrdered = false;
@@ -55,12 +58,19 @@ export class CarrierRaid {
         this.record('vessel-lost', 'raid', this.rules.vesselId, 'hostile');
         break;
       }
-      if (this.queue && this.turn >= Math.max(this.nextLaunch, this.closedUntil)
-        && !roster.deckBusy && launch(roster.vessel, this.launched)) {
+      // One aircraft rolls at a time. Closures and deck traffic hold the next one
+      // at the start line, never a run already under way; it rolls on the turn the
+      // bow clears. A handoff the bow cannot take retries the next turn.
+      if (this.launching && this.turn >= this.launching.dueTurn && launch(roster.vessel, this.launching.index)) {
         this.launched++;
-        this.queue--;
-        this.nextLaunch = this.turn + 2;
+        this.launching = null;
+        this.nextLaunch = this.turn;
         this.record('launch', this.rules.vesselId, 'defender-' + this.launched, 'friendly');
+      }
+      if (!this.launching && this.queue && this.turn >= Math.max(this.nextLaunch, this.closedUntil)
+        && !roster.deckBusy) {
+        this.queue--;
+        this.launching = { index: this.launched, startTurn: this.turn, dueTurn: this.turn + ROLL_TURNS };
       }
       this.defenders = roster.defenders.length;
       this.escorts = roster.escorts.length;
@@ -140,6 +150,7 @@ export class CarrierRaid {
       vesselId: this.rules.vesselId, turn: this.turn, progress: this.fraction / TURN_SECONDS,
       status: this.status, integrity: this.integrity, maxIntegrity: this.rules.integrity,
       defenders: this.defenders, escorts: this.escorts, queued: this.queue,
+      launching: this.launching && { ...this.launching },
       deckClosed: this.turn < this.closedUntil, cover: this.cover, coverOrdered: this.coverOrdered,
       attackers: this.attackers.map(({ id, index, entry, phase }) => ({ id, index, entry, phase })),
       tokens: this.tokens.map(({ kind, target, source, created, due, result, success }) =>

@@ -220,14 +220,38 @@ test('scenario load and live entity budgets apply across scripts', async () => {
     for (const resolve of resolveLoads.splice(0)) resolve(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
     await flush();
   };
-  apply(0);
-  assert.equal(resolveLoads.length, 4);
-  await finish();
-  apply(5);
-  assert.equal(resolveLoads.length, 4);
-  await finish();
-  apply(10);
+  // Four loads may be in flight; sixteen models may be live.
+  for (let start = 0; start < 20; start += 5) {
+    apply(start);
+    assert.equal(resolveLoads.length, 4);
+    await finish();
+  }
+  assert.equal(scene.children.length, 16);
+  apply(20);
   assert.equal(resolveLoads.length, 0);
-  assert.equal(scene.children.length, 8);
+  assert.equal(scene.children.length, 16);
+  entities.dispose();
+});
+
+test('entity poses carry pitch and roll so scripted aircraft can dive and bank', async () => {
+  const valid = validateScriptCommand({ entities: [{ ...spawn, pose: { ...origin, pitchDeg: -70, rollDeg: 30 } }] },
+    capabilities, [asset]);
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.command.entities[0].pose, { x: 0, y: 0, z: 0, headingDeg: 0, pitchDeg: -70, rollDeg: 30 });
+  assert.deepEqual(validateScriptCommand({ entities: [spawn] }, capabilities, [asset]).command.entities[0].pose,
+    { x: 0, y: 0, z: 0, headingDeg: 0, pitchDeg: 0, rollDeg: 0 });
+  for (const bad of [{ pitchDeg: 91 }, { pitchDeg: NaN }, { rollDeg: 181 }]) {
+    assert.equal(validateScriptCommand({ entities: [{ ...spawn, pose: { ...origin, ...bad } }] },
+      capabilities, [asset]).ok, false);
+  }
+  const scene = new Scene();
+  const entities = createScenarioEntities(scene, { loadModel: async () => new Scene() });
+  entities.apply('one', [asset], [{ ...spawn, pose: { ...origin, headingDeg: 90, pitchDeg: -90, rollDeg: 0 } }]);
+  await flush();
+  const root = entities.getAnchor('one', 'marker');
+  assert.ok(new Vector3(0, 0, -1).applyQuaternion(root.quaternion).distanceTo(new Vector3(0, -1, 0)) < 1e-8);
+  entities.apply('one', [asset], [{ op: 'setPose', id: 'marker', pose: { ...origin, rollDeg: 90 }, lerpSec: 0 }]);
+  // Positive roll banks right: the right wing (+X) points down.
+  assert.ok(new Vector3(1, 0, 0).applyQuaternion(root.quaternion).distanceTo(new Vector3(0, -1, 0)) < 1e-8);
   entities.dispose();
 });
