@@ -11,7 +11,9 @@ export function stepPhysics(simulation) {
   // Integrating it would crash the aircraft before the scenario ever spawns it.
   if (simulation.startingFlight) return;
   if (simulation.devRunner?.blocksPhysics || simulation.demoDirector?.isRestartConfirmOpen) return;
-  if (simulation.demoDirector?.isActive) {
+  if (simulation.scenarioSession) {
+    simulation.scenarioSession.update('before-physics', simulation.physicsDt);
+  } else if (simulation.demoDirector?.isActive) {
     simulation.demoDirector.update(simulation.physicsDt);
   }
   // A scene swap can leave the previous airport's low-altitude pose in place

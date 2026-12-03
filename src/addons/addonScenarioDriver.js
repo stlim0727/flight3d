@@ -1,0 +1,189 @@
+import { CameraSystem } from '../cameras/CameraSystem.js';
+import { FLOW } from '../ui/GameFlowController.js';
+import { SquadronSpectator } from '../ui/SquadronSpectator.js';
+import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from '../ui/missionDialogue.js';
+import { localToWgs84 } from '../geospatial/TileCoordinateSystem.js';
+import { t } from '../i18n/index.js';
+import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from '../arena/carrierTrap.js';
+import { installVesselDeckSurface, clearVesselDeckSurface } from '../arena/missionAdapterApi.js';
+import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
+import { AddonScenarioRunner } from './ScenarioRunner.js';
+
+/** Translate an add-on descriptor and its objective events into simulator actions. */
+export function createAddonScenarioDriver(sim) {
+  sim.addonScenarioRunner = new AddonScenarioRunner();
+
+  function start(_session, scenarioDescriptor) {
+    const playableIds = new Set((sim.activePackState?.playableAircrafts ?? []).map(item => item.id));
+    const keepPlayerChoice = playableIds.has(sim.currentAircraftId);
+    if (!keepPlayerChoice && scenarioDescriptor.aircraftId && sim.currentAircraftId !== scenarioDescriptor.aircraftId
+      && sim.addonAircraftDescriptors?.has(scenarioDescriptor.aircraftId)) {
+      sim.setAircraft?.(scenarioDescriptor.aircraftId);
+    }
+    const origin = sim.world?.customOrigin ?? sim.world?.activeOrigin ?? sim.world?.origin ?? null;
+    if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && sim.missileCombat) {
+      sim.missileCombat.reset?.();
+      for (const formation of scenarioDescriptor.formations) {
+        sim.missileCombat.spawnFormation?.(formation, { origin });
+      }
+    }
+    if (Array.isArray(scenarioDescriptor.vessels) && scenarioDescriptor.vessels.length > 0 && sim.addonVessels) {
+      sim.addonVessels.clear?.();
+      const vesselList = pinnedAddonVesselList(sim.pinnedAddonPack);
+      for (const placement of scenarioDescriptor.vessels) {
+        const descriptor = vesselList.find(v => v.id === placement.vesselId || v.packId === placement.vesselId);
+        if (descriptor) sim.addonVessels.spawnVessel(placement, descriptor, { origin });
+      }
+    }
+    const trapObjective = Array.isArray(scenarioDescriptor?.objectives)
+      ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
+    clearVesselDeckSurface(sim, sim._scenarioDeckProvider);
+    sim._scenarioDeckProvider = null;
+    if (trapObjective && sim.addonVessels) {
+      sim._scenarioDeckProvider = installVesselDeckSurface(sim, sim.addonVessels);
+    }
+    sim._carrierTrapState = trapObjective ? createCarrierTrapState(sim.tickCount ?? 0) : null;
+    sim._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
+    sim._carrierTrapResult = null;
+    const state = sim.addonScenarioRunner.start(scenarioDescriptor);
+    const addonPanels = Array.isArray(scenarioDescriptor.flightUi)
+      ? scenarioDescriptor.flightUi.map(panel => (panel && typeof panel === 'object'
+        ? { ...panel, priority: Math.max(-500, Math.min(499, panel.priority ?? 0)) }
+        : panel))
+      : scenarioDescriptor.flightUi;
+    sim.flightUi?.setPanels('addon-scenario', addonPanels);
+    if (scenarioDescriptor.spectator) {
+      sim.squadronSpectator?.dispose();
+      sim.squadronSpectator = new SquadronSpectator(sim, scenarioDescriptor);
+      sim.aircraft.group.visible = false;
+      sim.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
+      sim.inputCoordinator.updateInputBlocked(sim);
+      return state;
+    }
+    sim.demoDirector.preferredPosition = 'top-center';
+    showMissionDialogue(sim.demoDirector ?? {}, {
+      title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+      description: scenarioDescriptor.briefing ?? '',
+    });
+    return state;
+  }
+
+  function stop() {
+    if (sim.squadronSpectator) {
+      sim.squadronSpectator.dispose();
+      sim.squadronSpectator = null;
+      sim.aircraft.group.visible = !sim.isCrashed;
+      sim.inputCoordinator.updateInputBlocked(sim);
+    }
+    if (sim.pilotArena?.record?.manifest?.type === 'carrier-landing') sim.pilotArena.stop('scenario-ended');
+    sim.addonScenarioRunner?.stop?.();
+    sim.flightUi?.setPanels('addon-scenario');
+    clearVesselDeckSurface(sim, sim._scenarioDeckProvider);
+    sim._scenarioDeckProvider = null;
+    sim._carrierTrapObjectiveId = null;
+    sim._carrierTrapState = null;
+    sim._carrierTrapLimits = null;
+    sim._carrierTrapResult = null;
+    sim.addonVessels?.clear?.();
+    sim.missileCombat?.reset?.();
+    hideMissionDialogue(sim.demoDirector ?? {});
+    sim.flightUi?.setPanels('mission-banner');
+  }
+
+  function update(dt, missionTrapResult) {
+    if (sim.squadronSpectator) return;
+    if (missionTrapResult === undefined && sim.addonVessels?.missionOwned
+      && sim.addonScenarioRunner?.scenario?.recovery) return;
+    if (!sim.addonScenarioRunner?.active || sim.gameFlow?.state !== FLOW.FLIGHT) return;
+    const origin = sim.world?.customOrigin ?? sim.world?.activeOrigin ?? sim.world?.origin ?? null;
+    let latitude = null;
+    let longitude = null;
+    if (origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) && sim.position) {
+      ({ latitude, longitude } = localToWgs84(sim.position.x, sim.position.z, origin));
+    }
+    const currentObjective = sim.addonScenarioRunner.currentObjective;
+    const targetId = currentObjective?.type === 'land-on-vessel' ? currentObjective.vesselId : null;
+    if (sim._carrierTrapObjectiveId !== currentObjective?.id) {
+      sim._carrierTrapObjectiveId = currentObjective?.id ?? null;
+      sim._carrierTrapState = targetId ? createCarrierTrapState(sim.tickCount ?? 0) : null;
+      sim._carrierTrapLimits = targetId ? effectiveCarrierTrapLimits(currentObjective.carrierTrap ?? {}) : null;
+      sim._carrierTrapResult = null;
+    }
+    let carrierTrapResult = missionTrapResult ?? null;
+    if (missionTrapResult === undefined && sim._carrierTrapState && sim._carrierTrapLimits && sim.addonVessels && sim.position) {
+      const deck = sim.addonVessels.deckSurfaceAt(sim.position.x, sim.position.z);
+      const vessel = (deck?.vesselId && sim.addonVessels.vessels.find(item => item.id === deck.vesselId))
+        || (targetId && sim.addonVessels.vessels.find(item => item.id === targetId)) || null;
+      const telemetry = sim.telemetry ?? {};
+      const sinkRate = Math.max(0, -(sim.linearVelocity?.y ?? 0) + (deck?.deckVelocity?.y ?? 0));
+      const deckVelocity = deck?.deckVelocity ?? { x: 0, y: 0, z: 0 };
+      const relVx = (sim.linearVelocity?.x ?? NaN) - deckVelocity.x;
+      const relVz = (sim.linearVelocity?.z ?? NaN) - deckVelocity.z;
+      carrierTrapResult = updateCarrierTrap(sim._carrierTrapState, {
+        tick: (sim.tickCount ?? 0) + 1,
+        vesselId: deck?.vesselId ?? null,
+        onDeck: Boolean(deck),
+        inArrestorZone: Boolean(deck?.inArrestorZone),
+        localX: deck?.localX ?? NaN,
+        localZ: deck?.localZ ?? NaN,
+        deckRelativeSpeedMps: Number.isFinite(relVx) && Number.isFinite(relVz) ? Math.hypot(relVx, relVz) : NaN,
+        sinkRateMps: Number.isFinite(sinkRate) ? sinkRate : NaN,
+        headingDeg: telemetry.headingDeg,
+        deckHeadingDeg: vessel?.headingDeg ?? NaN,
+        rollDeg: telemetry.rollDeg,
+        grounded: Boolean(telemetry.onGround),
+        crashed: Boolean(sim.isCrashed),
+        damaged: Boolean((sim.gear?.structuralDamage ?? 0) > 0
+          || (sim.gear?.bodyDamage && Object.values(sim.gear.bodyDamage).some(value => Number(value) > 0))),
+        bodyContact: Boolean(telemetry.bodyContacts?.length || sim.missionPhysicsFrame?.gearResult?.bodyContacts?.length),
+        forwardProgressM: Number.isFinite(deck?.localZ) && Number.isFinite(sim._carrierTrapState.touchdown?.localZ) ? Math.max(0, sim._carrierTrapState.touchdown.localZ - deck.localZ) : NaN,
+      }, sim._carrierTrapLimits, sim._carrierTrapResult ?? {}) ?? sim._carrierTrapResult;
+      sim._carrierTrapResult = carrierTrapResult;
+    }
+    const hostileTargets = sim.missileCombat?.targets?.filter(target => target.hostile !== false) ?? [];
+    const aliveHostiles = hostileTargets.filter(target => target.alive);
+    const destroyedGroups = typeof sim.missileCombat?.destroyedGroups === 'function'
+      ? sim.missileCombat.destroyedGroups()
+      : new Set();
+    const events = sim.addonScenarioRunner.update(dt, {
+      latitude,
+      longitude,
+      altitudeM: sim.position?.y ?? 0,
+      onGround: Boolean(sim.telemetry?.onGround),
+      carrierTrapResult,
+      groundSpeedMps: sim.linearVelocity?.length?.() ?? 0,
+      airportId: sim.activeMapPlace?.code ?? sim.activeAirport ?? null,
+      crashed: Boolean(sim.isCrashed),
+      combat: {
+        remainingHostiles: hostileTargets.length ? aliveHostiles.length : null,
+        destroyedGroups,
+      },
+    });
+    for (const event of events) {
+      const title = () => sim.addonScenarioRunner.scenario?.title ?? event.scenarioId ?? '';
+      if (event.type === 'briefing') {
+        const message = event.text ?? (event.textKey ? t(event.textKey) : null);
+        if (message) {
+          updateMissionDialogue(sim.demoDirector ?? {}, {
+            title,
+            description: message,
+          });
+        }
+      } else if (event.type === 'complete') {
+        showMissionDialogue(sim.demoDirector ?? {}, {
+          badgeKey: 'mission.dialogue.complete',
+          title,
+          description: t('mission.dialogue.complete.detail'),
+        });
+      } else if (event.type === 'fail') {
+        showMissionDialogue(sim.demoDirector ?? {}, {
+          badgeKey: 'mission.dialogue.failed',
+          title,
+          description: t('mission.dialogue.failed.detail'),
+        });
+      }
+    }
+  }
+
+  return { phase: 'after-combat', start, update, stop };
+}

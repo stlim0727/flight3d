@@ -76,3 +76,13 @@ It holds an actual boot await boundary to exercise the long-wait notice, keyboar
 mobile/landscape layout and scrollable history, then releases boot and changes scenery to
 check reset/completion. Test telemetry is disabled. Reports and screenshots are saved in
 `.cache/loading-progress/`.
+
+## Active scenario lifecycle
+
+`ScenarioSession` owns the active built-in demo or add-on scenario. A driver
+implements synchronous start and stop hooks and receives updates at its
+declared phase. Cinematic flight control runs before physics. Add-on objectives
+run after combat, including updates supplied by the carrier mission. A new
+scenario releases the previous driver before installing its own resources.
+Airport-loading callbacks check the identity of the demo start that requested
+the load before continuing.
