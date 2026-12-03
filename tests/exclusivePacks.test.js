@@ -452,12 +452,14 @@ test('C02: valid Exclusive Pack fixture resolves defaults to correctly typed run
 
 test('theater presentation works for another pack without a special registry entry', async () => {
   const { catalog, files } = buildPacificFixture();
-  const hud = { preset: 'default', flightOverlay: 'reflector', engineReadout: 'propeller' };
+  const contactMarkers = { neutral: { color: '#12ab34', vessel: 'rectangle' } };
+  const hud = { preset: 'default', flightOverlay: 'reflector', engineReadout: 'propeller', contactMarkers };
   Object.assign(catalog.pack, { id: 'harbor-training', title: 'Harbor Training', pickerNotice: 'Practice harbor approaches.', hud });
   const resolved = await resolveExclusivePackCatalog(catalog, {
     catalogUrl: PACIFIC_CATALOG_URL, coreVersion: '1.0.0', fetchImpl: makeFetch(files),
   });
   assert.equal(resolved.pack.pickerNotice, 'Practice harbor approaches.');
+  assert.deepEqual(resolved.pack.hud.contactMarkers, contactMarkers);
   assert.equal(hudFlightOverlay(resolved.pack.hud), 'reflector');
   assert.equal(hudEngineReadout(resolved.pack.hud), 'propeller');
   assert.equal(resolveCombatCapabilities({ hudConfig: resolved.pack.hud }).gunsight, 'reflector-mk8');
@@ -494,6 +496,12 @@ test('C03: invalid Exclusive Pack fixtures fail with actionable errors before ac
   const r4 = validateCatalog(badPreset);
   assert.equal(r4.ok, false);
   assert.match(r4.errors.join(' '), /pack\.hud\.preset.*unsupported/i);
+
+  const badMarkers = structuredClone(catalog);
+  badMarkers.pack.hud.contactMarkers = { hostile: { color: 'red', aircraft: 'triangle' } };
+  const markerErrors = validateCatalog(badMarkers).errors.join(' ');
+  assert.match(markerErrors, /contactMarkers\.hostile\.color/);
+  assert.match(markerErrors, /contactMarkers\.hostile\.aircraft/);
 
   // Unsupported schemaVersion
   const badSchema = structuredClone(catalog);

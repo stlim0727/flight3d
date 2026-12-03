@@ -1316,9 +1316,37 @@ function validateCatalogPack(pack, catalogIds, errors) {
     if (hud.engineReadout !== undefined && !['turbine', 'propeller'].includes(hud.engineReadout)) {
       errors.push('pack.hud.engineReadout must be turbine or propeller');
     }
+    if (hud.contactMarkers !== undefined) validateContactMarkers(hud.contactMarkers, errors);
     for (const flag of ['showRwr', 'showMissiles', 'showAutopilot', 'showObjectives', 'showVesselsOnCompass']) {
       if (hud[flag] !== undefined && typeof hud[flag] !== 'boolean') {
         errors.push(`pack.hud.${flag} must be a boolean`);
+      }
+    }
+  }
+}
+
+function validateContactMarkers(markers, errors) {
+  const field = 'pack.hud.contactMarkers';
+  if (!markers || typeof markers !== 'object' || Array.isArray(markers)) {
+    errors.push(`${field} must be an object keyed by faction`);
+    return;
+  }
+  for (const [faction, style] of Object.entries(markers)) {
+    const path = `${field}.${faction}`;
+    if (!['friendly', 'hostile', 'neutral'].includes(faction)) {
+      errors.push(`${path} is an unsupported faction`);
+      continue;
+    }
+    if (!style || typeof style !== 'object' || Array.isArray(style)) {
+      errors.push(`${path} must be a style object`);
+      continue;
+    }
+    if (typeof style.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(style.color)) {
+      errors.push(`${path}.color must be a six-digit hex color`);
+    }
+    for (const kind of ['aircraft', 'vessel']) {
+      if (style[kind] !== undefined && !['corners', 'diamond', 'rectangle'].includes(style[kind])) {
+        errors.push(`${path}.${kind} must be corners, diamond, or rectangle`);
       }
     }
   }
