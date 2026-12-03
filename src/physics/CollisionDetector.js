@@ -106,7 +106,7 @@ export const AIRCRAFT_COLLISION_CONFIG = Object.freeze({
   }),
 });
 
-function segmentSegmentDistanceSq(p1, q1, p2, q2) {
+export function segmentSegmentDistanceSq(p1, q1, p2, q2) {
   const d1x = q1.x - p1.x, d1y = q1.y - p1.y, d1z = q1.z - p1.z;
   const d2x = q2.x - p2.x, d2y = q2.y - p2.y, d2z = q2.z - p2.z;
   const rx = p1.x - p2.x, ry = p1.y - p2.y, rz = p1.z - p2.z;

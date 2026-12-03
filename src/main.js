@@ -1720,12 +1720,13 @@ class FlightSimulator {
       active: this.combatActive(),
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
+      playerAircraftId: this.currentAircraftId,
       playerFaction: this.playerFaction ?? 'friendly',
       playerDamage: this.playerDamage ?? 0,
       formationsActive: Boolean(
         this.addonScenarioRunner?.active
         && this.addonScenarioRunner.scenario?.formations?.length > 0
-        && !this.isCrashed,
+        && !this.multiplayer?.active && !this.isCrashed,
       ),
       position: this.position,
       velocity: this.linearVelocity,
@@ -1832,12 +1833,18 @@ class FlightSimulator {
   handleCombatEvent(event) {
     if (!event) return;
     this.replayRecorder?.recordCombatEvent?.(event);
+    if (event.type === 'aircraftContact' && event.playerInvolved) {
+      this.applyPlayerCombatDamage(event);
+      return;
+    }
     presentCombatEvent(event, {
       view: this.missileCombatView,
       explosionSystem: this.explosionSystem,
       audio: this.audio,
       camera: this.camera,
-      onKill: ev => this.showToast(() => t('weapons.splash.toast', { callsign: ev.target.callsign })),
+      onKill: ev => {
+        if (ev.source !== 'collision') this.showToast(() => t('weapons.splash.toast', { callsign: ev.target.callsign }));
+      },
       onGunEmpty: () => this.showToast(() => t('weapons.gun.empty')),
       onPlayerGunHit: ev => this.applyPlayerCombatDamage(ev),
     });
@@ -2170,11 +2177,13 @@ class FlightSimulator {
     this.playerDamage = Math.min(1, Math.max(0, (this.playerDamage ?? 0) + delta));
     this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
     if (this.playerDamage >= 1) {
+      const collision = event.type === 'aircraftContact';
+      const contactName = collision && t(this.telemetry?.onGround ? 'aircraft.collision' : 'midair.collision');
       this.triggerCrash?.({
         collided: true,
-        type: 'AIR',
-        name: 'Shot Down',
-        description: 'Aircraft destroyed by enemy gunfire',
+        type: collision ? 'AIRCRAFT' : 'AIR',
+        name: collision ? contactName : 'Shot Down',
+        description: collision ? contactName : 'Aircraft destroyed by enemy gunfire',
         point: event.position?.clone?.() ?? this.position?.clone?.() ?? null,
         speedKnots: this.telemetry?.iasKnots ?? 0,
       }, this.linearVelocity);
@@ -2199,7 +2208,7 @@ class FlightSimulator {
     const savedAmmoState = target.dogfightCannon?.getAmmoState?.()
       ?? (Number.isFinite(target.dogfightCannon?.rounds) ? { rounds: target.dogfightCannon.rounds } : null);
 
-    this.missileCombat?.removeTarget?.(target);
+    this.missileCombat?.removeTarget?.(target, { playerTakeover: true });
     this.addonScenarioDriver?.resetUi?.();
     this.playerFaction = faction;
     this.playerDamage = savedDamage;
