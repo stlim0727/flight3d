@@ -5,6 +5,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHeadlessSimulation } from '../src/core/HeadlessSimulation.js';
 import { stepPhysics } from '../src/core/physicsTiming.js';
+import { ScenarioSession } from '../src/core/ScenarioSession.js';
+import { createNodeAddonWorker } from './helpers/nodeAddonWorker.js';
 import { NeonCity } from '../src/environment/NeonCity.js';
 import { DemoFlightDirector } from '../src/director/DemoFlightDirector.js';
 import { demoProfiles, resolveDemoProfile } from '../src/director/demoProfiles.js';
@@ -17,7 +19,7 @@ import {
 
 const city = new NeonCity();
 
-function fly(aircraft, profile, wind) {
+async function fly(aircraft, profile, wind, prepare) {
   const sim = createHeadlessSimulation({ aircraftId: aircraft, airportId: 'neon', terrain: city.terrain, airport: city.airport });
   sim.collisionDetector.setEnvironment(city.terrain, city.airport, city);
   sim.tireSmokeSystem.emitSmokeBurst ??= () => {};
@@ -26,11 +28,13 @@ function fly(aircraft, profile, wind) {
     const setPreset = sim.setPreset.bind(sim);
     sim.setPreset = (...args) => { const result = setPreset(...args); setSimulationWind(sim); return result; };
   }
+  sim.scenarioSession = new ScenarioSession();
   const director = new DemoFlightDirector(sim);
   sim.demoDirector = director;
   assert.notEqual(director.start('neon', profile), false, `${aircraft}/${profile} starts`);
   assert.equal(director.profile, profile);
   assert.equal(sim.windField instanceof UrbanWindField, wind, `${aircraft}/${profile} wind ${wind}`);
+  if (prepare) await prepare(sim, director.getActiveScenario());
   let seconds = 0;
   while (seconds < 300 && director.isActive && !sim.isCrashed) { stepPhysics(sim); seconds += sim.physicsDt; }
   const result = director.getActiveScenario().result;
@@ -83,20 +87,21 @@ describe('Neon Metropolis demos', () => {
   for (const wind of [true, false]) {
     const label = wind ? 'urban wind' : 'still air';
 
-    it(`flies the C172 city pass to completion in ${label}`, () => {
-      const { result } = fly('C172', 'scenic', wind);
+    it(`flies the C172 city pass to completion in ${label}`, async () => {
+      const { result } = await fly('C172', 'scenic', wind);
       assert.ok(result.minClearanceM >= 45, `clearance ${result.minClearanceM}`);
     });
 
-    it(`flies the C172 manoeuvres above the Neon skyline in ${label}`, () => {
-      const { result } = fly('C172', 'maneuvers', wind);
+    it(`flies the C172 manoeuvres above the Neon skyline in ${label}`, async () => {
+      const { result } = await fly('C172', 'maneuvers', wind);
       const skyline = Math.max(...city.buildingData.map(b => b.y + b.height));
       assert.ok(result.minClearanceM > skyline, `clearance ${result.minClearanceM} vs skyline ${skyline}`);
     });
 
-    it(`departs the B738 along the runway and canyon line to the skyline altitude in ${label}`, () => {
-      const { sim, result } = fly('B738', 'neon-departure', wind);
+    it(`departs the B738 along the runway and canyon line to the skyline altitude in ${label}`, async () => {
+      const { sim, result } = await fly('B738', 'neon-departure', wind);
       assert.equal(result.airborne, true);
+      assert.equal(result.climbGuidance, 'baseline');
       assert.ok(result.liftoffX < 150, `lifts off ${result.liftoffX} before the island`);
       assert.ok(result.maxCenterlineM < 8, `takeoff roll ${result.maxCenterlineM} m off the centreline`);
       assert.ok(result.maxAirborneLineM < 15, `climb ${result.maxAirborneLineM} m off the canyon line`);
@@ -105,4 +110,19 @@ describe('Neon Metropolis demos', () => {
       assert.equal(sim.controls.parkingBrake, false);
     });
   }
+
+  it('flies the B738 departure using the bundled QuickJS climb targets', async t => {
+    const originalWorker = globalThis.Worker;
+    globalThis.Worker = function DemoWorker() { return createNodeAddonWorker(); };
+    t.after(() => { globalThis.Worker = originalWorker; });
+    const { result } = await fly('B738', 'neon-departure', true, async (sim, scenario) => {
+      for (let tick = 0; tick < 120 && !scenario.pendingClimbGuidance; tick++) stepPhysics(sim);
+      assert.ok(scenario.pendingClimbGuidance, 'lineup sends a telemetry sample');
+      await scenario.pendingClimbGuidance.ready;
+    });
+    assert.equal(result.climbGuidance, 'guest');
+    assert.equal(result.airborne, true);
+    assert.ok(result.maxCenterlineM < 8);
+    assert.ok(result.maxAirborneLineM < 15);
+  });
 });

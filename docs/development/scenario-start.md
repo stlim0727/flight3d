@@ -91,3 +91,12 @@ Built-in demo implementations and opening stages are registered in
 `src/director/scenarios/bundledDemoDefinitions.js`. The definitions also
 declare optional departure voice prompts and handoff behavior. Lobby choices
 and their display text come from `src/director/demoProfiles.js`.
+
+### QuickJS demo guidance
+
+During the Neon 737 lineup, the demo submits the gear-contact flag and
+indicated airspeed to a bundled QuickJS guest. The guest can propose a climb
+airspeed of 150–200 knots and a climb rate of 5–15 m/s. Flight3d validates
+both values and locks the accepted pair when takeoff begins. Existing control
+laws generate the actual pilot inputs. An invalid, unavailable, or unfinished
+guest leaves the baseline targets in effect and does not pause physics.
