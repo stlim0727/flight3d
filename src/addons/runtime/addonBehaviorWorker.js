@@ -1,8 +1,10 @@
 const START_TIMEOUT_MS = 5000;
 const STEP_TIMEOUT_MS = 250;
 
-export function createCarrierBehaviorWorker(source, createWorker = () =>
-  new Worker(new URL('./carrierBehavior.worker.js', import.meta.url), { type: 'module' })) {
+export function createAddonBehaviorWorker(source, {
+  createWorker = () => new Worker(new URL('./addonBehavior.worker.js', import.meta.url), { type: 'module' }),
+  disposeEvent,
+} = {}) {
   return {
     create(descriptor, seed) {
       const worker = createWorker();
@@ -54,7 +56,7 @@ export function createCarrierBehaviorWorker(source, createWorker = () =>
           if (pending || closed) {
             close(new Error('behavior-worker-disposed'));
           } else {
-            void request('dispose').catch(() => {}).finally(() => close(new Error('behavior-worker-disposed')));
+            void request('dispose', { event: disposeEvent }).catch(() => {}).finally(() => close(new Error('behavior-worker-disposed')));
           }
         },
       };
