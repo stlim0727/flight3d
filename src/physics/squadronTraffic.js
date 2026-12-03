@@ -85,81 +85,170 @@ export function sweptAircraftContact(a, b) {
   return contact;
 }
 
-// Separation turn model used to compare the two escape directions: the pilot
-// holds course while rolling in, then turns at the advisory bank limit until
-// the heading offset is reached. The other aircraft is assumed to fly straight.
+// Separation prediction. Both aircraft keep their current turn (from bank and
+// speed) unless told otherwise; the escaping pilot rolls from its current bank
+// into the advisory bank at the separation roll rate, then turns until the
+// heading offset is reached.
 const SEPARATION_TURN_RAD = Math.PI / 4;
 const SEPARATION_BANK_DEG = 50;
-const SEPARATION_ROLL_IN_SEC = 0.6;
+// Separation is a reversal under load: pilots roll out of their current turn
+// much faster than the default autoflight roll rate.
+const SEPARATION_ROLL_RATE_DEG_S = 60;
+const SEPARATION_REACTION_SEC = 0.2;
+const SEPARATION_HORIZON_SEC = 4;
 const SEPARATION_PROBE_SEC = 5;
-const SEPARATION_PROBE_STEP_SEC = 0.1;
+const SEPARATION_STEP_SEC = 0.1;
+const SEPARATION_MARGIN_M = 8;
 // Escape directions closer than this are treated as equal.
 const SEPARATION_TIE_M = 1;
+// A held turn is reversed only when the other side is clearly better.
+const SEPARATION_SWITCH_M = 10;
+// Vertical escape: the advisory altitude moves this far away from the threat.
+// Inside the level band the pair split by identity instead.
+const SEPARATION_CLIMB_M = 100;
+const SEPARATION_LEVEL_M = 3;
 const GRAVITY = 9.80665;
+const MAX_BANK_RAD = 80 * Math.PI / 180;
 
-/** Closest distance in metres if `self` turns in `direction` (+1 right, -1 left). */
-function probeClearance(self, other, direction) {
-  let vx = self.velocity.x, vz = self.velocity.z;
-  const vy = self.velocity.y;
-  const speed = Math.max(30, Math.hypot(vx, vz));
-  const turnRate = GRAVITY * Math.tan(SEPARATION_BANK_DEG * Math.PI / 180) / speed;
-  let x = 0, y = 0, z = 0, turned = 0;
-  const dx = other.position.x - self.position.x, dy = other.position.y - self.position.y;
-  const dz = other.position.z - self.position.z;
-  let closest = dx * dx + dy * dy + dz * dz;
-  for (let t = SEPARATION_PROBE_STEP_SEC; t <= SEPARATION_PROBE_SEC + 1e-9; t += SEPARATION_PROBE_STEP_SEC) {
-    if (t > SEPARATION_ROLL_IN_SEC && turned < SEPARATION_TURN_RAD) {
-      const step = Math.min(turnRate * SEPARATION_PROBE_STEP_SEC, SEPARATION_TURN_RAD - turned) * direction;
-      const cos = Math.cos(step), sin = Math.sin(step);
-      [vx, vz] = [vx * cos - vz * sin, vx * sin + vz * cos];
-      turned += Math.abs(step);
-    }
-    x += vx * SEPARATION_PROBE_STEP_SEC;
-    y += vy * SEPARATION_PROBE_STEP_SEC;
-    z += vz * SEPARATION_PROBE_STEP_SEC;
-    const rx = dx + other.velocity.x * t - x, ry = dy + other.velocity.y * t - y;
-    const rz = dz + other.velocity.z * t - z;
-    closest = Math.min(closest, rx * rx + ry * ry + rz * rz);
-  }
-  return Math.sqrt(closest);
+/** Bank in radians, positive with the right wing down; 0 without attitude. */
+function bankOf(body) {
+  const q = body.quaternion;
+  if (!q) return 0;
+  return Math.asin(Math.max(-1, Math.min(1, -2 * (q.x * q.y + q.w * q.z))));
 }
 
-// Local traffic advisory in world metres. Only a closing pair with inadequate
-// predicted clearance can override the pilot's existing flight plan.
+/** Level-turn heading rate in rad/s for a bank; positive turns right. */
+function turnRate(body, bank) {
+  const speed = Math.max(30, Math.hypot(body.velocity.x, body.velocity.z));
+  return GRAVITY * Math.tan(Math.max(-MAX_BANK_RAD, Math.min(MAX_BANK_RAD, bank))) / speed;
+}
+
+/** Steps a body along its velocity, turning at `rateAt(t)` rad/s. */
+function flightPath(body, rateAt) {
+  let x = body.position.x, y = body.position.y, z = body.position.z;
+  let vx = body.velocity.x, vz = body.velocity.z, t = 0;
+  const vy = body.velocity.y;
+  return () => {
+    const step = rateAt(t) * SEPARATION_STEP_SEC;
+    if (step) {
+      const cos = Math.cos(step), sin = Math.sin(step);
+      [vx, vz] = [vx * cos - vz * sin, vx * sin + vz * cos];
+    }
+    x += vx * SEPARATION_STEP_SEC;
+    y += vy * SEPARATION_STEP_SEC;
+    z += vz * SEPARATION_STEP_SEC;
+    t += SEPARATION_STEP_SEC;
+    return { x, y, z };
+  };
+}
+
+const holdTurn = body => {
+  const rate = turnRate(body, bankOf(body));
+  return () => rate;
+};
+
+/** Rate profile of a separation turn in `direction` (+1 right, -1 left). */
+function separationTurn(body, direction) {
+  const from = bankOf(body);
+  const to = direction * SEPARATION_BANK_DEG * Math.PI / 180;
+  const rollSec = Math.abs(to - from) / (SEPARATION_ROLL_RATE_DEG_S * Math.PI / 180);
+  let turned = 0;
+  return t => {
+    const progress = Math.max(0, Math.min(1, (t - SEPARATION_REACTION_SEC) / Math.max(1e-6, rollSec)));
+    let rate = turnRate(body, from + (to - from) * progress);
+    if (progress === 1 && turned >= SEPARATION_TURN_RAD) rate = 0;
+    turned += Math.abs(rate) * SEPARATION_STEP_SEC;
+    return rate;
+  };
+}
+
+/**
+ * First time within `horizon` seconds that the two paths close inside
+ * `clearance` metres (Infinity if never), and their closest distance. A pair
+ * that is opening while inside the clearance is not a conflict.
+ */
+function predictPass(self, selfRate, other, otherRate, horizon, clearance) {
+  const mine = flightPath(self, selfRate), theirs = flightPath(other, otherRate);
+  let previous = self.position.distanceTo(other.position);
+  let closest = previous, first = Infinity;
+  for (let t = SEPARATION_STEP_SEC; t <= horizon + 1e-9; t += SEPARATION_STEP_SEC) {
+    const a = mine(), b = theirs();
+    const distance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    if (distance < closest) closest = distance;
+    if (distance < clearance && distance < previous && first === Infinity) first = t;
+    previous = distance;
+  }
+  return { first, closest };
+}
+
+// Local traffic advisory in world metres. Only a pair with inadequate predicted
+// clearance can override the pilot's existing flight plan. A pair is checked
+// both on straight lines (closest approach within 4 s) and along both aircraft's
+// current turns, since converging wingmen in opposite banks pass clear on
+// straight lines until it is too late to roll out.
 //
 // The turn direction is the one that keeps the pair further apart over the next
 // few seconds, judged from where the other aircraft is now: turning toward the
 // side of the predicted miss sent slowly converging pairs into each other.
-// `memory` is the previous advisory's { otherKey, direction }; while the same
-// aircraft stays the threat the pilot keeps that turn instead of reversing.
+// The pilot also climbs away from traffic that is below and descends away
+// from traffic above, judged from the current altitude difference, so a pair
+// opens vertically as well as laterally.
+//
+// `memory` is the previous advisory's { otherKey, direction, vertical }; while
+// the same aircraft stays the threat the pilot keeps that turn unless the other
+// side has become clearly safer, and keeps the vertical sense, so the advisory
+// does not reverse every sample.
 export function separationGuidance(self, traffic, memory = null) {
   let soonest = Infinity;
   let threat = null;
+  const selfSpeed = self.velocity.length();
+  const nearby = [];
   for (const other of traffic) {
     if (other === self || !other.alive) continue;
     const delta = other.position.clone().sub(self.position);
+    const clearance = self.trafficRadius + other.trafficRadius + SEPARATION_MARGIN_M;
+    const reach = (selfSpeed + other.velocity.length()) * SEPARATION_PROBE_SEC + clearance;
+    if (delta.lengthSq() > reach ** 2) continue;
+    nearby.push({ other, clearance });
     const relative = other.velocity.clone().sub(self.velocity);
     const closing = -delta.dot(relative);
-    if (closing <= 0) continue;
-    const time = closing / relative.lengthSq();
-    if (time > 4 || time >= soonest) continue;
-    const clearance = self.trafficRadius + other.trafficRadius + 8;
-    if (delta.addScaledVector(relative, time).lengthSq() >= clearance ** 2) continue;
+    let time = Infinity;
+    if (closing > 0) {
+      const tca = closing / relative.lengthSq();
+      if (tca <= SEPARATION_HORIZON_SEC
+        && delta.clone().addScaledVector(relative, tca).lengthSq() < clearance ** 2) time = tca;
+    }
+    if (time >= soonest) {
+      const turning = predictPass(self, holdTurn(self), other, holdTurn(other), SEPARATION_HORIZON_SEC,
+        clearance);
+      time = Math.min(time, turning.first);
+    }
+    if (time >= soonest) continue;
     soonest = time;
     threat = other;
   }
   if (!threat) return null;
-  let direction = memory?.otherKey === threat.key ? memory.direction : 0;
+  const held = memory?.otherKey === threat.key ? memory : null;
+  let direction = held?.direction ?? 0;
+  // Judge each escape against every nearby aircraft, so dodging the threat
+  // does not turn the pilot into someone else.
+  const escape = side => Math.min(...nearby.map(({ other, clearance }) =>
+    predictPass(self, separationTurn(self, side), other, holdTurn(other), SEPARATION_PROBE_SEC, 0).closest
+    - clearance));
+  if (direction && escape(-direction) > escape(direction) + SEPARATION_SWITCH_M) direction = -direction;
   if (!direction) {
-    const right = probeClearance(self, threat, 1), left = probeClearance(self, threat, -1);
+    const right = escape(1), left = escape(-1);
     if (Math.abs(right - left) > SEPARATION_TIE_M) direction = right > left ? 1 : -1;
     // When both turns are equal, opposing traffic both turn right. For
     // overtakes, split by stable identity so the pair choose opposite sides.
     else direction = self.velocity.dot(threat.velocity) < 0 || self.key > threat.key ? 1 : -1;
   }
+  const above = threat.position.y - self.position.y;
+  const vertical = held?.vertical || (Math.abs(above) > SEPARATION_LEVEL_M ? -Math.sign(above)
+    : self.key > threat.key ? 1 : -1);
   return {
     heading: self.heading + direction * SEPARATION_TURN_RAD,
-    altitude: self.position.y, speed: self.velocity.length(), bankLimit: SEPARATION_BANK_DEG,
-    direction, otherKey: threat.key,
+    altitude: self.position.y + vertical * SEPARATION_CLIMB_M, speed: selfSpeed, bankLimit: SEPARATION_BANK_DEG,
+    rollRateLimit: SEPARATION_ROLL_RATE_DEG_S, direction, vertical, otherKey: threat.key,
   };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Quaternion, Vector3 } from 'three';
+import { Euler, Quaternion, Vector3 } from 'three';
 import { separationGuidance, sweptAircraftContact, trafficShape } from '../src/physics/squadronTraffic.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 
@@ -159,15 +159,67 @@ test('separation turns away from where slowly converging traffic is now, not tow
   assert.ok(forB.heading < b.heading);
 });
 
-test('separation keeps its turn while the same aircraft stays the threat', () => {
+test('separation keeps its turn while the same aircraft stays the threat unless the other side is clearly safer', () => {
+  // Exactly opposing traffic: either turn clears equally, so a held turn stays.
   const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
     position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -150) };
-  const b = { key: 3, alive: true, trafficRadius: 7, heading: 0,
-    position: new Vector3(-18, 100, 12), velocity: new Vector3(5.5, 0, -152) };
-  const traffic = [a, b];
-  assert.equal(separationGuidance(a, traffic).direction, 1);
-  const held = separationGuidance(a, traffic, { otherKey: 3, direction: -1 });
+  const b = { key: 3, alive: true, trafficRadius: 7, heading: Math.PI,
+    position: new Vector3(0, 100, -600), velocity: new Vector3(0, 0, 150) };
+  assert.equal(separationGuidance(a, [a, b]).direction, 1);
+  const held = separationGuidance(a, [a, b], { otherKey: 3, direction: -1 });
   assert.equal(held.direction, -1);
   assert.ok(held.heading < a.heading);
-  assert.equal(separationGuidance(a, traffic, { otherKey: 7, direction: -1 }).direction, 1);
+  // A held turn toward opposing traffic 12 m to the right is reversed, and a
+  // turn held for a different aircraft is chosen afresh.
+  b.position.x = 12;
+  assert.equal(separationGuidance(a, [a, b]).direction, -1);
+  assert.equal(separationGuidance(a, [a, b], { otherKey: 3, direction: 1 }).direction, -1);
+  assert.equal(separationGuidance(a, [a, b], { otherKey: 7, direction: 1 }).direction, -1);
+});
+
+// Wings level at heading 0; positive roll puts the right wing down.
+const banked = rollDeg => new Quaternion().setFromEuler(new Euler(0, 0, -rollDeg * Math.PI / 180, 'YXZ'));
+
+test('separation predicts converging turns that pass clear on straight lines', () => {
+  // Parallel wingmen 60 m apart, each banked 45 degrees toward the other.
+  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0, quaternion: banked(45),
+    position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -150) };
+  const b = { key: 2, alive: true, trafficRadius: 7, heading: 0, quaternion: banked(-45),
+    position: new Vector3(60, 100, 0), velocity: new Vector3(0, 0, -150) };
+  const forA = separationGuidance(a, [a, b]), forB = separationGuidance(b, [a, b]);
+  assert.equal(forA?.direction, -1);
+  assert.equal(forB?.direction, 1);
+  assert.equal(forA.rollRateLimit, 60);
+  // Wings level, the same pair holds its separation.
+  a.quaternion = banked(0);
+  b.quaternion = banked(0);
+  assert.equal(separationGuidance(a, [a, b]), null);
+});
+
+test('separation picks the escape that also clears other nearby aircraft', () => {
+  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -150) };
+  const threat = { key: 5, alive: true, trafficRadius: 7, heading: Math.PI,
+    position: new Vector3(12, 100, -600), velocity: new Vector3(0, 0, 150) };
+  assert.equal(separationGuidance(a, [a, threat]).direction, -1);
+  const neighbour = { key: 2, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(-25, 100, 0), velocity: new Vector3(0, 0, -150) };
+  assert.equal(separationGuidance(a, [a, threat, neighbour]).direction, 1);
+});
+
+test('separation climbs away from traffic below and descends away from traffic above', () => {
+  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(0, 1000, 0), velocity: new Vector3(0, 0, -150) };
+  const b = { key: 2, alive: true, trafficRadius: 7, heading: Math.PI,
+    position: new Vector3(0, 1012, -600), velocity: new Vector3(0, 0, 150) };
+  const forA = separationGuidance(a, [a, b]), forB = separationGuidance(b, [a, b]);
+  assert.equal(forA.vertical, -1);
+  assert.ok(forA.altitude < a.position.y);
+  assert.equal(forB.vertical, 1);
+  assert.ok(forB.altitude > b.position.y);
+  // Level traffic splits by identity, and a held sense is kept.
+  b.position.y = 1000;
+  assert.equal(separationGuidance(a, [a, b]).vertical, -1);
+  assert.equal(separationGuidance(b, [a, b]).vertical, 1);
+  assert.equal(separationGuidance(a, [a, b], { otherKey: 2, direction: 1, vertical: 1 }).vertical, 1);
 });

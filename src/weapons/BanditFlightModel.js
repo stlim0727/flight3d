@@ -87,7 +87,8 @@ export class BanditFlightModel {
     let aileron = 0;
     flyBank({ aero: this.aero, angularVelocity: this.angularVelocity,
       controls: { setVirtualInput: (_axis, value) => { aileron = value; } },
-    }, clamp(radToDeg(error) * 1.8, -bankLimit, bankLimit), tel);
+    }, clamp(radToDeg(error) * 1.8, -bankLimit, bankLimit), tel,
+    limits.rollRateLimitDegS === undefined ? undefined : limits.rollRateLimitDegS * Math.PI / 180);
     const targetVz = clamp((altitude - this.position.y) * 0.18, -35, 45);
     const bank = -this.euler.z;
     const tas = Math.max(30, this.aero.tas);

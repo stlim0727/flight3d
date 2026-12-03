@@ -11,12 +11,14 @@ export function alphaGuarded(elevatorCmd, alphaDeg) {
 
 /**
  * Roll command solved from the rolling-moment model instead of a proportional
- * gain on bank error.
+ * gain on bank error. `maxRollRateRad` caps the commanded roll rate; the
+ * default (about 20 deg/s) suits transport-style autoflight.
  */
-export function flyBank(sim, targetRollDeg, tel) {
+export function flyBank(sim, targetRollDeg, tel, maxRollRateRad = 0.35) {
   const aero = sim.aero;
   const rate = sim.angularVelocity.z;
-  const desiredRate = -THREE.MathUtils.clamp(THREE.MathUtils.degToRad(targetRollDeg - tel.rollDeg) * 1.4, -0.35, 0.35);
+  const desiredRate = -THREE.MathUtils.clamp(THREE.MathUtils.degToRad(targetRollDeg - tel.rollDeg) * 1.4,
+    -maxRollRateRad, maxRollRateRad);
   const acceleration = (desiredRate - rate) * 3;
   const qSb = Math.max(1, aero.qDyn * aero.wingArea * aero.wingspan);
   const pHat = rate * aero.wingspan / (2 * Math.max(10, aero.tas));
