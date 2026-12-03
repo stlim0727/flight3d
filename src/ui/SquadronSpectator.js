@@ -199,7 +199,8 @@ export class SquadronSpectator {
   }
 
   getFollowableTargets(combat = this.sim.missileCombat) {
-    return [...(combat?.targets?.filter(target => target.alive) ?? []), ...this.getViewpoints()];
+    const keepRaidAircraft = Boolean(combat?.raid?.rules?.approachTurns);
+    return [...(combat?.targets?.filter(target => target.alive || keepRaidAircraft) ?? []), ...this.getViewpoints()];
   }
 
   _targetLabel(target, index) {
@@ -419,7 +420,7 @@ export class SquadronSpectator {
     const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
     this.finished ||= combat.raid ? combat.raid.status !== 'active' : !roundsInFlight && (!friendlyCanFight || !hostileCanFight);
 
-    const followable = [...live, ...this.getViewpoints()];
+    const followable = this.getFollowableTargets(combat);
     if (!followable.includes(this.followed)) this.followed = followable[0] ?? null;
     if (this.followed) {
       this.anchor.position.copy(this.followed.position);

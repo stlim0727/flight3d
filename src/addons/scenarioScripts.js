@@ -81,7 +81,11 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
   if (granted.has('world.clock')) {
     observation.clock = { tick, elapsedSec: round(elapsedSec, 2), status };
   }
-  if (granted.has('world.raid')) observation.raid = sim.missileCombat?.raid?.observation() ?? null;
+  if (granted.has('world.raid')) {
+    const raid = sim.missileCombat?.raid;
+    const vessel = sim.addonVessels?.vessels?.find(item => item.id === raid?.rules?.vesselId);
+    observation.raid = raid?.observation(vessel) ?? null;
+  }
   const player = sim.position;
   if (granted.has('world.player') && player) {
     observation.player = {

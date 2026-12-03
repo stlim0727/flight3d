@@ -23,7 +23,9 @@ export class CarrierRaid {
     this.escorts = 0;
     this.log = [];
     this.attackers = Array.from({ length: rules.attackers }, (_, i) => ({
-      id: 'd3a-' + (i + 1), index: i, entry: 1 + i * 3, phase: 'waiting', payload: true,
+      id: 'd3a-' + (i + 1), index: i,
+      entry: rules.approachTurns ? rules.approachTurns + Math.floor(i / 4) : 1 + i * 3,
+      phase: 'waiting', payload: true,
     }));
     this.stations = Array.from({ length: 8 }, (_, i) => ({
       id: 'station-' + (i + 1), ready: 0, charges: 2, disabled: false,
@@ -88,6 +90,7 @@ export class CarrierRaid {
   playAttacker(a, roster) {
     if (finalPhases.has(a.phase)) return;
     const age = this.turn - a.entry;
+    a.displayAge = age;
     if (age === 0) a.phase = 'inbound';
     if (age === 3) {
       const defender = roster.defenders[a.index % Math.max(1, this.defenders)];
@@ -145,14 +148,29 @@ export class CarrierRaid {
     this.record(token.result, token.source, token.target, token.kind === 'guard' ? 'friendly' : 'hostile');
   }
 
-  observation() {
+  attackerDisplayPose(attacker, vessel) {
+    const age = this.status === 'active' && !finalPhases.has(attacker.phase)
+      ? this.turn + this.fraction / TURN_SECONDS - attacker.entry
+      : attacker.displayAge ?? this.turn - attacker.entry;
+    const lane = (attacker.index % 4 - 1.5) * 31;
+    const x = (age - 7) * 185;
+    const height = age < 3 ? 900 : age <= 7 ? 900 - (age - 3) * 150 : 300 + (age - 7) * 80;
+    const { x: worldX, z } = vessel.localToWorldXZ(lane, x);
+    return { x: worldX, y: vessel.position.y + height, z, headingDeg: (vessel.headingDeg + 180) % 360 };
+  }
+
+  observation(vessel) {
     return {
       vesselId: this.rules.vesselId, turn: this.turn, progress: this.fraction / TURN_SECONDS,
       status: this.status, integrity: this.integrity, maxIntegrity: this.rules.integrity,
       defenders: this.defenders, escorts: this.escorts, queued: this.queue,
       launching: this.launching && { ...this.launching },
       deckClosed: this.turn < this.closedUntil, cover: this.cover, coverOrdered: this.coverOrdered,
-      attackers: this.attackers.map(({ id, index, entry, phase }) => ({ id, index, entry, phase })),
+      attackers: this.attackers.map(attacker => {
+        const { id, index, entry, phase } = attacker;
+        return { id, index, entry, phase, ...(this.rules.approachTurns && vessel
+          ? { pose: this.attackerDisplayPose(attacker, vessel) } : {}) };
+      }),
       tokens: this.tokens.map(({ kind, target, source, created, due, result, success }) =>
         ({ kind, target, source, created, due, result, deckSquare: kind === 'payload' && success })),
     };

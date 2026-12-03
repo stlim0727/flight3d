@@ -1026,6 +1026,8 @@ function validateScenarioDeclaration(scenario, errors) {
         if (!Array.isArray(scenario.vessels) || !scenario.vessels.some(v => v?.id === objective.vesselId)
           || !group(objective.defenderGroupId, 'friendly') || !group(objective.escortGroupId, 'hostile')
           || !['airborne', 'staged'].includes(objective.launchMode)
+          || (objective.approachTurns !== undefined && (!Number.isInteger(objective.approachTurns)
+            || objective.approachTurns < 1 || objective.approachTurns > 60))
           || !Number.isInteger(objective.attackers) || objective.attackers < 1 || objective.attackers > 8
           || !Number.isInteger(objective.integrity) || objective.integrity < 1 || objective.integrity > 8
           || !Number.isInteger(objective.seed) || objective.seed < 0 || objective.seed > 0xffffffff
