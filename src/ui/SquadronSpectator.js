@@ -1,6 +1,9 @@
-import { Object3D } from 'three';
+import { Object3D, Vector3 } from 'three';
 import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
 import { canFightDogfight } from '../persona/SquadronDogfight.js';
+
+const UP_AXIS = new Vector3(0, 1, 0);
+const DEG_TO_RAD = Math.PI / 180;
 
 function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
@@ -78,6 +81,18 @@ export class SquadronSpectator {
         followLabel.className = 'spectator-follow';
         unbinds.push(bindText(followLabel, () => this._formatFollow()));
 
+        const pick = doc.createElement('select');
+        pick.className = 'spectator-target-select';
+        pick.addEventListener('change', () => {
+          const targets = this._watchableTargets();
+          this.setFollowed(targets[Number(pick.value)] ?? null);
+        });
+        unbinds.push(bindText(pick, () => {
+          this._syncTargetList();
+          return t('spectator.targetList');
+        }, 'aria-label'));
+        unbinds.push(bindText(pick, () => t('spectator.targetList'), 'title'));
+
         const actions = doc.createElement('div');
         actions.className = 'spectator-actions';
         const button = (labelKey, action) => {
@@ -100,14 +115,17 @@ export class SquadronSpectator {
         button('spectator.action.restart', () => this.sim.fly());
         button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
 
-        const initialLiveCount = this.sim.missileCombat?.targets?.filter(target => target.alive).length ?? 0;
-        nextBtn.disabled = initialLiveCount < 2;
+        const initialCount = this._watchableTargets().length;
+        nextBtn.disabled = initialCount < 2;
 
-        details.append(status, followLabel, actions);
+        details.append(status, followLabel, pick, actions);
         root.append(header, details);
         container.append(root);
         this.status = status;
         this.followLabel = followLabel;
+        this.targetSelect = pick;
+        this._targetKey = null;
+        this._syncTargetList();
         this.takeControlBtn = takeControlBtn;
         this.next = nextBtn;
         this.fold = fold;
@@ -120,6 +138,7 @@ export class SquadronSpectator {
           for (const unbind of unbinds) unbind();
           this.status = null;
           this.followLabel = null;
+          this.targetSelect = null;
           this.takeControlBtn = null;
           this.next = null;
           this.fold = null;
@@ -178,15 +197,88 @@ export class SquadronSpectator {
       && this.sim.canTakeControlOfAircraft?.(target.aircraftId) !== false);
   }
 
+  _liveTargets() {
+    return this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
+  }
+
+  _vessels() {
+    return this.sim.addonVessels?.vessels ?? [];
+  }
+
+  _watchableTargets() {
+    const live = this._liveTargets();
+    const vessels = this._vessels();
+    return vessels.length > 0 ? [...live, ...vessels] : live;
+  }
+
+  _isVessel(target) {
+    return Boolean(target && !('alive' in target));
+  }
+
+  _isTargetAvailable(target) {
+    if (!target) return false;
+    if (this._isVessel(target)) return this._vessels().includes(target);
+    return Boolean(target.alive);
+  }
+
+  _displayName(target, index = 0) {
+    if (!target) return '';
+    if (this._isVessel(target)) {
+      return target.descriptor?.title || target.descriptor?.name || target.id || `#${index + 1}`;
+    }
+    return target.callsign || target.aircraftId || `#${index + 1}`;
+  }
+
+  _targetLabel(target, index) {
+    const name = this._displayName(target, index);
+    if (target.faction === 'friendly' || target.faction === 'hostile') {
+      const side = t(target.faction === 'hostile' ? 'spectator.side.hostile' : 'spectator.side.friendly');
+      return `${name} (${side})`;
+    }
+    return name;
+  }
+
+  /** Rebuild the follow list when the watchable set or locale changes and keep selection in sync. */
+  _syncTargetList() {
+    const select = this.targetSelect;
+    if (!select) return;
+    const targets = this._watchableTargets();
+    const key = `${getLanguage()}|${targets.map((target, index) => this._targetLabel(target, index)).join('|')}`;
+    if (key !== this._targetKey) {
+      this._targetKey = key;
+      while (select.children.length > 0) select.children[0].remove();
+      for (let index = 0; index < targets.length; index++) {
+        const option = select.ownerDocument.createElement('option');
+        option.value = String(index);
+        option.textContent = this._targetLabel(targets[index], index);
+        select.append(option);
+      }
+    }
+    const index = targets.indexOf(this.followed);
+    select.value = index >= 0 ? String(index) : '';
+    select.disabled = targets.length < 2;
+  }
+
+  setFollowed(target) {
+    if (target && !this._isTargetAvailable(target)) return this.followed;
+    this.followed = target ?? null;
+    this._snapshot.callsign = this._displayName(this.followed);
+    this._syncText();
+    this._syncTargetList();
+    if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
+    return this.followed;
+  }
+
   cycleFollowed() {
-    const live = this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
-    if (live.length === 0) {
+    const targets = this._watchableTargets();
+    if (targets.length === 0) {
       this.followed = null;
     } else {
-      this.followed = live[(live.indexOf(this.followed) + 1) % live.length] ?? live[0];
+      this.followed = targets[(targets.indexOf(this.followed) + 1) % targets.length] ?? targets[0];
     }
-    this._snapshot.callsign = this.followed?.callsign ?? '';
+    this._snapshot.callsign = this._displayName(this.followed);
     this._syncText();
+    this._syncTargetList();
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     return this.followed;
   }
@@ -235,10 +327,10 @@ export class SquadronSpectator {
       finished,
       liveCount: live.length,
       followed: this.followed ? {
-        callsign: this.followed.callsign ?? '',
+        callsign: this._displayName(this.followed),
         faction: this.followed.faction ?? 'friendly',
         aircraftId: this.followed.aircraftId ?? '',
-        alive: Boolean(this.followed.alive),
+        alive: this._isTargetAvailable(this.followed),
         canTakeControl: this.canTakeControl(this.followed),
       } : null,
       radioCount: this.radioCalls.length,
@@ -353,10 +445,21 @@ export class SquadronSpectator {
     const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
     this.finished ||= !roundsInFlight && (!friendlyCanFight || !hostileCanFight);
 
-    if (!this.followed?.alive) this.followed = live[0] ?? null;
+    const watchable = this._watchableTargets();
+    if (!this._isTargetAvailable(this.followed)) this.followed = watchable[0] ?? null;
     if (this.followed) {
-      this.anchor.position.copy(this.followed.position);
-      this.anchor.quaternion.copy(this.followed.quaternion);
+      if (this._isVessel(this.followed)) {
+        const deckHeight = this.followed.descriptor?.flightDeck?.heightM ?? 16;
+        this.anchor.position.set(
+          this.followed.position.x,
+          this.followed.position.y + deckHeight + 6,
+          this.followed.position.z,
+        );
+        this.anchor.quaternion.setFromAxisAngle(UP_AXIS, -(this.followed.headingDeg ?? 0) * DEG_TO_RAD);
+      } else {
+        this.anchor.position.copy(this.followed.position);
+        this.anchor.quaternion.copy(this.followed.quaternion);
+      }
       this.anchor.updateMatrixWorld();
     }
 
@@ -368,12 +471,13 @@ export class SquadronSpectator {
       finished: this.finished,
       friendlyCanFight,
       hostileCanFight,
-      callsign: this.followed?.callsign ?? '',
+      callsign: this._displayName(this.followed),
     };
     this._syncText();
     this._syncRadio(combat.dogfightRadio ?? []);
+    this._syncTargetList();
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
-    if (this.next) this.next.disabled = live.length < 2;
+    if (this.next) this.next.disabled = watchable.length < 2;
     return this.anchor;
   }
 
