@@ -103,6 +103,10 @@ const SEPARATION_MARGIN_M = 8;
 const SEPARATION_TIE_M = 1;
 // A held turn is reversed only when the other side is clearly better.
 const SEPARATION_SWITCH_M = 10;
+// Vertical escape: the advisory altitude moves this far away from the threat.
+// Inside the level band the pair split by identity instead.
+const SEPARATION_CLIMB_M = 100;
+const SEPARATION_LEVEL_M = 3;
 const GRAVITY = 9.80665;
 const MAX_BANK_RAD = 80 * Math.PI / 180;
 
@@ -186,9 +190,14 @@ function predictPass(self, selfRate, other, otherRate, horizon, clearance) {
 // The turn direction is the one that keeps the pair further apart over the next
 // few seconds, judged from where the other aircraft is now: turning toward the
 // side of the predicted miss sent slowly converging pairs into each other.
-// `memory` is the previous advisory's { otherKey, direction }; while the same
-// aircraft stays the threat the pilot keeps that turn unless the other side has
-// become clearly safer, so the advisory does not reverse every sample.
+// The pilot also climbs away from traffic that is below and descends away
+// from traffic above, judged from the current altitude difference, so a pair
+// opens vertically as well as laterally.
+//
+// `memory` is the previous advisory's { otherKey, direction, vertical }; while
+// the same aircraft stays the threat the pilot keeps that turn unless the other
+// side has become clearly safer, and keeps the vertical sense, so the advisory
+// does not reverse every sample.
 export function separationGuidance(self, traffic, memory = null) {
   let soonest = Infinity;
   let threat = null;
@@ -219,7 +228,8 @@ export function separationGuidance(self, traffic, memory = null) {
     threat = other;
   }
   if (!threat) return null;
-  let direction = memory?.otherKey === threat.key ? memory.direction : 0;
+  const held = memory?.otherKey === threat.key ? memory : null;
+  let direction = held?.direction ?? 0;
   // Judge each escape against every nearby aircraft, so dodging the threat
   // does not turn the pilot into someone else.
   const escape = side => Math.min(...nearby.map(({ other, clearance }) =>
@@ -233,9 +243,12 @@ export function separationGuidance(self, traffic, memory = null) {
     // overtakes, split by stable identity so the pair choose opposite sides.
     else direction = self.velocity.dot(threat.velocity) < 0 || self.key > threat.key ? 1 : -1;
   }
+  const above = threat.position.y - self.position.y;
+  const vertical = held?.vertical || (Math.abs(above) > SEPARATION_LEVEL_M ? -Math.sign(above)
+    : self.key > threat.key ? 1 : -1);
   return {
     heading: self.heading + direction * SEPARATION_TURN_RAD,
-    altitude: self.position.y, speed: selfSpeed, bankLimit: SEPARATION_BANK_DEG,
-    rollRateLimit: SEPARATION_ROLL_RATE_DEG_S, direction, otherKey: threat.key,
+    altitude: self.position.y + vertical * SEPARATION_CLIMB_M, speed: selfSpeed, bankLimit: SEPARATION_BANK_DEG,
+    rollRateLimit: SEPARATION_ROLL_RATE_DEG_S, direction, vertical, otherKey: threat.key,
   };
 }
