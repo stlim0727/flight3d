@@ -65,3 +65,36 @@ be selected.
 ```sh
 node --test tests/addonTooling.test.js
 ```
+
+## Scenario script entities
+
+A Tier-0 entry in `scenario.scripts` can declare `entityAssets`, an array of up
+to eight `{ id, url, sha256 }` records. Give that script `entities.spawn`,
+`entities.setPose`, and `entities.despawn` for the operations it needs.
+The URL must use HTTPS and the SHA-256 digest must cover the original GLB bytes.
+
+The script's `step()` can return up to eight operations in `entities`. For example:
+
+```js
+if (handle.spawnRequested) return null;
+handle.spawnRequested = true;
+return {
+  entities: [
+    { op: 'spawn', id: 'buoy', assetId: 'marker', pose: { x: 0, y: 2, z: -50 } },
+    { op: 'setPose', id: 'buoy', pose: { x: 6, y: 2, z: -50, headingDeg: 90 }, lerpSec: 1 },
+  ],
+};
+```
+
+Coordinates are local world meters. Heading is in degrees and defaults to zero.
+`lerpSec` defaults to zero for an immediate move and accepts durations up to five
+simulation seconds. A pose applies while a model is loading, so the model appears
+at its current position when ready. Send `{ op: 'despawn', id: 'buoy' }` to remove
+it or cancel its load. Entity IDs belong to the script that spawned them.
+
+Use self-contained, static GLB 2.0 triangle meshes, with embedded PNG textures
+if needed. Each model can use up to 4 MiB, 25,000 triangles, 32 primitives, and
+1,048,576 total texture pixels. The scenario allows eight live entities, four
+pending loads, and 64 accepted spawn requests. Duplicate spawns and requests
+over those limits are ignored. Models are visual only and are removed when
+their script is disabled or the scenario ends.

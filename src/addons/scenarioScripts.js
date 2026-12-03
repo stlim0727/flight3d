@@ -1,10 +1,11 @@
 import { createAddonBehaviorWorker } from './runtime/addonBehaviorWorker.js';
 import { loadVerifiedAddonSource } from './runtime/loadVerifiedAddonSource.js';
+import { ENTITY_CAPABILITIES, validateEntityOperations, validateScriptEntityAssets } from './scenarioEntityProtocol.js';
 import { validateFlightUiPanelCommand } from './flightUiControllerProtocol.js';
 
 /**
  * Tier-0 scenario scripts: sandboxed QuickJS guests with capability-scoped,
- * read-only `world.*` observations and host-validated commands. Containment
+ * `world.*` observations and host-validated commands. Containment
  * comes from the Worker/WASM boundary and the limits below, not from the
  * central behavior-approvals allowlist. Ranked/certified modes must skip them.
  */
@@ -20,7 +21,7 @@ export const SCRIPT_MAX_CONSECUTIVE_FAULTS = 3;
 export const SCRIPT_WORLD_CAPABILITIES = Object.freeze([
   'world.clock', 'world.player', 'world.aircraft', 'world.vessels',
 ]);
-export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set']);
+export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set', ...ENTITY_CAPABILITIES]);
 export const ALL_SCRIPT_CAPABILITIES = Object.freeze([
   ...SCRIPT_WORLD_CAPABILITIES, ...SCRIPT_WRITE_CAPABILITIES,
 ]);
@@ -53,6 +54,10 @@ export function validateScenarioScripts(scripts) {
       || !validateScenarioScriptCapabilities(script.capabilities)) {
       errors.push(`${where} requires a pinned ${SCENARIO_SCRIPT_KIND} v${SCENARIO_SCRIPT_ABI_VERSION} with id, https url, sha256 and known capabilities`);
       return;
+    }
+    if ((script.entityAssets !== undefined || script.capabilities.includes('entities.spawn'))
+      && (!script.capabilities.includes('entities.spawn') || !validateScriptEntityAssets(script.entityAssets))) {
+      errors.push(`${where}.entityAssets requires entities.spawn and 1–8 uniquely named HTTPS assets with SHA-256 pins`);
     }
     if (ids.has(script.id)) errors.push(`${where}.id must be unique`);
     ids.add(script.id);
@@ -111,10 +116,10 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
   return observation;
 }
 
-const COMMAND_KEYS = new Set(['panel']);
+const COMMAND_KEYS = new Set(['panel', 'entities']);
 
 /** Validate a script command; undeclared channels are rejected, not ignored. */
-export function validateScriptCommand(command, capabilities) {
+export function validateScriptCommand(command, capabilities, assets = []) {
   if (command === null || command === undefined) return { ok: true, command: {} };
   if (typeof command !== 'object' || Array.isArray(command)) {
     return { ok: false, error: 'script command must be an object' };
@@ -134,6 +139,10 @@ export function validateScriptCommand(command, capabilities) {
     const panel = validateFlightUiPanelCommand(command.panel, []);
     if (!panel.ok) return panel;
     result.panel = panel.command;
+  }
+  if (command.entities !== undefined) {
+    result.entities = validateEntityOperations(command.entities, capabilities, assets);
+    if (!result.entities) return { ok: false, error: 'invalid or disallowed entity operations' };
   }
   return { ok: true, command: result };
 }
@@ -199,7 +208,7 @@ export function createScenarioScriptHost(module, descriptor, {
         try {
           const raw = await module.step(handle, next.tick, next.observation, { checkpoint: false });
           if (!active) return;
-          const validation = validateScriptCommand(raw, capabilities);
+          const validation = validateScriptCommand(raw, capabilities, descriptor.entityAssets);
           if (!validation.ok) { disable(new Error(validation.error)); return; }
           faults = 0;
           onCommand(validation.command, descriptor);
