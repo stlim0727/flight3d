@@ -57,6 +57,7 @@ test('scenario cue validation requires capabilities and bounds command payloads'
   assert.deepEqual(result, { ok: true, command: { fx: [beam], sounds: [sound] } });
   for (const command of [
     { fx: [{ ...beam, end: { ...at, z: 1001 } }] },
+    { fx: [{ ...beam, trailM: 101 }] },
     { fx: [{ ...puff, lifetimeSec: 30 }] },
     { fx: Array(9).fill(puff) },
     { sounds: [{ ...sound, preset: 'https://example.test/sample.ogg' }] },
@@ -87,6 +88,29 @@ test('effects pool bounds allocation, orients beams, and reuses expired visuals'
   assert.equal(scene.children.filter(mesh => mesh.visible).length, 1);
   effects.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test('traveling beams grow from the origin, move along the path, and release their slot', () => {
+  const scene = new Scene();
+  const effects = createScenarioEffects(scene);
+  const tracer = { ...beam, trailM: 2 };
+  assert.deepEqual(validateScriptCommand({ fx: [tracer] }, capabilities).command.fx, [tracer]);
+  effects.emit('aa', tracer);
+  const [mesh] = scene.children;
+  assert.equal(mesh.scale.y, 0);
+  effects.update(0.1);
+  assert.equal(mesh.position.z, -0.5);
+  assert.equal(mesh.scale.y, 1);
+  effects.update(0.4);
+  assert.equal(mesh.position.z, -4);
+  assert.equal(mesh.scale.y, 2);
+  effects.update(0.5);
+  assert.equal(mesh.visible, false);
+  effects.emit('aa', beam);
+  effects.update(0.1);
+  assert.equal(mesh.position.z, -5);
+  assert.equal(mesh.scale.y, 10);
+  effects.dispose();
 });
 
 test('spatial audio uses the master mixer, limits voices, and follows the camera', () => {
