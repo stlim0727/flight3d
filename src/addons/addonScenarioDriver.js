@@ -338,8 +338,13 @@ export function createAddonScenarioDriver(sim, {
               target.quaternion.copy(anchor.quaternion);
             }
           } else if (view.kind === 'raid-aircraft') {
+            const anchor = scriptEntities?.getAnchor?.('addon-script:carrier-defense', view.attacker.id);
             const vessel = sim.addonVessels?.vessels?.find(item => item.id === raid.rules.vesselId);
-            if (vessel) {
+            if (anchor) {
+              target.position.copy(anchor.position);
+              target.quaternion.copy(anchor.quaternion);
+              target.alive = true;
+            } else if (vessel) {
               const { x, y, z, headingDeg } = raid.attackerDisplayPose(view.attacker, vessel);
               target.position.set(x, y, z);
               target.quaternion.setFromEuler(orientation.set(0, -headingDeg * Math.PI / 180, 0));
