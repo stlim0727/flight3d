@@ -85,11 +85,56 @@ export function sweptAircraftContact(a, b) {
   return contact;
 }
 
+// Separation turn model used to compare the two escape directions: the pilot
+// holds course while rolling in, then turns at the advisory bank limit until
+// the heading offset is reached. The other aircraft is assumed to fly straight.
+const SEPARATION_TURN_RAD = Math.PI / 4;
+const SEPARATION_BANK_DEG = 50;
+const SEPARATION_ROLL_IN_SEC = 0.6;
+const SEPARATION_PROBE_SEC = 5;
+const SEPARATION_PROBE_STEP_SEC = 0.1;
+// Escape directions closer than this are treated as equal.
+const SEPARATION_TIE_M = 1;
+const GRAVITY = 9.80665;
+
+/** Closest distance in metres if `self` turns in `direction` (+1 right, -1 left). */
+function probeClearance(self, other, direction) {
+  let vx = self.velocity.x, vz = self.velocity.z;
+  const vy = self.velocity.y;
+  const speed = Math.max(30, Math.hypot(vx, vz));
+  const turnRate = GRAVITY * Math.tan(SEPARATION_BANK_DEG * Math.PI / 180) / speed;
+  let x = 0, y = 0, z = 0, turned = 0;
+  const dx = other.position.x - self.position.x, dy = other.position.y - self.position.y;
+  const dz = other.position.z - self.position.z;
+  let closest = dx * dx + dy * dy + dz * dz;
+  for (let t = SEPARATION_PROBE_STEP_SEC; t <= SEPARATION_PROBE_SEC + 1e-9; t += SEPARATION_PROBE_STEP_SEC) {
+    if (t > SEPARATION_ROLL_IN_SEC && turned < SEPARATION_TURN_RAD) {
+      const step = Math.min(turnRate * SEPARATION_PROBE_STEP_SEC, SEPARATION_TURN_RAD - turned) * direction;
+      const cos = Math.cos(step), sin = Math.sin(step);
+      [vx, vz] = [vx * cos - vz * sin, vx * sin + vz * cos];
+      turned += Math.abs(step);
+    }
+    x += vx * SEPARATION_PROBE_STEP_SEC;
+    y += vy * SEPARATION_PROBE_STEP_SEC;
+    z += vz * SEPARATION_PROBE_STEP_SEC;
+    const rx = dx + other.velocity.x * t - x, ry = dy + other.velocity.y * t - y;
+    const rz = dz + other.velocity.z * t - z;
+    closest = Math.min(closest, rx * rx + ry * ry + rz * rz);
+  }
+  return Math.sqrt(closest);
+}
+
 // Local traffic advisory in world metres. Only a closing pair with inadequate
 // predicted clearance can override the pilot's existing flight plan.
-export function separationGuidance(self, traffic) {
+//
+// The turn direction is the one that keeps the pair further apart over the next
+// few seconds, judged from where the other aircraft is now: turning toward the
+// side of the predicted miss sent slowly converging pairs into each other.
+// `memory` is the previous advisory's { otherKey, direction }; while the same
+// aircraft stays the threat the pilot keeps that turn instead of reversing.
+export function separationGuidance(self, traffic, memory = null) {
   let soonest = Infinity;
-  let advisory = null;
+  let threat = null;
   for (const other of traffic) {
     if (other === self || !other.alive) continue;
     const delta = other.position.clone().sub(self.position);
@@ -100,17 +145,21 @@ export function separationGuidance(self, traffic) {
     if (time > 4 || time >= soonest) continue;
     const clearance = self.trafficRadius + other.trafficRadius + 8;
     if (delta.addScaledVector(relative, time).lengthSq() >= clearance ** 2) continue;
-    const right = new Vector3(Math.cos(self.heading), 0, Math.sin(self.heading));
-    // When paths coincide, opposing traffic both turn right. For overtakes,
-    // split by stable identity so two parallel aircraft choose opposite sides.
-    const side = delta.dot(right);
-    const coincidentTurn = self.velocity.dot(other.velocity) < 0 || self.key > other.key ? 1 : -1;
-    const direction = Math.abs(side) > 1 ? -Math.sign(side) : coincidentTurn;
     soonest = time;
-    advisory = {
-      heading: self.heading + direction * Math.PI / 4,
-      altitude: self.position.y, speed: self.velocity.length(), bankLimit: 50,
-    };
+    threat = other;
   }
-  return advisory;
+  if (!threat) return null;
+  let direction = memory?.otherKey === threat.key ? memory.direction : 0;
+  if (!direction) {
+    const right = probeClearance(self, threat, 1), left = probeClearance(self, threat, -1);
+    if (Math.abs(right - left) > SEPARATION_TIE_M) direction = right > left ? 1 : -1;
+    // When both turns are equal, opposing traffic both turn right. For
+    // overtakes, split by stable identity so the pair choose opposite sides.
+    else direction = self.velocity.dot(threat.velocity) < 0 || self.key > threat.key ? 1 : -1;
+  }
+  return {
+    heading: self.heading + direction * SEPARATION_TURN_RAD,
+    altitude: self.position.y, speed: self.velocity.length(), bankLimit: SEPARATION_BANK_DEG,
+    direction, otherKey: threat.key,
+  };
 }

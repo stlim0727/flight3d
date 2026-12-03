@@ -941,7 +941,8 @@ export class AirToAirMissileSystem {
       }
       const visibleLeader = leader.position.distanceTo(self.position) <= pilot.profile.perception.opticalRangeM
         ? leader : null;
-      const separation = separationGuidance(self, traffic);
+      const separation = separationGuidance(self, traffic, pilot.separationTurn);
+      pilot.separationTurn = separation && { otherKey: separation.otherKey, direction: separation.direction };
       const regroup = !separation && this.raid && pilot.raidRegroup(self, visibleLeader, time);
       const { heading, altitude, speed, bankLimit, aim } = separation || regroup || pilot.guidance(self, visibleLeader, time);
       if (separation) pilot.mode = 'separate';
