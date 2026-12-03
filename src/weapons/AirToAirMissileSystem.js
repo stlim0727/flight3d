@@ -944,13 +944,15 @@ export class AirToAirMissileSystem {
       const separation = separationGuidance(self, traffic, pilot.separationTurn);
       pilot.separationTurn = separation && { otherKey: separation.otherKey, direction: separation.direction };
       const regroup = !separation && this.raid && pilot.raidRegroup(self, visibleLeader, time);
-      const { heading, altitude, speed, bankLimit, aim } = separation || regroup || pilot.guidance(self, visibleLeader, time);
+      const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = separation || regroup
+        || pilot.guidance(self, visibleLeader, time);
       if (separation) pilot.mode = 'separate';
       const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
       const command = target.flight.computeGuidance(heading - (self.heading + target.flight.euler.y),
         Math.max(terrain + 350, altitude - (self.altitude - self.position.y)), speed, {
           ...control, bankLimitDeg: Math.min(control.bankLimitDeg, bankLimit),
+          ...(rollRateLimit === undefined ? {} : { rollRateLimitDegS: rollRateLimit }),
         });
       const smoothing = 1 - Math.exp(-DOGFIGHT_SAMPLE_SEC / control.smoothSeconds);
       const prior = target.dogfightCommand?.controls ?? target.flight.command;
