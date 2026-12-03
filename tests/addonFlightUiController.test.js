@@ -531,3 +531,30 @@ test('static declarative flightUi panel translates localized title, text lines, 
     panel.dispose();
   });
 });
+
+test('updating declarative panel essential triggers FlightUiPlanner layout re-evaluation', async () => {
+  await withUiEnv(({ host }) => {
+    host.clientWidth = 240;
+    host.clientHeight = 90;
+    const planner = new FlightUiPlanner(host);
+    const panel = createDeclarativeFlightUiPanel({
+      id: 'dynamic-essential',
+      title: 'Status',
+      lines: ['Waiting'],
+      essential: false,
+      minWidth: 220,
+    }, { flightUi: planner });
+    planner.setPanels('addon-scenario', [panel.panelDescriptor]);
+
+    assert.equal(planner.row.children.length, 0);
+    assert.equal(planner.disclosure.hidden, false);
+
+    panel.update({ essential: true });
+    assert.equal(panel.panelDescriptor.essential(), true);
+    assert.equal(planner.row.children.length, 1);
+    assert.equal(planner.disclosure.hidden, true);
+
+    planner.setPanels('addon-scenario');
+    panel.dispose();
+  });
+});

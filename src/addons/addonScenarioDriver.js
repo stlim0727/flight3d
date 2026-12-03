@@ -12,12 +12,16 @@ import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
 
 /** Translate an add-on descriptor and its objective events into simulator actions. */
-export function createAddonScenarioDriver(sim) {
+export function createAddonScenarioDriver(sim, {
+  loadUiController = loadScenarioFlightUiController,
+} = {}) {
   sim.addonScenarioRunner = new AddonScenarioRunner();
   let uiController = null;
   let uiControllerSeq = 0;
   let uiControllerAbort = null;
   let staticUiPanels = [];
+  let scenarioElapsedSec = 0;
+  let uiStartSimTime = 0;
 
   function resetUi() {
     uiControllerSeq += 1;
@@ -48,9 +52,18 @@ export function createAddonScenarioDriver(sim) {
   function syncUi(force = false) {
     if (!uiController?.isActive?.()) return;
     const scenarioDescriptor = sim.addonScenarioRunner?.scenario ?? null;
-    const tick = Number.isSafeInteger(sim.missileCombat?.dogfightTick)
-      ? sim.missileCombat.dogfightTick
-      : Math.max(0, Math.round((sim.totalSimTime ?? 0) * 120));
+    const hasDogfightTargets = Boolean(sim.missileCombat?.targets?.some(target => target.dogfight));
+    let tick;
+    if (hasDogfightTargets && Number.isSafeInteger(sim.missileCombat?.dogfightTick)) {
+      tick = sim.missileCombat.dogfightTick;
+    } else {
+      const clockSec = scenarioElapsedSec > 0
+        ? scenarioElapsedSec
+        : (Number.isFinite(sim.addonScenarioRunner?.elapsedSec) && sim.addonScenarioRunner.elapsedSec > 0
+          ? sim.addonScenarioRunner.elapsedSec
+          : Math.max(0, (sim.totalSimTime ?? 0) - uiStartSimTime));
+      tick = Math.max(0, Math.round(clockSec * 120));
+    }
     uiController.maybeStep(tick, buildUiObservation(scenarioDescriptor), { force });
   }
 
@@ -72,7 +85,7 @@ export function createAddonScenarioDriver(sim) {
     const abortController = new AbortController();
     uiControllerAbort = abortController;
     try {
-      const module = await loadScenarioFlightUiController(descriptor, {
+      const module = await loadUiController(descriptor, {
         signal: abortController.signal,
       });
       if (abortController.signal.aborted || uiSeq !== uiControllerSeq
@@ -104,6 +117,8 @@ export function createAddonScenarioDriver(sim) {
 
   function start(_session, scenarioDescriptor) {
     const uiSeq = resetUi();
+    scenarioElapsedSec = 0;
+    uiStartSimTime = Number.isFinite(sim.totalSimTime) ? sim.totalSimTime : 0;
     sim.playerFaction = 'friendly';
     sim.playerDamage = 0;
 
@@ -196,6 +211,7 @@ export function createAddonScenarioDriver(sim) {
 
   function stop() {
     resetUi();
+    scenarioElapsedSec = 0;
     sim.playerFaction = 'friendly';
     sim.playerDamage = 0;
     if (sim.squadronSpectator) {
@@ -220,6 +236,9 @@ export function createAddonScenarioDriver(sim) {
   }
 
   function update(dt, missionTrapResult) {
+    if (sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0) {
+      scenarioElapsedSec += dt;
+    }
     if (sim.squadronSpectator) return;
     if (missionTrapResult === undefined && sim.addonVessels?.missionOwned
       && sim.addonScenarioRunner?.scenario?.recovery) return;

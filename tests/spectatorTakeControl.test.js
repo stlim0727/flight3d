@@ -10,6 +10,10 @@ import { presentCombatEvent } from '../src/weapons/combatPresentation.js';
 import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
 import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
 import { getLanguage, setLanguage } from '../src/i18n/index.js';
+import { FlightRecorder } from '../src/core/FlightRecorder.js';
+import { ReplayRecorder } from '../src/core/ReplayRecorder.js';
+import { FLOW } from '../src/ui/GameFlowController.js';
+import { createAddonScenarioDriver } from '../src/addons/addonScenarioDriver.js';
 import { SimulatorClass } from './helpers/simulatorClass.js';
 
 function createDomStub() {
@@ -401,6 +405,10 @@ test('VulcanCannon and takeControlOfSpectatedAircraft preserve per-mount ammo an
   ]);
   const sim = Object.assign(Object.create(SimulatorClass.prototype), {
     currentAircraftId: 'f6f-hellcat',
+    activeAirport: 'coastal',
+    lastPresetType: 'preset',
+    flightRecorder: new FlightRecorder(),
+    replayRecorder: new ReplayRecorder(),
     missileCombat: combat,
     squadronSpectator: { followed: target, disposed: false, dispose() { this.disposed = true; } },
     isCrashed: false,
@@ -416,11 +424,15 @@ test('VulcanCannon and takeControlOfSpectatedAircraft preserve per-mount ammo an
     },
     showToast() {},
   });
+  sim.beginFlightRecording();
+  assert.equal(sim.replayRecorder.metadata.aircraft, 'f6f-hellcat');
 
   assert.equal(sim.takeControlOfSpectatedAircraft(), true);
   assert.equal(sim.currentAircraftId, 'a6m2-zero');
   assert.equal(sim.playerFaction, 'hostile');
   assert.equal(sim.playerDamage, 0.42);
+  assert.equal(sim.flightRecorder.metadata.aircraft, 'a6m2-zero');
+  assert.equal(sim.replayRecorder.metadata.aircraft, 'a6m2-zero');
   assert.equal(sim.missileCombat.cannon.rounds, 125);
   assert.deepEqual(sim.missileCombat.cannon.getAmmoState(), { rounds: 125, mountRounds: [125, 0] });
 
@@ -428,4 +440,57 @@ test('VulcanCannon and takeControlOfSpectatedAircraft preserve per-mount ammo an
   sim.missileCombat.cannon.applyAmmoState({ rounds: 0 });
   assert.equal(sim.missileCombat.cannon.rounds, 0);
   assert.equal(sim.missileCombat.cannon._emptyNotified, true);
+});
+
+test('non-dogfight scenario UI controller receives advancing ticks even when dogfightTick is 0', async () => {
+  const seenTicks = [];
+  const sim = {
+    currentAircraftId: 'F16',
+    gameFlow: { state: FLOW.FLIGHT },
+    demoDirector: {},
+    totalSimTime: 10,
+    missileCombat: new AirToAirMissileSystem(),
+    flightUi: { setPanels() {} },
+  };
+  const driver = createAddonScenarioDriver(sim, {
+    loadUiController: async () => ({
+      create: () => ({}),
+      async step(_h, tick) {
+        seenTicks.push(tick);
+        return null;
+      },
+      async event() { return null; },
+      snapshot() { return {}; },
+      restore() {},
+      dispose() {},
+    }),
+  });
+  const scenario = {
+    id: 'non-dogfight',
+    title: 'Non-dogfight',
+    flightUi: [],
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 60 }],
+    events: [],
+    uiController: {
+      abiVersion: 1,
+      kind: 'scenario-flight-ui',
+      capabilities: ['flightUi.panel.set'],
+      url: 'https://packs.example/ui.js',
+      sha256: 'a'.repeat(64),
+    },
+  };
+
+  driver.start({}, scenario);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  driver.syncUi(true);
+  driver.update(0.5);
+  driver.syncUi();
+  driver.update(0.5);
+  driver.syncUi();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  driver.stop();
+
+  assert.equal(seenTicks[0], 0);
+  assert.ok(seenTicks.some(tick => tick >= 60));
+  assert.ok(seenTicks.some(tick => tick >= 120));
 });

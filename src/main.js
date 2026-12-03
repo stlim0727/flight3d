@@ -988,7 +988,7 @@ class FlightSimulator {
     const customOrigin = this.world?.customOrigin;
     const sortie = { airport: this.activeAirport, aircraft: this.currentAircraftId,
       scenario: this.demoDirector?.isActive ? 'demo' : this.lastPresetType,
-      demoProfile: this.lobby.demoProfile, timeOfDay: this.sky.timeOfDay,
+      demoProfile: this.lobby?.demoProfile, timeOfDay: this.sky?.timeOfDay,
       deviceTime: this.deviceTimeOfDay === true,
       ...(this.activeMapPlace?.label ? { placeLabel: this.activeMapPlace.label } : {}),
       ...(this.activeMapPlace?.code ? { airportCode: this.activeMapPlace.code } : {}),
@@ -2268,6 +2268,9 @@ class FlightSimulator {
     this.inputCoordinator?.updateInputBlocked?.(this);
     this.updateHUD?.();
     this.flightUi?.requestLayout?.();
+    if (this.flightRecorder || this.replayRecorder) {
+      this.beginFlightRecording?.();
+    }
     this.showToast?.(() => t('manual.control.engaged'));
     return true;
   }

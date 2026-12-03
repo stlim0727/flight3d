@@ -157,6 +157,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
   const update = nextSpec => {
     if (disposed || !nextSpec || typeof nextSpec !== 'object') return;
     const prevFoldable = Boolean(spec.foldable);
+    const prevEssential = spec.essential === true;
     const prevMinWidth = spec.minWidth ?? 240;
     const prevLineCount = resolveLines(spec, getLanguage()).length;
     const prevActionKey = (spec.actions ?? []).map(a => a.id).join(',');
@@ -168,6 +169,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
     };
     if (!spec.foldable) folded = false;
 
+    const nextEssential = spec.essential === true;
     const nextMinWidth = spec.minWidth ?? 240;
     const nextLineCount = resolveLines(spec, getLanguage()).length;
     const nextActionKey = (spec.actions ?? []).map(a => a.id).join(',');
@@ -175,6 +177,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
     syncAll();
 
     const structuralChange = prevFoldable !== Boolean(spec.foldable)
+      || prevEssential !== nextEssential
       || prevMinWidth !== nextMinWidth
       || prevLineCount !== nextLineCount
       || prevActionKey !== nextActionKey;
@@ -186,7 +189,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
 
   const panelDescriptor = {
     id: initialSpec?.id ?? 'addon-panel',
-    essential: initialSpec?.essential === true,
+    essential: () => spec.essential === true,
     priority: Number.isSafeInteger(initialSpec?.priority) ? initialSpec.priority : 0,
     preferredPosition: initialSpec?.preferredPosition ?? 'top-right',
     overlap: initialSpec?.overlap === true,
