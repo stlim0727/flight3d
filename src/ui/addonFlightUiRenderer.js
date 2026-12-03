@@ -157,6 +157,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
   const update = nextSpec => {
     if (disposed || !nextSpec || typeof nextSpec !== 'object') return;
     const prevFoldable = Boolean(spec.foldable);
+    const prevFolded = folded;
     const prevEssential = spec.essential === true;
     const prevMinWidth = spec.minWidth ?? 240;
     const prevLineCount = resolveLines(spec, getLanguage()).length;
@@ -175,6 +176,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
     const nextActionKey = (spec.actions ?? []).map(a => a.id).join(',');
 
     syncAll();
+    if (folded !== prevFolded) onFoldChange?.(folded);
 
     const structuralChange = prevFoldable !== Boolean(spec.foldable)
       || prevEssential !== nextEssential

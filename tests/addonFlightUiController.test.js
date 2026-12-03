@@ -558,3 +558,51 @@ test('updating declarative panel essential triggers FlightUiPlanner layout re-ev
     panel.dispose();
   });
 });
+
+test('controller steps periodically when ticks advance under identical observation and syncs onFoldChange when disabling foldability', async () => {
+  await withUiEnv(async ({ host }) => {
+    const planner = new FlightUiPlanner(host);
+    const seenTicks = [];
+    const foldStates = [];
+    const mod = {
+      create: () => ({}),
+      async step(_h, tick) {
+        seenTicks.push(tick);
+        return tick === 0
+          ? { title: 'Panel', foldable: true, lines: ['Hold'] }
+          : { title: 'Panel', foldable: false, lines: ['Updated'] };
+      },
+      async event() { return null; },
+      snapshot: () => ({}),
+      restore() {},
+      dispose() {},
+    };
+    const descriptor = {
+      abiVersion: 1,
+      kind: 'scenario-flight-ui',
+      capabilities: ['flightUi.panel.set'],
+    };
+    const controller = createScenarioFlightUiController(mod, descriptor, {
+      flightUi: planner,
+      onFoldChange: folded => foldStates.push(folded),
+    });
+
+    try {
+      const sameObs = { count: 4 };
+      await controller.maybeStep(0, sameObs);
+      await controller.maybeStep(12, sameObs);
+      assert.deepEqual(seenTicks, [0]);
+
+      controller.setFolded(true);
+      assert.deepEqual(foldStates, [true]);
+
+      await controller.maybeStep(120, sameObs);
+      await controller.maybeStep(240, sameObs);
+      assert.deepEqual(seenTicks, [0, 120, 240]);
+      assert.equal(controller.getPanel().isFolded(), false);
+      assert.deepEqual(foldStates, [true, false]);
+    } finally {
+      controller.dispose();
+    }
+  });
+});

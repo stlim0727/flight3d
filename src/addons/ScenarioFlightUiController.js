@@ -37,14 +37,17 @@ export function createScenarioFlightUiController(module, descriptor, {
   onFallback = null,
   owner = 'addon-ui-controller',
   priority,
+  stepIntervalTicks = 24,
 } = {}) {
   const declaredCapabilities = new Set(descriptor?.capabilities ?? []);
   const effectivePriority = priority ?? (descriptor?.replaceDefaultUi !== false ? 500 : 450);
+  const tickStride = Number.isInteger(stepIntervalTicks) && stepIntervalTicks > 0 ? stepIntervalTicks : 24;
 
   let active = true;
   let handle;
   let panel = null;
   let lastObservationSig = null;
+  let lastTickBucket = null;
   let inFlight = false;
   let pendingStep = null;
   const pendingEvents = [];
@@ -154,8 +157,12 @@ export function createScenarioFlightUiController(module, descriptor, {
     maybeStep(tick, observation, { force = false } = {}) {
       if (!active) return Promise.resolve();
       const sig = JSON.stringify(observation);
-      if (!force && sig === lastObservationSig) return drainPromise ?? Promise.resolve();
+      const tickBucket = Number.isFinite(tick) ? Math.floor(tick / tickStride) : lastTickBucket;
+      if (!force && sig === lastObservationSig && tickBucket === lastTickBucket) {
+        return drainPromise ?? Promise.resolve();
+      }
       lastObservationSig = sig;
+      lastTickBucket = tickBucket;
       pendingStep = { tick, observation };
       return scheduleDrain();
     },
