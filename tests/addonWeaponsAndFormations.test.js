@@ -116,8 +116,11 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
   assert.equal(mismatchedTarget.dogfight, undefined);
   formations[0].pilotProfile.aircraftId = 'F16';
   assert.ok(validateAddonManifest(validScenario).errors.some(error => error.includes('pilotProfile.aircraftId')));
+  formations[0].pilotProfile.aircraftId = 'C172';
   formations[0].pilotProfile.control.smoothSeconds = 0;
-  assert.ok(validateAddonManifest(validScenario).errors.some(error => error.includes('formations[0].pilotProfile')));
+  assert.deepEqual(validateAddonManifest(validScenario).errors, [
+    'scenario.formations[0].pilotProfile requires bounded flight, perception, and guidance settings',
+  ]);
 });
 
 test('buildGunSpec + VulcanCannon cycles muzzleOffsets and ignores friendly targets', () => {
