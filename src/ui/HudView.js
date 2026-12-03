@@ -3,6 +3,7 @@ import { CameraSystem } from '../cameras/CameraSystem.js';
 import { t } from '../i18n/index.js';
 import { distanceLabel } from '../multiplayer/remoteIndicator.js';
 import { MISSILE_TYPES } from '../weapons/missileSpecs.js';
+import { hudFlightOverlay } from './tacticalHud.js';
 import { hudDirection, projectHudDirection } from './HudProjection.js';
 
 export const MAX_BANDIT_LOCATOR_RANGE_M = 15000;
@@ -73,13 +74,6 @@ export class HudView {
     return null;
   }
 
-  /** Active HUD preset (`default` or `ww2-prop`). */
-  activeHudPreset(combat = null) {
-    return combat?.capabilities?.preset
-      ?? this.sim.activeHudConfig?.()?.preset
-      ?? 'default';
-  }
-
   /** Resolve effective weapon and RWR capabilities, preserving legacy defaults when unspecified. */
   resolveCapabilities(state) {
     const caps = state?.capabilities ?? this.sim.combatCapabilities?.() ?? null;
@@ -89,6 +83,7 @@ export class HudView {
       hasMissiles: true,
       hasRwr: Boolean(state?.rwr),
       preset: this.sim.activeHudConfig?.()?.preset ?? 'default',
+      flightOverlay: this.sim.activeHudConfig?.()?.flightOverlay,
       gunsight: 'default',
     };
   }
@@ -227,7 +222,7 @@ export class HudView {
       this.arrowCtx.clearRect(0, 0, width, height);
     }
     const scale = Math.min(1, width / 1100);
-    if (this.activeHudPreset(combat) === 'ww2-prop') {
+    if (hudFlightOverlay(combat?.capabilities ?? this.sim.activeHudConfig?.()) === 'reflector') {
       this.drawWw2Hud(width, height, scale, data, heading, combat);
       return;
     }
@@ -488,13 +483,13 @@ export class HudView {
   drawCombat(width, height, scale, state, light = false) {
     const ctx = this.ctx;
     const caps = this.resolveCapabilities(state);
-    const isWw2 = caps.preset === 'ww2-prop';
+    const reflector = hudFlightOverlay(caps) === 'reflector';
     ctx.lineWidth = 1.5;
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = isWw2 ? '#0c1014' : '#142b1c';
+    ctx.shadowColor = reflector ? '#0c1014' : '#142b1c';
     ctx.shadowBlur = 3;
     const green = '#b8ff9b';
-    const amber = isWw2 ? '#ffaa44' : '#ffcc66';
+    const amber = reflector ? '#ffaa44' : '#ffcc66';
     const red = '#ff6b57';
     const friendlyBlue = '#60a5fa';
     const font = Math.max(11, 15 * scale);
@@ -532,7 +527,7 @@ export class HudView {
         const y = screen.y;
         const locked = caps.hasMissiles && Boolean(state.locked);
         const size = Math.max(14, 20 * scale);
-        const targetColor = isWw2
+        const targetColor = reflector
           ? (target.faction === 'friendly' ? friendlyBlue : red)
           : (locked ? amber : green);
         ctx.strokeStyle = targetColor;
@@ -561,7 +556,7 @@ export class HudView {
         ctx.font = `600 ${small}px monospace`;
         ctx.textAlign = 'center';
         ctx.fillText(`${target.callsign}  ${(state.rangeM / 1852).toFixed(1)} NM`, x, y - size - 14);
-        if (!isWw2 && Number.isFinite(state.closureMps)) {
+        if (!reflector && Number.isFinite(state.closureMps)) {
           const closure = Math.round(state.closureMps * 1.94384);
           ctx.fillText(`${closure >= 0 ? '+' : ''}${closure} KT`, x, y + size + 15);
         }
@@ -577,7 +572,7 @@ export class HudView {
       }
     }
 
-    if (isWw2) {
+    if (reflector) {
       this.drawReflectorReticle(width, height, scale, state.gun);
     } else {
       this.drawGunSight(width, height, scale, state);
@@ -599,11 +594,11 @@ export class HudView {
       line++;
     }
     if (caps.hasGuns && state.gun) {
-      ctx.fillStyle = state.gun.rounds > 0 ? (isWw2 ? amber : green) : red;
+      ctx.fillStyle = state.gun.rounds > 0 ? (reflector ? amber : green) : red;
       ctx.fillText(`${t('weapons.gun')}  ${state.gun.rounds}/${state.gun.capacity}`, blockX, blockY + (font + 5) * line);
       line++;
     }
-    if (!isWw2) {
+    if (!reflector) {
       ctx.fillStyle = green;
       ctx.fillText(`${t('weapons.splash')} ${state.splash}`, blockX, blockY + (font + 5) * line);
       line++;

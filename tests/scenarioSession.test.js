@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAddonScenarioDriver } from '../src/addons/addonScenarioDriver.js';
+import { PilotMissionAdapter } from '../src/arena/PilotMissionAdapter.js';
 import { ScenarioSession } from '../src/core/ScenarioSession.js';
 import { FLOW } from '../src/ui/GameFlowController.js';
 import { SimulatorClass } from './helpers/simulatorClass.js';
@@ -60,4 +61,41 @@ test('a failed scenario start releases its resources and leaves the session reus
   session.update('before-physics', 1);
   assert.deepEqual(calls, ['released']);
   assert.equal(session.start({ ...failing, start: () => 'started' }), 'started');
+});
+
+test('a scored built-in mission stops pending scenario scripts and blocks new ones', async () => {
+  const sim = Object.create(SimulatorClass.prototype);
+  sim.scenarioSession = new ScenarioSession();
+  sim.demoDirector = { stop() {} };
+  const airportPreparation = new Error('airport preparation reached');
+  sim.setAirport = () => { throw airportPreparation; };
+  sim.pilotArena = { active: true };
+  sim.pilotMissionAdapter = new PilotMissionAdapter(sim);
+  const loads = [];
+  let opened = 0;
+  sim.addonScenarioDriver = createAddonScenarioDriver(sim, {
+    async loadScript(_descriptor, { signal }) {
+      loads.push(signal);
+      return { create() { opened++; } };
+    },
+  });
+  const scenario = {
+    id: 'test-scenario',
+    scripts: [{ id: 'test-script', capabilities: [] }],
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 2 }],
+  };
+
+  sim.startAddonScenario(scenario);
+  assert.equal(loads.length, 1);
+  await assert.rejects(sim.pilotMissionAdapter.prepare({ missionId: 'takeoff-basic-v1' }), airportPreparation);
+  assert.equal(loads[0].aborted, true);
+  assert.equal(opened, 0);
+  assert.equal(sim.rankedMode, true);
+  sim.startAddonScenario(scenario);
+  assert.equal(loads.length, 1);
+  sim.pilotArena.active = false;
+  assert.equal(sim.rankedMode, false);
+  sim.startAddonScenario(scenario);
+  assert.equal(loads.length, 2);
+  sim.stopAddonScenario();
 });

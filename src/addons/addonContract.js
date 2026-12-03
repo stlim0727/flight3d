@@ -1,5 +1,6 @@
+import { validateScenarioScripts } from './scenarioScripts.js';
 import { isFormationPilotProfile } from './formationPilotProfile.js';
-import { legacyFormationPilotProfile } from '../persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 import {
   FLIGHT_UI_CONTROLLER_ABI_VERSION,
@@ -844,6 +845,37 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push('scenario.spectator needs distinct persona formations on both factions with respawn disabled');
     }
   }
+  if (scenario.spectatorViews !== undefined) {
+    const views = scenario.spectatorViews;
+    if (!scenario.spectator || !Array.isArray(views) || views.length < 1 || views.length > 8) {
+      errors.push('scenario.spectatorViews requires spectator mode and 1–8 views');
+    } else {
+      views.forEach((view, index) => {
+        const where = `scenario.spectatorViews[${index}]`;
+        if (typeof view?.label !== 'string' || !view.label.trim() || view.label.length > 80) {
+          errors.push(`${where}.label must contain 1–80 characters`);
+        }
+        if (view?.kind === 'script-entity') {
+          const script = Array.isArray(scenario.scripts)
+            && scenario.scripts.find(item => item?.id === view.scriptId);
+          if (typeof view.entityId !== 'string' || view.entityId.length > 64 || !IDENTIFIER.test(view.entityId)
+            || !Array.isArray(script?.capabilities) || !script.capabilities.includes('entities.spawn')) {
+            errors.push(`${where} must name an entity from a scenario script with entities.spawn`);
+          }
+        } else if (view?.kind === 'vessel') {
+          const vessel = Array.isArray(scenario.vessels)
+            && scenario.vessels.some(item => item?.id === view.vesselId);
+          if (!vessel || !Array.isArray(view.offset) || view.offset.length !== 3
+            || !view.offset.every(value => Number.isFinite(value) && Math.abs(value) <= 500)
+            || !Number.isFinite(view.pitchDeg ?? 0) || Math.abs(view.pitchDeg ?? 0) > 45) {
+            errors.push(`${where} must name a scenario vessel and a bounded local offset and pitch`);
+          }
+        } else {
+          errors.push(`${where}.kind must be script-entity or vessel`);
+        }
+      });
+    }
+  }
   if (!['preset', 'tour', 'challenge'].includes(scenario.kind)) {
     errors.push('scenario.kind must be preset, tour or challenge');
   }
@@ -888,6 +920,18 @@ function validateScenarioDeclaration(scenario, errors) {
     }
   }
   const objectives = Array.isArray(scenario.objectives) ? scenario.objectives : [];
+  if (scenario.pilotProgram !== undefined) {
+    const program = scenario.pilotProgram;
+    if (scenario.recovery !== 'carrier-landing-v1'
+      || program?.kind !== 'carrier-recovery-pilot' || program.abiVersion !== 1
+      || typeof program.url !== 'string' || !/^https:\/\//.test(program.url)
+      || typeof program.sha256 !== 'string' || !SHA256.test(program.sha256)
+      || !Array.isArray(program.capabilities) || program.capabilities.length !== 2
+      || !program.capabilities.includes('pilot.observation.read')
+      || !program.capabilities.includes('pilot.controls.propose')) {
+      errors.push('scenario.pilotProgram requires a pinned carrier recovery pilot with scoped observation and control capabilities');
+    }
+  }
   if (scenario.behavior !== undefined) {
     const behavior = scenario.behavior;
     const capabilities = behavior?.capabilities;
@@ -930,6 +974,7 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push('scenario.uiController requires a pinned scenario-flight-ui v1 controller with valid url, sha256, and scoped capabilities');
     }
   }
+  if (scenario.scripts !== undefined) errors.push(...validateScenarioScripts(scenario.scripts));
   if (scenario.recovery !== undefined) {
     if (scenario.recovery !== 'carrier-landing-v1'
       || scenario.pilotProfile?.missionId !== scenario.recovery
@@ -965,6 +1010,7 @@ function validateScenarioDeclaration(scenario, errors) {
       'land-on-vessel',
       'photograph-landmark',
       'destroy-group',
+      'defend-vessel',
       'survive',
     ];
     scenario.objectives.forEach((objective, index) => {
@@ -974,6 +1020,17 @@ function validateScenarioDeclaration(scenario, errors) {
         return;
       }
       if (!objective.id || typeof objective.id !== 'string') errors.push(`${where}.id is required`);
+      if (objective.type === 'defend-vessel') {
+        const group = (id, faction) => Array.isArray(scenario.formations)
+          && scenario.formations.some(f => f?.id === id && f.faction === faction);
+        if (!Array.isArray(scenario.vessels) || !scenario.vessels.some(v => v?.id === objective.vesselId)
+          || !group(objective.defenderGroupId, 'friendly') || !group(objective.escortGroupId, 'hostile')
+          || !['airborne', 'staged'].includes(objective.launchMode)
+          || !Number.isInteger(objective.attackers) || objective.attackers < 1 || objective.attackers > 8
+          || !Number.isInteger(objective.integrity) || objective.integrity < 1 || objective.integrity > 8
+          || !Number.isInteger(objective.seed) || objective.seed < 0 || objective.seed > 0xffffffff
+          || scenario.objectives.length !== 1) errors.push(where + ' requires one bounded raid and declared vessel and groups');
+      }
       if (objective.type === 'reach-waypoint' && (!validBounds(objective.bounds ?? null)
         || !Number.isFinite(objective.altitudeM))) {
         errors.push(`${where} needs bounds and a finite altitudeM`);
@@ -1185,6 +1242,10 @@ function validateCatalogPack(pack, catalogIds, errors) {
   if (pack.description !== undefined && (typeof pack.description !== 'string' || !pack.description.trim())) {
     errors.push('pack.description must be a non-empty string');
   }
+  if (pack.pickerNotice !== undefined
+    && (typeof pack.pickerNotice !== 'string' || !pack.pickerNotice.trim() || pack.pickerNotice.length > 300)) {
+    errors.push('pack.pickerNotice must be a non-empty string of at most 300 characters');
+  }
   if (typeof pack.mode !== 'string' || !SUPPORTED_PACK_MODES.includes(pack.mode)) {
     errors.push(`pack.mode "${pack.mode ?? ''}" is unsupported`);
     return;
@@ -1248,6 +1309,12 @@ function validateCatalogPack(pack, catalogIds, errors) {
     if (hud.gunsight !== undefined
       && (typeof hud.gunsight !== 'string' || !SUPPORTED_GUNSIGHTS.includes(hud.gunsight))) {
       errors.push(`pack.hud.gunsight "${hud.gunsight ?? ''}" is unsupported`);
+    }
+    if (hud.flightOverlay !== undefined && !['flight', 'reflector'].includes(hud.flightOverlay)) {
+      errors.push('pack.hud.flightOverlay must be flight or reflector');
+    }
+    if (hud.engineReadout !== undefined && !['turbine', 'propeller'].includes(hud.engineReadout)) {
+      errors.push('pack.hud.engineReadout must be turbine or propeller');
     }
     for (const flag of ['showRwr', 'showMissiles', 'showAutopilot', 'showObjectives', 'showVesselsOnCompass']) {
       if (hud[flag] !== undefined && typeof hud[flag] !== 'boolean') {

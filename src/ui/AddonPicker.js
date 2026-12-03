@@ -89,7 +89,6 @@ const LABELS = {
   exclusivePackActivating: '팩 불러오는 중…',
   exclusivePackReady: '배타적 팩을 활성화했습니다.',
   exclusivePackError: '배타적 팩을 활성화하지 못했습니다.',
-  packFreeFlightNotice: '1942 전용 기체와 시나리오를 사용합니다. 이 팩에서는 자유 비행이 제공되지 않습니다.',
   packUnknownNotice: '이 팩의 기체와 시나리오를 사용하며 자유 비행은 제공되지 않을 수 있습니다.',
   packCard: '{title} · 기체와 시나리오를 제공하는 교체 팩',
   developerCatalog: '카탈로그 (개발자 옵션)',
@@ -175,6 +174,7 @@ export class AddonPicker {
     this.onDeactivateExclusivePack = onDeactivateExclusivePack;
     this.onActivatePackTarget = onActivatePackTarget;
     this.registeredPacksOption = registeredPacks;
+    this.registeredPackPresentation = new Map();
     this.activePack = activePack && typeof activePack === 'object' ? activePack : null;
     this.labels = labels;
     this.catalog = null;
@@ -337,6 +337,19 @@ export class AddonPicker {
   showSwitchPacks() {
     this.setScreen('switch');
     this.renderSwitchPacks();
+    for (const pack of this.registeredPacks()) {
+      if (!pack.catalogUrl || this.registeredPackPresentation.has(pack.catalogUrl)) continue;
+      const entry = { catalog: null };
+      this.registeredPackPresentation.set(pack.catalogUrl, entry);
+      const fetchImpl = this.fetchImpl ?? globalThis.fetch;
+      void loadAddonCatalog(pack.catalogUrl, {
+        fetchImpl: url => fetchImpl(url, { signal: AbortSignal.timeout(5000) }),
+        validate: this.validateCatalog,
+      }).then(catalog => {
+        if (catalog.pack?.id === pack.id) entry.catalog = catalog.pack;
+        if (this.screen === 'switch') this.renderSwitchPacks();
+      }).catch(() => { this.registeredPackPresentation.delete(pack.catalogUrl); });
+    }
   }
 
   renderSwitchPacks() {
@@ -358,17 +371,16 @@ export class AddonPicker {
       const card = document.createElement('div');
       card.className = 'addon-switch-card';
       const title = document.createElement('strong');
-      title.textContent = pack.title ?? this.labels.packModeNameUnknown;
+      const presentation = this.registeredPackPresentation.get(pack.catalogUrl)?.catalog;
+      title.textContent = presentation?.title ?? pack.title ?? this.labels.packModeNameUnknown;
       const description = document.createElement('p');
-      description.textContent = this.labels.packCard.replace('{title}', title.textContent);
+      description.textContent = presentation?.description ?? this.labels.packCard.replace('{title}', title.textContent);
       const notice = document.createElement('p');
-      notice.textContent = pack.id === 'pacific-war-1942' || pack.alias === 'pacific'
-        ? this.labels.packFreeFlightNotice
-        : this.labels.packUnknownNotice;
+      notice.textContent = presentation?.pickerNotice ?? this.labels.packUnknownNotice;
       const action = document.createElement('button');
       action.type = 'button';
       action.className = 'btn addon-switch-activate';
-      action.textContent = `${pack.title ?? ''}로 전환`;
+      action.textContent = `${title.textContent}로 전환`;
       action.addEventListener('click', () => this.activatePackTarget(pack, action));
       card.append(title, description, notice, action);
       this.switchList.appendChild(card);
@@ -723,7 +735,8 @@ export class AddonPicker {
     const detail = document.createElement('span');
     if (pack) {
       const title = document.createElement('strong');
-      title.textContent = pack.title ?? this.labels.packModeNameUnknown;
+      const presentation = this.registeredPackPresentation.get(pack.catalogUrl)?.catalog;
+      title.textContent = presentation?.title ?? pack.title ?? this.labels.packModeNameUnknown;
       const saved = loadSavedPackMode(this.storage);
       const isSaved = Boolean(saved && (pack.id && saved.packId === pack.id
         || pack.alias && saved.alias === pack.alias

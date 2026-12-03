@@ -1,3 +1,4 @@
+import { Euler, Quaternion, Vector3 } from 'three';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { FLOW } from '../ui/GameFlowController.js';
 import { SquadronSpectator } from '../ui/SquadronSpectator.js';
@@ -9,11 +10,24 @@ import { createScenarioFlightUiController, loadScenarioFlightUiController } from
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from '../arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from '../arena/missionAdapterApi.js';
 import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
+import { createScenarioEffects } from './scenarioEffects.js';
+import { createScenarioAudio } from './scenarioAudio.js';
+import { createScenarioEntities } from './scenarioEntities.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
+import { CarrierRaid } from './CarrierRaid.js';
+import { createAddonBehaviorWorkerPool } from './runtime/addonBehaviorWorker.js';
+import {
+  SCRIPT_STEP_HZ,
+  buildScriptObservation,
+  createScenarioScriptHost,
+  loadScenarioScript,
+} from './scenarioScripts.js';
 
 /** Translate an add-on descriptor and its objective events into simulator actions. */
 export function createAddonScenarioDriver(sim, {
   loadUiController = loadScenarioFlightUiController,
+  loadScript = loadScenarioScript,
+  createEntities = createScenarioEntities,
 } = {}) {
   sim.addonScenarioRunner = new AddonScenarioRunner();
   let uiController = null;
@@ -22,6 +36,105 @@ export function createAddonScenarioDriver(sim, {
   let staticUiPanels = [];
   let scenarioElapsedSec = 0;
   let uiStartSimTime = 0;
+  let scriptHosts = [];
+  let scriptPool = null;
+  let scriptEntities = null;
+  let scriptEffects = null;
+  let scriptAudio = null;
+  let scriptAbort = null;
+  let scriptSeq = 0;
+  let scriptNextStepSec = 0;
+
+  function resetScripts() {
+    scriptSeq += 1;
+    scriptAbort?.abort();
+    scriptAbort = null;
+    for (const entry of scriptHosts) {
+      entry.host.dispose();
+      sim.flightUi?.setPanels?.(entry.owner);
+      entry.panel?.dispose?.();
+    }
+    scriptAudio?.dispose();
+    scriptAudio = null;
+    scriptEffects?.dispose();
+    scriptEffects = null;
+    scriptEntities?.dispose();
+    scriptEntities = null;
+    scriptPool?.dispose();
+    scriptPool = null;
+    scriptHosts = [];
+    scriptNextStepSec = 0;
+  }
+
+  /** Tier-0 scripts are skipped in ranked/certified modes. */
+  function startScripts(scenarioDescriptor) {
+    resetScripts();
+    const descriptors = scenarioDescriptor?.scripts;
+    if (!Array.isArray(descriptors) || descriptors.length === 0 || sim.rankedMode === true) return;
+    if (sim.scene && descriptors.some(script => script.capabilities.includes('entities.spawn'))) {
+      scriptEntities = createEntities(sim.scene);
+    }
+    if (sim.scene && descriptors.some(script => script.capabilities.includes('fx.emit'))) {
+      scriptEffects = createScenarioEffects(sim.scene);
+    }
+    if (sim.audio && descriptors.some(script => script.capabilities.includes('audio.playSound'))) {
+      scriptAudio = createScenarioAudio(sim.audio, () => sim.camera);
+    }
+    const pool = scriptPool = createAddonBehaviorWorkerPool();
+    const seq = scriptSeq;
+    const abort = new AbortController();
+    scriptAbort = abort;
+    descriptors.forEach((descriptor, index) => {
+      void (async () => {
+        try {
+          const module = await loadScript(descriptor, { signal: abort.signal, createWorker: pool.openPort });
+          if (abort.signal.aborted || seq !== scriptSeq) { module.dispose?.(); return; }
+          const entry = { owner: `addon-script:${descriptor.id}`, capabilities: descriptor.capabilities, panel: null, host: null };
+          entry.host = createScenarioScriptHost(module, descriptor, {
+            seed: index + 1,
+            onDisabled: () => {
+              scriptEntities?.removeOwner(entry.owner);
+              scriptEffects?.removeOwner(entry.owner);
+              scriptAudio?.removeOwner(entry.owner);
+            },
+            onCommand: command => {
+              if (command.entities) scriptEntities?.apply(entry.owner, descriptor.entityAssets, command.entities);
+              for (const effect of command.fx ?? []) scriptEffects?.emit(entry.owner, effect);
+              if (sim.gameFlow?.state === FLOW.FLIGHT && !sim.replayDirector?.active) {
+                for (const sound of command.sounds ?? []) scriptAudio?.play(entry.owner, sound);
+              }
+              if (!command.panel) return;
+              if (entry.panel) {
+                entry.panel.update(command.panel);
+              } else {
+                entry.panel = createDeclarativeFlightUiPanel({
+                  id: entry.owner, ...command.panel, priority: 0,
+                }, { flightUi: sim.flightUi, onAction: action => sim.executeAddonUiCapability?.(action.capability) });
+                sim.flightUi?.setPanels?.(entry.owner, [entry.panel.panelDescriptor]);
+              }
+            },
+          });
+          if (abort.signal.aborted || seq !== scriptSeq) { entry.host.dispose(); return; }
+          scriptHosts.push(entry);
+        } catch {
+          /* a failed script never affects the flight */
+        }
+      })();
+    });
+  }
+
+  function stepScripts() {
+    if (scriptHosts.length === 0 || scenarioElapsedSec < scriptNextStepSec) return;
+    scriptNextStepSec = scenarioElapsedSec + 1 / SCRIPT_STEP_HZ;
+    const tick = Math.max(0, Math.round(scenarioElapsedSec * 120));
+    const status = sim.addonScenarioRunner?.getState?.()?.status ?? 'active';
+    for (const entry of scriptHosts) {
+      if (!entry.host.isActive()) continue;
+      void entry.host.step(tick, buildScriptObservation(sim, entry.capabilities, {
+        tick, elapsedSec: scenarioElapsedSec, status,
+      }));
+    }
+  }
 
   function resetUi() {
     uiControllerSeq += 1;
@@ -129,9 +242,16 @@ export function createAddonScenarioDriver(sim, {
       sim.setAircraft?.(scenarioDescriptor.aircraftId);
     }
     const origin = sim.world?.customOrigin ?? sim.world?.activeOrigin ?? sim.world?.origin ?? null;
+    const raidObjective = scenarioDescriptor.objectives?.find(o => o.type === 'defend-vessel');
     if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && sim.missileCombat) {
       sim.missileCombat.reset?.();
+      if (raidObjective) {
+        const defenders = scenarioDescriptor.formations.find(group => group.id === raidObjective.defenderGroupId);
+        sim.missileCombat.raid = new CarrierRaid(raidObjective, defenders.count);
+        sim.missileCombat.raid.defenderFormation = defenders;
+      }
       for (const formation of scenarioDescriptor.formations) {
+        if (raidObjective?.launchMode === 'staged' && formation.id === raidObjective.defenderGroupId) continue;
         sim.missileCombat.spawnFormation?.(formation, { origin });
       }
     }
@@ -147,13 +267,14 @@ export function createAddonScenarioDriver(sim, {
       ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
     clearVesselDeckSurface(sim, sim._scenarioDeckProvider);
     sim._scenarioDeckProvider = null;
-    if (trapObjective && sim.addonVessels) {
+    if ((trapObjective || raidObjective) && sim.addonVessels) {
       sim._scenarioDeckProvider = installVesselDeckSurface(sim, sim.addonVessels);
     }
     sim._carrierTrapState = trapObjective ? createCarrierTrapState(sim.tickCount ?? 0) : null;
     sim._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     sim._carrierTrapResult = null;
     const state = sim.addonScenarioRunner.start(scenarioDescriptor);
+    startScripts(scenarioDescriptor);
 
     const hasUiController = Boolean(scenarioDescriptor.uiController);
     const suppressDefaultUi = hasUiController
@@ -188,7 +309,39 @@ export function createAddonScenarioDriver(sim, {
     sim.flightUi?.setPanels('addon-scenario', addonPanels);
     if (scenarioDescriptor.spectator) {
       sim.squadronSpectator?.dispose();
+      const viewpoints = (scenarioDescriptor.spectatorViews ?? []).map(view => ({
+        view,
+        callsign: view.label,
+        viewOnly: true,
+        fixedView: view.kind === 'vessel',
+        alive: false,
+        position: new Vector3(),
+        quaternion: new Quaternion(),
+      }));
+      const orientation = new Euler(0, 0, 0, 'YXZ');
       sim.squadronSpectator = new SquadronSpectator(sim, scenarioDescriptor, {
+        getViewpoints: () => viewpoints.filter(target => {
+          const { view } = target;
+          if (view.kind === 'script-entity') {
+            const anchor = scriptEntities?.getAnchor?.(`addon-script:${view.scriptId}`, view.entityId);
+            target.alive = Boolean(anchor);
+            if (anchor) {
+              target.position.copy(anchor.position);
+              target.quaternion.copy(anchor.quaternion);
+            }
+          } else {
+            const vessel = sim.addonVessels?.vessels?.find(item => item.id === view.vesselId);
+            target.alive = Boolean(vessel);
+            if (vessel) {
+              const [localX, height, localZ] = view.offset;
+              const { x, z } = vessel.localToWorldXZ(localX, localZ);
+              target.position.set(x, vessel.position.y + height, z);
+              orientation.set((view.pitchDeg ?? 0) * Math.PI / 180, -vessel.headingDeg * Math.PI / 180, 0);
+              target.quaternion.setFromEuler(orientation);
+            }
+          }
+          return target.alive;
+        }),
         mountControlsPanel: !suppressDefaultUi,
         onTakeControl: () => sim.takeControlOfSpectatedAircraft?.(),
       });
@@ -211,6 +364,7 @@ export function createAddonScenarioDriver(sim, {
 
   function stop() {
     resetUi();
+    resetScripts();
     scenarioElapsedSec = 0;
     sim.playerFaction = 'friendly';
     sim.playerDamage = 0;
@@ -236,10 +390,15 @@ export function createAddonScenarioDriver(sim, {
   }
 
   function update(dt, missionTrapResult) {
-    if (sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0) {
+    const advancing = sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0;
+    scriptAudio?.update(advancing && !sim.replayDirector?.active ? dt : 0);
+    if (advancing) {
       scenarioElapsedSec += dt;
+      scriptEntities?.update(dt);
+      scriptEffects?.update(dt);
+      stepScripts();
     }
-    if (sim.squadronSpectator) return;
+    if (sim.squadronSpectator && !sim.missileCombat?.raid) return;
     if (missionTrapResult === undefined && sim.addonVessels?.missionOwned
       && sim.addonScenarioRunner?.scenario?.recovery) return;
     if (!sim.addonScenarioRunner?.active || sim.gameFlow?.state !== FLOW.FLIGHT) return;
@@ -293,6 +452,11 @@ export function createAddonScenarioDriver(sim, {
     const destroyedGroups = typeof sim.missileCombat?.destroyedGroups === 'function'
       ? sim.missileCombat.destroyedGroups()
       : new Set();
+    const raid = sim.missileCombat?.raid;
+    if (raid?.status === 'active' && sim.isCrashed && !sim.squadronSpectator) {
+      raid.status = 'failed';
+      raid.record('player-lost', 'player', raid.rules.vesselId, sim.playerFaction);
+    }
     const events = sim.addonScenarioRunner.update(dt, {
       latitude,
       longitude,
@@ -301,7 +465,8 @@ export function createAddonScenarioDriver(sim, {
       carrierTrapResult,
       groundSpeedMps: sim.linearVelocity?.length?.() ?? 0,
       airportId: sim.activeMapPlace?.code ?? sim.activeAirport ?? null,
-      crashed: Boolean(sim.isCrashed),
+      crashed: !sim.squadronSpectator && Boolean(sim.isCrashed),
+      raid,
       combat: {
         remainingHostiles: hostileTargets.length ? aliveHostiles.length : null,
         destroyedGroups,
@@ -321,13 +486,13 @@ export function createAddonScenarioDriver(sim, {
         showMissionDialogue(sim.demoDirector ?? {}, {
           badgeKey: 'mission.dialogue.complete',
           title,
-          description: t('mission.dialogue.complete.detail'),
+          description: sim.missileCombat?.raid?.report() ?? t('mission.dialogue.complete.detail'),
         });
       } else if (event.type === 'fail') {
         showMissionDialogue(sim.demoDirector ?? {}, {
           badgeKey: 'mission.dialogue.failed',
           title,
-          description: t('mission.dialogue.failed.detail'),
+          description: sim.missileCombat?.raid?.report() ?? t('mission.dialogue.failed.detail'),
         });
       }
     }

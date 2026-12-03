@@ -56,12 +56,13 @@ export class MissionRunner {
       if (prepared.effectsRecord) record.effects = prepared.effectsRecord;
       const isValley = manifest.type === 'valley' || manifest.type === 'valley-slalom';
       if (record.pilotKind === 'human' && !isValley) throw new Error('Human mode requires valley mission');
-      record.source = record.pilotKind === 'ai' ? source : null;
+      const pilotSource = prepared.pilotSource ?? source;
+      record.source = record.pilotKind === 'ai' ? pilotSource : null;
       record.sensorSeed = options.sensorSeed ?? options.seed ?? 1;
       record.noiseEnabled = options.noise ?? options.environmentProfile !== 'calm-debug-v1';
       const hash = async text => Array.from(new Uint8Array(await crypto.subtle.digest(
         'SHA-256', new TextEncoder().encode(text))), b => b.toString(16).padStart(2, '0')).join('');
-      record.sourceHash = record.pilotKind === 'ai' ? await hash(source) : null;
+      record.sourceHash = record.pilotKind === 'ai' ? await hash(pilotSource) : null;
       record.manifestHash = await hash(JSON.stringify(manifest));
       if (generation !== this.generation) {
         resolveReady?.(record);
@@ -79,8 +80,8 @@ export class MissionRunner {
         physicsHz: 120, mission: manifest.id, runway: { headingDeg: manifest.runwayHeadingDeg,
           elevationM: manifest.runwayThreshold.y } });
       record.briefing = createBriefing(manifest);
-      const host = this.host = record.pilotKind === 'ai' ? this.hostFactory() : null;
-      await host?.start(source, record.briefing);
+      const host = this.host = record.pilotKind === 'ai' ? (prepared.pilotHost ?? this.hostFactory()) : null;
+      await host?.start(pilotSource, record.briefing);
       if (generation !== this.generation) {
         resolveReady?.(record);
         return record;

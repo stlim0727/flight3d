@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
-import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { SquadronDogfightPilot, canFightDogfight } from '../src/persona/SquadronDogfight.js';
 
 const profile = legacyFormationPilotProfile({ aircraftId: 'f6f-hellcat', pilotPersonaId: 'f6f-dogfight' });
@@ -9,6 +9,21 @@ const makePilot = () => new SquadronDogfightPilot(profile, 1, 37, 0, 1800, 100, 
 const makePlane = (key, faction, z) => ({
   key, faction, alive: true, position: new Vector3(0, 1800, z),
   velocity: new Vector3(0, 0, -100), quaternion: new Quaternion(), heading: 0, iasKnots: 190,
+});
+
+test('a fruitless raid pursuit rejoins for one turn and can reacquire its assignment', () => {
+  const pilot = makePilot();
+  const self = { ...makePlane(1, 'friendly', 0), canFight: true };
+  pilot.fresh = true;
+  pilot.contact = { key: 2 };
+  assert.equal(pilot.raidRegroup(self, null, 1), null);
+  assert.equal(pilot.raidRegroup(self, null, 8), null);
+  assert.equal(pilot.raidRegroup(self, null, 15).heading, pilot.course);
+  assert.equal(pilot.mode, 'rejoin');
+  assert.ok(pilot.raidRegroup(self, null, 19));
+  assert.equal(pilot.raidRegroup(self, null, 20), null);
+  pilot.contact = { key: 3 };
+  assert.equal(pilot.raidRegroup(self, null, 32), null);
 });
 
 test('visual tracks need acquisition time, expire, and are reacquired without hidden target data', () => {

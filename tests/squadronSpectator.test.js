@@ -543,17 +543,18 @@ test('SquadronSpectator folds into a compact, localized pill without rebuilding 
   });
 });
 
-test('SquadronSpectator target list selector switches between live aircraft and vessels and localizes live', () => {
+test('SquadronSpectator target list selector switches between live aircraft and viewpoints and localizes live', () => {
   withSpectatorEnv(({ host, storage }) => {
     const planner = new FlightUiPlanner(host);
     const hellcat = makeTarget('HELLCAT 1', 'friendly', 100);
     const zero = makeTarget('ZERO 1', 'hostile', -200);
-    const carrier = {
-      id: 'cv6-enterprise',
+    const carrierView = {
+      callsign: 'USS Enterprise CV-6',
       faction: 'friendly',
-      descriptor: { title: 'USS Enterprise CV-6', flightDeck: { heightM: 18 } },
-      position: { x: 500, y: 0, z: -300 },
-      headingDeg: 90,
+      alive: true,
+      viewOnly: true,
+      position: new Vector3(500, 24, -300),
+      quaternion: new Quaternion(),
     };
     const combat = {
       targets: [hellcat, zero],
@@ -563,9 +564,8 @@ test('SquadronSpectator target list selector switches between live aircraft and 
     const spectator = new SquadronSpectator({
       flightUi: planner,
       missileCombat: combat,
-      addonVessels: { vessels: [carrier] },
       gameFlow: { returnToLobby() {} },
-    }, {}, { onTakeControl: () => {} });
+    }, {}, { onTakeControl: () => {}, getViewpoints: () => [carrierView] });
 
     const select = spectator.targetSelect;
     assert.ok(select);
@@ -577,10 +577,10 @@ test('SquadronSpectator target list selector switches between live aircraft and 
     assert.equal(select.value, '0');
     assert.equal(spectator.takeControlBtn.disabled, false);
 
-    // Select the carrier from the dropdown
+    // Select the view-only carrier viewpoint from the dropdown
     select.value = '2';
     select.dispatchEvent({ type: 'change', target: select });
-    assert.equal(spectator.followed, carrier);
+    assert.equal(spectator.followed, carrierView);
     assert.equal(spectator.followLabel.textContent, 'Following USS Enterprise CV-6');
     assert.equal(spectator.takeControlBtn.disabled, true);
 
@@ -591,16 +591,16 @@ test('SquadronSpectator target list selector switches between live aircraft and 
 
     // Live localization updates option labels and aria-label
     setLanguage('ko', storage);
-    assert.equal(select.getAttribute('aria-label'), '추적할 기체');
+    assert.equal(select.getAttribute('aria-label'), '추적 대상');
     assert.deepEqual(
       select.children.map(option => option.textContent),
       ['HELLCAT 1 (아군)', 'ZERO 1 (적군)', 'USS Enterprise CV-6 (아군)'],
     );
 
-    // Removing a dead aircraft updates the list while preserving carrier selection
+    // Removing a dead aircraft updates the list while preserving viewpoint selection
     zero.alive = false;
     spectator.refresh(combat);
-    assert.equal(spectator.followed, carrier);
+    assert.equal(spectator.followed, carrierView);
     assert.equal(select.children.length, 2);
     assert.equal(select.value, '1');
 

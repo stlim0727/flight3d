@@ -3,8 +3,10 @@ import { MAX_BEHAVIOR_MESSAGE_BYTES, MAX_BEHAVIOR_SOURCE_BYTES } from './behavio
 const START_TIMEOUT_MS = 5000;
 const STEP_TIMEOUT_MS = 250;
 
+const createDedicatedWorker = () => new Worker(new URL('./addonBehavior.worker.js', import.meta.url), { type: 'module' });
+
 export function createAddonBehaviorWorker(source, {
-  createWorker = () => new Worker(new URL('./addonBehavior.worker.js', import.meta.url), { type: 'module' }),
+  createWorker = createDedicatedWorker,
   maxSourceBytes,
   maxMessageBytes,
 } = {}) {
@@ -82,11 +84,22 @@ export function createAddonBehaviorWorker(source, {
         },
       };
     },
-    async step(handle, tick, observation) {
+    /** Pass `{ checkpoint: false }` to skip serializing state on this step. */
+    async step(handle, tick, observation, { checkpoint: wantCheckpoint = true } = {}) {
       await handle.ready;
-      const { command, checkpoint } = await handle.request('step', { tick, observation });
-      handle.checkpoint = checkpoint;
+      const { command, checkpoint } = await handle.request('step', {
+        tick,
+        observation,
+        ...(wantCheckpoint ? {} : { options: { checkpoint: false } }),
+      });
+      if (wantCheckpoint) handle.checkpoint = checkpoint;
       return command;
+    },
+    /** Serialize current guest state on demand. */
+    async takeSnapshot(handle) {
+      await handle.ready;
+      handle.checkpoint = await handle.request('snapshot');
+      return handle.checkpoint;
     },
     snapshot(handle) { return handle.checkpoint; },
     async restore(handle, checkpoint) {
@@ -100,4 +113,49 @@ export function createAddonBehaviorWorker(source, {
     },
     dispose(handle) { handle.dispose(); },
   };
+}
+
+/** One physical Worker for a scenario, with one transport port per guest VM. */
+export function createAddonBehaviorWorkerPool(createWorker = createDedicatedWorker) {
+  let worker;
+  let nextSession = 0;
+  const ports = new Map();
+
+  function dispose() {
+    const current = worker;
+    worker = null;
+    const openPorts = [...ports.values()];
+    ports.clear();
+    current?.terminate();
+    for (const port of openPorts) port.onerror?.();
+  }
+
+  function openPort() {
+    if (!worker) {
+      const current = createWorker();
+      worker = current;
+      current.onmessage = ({ data }) => {
+        if (worker === current) ports.get(data?.session)?.onmessage?.({ data });
+      };
+      current.onerror = current.onmessageerror = () => {
+        if (worker === current) dispose();
+      };
+    }
+    const current = worker;
+    const session = ++nextSession;
+    const port = {
+      postMessage(message) {
+        if (ports.get(session) !== port) throw new Error('behavior-worker-unavailable');
+        current.postMessage({ ...message, session });
+      },
+      terminate() {
+        if (!ports.delete(session)) return;
+        try { current.postMessage({ action: 'release', session }); } catch { dispose(); }
+      },
+    };
+    ports.set(session, port);
+    return port;
+  }
+
+  return { openPort, dispose };
 }
