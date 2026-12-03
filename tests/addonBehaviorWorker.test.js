@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Worker as NodeWorker } from 'node:worker_threads';
+import { createNodeAddonWorker } from './helpers/nodeAddonWorker.js';
 import { createAddonBehaviorWorker } from '../src/addons/runtime/addonBehaviorWorker.js';
 import { createAddonBehaviorVm } from '../src/addons/runtime/addonBehaviorVm.js';
 
@@ -13,31 +13,13 @@ const guest = action => `
   export function dispose() {}
 `;
 
-function createNodeWorker() {
-  const url = new URL('../src/addons/runtime/addonBehavior.worker.js', import.meta.url).href;
-  const node = new NodeWorker(`
-    const { parentPort } = require('node:worker_threads');
-    global.self = { postMessage: data => parentPort.postMessage(data) };
-    import(${JSON.stringify(url)}).then(() => {
-      parentPort.on('message', data => self.onmessage({ data }));
-    });
-  `, { eval: true });
-  const worker = {
-    postMessage: message => node.postMessage(message),
-    terminate: () => node.terminate(),
-  };
-  node.on('message', data => worker.onmessage?.({ data }));
-  node.on('error', error => worker.onerror?.(error));
-  return worker;
-}
-
 test('a real Worker runs the guest in QuickJS and restores a checkpoint', async () => {
   const module = createAddonBehaviorWorker(guest(`
     if ([typeof fetch, typeof document, typeof self, typeof Date, typeof Math.random]
       .some(value => value !== "undefined")) throw new Error("ambient authority");
     handle.count += 1;
     return { state: handle.count % 2 ? "green" : "amber" };
-  `), { createWorker: createNodeWorker });
+  `), { createWorker: createNodeAddonWorker });
   const handle = module.create({ kind: 'test-behavior' }, 7);
   try {
     assert.deepEqual(await module.step(handle, 0, {}), { state: 'amber' });
@@ -113,7 +95,7 @@ test('an end event waits for an in-flight tick and disposal sends no extra event
     }`);
   const requests = [];
   const createWorker = () => {
-    const worker = createNodeWorker();
+    const worker = createNodeAddonWorker();
     const postMessage = worker.postMessage;
     worker.postMessage = message => {
       requests.push(message);
