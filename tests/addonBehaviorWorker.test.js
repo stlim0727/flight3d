@@ -105,8 +105,8 @@ test('the guest heap cannot allocate beyond its configured budget', async () => 
   }
 });
 
-test('explicit events return guest commands and disposal sends no extra event', async () => {
-  const source = guest('return null;')
+test('an end event waits for an in-flight tick and disposal sends no extra event', async () => {
+  const source = guest('return { count: ++handle.count };')
     .replace('event() { return null; }', `event(handle, event) {
       if (event.type !== 'mission-ended') throw new Error('unexpected event');
       return { count: ++handle.count };
@@ -124,7 +124,10 @@ test('explicit events return guest commands and disposal sends no extra event', 
   const module = createAddonBehaviorWorker(source, { createWorker });
   const handle = module.create({}, 1);
   try {
-    assert.deepEqual(await module.event(handle, { type: 'mission-ended' }), { count: 2 });
+    await handle.ready;
+    const step = module.step(handle, 0, {});
+    const event = module.event(handle, { type: 'mission-ended' });
+    assert.deepEqual(await Promise.all([step, event]), [{ count: 2 }, { count: 3 }]);
   } finally {
     module.dispose(handle);
   }

@@ -112,10 +112,10 @@ export function createCarrierVisualBehavior(module, descriptor, seed, view, reco
     async end(nextTick) {
       if (!active || ending) return;
       ending = true;
-      tick = nextTick;
       try {
         const command = await module.event(handle, { type: 'recovery-ended' });
         if (!active) return;
+        tick = nextTick;
         apply(command);
         record.events.push({ tick, type: 'ended' });
         dispose();

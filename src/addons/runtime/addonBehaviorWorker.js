@@ -8,6 +8,7 @@ export function createAddonBehaviorWorker(source, {
     create(descriptor, seed) {
       const worker = createWorker();
       let pending;
+      let inFlight;
       let closed = false;
       let nextId = 0;
       const close = error => {
@@ -30,26 +31,30 @@ export function createAddonBehaviorWorker(source, {
       };
       worker.onerror = () => close(new Error('behavior-worker-error'));
       worker.onmessageerror = () => close(new Error('behavior-worker-message-error'));
-      const request = (action, params, timeout = STEP_TIMEOUT_MS) => new Promise((resolve, reject) => {
-        if (closed || pending) {
-          reject(new Error('behavior-worker-unavailable'));
-          return;
-        }
-        const id = ++nextId;
-        const timer = setTimeout(() => close(new Error('behavior-worker-timeout')), timeout);
-        pending = { id, resolve, reject, timer };
-        try {
-          worker.postMessage({ id, action, ...params });
-        } catch (error) {
-          close(error);
-        }
-      });
+      const request = (action, params, timeout = STEP_TIMEOUT_MS) => {
+        if (closed || pending) return Promise.reject(new Error('behavior-worker-unavailable'));
+        inFlight = new Promise((resolve, reject) => {
+          const id = ++nextId;
+          const timer = setTimeout(() => close(new Error('behavior-worker-timeout')), timeout);
+          pending = { id, resolve, reject, timer };
+          try {
+            worker.postMessage({ id, action, ...params });
+          } catch (error) {
+            close(error);
+          }
+        });
+        return inFlight;
+      };
       const ready = request('create', { source, descriptor, seed }, START_TIMEOUT_MS);
       // A cancelled flight may dispose the worker before its first tick.
       void ready.catch(() => {});
       return {
         ready,
         request,
+        async dispatchEvent(event) {
+          if (pending) await inFlight;
+          return request('event', { event });
+        },
         checkpoint: null,
         dispose() {
           if (pending || closed) {
@@ -74,7 +79,7 @@ export function createAddonBehaviorWorker(source, {
     },
     async event(handle, event) {
       await handle.ready;
-      return handle.request('event', { event });
+      return handle.dispatchEvent(event);
     },
     dispose(handle) { handle.dispose(); },
   };

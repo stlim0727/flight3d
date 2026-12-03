@@ -217,10 +217,10 @@ export function createCarrierEffects(module, descriptor, seed, view, record) {
     async end(nextTick) {
       if (!active || ending) return;
       ending = true;
-      tick = nextTick;
       try {
         const command = await module.event(handle, { type: 'mission-ended' });
         if (!active) return;
+        tick = nextTick;
         apply(command);
         record.events.push({ tick, type: 'ended' });
       } catch {
