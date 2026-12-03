@@ -1,5 +1,5 @@
 /** Browser/GPU smoke check for the Pacific War CV-6 carrier Arena demo.
- * Verifies pack activation, checksummed adapter loading, Arena start, WebGL2
+ * Verifies pack activation, checksummed behavior loading, Arena start, WebGL2
  * rendering, F6F/CV-6 presence, HUD, and normal pilot commands. The seeded
  * headless integration test remains the proof of a successful trap.
  * FLIGHT3D_ADDON_PACK_DIR points at a sibling addon checkout.
@@ -22,12 +22,12 @@ for (const entry of catalog.addons) {
   assert.equal(crypto.createHash('sha256').update(text).digest('hex'), entry.sha256, entry.id);
   manifestByUrl[url] = text;
 }
-const scenarioEntry = catalog.addons.find(item => item.id === 'pacific/scenario/cv6-carrier-landing');
+const scenarioEntry = catalog.addons.find(item => item.id === 'pacific/scenario/cv6-long-final');
 assert.ok(scenarioEntry, 'carrier scenario must be in the pack catalog');
 const scenarioUrl = new URL(scenarioEntry.url, catalogUrl).href;
 const scenario = JSON.parse(manifestByUrl[scenarioUrl]);
-const moduleDescriptor = scenario.scenario.behavior ?? scenario.scenario.missionAdapter;
-const modulePath = scenario.scenario.behavior ? 'src/approachLight.js' : 'src/carrierMissionAdapter.js';
+const moduleDescriptor = scenario.scenario.behavior;
+const modulePath = 'src/deckStatusBoard.js';
 const moduleSource = fs.readFileSync(path.join(addonDir, modulePath), 'utf8');
 const moduleDigest = crypto.createHash('sha256').update(moduleSource).digest('hex');
 assert.equal(moduleDescriptor.sha256, moduleDigest, 'module source changed without a manifest checksum update');
@@ -57,13 +57,13 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     });
     if (!result.ok) throw new Error(`pack activation failed: ${result.error}`);
     const scenarioDescriptor = sim.pinnedAddonPack.scenarios.find(item =>
-      (item.recovery ?? item.missionAdapter?.missionId) === 'carrier-landing-v1');
+      item.packId === 'pacific/scenario/cv6-long-final' && item.recovery === 'carrier-landing-v1');
     sim.startAddonScenario(scenarioDescriptor);
     const vessel = sim.addonVessels.vessels[0];
     window.__carrierScenario = scenarioDescriptor ?? null;
     return {
       registeredAircraft: [...(sim.addonAircraftDescriptors?.keys() ?? [])],
-      mission: scenarioDescriptor?.behavior ?? scenarioDescriptor?.missionAdapter ?? null,
+      mission: scenarioDescriptor?.behavior ?? null,
       hud: !document.getElementById('hud-overlay').hidden,
       deckSurfaceHeight: sim.terrainProviderOverride?.getHeight(vessel.position.x, vessel.position.z) ?? null,
       deckExpectedHeight: vessel.position.y + vessel.descriptor.flightDeck.heightM,
@@ -167,7 +167,7 @@ await withBrowserSession({ path: '/?pilotArena=1', width: 1440, height: 900 }, a
     assert.ok(wallMs > 12000, `2200 ticks took only ${wallMs} ms wall time`);
   }
   if (scenario.scenario.behavior) {
-    assert.ok(result.behaviorEvents?.some(event => event.state === 'green' || event.state === 'amber'));
+    assert.ok(result.behaviorEvents?.some(event => event.state === 'approach'));
     assert.ok(result.behaviorEvents.every(event => event.type !== 'failed'));
   }
   assert.equal(result.aircraftId, 'f6f-hellcat');

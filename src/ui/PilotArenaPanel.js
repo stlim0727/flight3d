@@ -3,7 +3,7 @@ import '../styles/pilot-arena.css';
 import { PilotHost } from '../pilot/PilotHost.js';
 import { MissionRunner } from '../arena/MissionRunner.js';
 import { PilotMissionAdapter } from '../arena/PilotMissionAdapter.js';
-import { addonMissionRequest, loadVerifiedMissionAdapter } from '../arena/addonMissionAdapterLoader.js';
+import { addonMissionRequest } from '../arena/addonMissionAdapterLoader.js';
 import takeoffSource from '../pilot/examples/takeoff.js?raw';
 import landingSource from '../pilot/examples/landing.js?raw';
 import valleySlalomSource from '../pilot/examples/valleySlalom.js?raw';
@@ -431,10 +431,6 @@ export function installPilotArena(sim) {
           || !sim.addonScenarioRunner?.active
           || !sim.addonVessels?.vessels?.some(vessel => vessel.id === placementId)) {
           sim.startAddonScenario?.(addonRequest.scenarioDescriptor);
-        }
-        if (!addonRequest.scenarioDescriptor.recovery) {
-          const factory = await loadVerifiedMissionAdapter(addonRequest.scenarioDescriptor);
-          missionAdapter.registerMissionAdapter(request.missionId, factory);
         }
       }
       find('mission').value = request.missionId;

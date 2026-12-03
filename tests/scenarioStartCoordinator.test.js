@@ -162,7 +162,7 @@ test('asynchronous commit failures reject the scenario start', async () => {
 
 test('addon scenario missions start autonomously during flight-start commit', () => withStorage(async () => {
   const { sim } = simulator();
-  const descriptor = { missionAdapter: { missionId: 'carrier-landing-v1' } };
+  const descriptor = { recovery: 'carrier-landing-v1' };
   sim.pendingAddonScenarioPilot = descriptor;
   const started = [];
   sim.startAddonScenarioMission = async mission => { started.push(mission); return { status: 'running' }; };
@@ -175,7 +175,7 @@ test('addon scenario missions start autonomously during flight-start commit', ()
 test('failed autonomous mission start leaves flight-start state untouched', () => withStorage(async () => {
   const { sim, events } = simulator();
   saveFlightSelection({ airport: 'coastal', aircraft: 'C172', scenario: 'cruise' });
-  sim.pendingAddonScenarioPilot = { missionAdapter: { missionId: 'carrier-landing-v1' } };
+  sim.pendingAddonScenarioPilot = { recovery: 'carrier-landing-v1' };
   sim.startAddonScenarioMission = async () => { throw new Error('adapter failed'); };
   await assert.rejects(createSimulatorScenarioStart(sim).commit({
     airport: 'coastal', aircraft: 'F16', scenario: 'cruise', demoProfile: 'standard', pilotMode: 'human',

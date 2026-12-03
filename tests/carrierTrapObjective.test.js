@@ -47,15 +47,22 @@ test('land-on-vessel completes only from trusted judge terminal result', () => {
   assert.ok(emitted.some(event => event.type === 'scenario-complete' || event.type === 'complete'));
 });
 
-test('checksummed mission adapter descriptor is validated and bound', () => {
+test('legacy carrier adapters bind to host recovery when the scenario has the required data', () => {
   const manifest = baseManifest();
   manifest.scenario.missionAdapter = { missionId: 'carrier-landing-v1',
     url: 'https://example.test/adapter.js', sha256: sha, export: 'createPacificCarrierMissionAdapter' };
   assert.deepEqual(validateAddonManifest(manifest, { coreVersion: '1.0.0' }).errors, []);
-  const descriptor = scenarioPackFromProfile({ pins: [{
+  const bind = () => scenarioPackFromProfile({ pins: [{
     id: manifest.id, version: '1.0.0', url: 'x', sha256: sha, manifest,
   }] }, manifest.id, { coreVersion: '1.0.0' });
-  assert.equal(descriptor.missionAdapter.missionId, 'carrier-landing-v1');
+  assert.equal(bind().recovery, null);
+  manifest.scenario.pilotProfile = { id: 'cv6-approach', missionId: 'carrier-landing-v1' };
+  const descriptor = bind();
+  assert.equal(descriptor.recovery, 'carrier-landing-v1');
+  assert.equal(descriptor.missionAdapter, undefined);
+  assert.equal(manifest.scenario.missionAdapter.sha256, sha);
+  manifest.scenario.missionAdapter.missionId = 'other-mission';
+  assert.equal(bind().recovery, null);
   const bad = baseManifest();
   bad.scenario.missionAdapter = { missionId: 'carrier-landing-v1', url: 'http://example.test/a.js', sha256: 'x' };
   const errors = validateAddonManifest(bad, { coreVersion: '1.0.0' }).errors;
