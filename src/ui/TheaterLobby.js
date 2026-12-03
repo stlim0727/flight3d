@@ -10,6 +10,8 @@ export function describeScenarioObjective(objective, index = 0) {
   switch (objective.type) {
     case 'destroy-group':
       return `${step}. Destroy hostile formation (${objective.groupId ?? 'hostiles'})`;
+    case 'defend-vessel':
+      return `${step}. Defend the carrier through the raid (${objective.integrity} hull points)`;
     case 'survive':
       return `${step}. Maintain air superiority for ${Math.round(objective.durationSec ?? 60)}s`;
     case 'reach-waypoint':

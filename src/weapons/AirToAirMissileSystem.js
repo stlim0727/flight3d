@@ -303,6 +303,8 @@ export class AirToAirMissileSystem {
     this.accumulator = 0;
     this.elapsed = 0;
     this.world = null;
+    this.raid = null;
+    this.nextPilotKey = 0;
     this.touchingAircraft = new Set();
     this.playerTrafficId = 'player';
 
@@ -337,6 +339,9 @@ export class AirToAirMissileSystem {
     this.accumulator = 0;
     this.elapsed = 0;
     this.cannon.reset();
+    this.raid = null;
+    this.raidPlayer = null;
+    this.nextPilotKey = 0;
     this.playerTrafficId = 'player';
     this.touchingAircraft.clear();
     this.dogfightTick = 0;
@@ -419,7 +424,10 @@ export class AirToAirMissileSystem {
   removeTarget(target, { playerTakeover = false } = {}) {
     const index = this.targets.indexOf(target);
     if (index < 0) return false;
-    if (playerTakeover) this.playerTrafficId = target.id;
+    if (playerTakeover) {
+      this.playerTrafficId = target.id;
+      this.raidPlayer = { groupId: target.groupId, callsign: target.callsign };
+    }
     const previouslySelected = this.targets[this.selectedTargetIndex] ?? null;
     this.targets.splice(index, 1);
     if (this.lockedTarget === target) {
@@ -620,7 +628,7 @@ export class AirToAirMissileSystem {
    * Spawn a declarative formation (friendly or hostile) using any registered
    * aircraft config. Returns the newly added BanditTarget instances.
    */
-  spawnFormation(formation, { origin = null } = {}) {
+  spawnFormation(formation, { origin = null, slotOffset = 0 } = {}) {
     if (!formation?.start) return [];
     let centerX = formation.start.x ?? 0;
     let centerZ = formation.start.z ?? 0;
@@ -678,7 +686,7 @@ export class AirToAirMissileSystem {
           };
         };
       const target = new BanditTarget({
-        callsign: `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slot.index + 1}`,
+        callsign: `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slotOffset + slot.index + 1}`,
         position: pos,
         velocity: vel,
         aircraftId: targetAircraftId,
@@ -698,9 +706,10 @@ export class AirToAirMissileSystem {
         },
       });
       if (pilotProfile?.aircraftId === targetAircraftId) {
-        const key = this.targets.length + 1;
+        const key = Math.max(this.nextPilotKey, this.targets.length) + 1;
+        this.nextPilotKey = key;
         target.dogfightKey = key;
-        target.dogfight = new SquadronDogfightPilot(pilotProfile, slot.index, key * 37, course,
+        target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, key * 37, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: key * 37 });
         const guns = resolveAircraftConfig(targetAircraftId)?.weapons?.guns;
@@ -728,6 +737,7 @@ export class AirToAirMissileSystem {
     for (const target of this.targets) target.update(dt, world.terrainHeight, this.missiles);
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
+    this._advanceRaid(dt, world);
   }
 
   _stepAircraftContacts(dt, world, events) {
@@ -777,6 +787,32 @@ export class AirToAirMissileSystem {
         } else this._damageTarget(body.target, amount, events, { source: 'collision', position });
       }
     }
+  }
+
+  _advanceRaid(dt, world) {
+    const raid = this.raid;
+    if (!raid) return;
+    raid.advance(dt, () => {
+      const vessel = world.raidVessel;
+      const roster = this.targets.filter(target => target.alive && target.damage < 0.8);
+      if (!world.spectator && this.raidPlayer && (world.playerDamage ?? 0) < 0.8) roster.push(this.raidPlayer);
+      const members = group => roster.filter(t => t.groupId === group).map(t => t.callsign).sort();
+      const onDeck = position => {
+        if (!position || !vessel) return false;
+        const deck = vessel.sampleDeckSurface(position.x, position.z);
+        return deck && Math.abs(position.y - deck.heightM) < 12;
+      };
+      return { vessel, defenders: members(raid.rules.defenderGroupId), escorts: members(raid.rules.escortGroupId),
+        deckBusy: (!world.spectator && onDeck(world.position)) || this.targets.some(t => t.alive && onDeck(t.position)) };
+    }, (vessel, slotOffset) => {
+      const slot = vessel.launchSlotWorldPose(0);
+      if (!slot) return false;
+      const formation = raid.defenderFormation;
+      // The arcade launch places one aircraft at the end of its reserved launch turn.
+      const start = { ...slot, altitudeM: slot.y + 60, speedKnots: formation.start.speedKnots };
+      this.spawnFormation({ ...formation, count: 1, start }, { slotOffset });
+      return true;
+    });
   }
 
   _stepDogfightGuns(dt, world, events) {
@@ -895,7 +931,8 @@ export class AirToAirMissileSystem {
       const visibleLeader = leader.position.distanceTo(self.position) <= pilot.profile.perception.opticalRangeM
         ? leader : null;
       const separation = separationGuidance(self, traffic);
-      const { heading, altitude, speed, bankLimit, aim } = separation ?? pilot.guidance(self, visibleLeader, time);
+      const regroup = !separation && this.raid && pilot.raidRegroup(self, visibleLeader, time);
+      const { heading, altitude, speed, bankLimit, aim } = separation || regroup || pilot.guidance(self, visibleLeader, time);
       if (separation) pilot.mode = 'separate';
       const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
@@ -1050,6 +1087,7 @@ export class AirToAirMissileSystem {
 
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
+    this._advanceRaid(dt, world);
 
     for (const flare of this.flares) {
       flare.update(dt);

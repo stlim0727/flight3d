@@ -20,9 +20,9 @@ export const SCRIPT_STEP_HZ = 10;
 export const SCRIPT_MAX_CONSECUTIVE_FAULTS = 3;
 
 export const SCRIPT_WORLD_CAPABILITIES = Object.freeze([
-  'world.clock', 'world.player', 'world.aircraft', 'world.vessels',
+  'world.clock', 'world.player', 'world.aircraft', 'world.vessels', 'world.raid',
 ]);
-export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set', ...ENTITY_CAPABILITIES, ...SCENARIO_CUE_CAPABILITIES]);
+export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set', 'raid.cover', ...ENTITY_CAPABILITIES, ...SCENARIO_CUE_CAPABILITIES]);
 export const ALL_SCRIPT_CAPABILITIES = Object.freeze([
   ...SCRIPT_WORLD_CAPABILITIES, ...SCRIPT_WRITE_CAPABILITIES,
 ]);
@@ -81,6 +81,7 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
   if (granted.has('world.clock')) {
     observation.clock = { tick, elapsedSec: round(elapsedSec, 2), status };
   }
+  if (granted.has('world.raid')) observation.raid = sim.missileCombat?.raid?.observation() ?? null;
   const player = sim.position;
   if (granted.has('world.player') && player) {
     observation.player = {
@@ -133,11 +134,12 @@ export function validateScriptCommand(command, capabilities, assets = []) {
     if (!capabilities.includes('flightUi.panel.set')) {
       return { ok: false, error: 'panel command requires flightUi.panel.set' };
     }
-    // Button events are not routed to scripts yet; reject rather than show dead controls.
-    if (Array.isArray(command.panel?.actions) && command.panel.actions.length > 0) {
-      return { ok: false, error: 'script panels do not support actions yet' };
+    const actions = command.panel?.actions;
+    if (Array.isArray(actions) && actions.length && (!capabilities.includes('raid.cover')
+      || actions.some(action => action?.capability !== 'raid.cover'))) {
+      return { ok: false, error: 'unsupported or undeclared script panel action' };
     }
-    const panel = validateFlightUiPanelCommand(command.panel, []);
+    const panel = validateFlightUiPanelCommand(command.panel, capabilities.includes('raid.cover') ? ['raid.cover'] : []);
     if (!panel.ok) return panel;
     result.panel = panel.command;
   }

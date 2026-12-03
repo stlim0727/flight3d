@@ -198,6 +198,8 @@ export class AddonScenarioRunner {
         }
         return Number.isFinite(combat.remainingHostiles) && combat.remainingHostiles <= 0;
       }
+      case 'defend-vessel':
+        return telemetry?.raid?.status === 'completed';
       case 'survive': {
         if (telemetry?.crashed) return false;
         const requiredSec = Number.isFinite(objective.durationSec) ? objective.durationSec : 60;
@@ -221,6 +223,10 @@ export class AddonScenarioRunner {
       return emitted;
     }
 
+    if (this.currentObjective?.type === 'defend-vessel' && telemetry.raid?.status === 'failed') {
+      this.status = 'failed';
+      return [{ type: 'fail', scenarioId: this.scenario.id, reason: 'vessel-lost' }];
+    }
     const onGround = Boolean(telemetry?.onGround);
     if (this.prevOnGround === false && onGround) {
       this._fireMatchingEvents('on-touchdown', {}, emitted);

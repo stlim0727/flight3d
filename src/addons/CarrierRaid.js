@@ -1,0 +1,156 @@
+// Two-second board turns. Cards carry game points, never firing solutions.
+const TURN_SECONDS = 2;
+const finalPhases = new Set(['intercepted', 'withdrawn', 'returned']);
+
+export class CarrierRaid {
+  constructor(rules, defenderCount) {
+    this.rules = rules;
+    this.turn = 0;
+    this.fraction = 0;
+    this.randomState = rules.seed;
+    this.integrity = rules.integrity;
+    this.status = 'active';
+    this.queue = rules.launchMode === 'staged' ? defenderCount : 0;
+    this.launched = defenderCount - this.queue;
+    this.nextLaunch = 1;
+    this.closedUntil = 0;
+    this.cover = 2;
+    this.coverOrdered = false;
+    this.defenders = this.launched;
+    this.escorts = 0;
+    this.log = [];
+    this.attackers = Array.from({ length: rules.attackers }, (_, i) => ({
+      id: 'd3a-' + (i + 1), index: i, entry: 1 + i * 3, phase: 'waiting', payload: true,
+    }));
+    this.stations = Array.from({ length: 8 }, (_, i) => ({
+      id: 'station-' + (i + 1), ready: 0, charges: 2, disabled: false,
+    }));
+    this.tokens = [];
+  }
+
+  draw(sides) {
+    this.randomState = (Math.imul(this.randomState, 1664525) + 1013904223) >>> 0;
+    return Math.floor(this.randomState / 4294967296 * sides);
+  }
+
+  orderCover() {
+    if (this.status !== 'active' || this.coverOrdered || !this.cover) return false;
+    this.coverOrdered = true;
+    return true;
+  }
+
+  record(cause, source, target, faction) {
+    this.log.push({ turn: this.turn, cause, source, target, faction });
+  }
+
+  advance(dt, readRoster, launch) {
+    if (this.status !== 'active' || !Number.isFinite(dt) || dt <= 0) return;
+    this.fraction += dt;
+    while (this.fraction + 1e-9 >= TURN_SECONDS && this.status === 'active') {
+      this.fraction = Math.max(0, this.fraction - TURN_SECONDS);
+      this.turn++;
+      const roster = readRoster();
+      if (!roster.vessel) {
+        this.status = 'failed';
+        this.record('vessel-lost', 'raid', this.rules.vesselId, 'hostile');
+        break;
+      }
+      if (this.queue && this.turn >= Math.max(this.nextLaunch, this.closedUntil)
+        && !roster.deckBusy && launch(roster.vessel, this.launched)) {
+        this.launched++;
+        this.queue--;
+        this.nextLaunch = this.turn + 2;
+        this.record('launch', this.rules.vesselId, 'defender-' + this.launched, 'friendly');
+      }
+      this.defenders = roster.defenders.length;
+      this.escorts = roster.escorts.length;
+      for (const attacker of this.attackers) this.playAttacker(attacker, roster);
+      for (const token of this.tokens) {
+        if (!token.result && this.turn >= token.due) this.resolveToken(token);
+      }
+      if (!this.integrity) this.status = 'failed';
+      else if (this.attackers.every(a => finalPhases.has(a.phase)) && this.tokens.every(t => t.result)) {
+        this.status = 'completed';
+      }
+    }
+  }
+
+  playAttacker(a, roster) {
+    if (finalPhases.has(a.phase)) return;
+    const age = this.turn - a.entry;
+    if (age === 0) a.phase = 'inbound';
+    if (age === 3) {
+      const defender = roster.defenders[a.index % Math.max(1, this.defenders)];
+      const escorted = this.escorts > a.index % this.rules.attackers;
+      if (defender && (this.coverOrdered || this.draw(6) < (escorted ? 1 : 3))) {
+        if (this.coverOrdered) {
+          this.cover--;
+          this.coverOrdered = false;
+        }
+        a.phase = 'withdrawn';
+        a.payload = false;
+        this.record('turned-back', defender, a.id, 'friendly');
+        return;
+      }
+      a.phase = 'committed';
+    }
+    if (age === 4) {
+      // Each board square has two stations; the second can take an unavailable station's turn.
+      const first = a.index % 4;
+      const station = [this.stations[first], this.stations[first + 4]]
+        .find(s => !s.disabled && s.ready <= this.turn);
+      if (station && !roster.deckBusy && this.turn >= this.closedUntil) {
+        station.charges--;
+        station.ready = this.turn + (station.charges ? 2 : 9);
+        if (!station.charges) station.charges = 2;
+        this.tokens.push({ kind: 'guard', source: station.id, target: a.id, due: this.turn + 1,
+          created: this.turn, success: this.draw(4) === 0, result: null });
+        this.record('guard-played', station.id, a.id, 'friendly');
+      }
+    }
+    if (age === 7 && a.payload) {
+      a.payload = false;
+      a.phase = 'leaving';
+      this.tokens.push({ kind: 'payload', source: a.id, target: this.rules.vesselId,
+        created: this.turn, due: this.turn + 2, success: this.draw(3) !== 0, result: null });
+      this.record('released', a.id, this.rules.vesselId, 'hostile');
+    }
+    if (age >= 11) a.phase = 'returned';
+  }
+
+  resolveToken(token) {
+    if (token.kind === 'guard') {
+      const a = this.attackers.find(a => a.id === token.target);
+      token.result = token.success && a.phase === 'committed' ? 'intercepted' : 'miss';
+      if (token.result === 'intercepted') { a.phase = 'intercepted'; a.payload = false; }
+    } else {
+      token.result = token.success ? 'deck-hit' : 'splash';
+      if (token.success) {
+        this.integrity = Math.max(0, this.integrity - 1);
+        this.closedUntil = this.turn + 3;
+        const station = this.stations.find(s => !s.disabled);
+        if (station) station.disabled = true;
+      }
+    }
+    this.record(token.result, token.source, token.target, token.kind === 'guard' ? 'friendly' : 'hostile');
+  }
+
+  observation() {
+    return {
+      vesselId: this.rules.vesselId, turn: this.turn, progress: this.fraction / TURN_SECONDS,
+      status: this.status, integrity: this.integrity, maxIntegrity: this.rules.integrity,
+      defenders: this.defenders, escorts: this.escorts, queued: this.queue,
+      deckClosed: this.turn < this.closedUntil, cover: this.cover, coverOrdered: this.coverOrdered,
+      attackers: this.attackers.map(({ id, index, entry, phase }) => ({ id, index, entry, phase })),
+      tokens: this.tokens.map(({ kind, target, source, created, due, result, success }) =>
+        ({ kind, target, source, created, due, result, deckSquare: kind === 'payload' && success })),
+    };
+  }
+
+  report() {
+    const count = cause => this.log.filter(e => e.cause === cause).length;
+    return 'Hull ' + this.integrity + '/' + this.rules.integrity + ' · ' + count('intercepted') +
+      ' intercepted · ' + count('turned-back') + ' withdrew · ' + count('deck-hit') +
+      ' deck hits · ' + count('splash') + ' splashes · ' + this.defenders + ' defenders · ' + this.escorts + ' escorts';
+  }
+}

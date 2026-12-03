@@ -99,6 +99,26 @@ export class SquadronDogfightPilot {
     }
   }
 
+  // A bounded game turn breaks an unproductive chase. A shot, a lost contact
+  // or a different assignment starts a fresh turn; no hidden tracks are used.
+  raidRegroup(self, leader, time) {
+    if (!self.canFight) return null;
+    if (time < (this.regroupUntil ?? 0)) {
+      this.mode = 'rejoin';
+      return this.formationGuidance(self, leader);
+    }
+    if (!this.fresh || this.chaseKey !== this.contact?.key || this.shotUntil >= time) {
+      this.chaseSince = time;
+      this.chaseKey = this.contact?.key;
+    }
+    this.chaseSince ??= time;
+    if (!this.fresh || time - this.chaseSince < 12 + this.slot % 4) return null;
+    this.regroupUntil = time + 5;
+    this.chaseSince = this.regroupUntil;
+    this.mode = 'rejoin';
+    return this.formationGuidance(self, leader);
+  }
+
   guidance(self, leader, time) {
     this.updateCalls(time);
     const contact = this.fresh ? this.contact : null;
@@ -188,6 +208,11 @@ export class SquadronDogfightPilot {
       };
     }
     this.mode = 'formation';
+    return this.formationGuidance(self, leader);
+  }
+
+  formationGuidance(self, leader) {
+    const stall = this.profile.stallSpeedKnots * 0.514444;
     if (!leader || leader.key === self.key) {
       return { heading: this.course, altitude: this.altitude, speed: this.speed, bankLimit: 25 };
     }
