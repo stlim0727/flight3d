@@ -1,5 +1,5 @@
 import { isFormationPilotProfile } from './formationPilotProfile.js';
-import { legacyFormationPilotProfile } from '../persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 import {
   FLIGHT_UI_CONTROLLER_ABI_VERSION,
@@ -888,6 +888,18 @@ function validateScenarioDeclaration(scenario, errors) {
     }
   }
   const objectives = Array.isArray(scenario.objectives) ? scenario.objectives : [];
+  if (scenario.pilotProgram !== undefined) {
+    const program = scenario.pilotProgram;
+    if (scenario.recovery !== 'carrier-landing-v1'
+      || program?.kind !== 'carrier-recovery-pilot' || program.abiVersion !== 1
+      || typeof program.url !== 'string' || !/^https:\/\//.test(program.url)
+      || typeof program.sha256 !== 'string' || !SHA256.test(program.sha256)
+      || !Array.isArray(program.capabilities) || program.capabilities.length !== 2
+      || !program.capabilities.includes('pilot.observation.read')
+      || !program.capabilities.includes('pilot.controls.propose')) {
+      errors.push('scenario.pilotProgram requires a pinned carrier recovery pilot with scoped observation and control capabilities');
+    }
+  }
   if (scenario.behavior !== undefined) {
     const behavior = scenario.behavior;
     const capabilities = behavior?.capabilities;
@@ -1185,6 +1197,10 @@ function validateCatalogPack(pack, catalogIds, errors) {
   if (pack.description !== undefined && (typeof pack.description !== 'string' || !pack.description.trim())) {
     errors.push('pack.description must be a non-empty string');
   }
+  if (pack.pickerNotice !== undefined
+    && (typeof pack.pickerNotice !== 'string' || !pack.pickerNotice.trim() || pack.pickerNotice.length > 300)) {
+    errors.push('pack.pickerNotice must be a non-empty string of at most 300 characters');
+  }
   if (typeof pack.mode !== 'string' || !SUPPORTED_PACK_MODES.includes(pack.mode)) {
     errors.push(`pack.mode "${pack.mode ?? ''}" is unsupported`);
     return;
@@ -1248,6 +1264,12 @@ function validateCatalogPack(pack, catalogIds, errors) {
     if (hud.gunsight !== undefined
       && (typeof hud.gunsight !== 'string' || !SUPPORTED_GUNSIGHTS.includes(hud.gunsight))) {
       errors.push(`pack.hud.gunsight "${hud.gunsight ?? ''}" is unsupported`);
+    }
+    if (hud.flightOverlay !== undefined && !['flight', 'reflector'].includes(hud.flightOverlay)) {
+      errors.push('pack.hud.flightOverlay must be flight or reflector');
+    }
+    if (hud.engineReadout !== undefined && !['turbine', 'propeller'].includes(hud.engineReadout)) {
+      errors.push('pack.hud.engineReadout must be turbine or propeller');
     }
     for (const flag of ['showRwr', 'showMissiles', 'showAutopilot', 'showObjectives', 'showVesselsOnCompass']) {
       if (hud[flag] !== undefined && typeof hud[flag] !== 'boolean') {

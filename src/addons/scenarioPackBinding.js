@@ -1,5 +1,5 @@
 import { validateAddonManifest } from './addonContract.js';
-import { legacyFormationPilotProfile } from '../persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
 
 function freezeCopy(value) {
   if (!value || typeof value !== 'object') return value;
@@ -92,6 +92,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     timeOfDay: Number.isFinite(scenario.timeOfDay) ? scenario.timeOfDay : null,
     start: freezeCopy(scenario.start),
     pilotProfile: freezeCopy(scenario.pilotProfile ?? null),
+    pilotProgram: freezeCopy(scenario.pilotProgram ?? null),
     behavior: freezeCopy(scenario.behavior ?? null),
     effects: freezeCopy(scenario.effects ?? null),
     uiController: freezeCopy(scenario.uiController ?? null),

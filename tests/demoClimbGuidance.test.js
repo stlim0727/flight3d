@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { prepareDemoClimbGuidance } from '../src/director/demoClimbGuidance.js';
-import { NEON_CLIMB_GUEST } from '../src/director/scenarios/neonClimbGuest.js';
+import { NEON_CLIMB_GUEST } from '../src/content/neon/neonClimbGuest.js';
 import { createNodeAddonWorker } from './helpers/nodeAddonWorker.js';
 
 const observation = { onGround: true, iasKnots: 5 };

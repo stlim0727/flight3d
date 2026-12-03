@@ -100,3 +100,24 @@ airspeed of 150–200 knots and a climb rate of 5–15 m/s. Flight3d validates
 both values and locks the accepted pair when takeoff begins. Existing control
 laws generate the actual pilot inputs. An invalid, unavailable, or unfinished
 guest leaves the baseline targets in effect and does not pause physics.
+
+## Pack-supplied content
+
+A carrier recovery scenario can pin its default `pilotProgram` in the
+manifest. The approved QuickJS program receives the pilot briefing and the
+normal carrier observations. It can propose the five flight control axes.
+Flight3d validates those commands and owns physics and judging. A historical
+scenario without a program continues to use the bundled generic carrier pilot.
+The scenario's pilot profile ID becomes its calibration identifier.
+
+Exclusive catalogs can publish a `pickerNotice` and configure
+`hud.flightOverlay` and `hud.engineReadout` independently. Older catalogs retain
+their preset defaults. The trusted approval source remains host configuration.
+
+The current Midway encounter uses profiles in its manifest. The compatibility
+content module contains just the two profiles used by archived Midway releases.
+Switch to the current pack catalog to use the data supplied by the pack.
+An archived manifest remains deterministic when opened through its original pin.
+
+The eastbound runway departure driver reads route dimensions, stage timing,
+camera choices, localized keys, and climb targets from bundled Neon content.
