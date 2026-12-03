@@ -98,3 +98,32 @@ if needed. Each model can use up to 4 MiB, 25,000 triangles, 32 primitives, and
 pending loads, and 64 accepted spawn requests. Duplicate spawns and requests
 over those limits are ignored. Models are visual only and are removed when
 their script is disabled or the scenario ends.
+
+## Scenario script visual and audio cues
+
+Grant `fx.emit` to accept up to eight `fx` entries per `step()` and
+`audio.playSound` to accept up to four `sounds` entries.
+
+```js
+return {
+  fx: [
+    { kind: 'puff', position: { x: 0, y: 4, z: -50 }, sizeM: 2, color: '#dce6eb', lifetimeSec: 1.5 },
+    { kind: 'beam', position: { x: 0, y: 8, z: -50 }, end: { x: 40, y: 12, z: -80 } },
+    { kind: 'decal', position: { x: 0, y: 0, z: -50 }, sizeM: 3 },
+  ],
+  sounds: [{ preset: 'hiss', position: { x: 0, y: 4, z: -50 }, volume: 0.7, pitch: 1 }],
+};
+```
+
+Positions are in local world meters. Puffs expand and fade, beams connect two
+points, and decals draw horizontal rings at the supplied elevation. `sizeM` sets
+the radius (0.05–100 m), `lifetimeSec` accepts 0.05–10 simulation seconds, and
+beams can span 0.05–1,000 m. The defaults are 1 m, 1 second, and white.
+Each scenario can display 48 puffs, 16 beams, and 16 decals at once.
+
+Audio uses the built-in `chime`, `hiss`, and `rumble` presets. Volume (0–1) and
+pitch (0.5–2) both default to 1. Sounds follow the camera in stereo and roll off
+with distance. The flight mixer controls mute and master volume. The host
+allows eight concurrent voices and refills its launch budget at 12 voices per
+simulation second. Over-budget cues are dropped. Cues are cleared on script
+disable or scenario exit. These commands run during live scenarios.

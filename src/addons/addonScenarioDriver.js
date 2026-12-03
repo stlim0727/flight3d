@@ -9,6 +9,8 @@ import { createScenarioFlightUiController, loadScenarioFlightUiController } from
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from '../arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from '../arena/missionAdapterApi.js';
 import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
+import { createScenarioEffects } from './scenarioEffects.js';
+import { createScenarioAudio } from './scenarioAudio.js';
 import { createScenarioEntities } from './scenarioEntities.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
 import { createAddonBehaviorWorkerPool } from './runtime/addonBehaviorWorker.js';
@@ -35,6 +37,8 @@ export function createAddonScenarioDriver(sim, {
   let scriptHosts = [];
   let scriptPool = null;
   let scriptEntities = null;
+  let scriptEffects = null;
+  let scriptAudio = null;
   let scriptAbort = null;
   let scriptSeq = 0;
   let scriptNextStepSec = 0;
@@ -48,6 +52,10 @@ export function createAddonScenarioDriver(sim, {
       sim.flightUi?.setPanels?.(entry.owner);
       entry.panel?.dispose?.();
     }
+    scriptAudio?.dispose();
+    scriptAudio = null;
+    scriptEffects?.dispose();
+    scriptEffects = null;
     scriptEntities?.dispose();
     scriptEntities = null;
     scriptPool?.dispose();
@@ -64,6 +72,12 @@ export function createAddonScenarioDriver(sim, {
     if (sim.scene && descriptors.some(script => script.capabilities.includes('entities.spawn'))) {
       scriptEntities = createEntities(sim.scene);
     }
+    if (sim.scene && descriptors.some(script => script.capabilities.includes('fx.emit'))) {
+      scriptEffects = createScenarioEffects(sim.scene);
+    }
+    if (sim.audio && descriptors.some(script => script.capabilities.includes('audio.playSound'))) {
+      scriptAudio = createScenarioAudio(sim.audio, () => sim.camera);
+    }
     const pool = scriptPool = createAddonBehaviorWorkerPool();
     const seq = scriptSeq;
     const abort = new AbortController();
@@ -76,9 +90,17 @@ export function createAddonScenarioDriver(sim, {
           const entry = { owner: `addon-script:${descriptor.id}`, capabilities: descriptor.capabilities, panel: null, host: null };
           entry.host = createScenarioScriptHost(module, descriptor, {
             seed: index + 1,
-            onDisabled: () => scriptEntities?.removeOwner(entry.owner),
+            onDisabled: () => {
+              scriptEntities?.removeOwner(entry.owner);
+              scriptEffects?.removeOwner(entry.owner);
+              scriptAudio?.removeOwner(entry.owner);
+            },
             onCommand: command => {
               if (command.entities) scriptEntities?.apply(entry.owner, descriptor.entityAssets, command.entities);
+              for (const effect of command.fx ?? []) scriptEffects?.emit(entry.owner, effect);
+              if (sim.gameFlow?.state === FLOW.FLIGHT && !sim.replayDirector?.active) {
+                for (const sound of command.sounds ?? []) scriptAudio?.play(entry.owner, sound);
+              }
               if (!command.panel) return;
               if (entry.panel) {
                 entry.panel.update(command.panel);
@@ -327,9 +349,12 @@ export function createAddonScenarioDriver(sim, {
   }
 
   function update(dt, missionTrapResult) {
-    if (sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0) {
+    const advancing = sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0;
+    scriptAudio?.update(advancing && !sim.replayDirector?.active ? dt : 0);
+    if (advancing) {
       scenarioElapsedSec += dt;
       scriptEntities?.update(dt);
+      scriptEffects?.update(dt);
       stepScripts();
     }
     if (sim.squadronSpectator) return;

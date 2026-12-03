@@ -1,6 +1,7 @@
 import { createAddonBehaviorWorker } from './runtime/addonBehaviorWorker.js';
 import { loadVerifiedAddonSource } from './runtime/loadVerifiedAddonSource.js';
 import { ENTITY_CAPABILITIES, validateEntityOperations, validateScriptEntityAssets } from './scenarioEntityProtocol.js';
+import { SCENARIO_CUE_CAPABILITIES, validateScenarioCues } from './scenarioCueProtocol.js';
 import { validateFlightUiPanelCommand } from './flightUiControllerProtocol.js';
 
 /**
@@ -21,7 +22,7 @@ export const SCRIPT_MAX_CONSECUTIVE_FAULTS = 3;
 export const SCRIPT_WORLD_CAPABILITIES = Object.freeze([
   'world.clock', 'world.player', 'world.aircraft', 'world.vessels',
 ]);
-export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set', ...ENTITY_CAPABILITIES]);
+export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set', ...ENTITY_CAPABILITIES, ...SCENARIO_CUE_CAPABILITIES]);
 export const ALL_SCRIPT_CAPABILITIES = Object.freeze([
   ...SCRIPT_WORLD_CAPABILITIES, ...SCRIPT_WRITE_CAPABILITIES,
 ]);
@@ -116,7 +117,7 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
   return observation;
 }
 
-const COMMAND_KEYS = new Set(['panel', 'entities']);
+const COMMAND_KEYS = new Set(['panel', 'entities', 'fx', 'sounds']);
 
 /** Validate a script command; undeclared channels are rejected, not ignored. */
 export function validateScriptCommand(command, capabilities, assets = []) {
@@ -143,6 +144,9 @@ export function validateScriptCommand(command, capabilities, assets = []) {
   if (command.entities !== undefined) {
     result.entities = validateEntityOperations(command.entities, capabilities, assets);
     if (!result.entities) return { ok: false, error: 'invalid or disallowed entity operations' };
+  }
+  if (!validateScenarioCues(command, capabilities, result)) {
+    return { ok: false, error: 'invalid or disallowed scenario cues' };
   }
   return { ok: true, command: result };
 }
