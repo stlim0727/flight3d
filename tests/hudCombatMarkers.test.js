@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { HudView } from '../src/ui/HudView.js';
+import { CameraSystem } from '../src/cameras/CameraSystem.js';
 
 test('target symbols follow line of sight across viewport exits, rear view and re-entry', () => {
   const labels = [], locators = [];
@@ -172,4 +173,63 @@ test('Configured scenario markers track live contacts, skip the selected target 
   sim.gameFlow.state = 'flight';
   sim.activeHudConfig = () => ({});
   assert.equal(hud.scenarioContactStyles(), null);
+});
+
+test('scenario contact markers remain visible in every spectator camera mode', () => {
+  const originalDocument = globalThis.document;
+  const originalPixelRatio = globalThis.devicePixelRatio;
+  const overlay = { append() {} };
+  const bodyClasses = new Set(['squadron-spectating']);
+  const body = {
+    classList: {
+      contains: name => bodyClasses.has(name),
+      toggle: (name, force) => force ? bodyClasses.add(name) : bodyClasses.delete(name),
+    },
+    append() {},
+  };
+  globalThis.document = {
+    getElementById: () => overlay,
+    body,
+    createElement: () => ({
+      hidden: true,
+      style: {},
+      setAttribute() {},
+      querySelector: () => ({ getContext: () => null }),
+    }),
+  };
+  globalThis.devicePixelRatio = 1;
+  const camera = new PerspectiveCamera(60, 16 / 9);
+  camera.position.set(0, 0, 0);
+  const system = new CameraSystem(camera, null);
+  const ally = { callsign: 'ALLY', faction: 'friendly', alive: true, position: new Vector3(-30, 0, -300) };
+  const sim = {
+    cameraSystem: system,
+    camera,
+    telemetry: {},
+    activeHudConfig: () => ({ contactMarkers: {
+      friendly: { color: '#60a5fa', aircraft: 'corners' },
+      hostile: { color: '#ff6b57', aircraft: 'diamond' },
+    } }),
+    addonScenarioRunner: { scenario: {} },
+    gameFlow: { state: 'flight' },
+    missileCombat: { targets: [ally] },
+    addonVessels: { vessels: [] },
+  };
+  const view = new HudView(sim);
+  const noop = () => {};
+  view.ctx = new Proxy({}, { get: (target, key) => (key in target ? target[key] : noop) });
+  view.root.clientWidth = 1600;
+  view.root.clientHeight = 900;
+
+  try {
+    for (const mode of [CameraSystem.MODES.HUD, CameraSystem.MODES.CHASE, CameraSystem.MODES.TOWER]) {
+      system.setMode(mode, true);
+      view.update();
+      assert.equal(view.root.hidden, false, `contact markers stay visible in ${mode}`);
+      assert.equal(bodyClasses.has('hud-camera-mode'), false, `conformal HUD stays off in ${mode}`);
+    }
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.devicePixelRatio = originalPixelRatio;
+  }
 });
