@@ -40,6 +40,8 @@ export class SquadronDogfightPilot {
     this.call = null;
     this.pendingCalls = new Map();
     this.mode = 'formation';
+    // Turn held by the current separation advisory: { otherKey, direction }.
+    this.separationTurn = null;
     this.shotUntil = 0;
     this.nextBurst = 0;
     this.extendUntil = 0;

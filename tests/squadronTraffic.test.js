@@ -142,3 +142,32 @@ test('separation gives both pilots a compatible turn and permits clear or openin
   assert.ok(separationGuidance(a, traffic).heading < 0);
   assert.ok(separationGuidance(b, traffic).heading > 0);
 });
+
+test('separation turns away from where slowly converging traffic is now, not toward its predicted miss', () => {
+  // The Enterprise raid contact: a wingman 18 m to the left and slightly behind
+  // drifts right and would pass a few metres off the right wing. Turning away
+  // from the predicted miss would send both aircraft into each other.
+  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -150) };
+  const b = { key: 3, alive: true, trafficRadius: 7, heading: Math.atan2(5.5, 152),
+    position: new Vector3(-18, 100, 12), velocity: new Vector3(5.5, 0, -152) };
+  const traffic = [a, b];
+  const forA = separationGuidance(a, traffic), forB = separationGuidance(b, traffic);
+  assert.equal(forA.direction, 1);
+  assert.ok(forA.heading > a.heading);
+  assert.equal(forB.direction, -1);
+  assert.ok(forB.heading < b.heading);
+});
+
+test('separation keeps its turn while the same aircraft stays the threat', () => {
+  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -150) };
+  const b = { key: 3, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(-18, 100, 12), velocity: new Vector3(5.5, 0, -152) };
+  const traffic = [a, b];
+  assert.equal(separationGuidance(a, traffic).direction, 1);
+  const held = separationGuidance(a, traffic, { otherKey: 3, direction: -1 });
+  assert.equal(held.direction, -1);
+  assert.ok(held.heading < a.heading);
+  assert.equal(separationGuidance(a, traffic, { otherKey: 7, direction: -1 }).direction, 1);
+});
