@@ -147,3 +147,23 @@ test('a staged defender appears past the bow at liftoff speed when its deck run 
   assert.ok(Math.abs(fighter.velocity.length() / 0.514444 - 85) < 1);
   assert.equal(vessel.sampleDeckSurface(fighter.position.x, fighter.position.z), null);
 });
+
+test('carrier raid spectators keep seeing aircraft movement after the outcome', () => {
+  for (const status of ['completed', 'failed']) {
+    const combat = new AirToAirMissileSystem({ banditCount: 0 });
+    combat.raid = new CarrierRaid(rules, 1);
+    const pilot = combat.addTarget(new BanditTarget({
+      faction: 'friendly', groupId: 'blue',
+      position: new Vector3(0, 100, 1000), velocity: new Vector3(0, 0, -25),
+    }));
+    combat.raid.status = status;
+    const outcome = combat.raid.observation();
+    const start = pilot.position.clone();
+    const world = { active: false, spectator: true, spectatorFinished: true, formationsActive: false };
+
+    combat.update(1, world);
+
+    assert.ok(pilot.position.distanceTo(start) > 0);
+    assert.deepEqual(combat.raid.observation(), outcome);
+  }
+});

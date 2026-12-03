@@ -473,12 +473,14 @@ export class AirToAirMissileSystem {
         velocity: world.velocity, damage: world.playerDamage ?? 0,
         quaternion: world.quaternion, shape: trafficShape(resolveAircraftConfig(world.playerAircraftId)) }
       : null;
-    if (!world?.spectatorFinished) this.elapsed += dt;
+    // A carrier raid records its outcome independently of the spectator flight.
+    const freezeSpectator = world?.spectatorFinished && !this.raid;
+    if (!freezeSpectator) this.elapsed += dt;
     if (!world?.active) {
       this.cannon.setTrigger(false);
       this.rwr.reset();
       if (world?.formationsActive || world?.spectator) {
-        if (world?.spectatorFinished) return this._events.splice(0);
+        if (freezeSpectator) return this._events.splice(0);
         if (dt > 0) {
           this.accumulator += dt;
           while (this.accumulator >= this.fixedDt) {
