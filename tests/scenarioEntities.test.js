@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { BoxGeometry, Mesh, MeshBasicMaterial, Scene, Vector3 } from 'three';
+import { BoxGeometry, Mesh, MeshBasicMaterial, Quaternion, Scene, Vector3 } from 'three';
 import { createAddonScenarioDriver } from '../src/addons/addonScenarioDriver.js';
 import { loadScenarioEntityModel } from '../src/addons/loadScenarioEntityModel.js';
 import { createScenarioEntities } from '../src/addons/scenarioEntities.js';
 import { validateScenarioScripts, validateScriptCommand } from '../src/addons/scenarioScripts.js';
 import { FLOW } from '../src/ui/GameFlowController.js';
+import { VesselInstance } from '../src/environment/AddonVessels.js';
 
 const hash = bytes => createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
 const origin = { x: 0, y: 0, z: 0, headingDeg: 0 };
@@ -119,6 +120,66 @@ test('the scenario driver applies poses between script ticks and disposes owned 
   driver.stop();
   assert.equal(scene.children.length, 0);
   assert.equal(disposed, true);
+});
+
+test('spectator follows scenario entities and vessel viewpoints without enabling takeover', async () => {
+  const vessel = new VesselInstance({ id: 'carrier', descriptor: {}, x: 30, y: 1, z: 50, headingDeg: 90 });
+  const fighter = {
+    alive: true, faction: 'friendly', callsign: 'Fighter', aircraftId: 'F16',
+    position: new Vector3(), quaternion: new Quaternion(),
+  };
+  const scene = new Scene();
+  const sim = {
+    scene, gameFlow: { state: FLOW.FLIGHT }, demoDirector: {},
+    missileCombat: { targets: [fighter], dogfightSightings: new Set() },
+    addonVessels: { vessels: [vessel], clear() {} },
+    aircraft: { group: scene },
+    cameraSystem: { setMode() {} },
+    inputCoordinator: { updateInputBlocked() {} },
+  };
+  const commands = [{ entities: [spawn] }, { entities: [{ op: 'despawn', id: 'marker' }] }];
+  const driver = createAddonScenarioDriver(sim, {
+    createEntities: graph => createScenarioEntities(graph, { loadModel: async () => new Scene() }),
+    loadScript: async () => ({
+      create: () => ({}),
+      step: async () => commands.shift() ?? null,
+      dispose() {},
+    }),
+  });
+  driver.start(null, {
+    id: 'scenario', spectator: true,
+    scripts: [script],
+    spectatorViews: [
+      { kind: 'script-entity', label: 'Raid', scriptId: 'one', entityId: 'marker' },
+      { kind: 'vessel', label: 'Tower', vesselId: 'carrier', offset: [10, 40, -8], pitchDeg: -8 },
+    ],
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 10 }],
+  });
+  try {
+    const spectator = sim.squadronSpectator;
+    assert.equal(spectator.followed, fighter);
+    assert.equal(spectator.canTakeControl(), true);
+    await flush();
+    driver.update(0.1);
+    await flush();
+    assert.equal(spectator.cycleFollowed().callsign, 'Raid');
+    assert.equal(spectator.canTakeControl(), false);
+    assert.equal(spectator.cycleFollowed().callsign, 'Tower');
+    assert.equal(spectator.followed.fixedView, true);
+    assert.equal(spectator.canTakeControl(), false);
+    assert.deepEqual(spectator.refresh(sim.missileCombat).position.toArray(), [38, 41, 60]);
+    vessel.position.x += 20;
+    assert.equal(spectator.refresh(sim.missileCombat).position.x, 58);
+    assert.equal(spectator.cycleFollowed(), fighter);
+    assert.equal(spectator.cycleFollowed().callsign, 'Raid');
+    driver.update(0.15);
+    await flush();
+    spectator.refresh(sim.missileCombat);
+    assert.equal(spectator.followed, fighter);
+    assert.equal(spectator.canTakeControl(), true);
+  } finally {
+    driver.stop();
+  }
 });
 
 test('despawn cancels pending loads, isolates owners and disposes stale results', async () => {

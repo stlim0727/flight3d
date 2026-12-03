@@ -845,6 +845,37 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push('scenario.spectator needs distinct persona formations on both factions with respawn disabled');
     }
   }
+  if (scenario.spectatorViews !== undefined) {
+    const views = scenario.spectatorViews;
+    if (!scenario.spectator || !Array.isArray(views) || views.length < 1 || views.length > 8) {
+      errors.push('scenario.spectatorViews requires spectator mode and 1–8 views');
+    } else {
+      views.forEach((view, index) => {
+        const where = `scenario.spectatorViews[${index}]`;
+        if (typeof view?.label !== 'string' || !view.label.trim() || view.label.length > 80) {
+          errors.push(`${where}.label must contain 1–80 characters`);
+        }
+        if (view?.kind === 'script-entity') {
+          const script = Array.isArray(scenario.scripts)
+            && scenario.scripts.find(item => item?.id === view.scriptId);
+          if (typeof view.entityId !== 'string' || view.entityId.length > 64 || !IDENTIFIER.test(view.entityId)
+            || !Array.isArray(script?.capabilities) || !script.capabilities.includes('entities.spawn')) {
+            errors.push(`${where} must name an entity from a scenario script with entities.spawn`);
+          }
+        } else if (view?.kind === 'vessel') {
+          const vessel = Array.isArray(scenario.vessels)
+            && scenario.vessels.some(item => item?.id === view.vesselId);
+          if (!vessel || !Array.isArray(view.offset) || view.offset.length !== 3
+            || !view.offset.every(value => Number.isFinite(value) && Math.abs(value) <= 500)
+            || !Number.isFinite(view.pitchDeg ?? 0) || Math.abs(view.pitchDeg ?? 0) > 45) {
+            errors.push(`${where} must name a scenario vessel and a bounded local offset and pitch`);
+          }
+        } else {
+          errors.push(`${where}.kind must be script-entity or vessel`);
+        }
+      });
+    }
+  }
   if (!['preset', 'tour', 'challenge'].includes(scenario.kind)) {
     errors.push('scenario.kind must be preset, tour or challenge');
   }

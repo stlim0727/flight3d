@@ -89,6 +89,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     description: scenario.description ?? null,
     kind: scenario.kind,
     spectator: scenario.spectator === true,
+    spectatorViews: freezeCopy(scenario.spectatorViews ?? []),
     timeOfDay: Number.isFinite(scenario.timeOfDay) ? scenario.timeOfDay : null,
     start: freezeCopy(scenario.start),
     pilotProfile: freezeCopy(scenario.pilotProfile ?? null),

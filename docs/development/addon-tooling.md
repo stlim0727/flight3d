@@ -127,3 +127,19 @@ with distance. The flight mixer controls mute and master volume. The host
 allows eight concurrent voices and refills its launch budget at 12 voices per
 simulation second. Over-budget cues are dropped. Cues are cleared on script
 disable or scenario exit. These commands run during live scenarios.
+
+## Spectator viewpoints
+
+A scenario with `spectator: true` can add up to eight `spectatorViews`.
+Each entry has a display `label` and one of these sources.
+
+- `{ kind: 'script-entity', label, scriptId, entityId }` follows the named
+  visual entity in the owning script's namespace. It is available while the
+  entity exists, including when the script replaces its model in one step.
+- `{ kind: 'vessel', label, vesselId, offset: [x, y, z], pitchDeg: -8 }`
+  places a fixed camera on the named vessel. The offset is in metres from the
+  vessel origin, with positive X to starboard, positive Y up, and negative Z
+  toward the bow. The camera faces the vessel heading. Pitch is optional.
+
+The built-in **Next view** action cycles through live aircraft and available
+viewpoints. **Take control** is available on flyable aircraft.
