@@ -13,7 +13,7 @@ import { createSimulatorFlightStart, recoverSimulatorFlightStart } from './core/
 import { MultiplayerController } from './multiplayer/MultiplayerController.js';
 import { FlightWarnings } from './systems/FlightWarnings.js';
 import { AircraftBreakup } from './effects/AircraftBreakup.js';
-import { t, bindText, initLocalization } from './i18n/index.js';
+import { t, bindText, getLanguage, initLocalization } from './i18n/index.js';
 import * as THREE from 'three';
 import { cockpitCasterState } from './aircraft/CockpitLighting.js';
 import { applyAircraftLivery } from './aircraft/applyAircraftLivery.js';
@@ -85,6 +85,8 @@ import { pinnedAddonAircraftList, pinnedAddonScenarioList, pinnedAddonVesselList
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
 import { SquadronSpectator } from './ui/SquadronSpectator.js';
 import { AddonScenarioRunner } from './addons/ScenarioRunner.js';
+import { createDeclarativeFlightUiPanel } from './ui/addonFlightUiRenderer.js';
+import { createScenarioFlightUiController, loadScenarioFlightUiController } from './addons/ScenarioFlightUiController.js';
 import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from './ui/missionDialogue.js';
 import { localToWgs84 } from './geospatial/TileCoordinateSystem.js';
 import {
@@ -487,6 +489,11 @@ class FlightSimulator {
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioRunner = new AddonScenarioRunner();
+    this.playerFaction = 'friendly';
+    this._addonUiController = null;
+    this._addonUiControllerSeq = 0;
+    this._addonUiControllerAbort = null;
+    this._addonStaticUiPanels = [];
     // A replay owns the combat feed: its recorded missile poses and bandit
     // states drive the director instead of the inactive live system.
     this.cameraSystem.setCombatStateProvider(() => {
@@ -1586,7 +1593,7 @@ class FlightSimulator {
     });
   }
 
-  setAircraft(aircraftId = 'B738', pilotPreparation = false) {
+  setAircraft(aircraftId = 'B738', pilotPreparation = false, { transient = false, silent = false } = {}) {
     if (this.multiplayer?.locked) return;
     if (this.pilotArena?.active && !pilotPreparation) this.pilotArena.stop('aircraft-changed');
     const config = resolveAircraftConfig(aircraftId) || BOEING_737_800;
@@ -1600,10 +1607,12 @@ class FlightSimulator {
     }
 
     this.currentAircraftId = aircraftId;
-    if (this.lobby) {
-      this.lobby.aircraft = aircraftId;
+    if (!transient) {
+      if (this.lobby) {
+        this.lobby.aircraft = aircraftId;
+      }
+      saveSavedAircraft(aircraftId);
     }
-    saveSavedAircraft(aircraftId);
 
     // Each model is built once per session: re-constructing the 737 (geometry, cockpit
     // boolean cuts, per-vertex light-transfer binding, instrument canvases) on every
@@ -1663,7 +1672,9 @@ class FlightSimulator {
       this.cameraSystem.snapToTarget(this.aircraft.group);
     }
 
-    this.showToast(() => t('notice.aircraft', { name: config.name }));
+    if (!silent) {
+      this.showToast(() => t('notice.aircraft', { name: config.name }));
+    }
   }
 
   syncAircraftWeapons(config = resolveAircraftConfig(this.currentAircraftId)) {
@@ -1713,6 +1724,7 @@ class FlightSimulator {
       active: this.combatActive(),
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
+      playerFaction: this.playerFaction ?? 'friendly',
       formationsActive: Boolean(
         this.addonScenarioRunner?.active
         && this.addonScenarioRunner.scenario?.formations?.length > 0
@@ -1940,6 +1952,7 @@ class FlightSimulator {
     this.updateAddonScenario(combatDt);
     const spectating = this.squadronSpectator;
     const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
+    this._syncAddonUiController();
     if (spectating && this.cameraSystem.mode !== CameraSystem.MODES.CHASE) {
       this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
     }
@@ -2126,8 +2139,213 @@ class FlightSimulator {
   handleGazeCanvasClick(clientX, clientY) {
     this.inputCoordinator.handleGazeCanvasClick(this, clientX, clientY);
   }
+  canTakeControlOfAircraft(aircraftId) {
+    return Boolean(aircraftId && resolveAircraftConfig(aircraftId));
+  }
+
+  executeAddonUiCapability(capability) {
+    switch (capability) {
+      case 'camera.follow.cycle':
+        this.squadronSpectator?.cycleFollowed?.();
+        this._syncAddonUiController(true);
+        return true;
+      case 'control.takeover.followed':
+        return this.takeControlOfSpectatedAircraft();
+      case 'scenario.restart':
+        this.fly();
+        return true;
+      case 'flow.returnToLobby':
+        this.gameFlow.returnToLobby(false);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  takeControlOfSpectatedAircraft() {
+    const target = this.squadronSpectator?.followed ?? null;
+    if (!target?.alive || !this.canTakeControlOfAircraft(target.aircraftId)) return false;
+
+    const pos = target.position.clone();
+    const quat = target.quaternion.clone();
+    const vel = target.velocity.clone();
+    const angVel = target.flight?.angularVelocity?.clone?.() ?? new THREE.Vector3();
+    const throttle = THREE.MathUtils.clamp(
+      target.flight?.command?.throttle ?? target.dogfightCommand?.controls?.throttle ?? 0.75,
+      0,
+      1,
+    );
+    const pitchTrim = Number.isFinite(target.flight?.aero?.pitchTrim) ? target.flight.aero.pitchTrim : 0.9;
+    const faction = target.faction === 'hostile' ? 'hostile' : 'friendly';
+    const aircraftId = target.aircraftId;
+
+    this.playerFaction = faction;
+    this.missileCombat?.removeTarget?.(target);
+
+    this._addonUiControllerSeq += 1;
+    this._addonUiControllerAbort?.abort();
+    this._addonUiControllerAbort = null;
+    this._addonUiController?.dispose?.();
+    this._addonUiController = null;
+    for (const panel of this._addonStaticUiPanels) panel.dispose?.();
+    this._addonStaticUiPanels = [];
+    this.flightUi?.setPanels('addon-scenario');
+
+    if (this.squadronSpectator) {
+      this.squadronSpectator.dispose();
+      this.squadronSpectator = null;
+    }
+
+    if (this.currentAircraftId !== aircraftId) {
+      this.setAircraft?.(aircraftId, false, { transient: true, silent: true });
+    }
+
+    this.isCrashed = false;
+    this.position.copy(pos);
+    this.quaternion.copy(quat);
+    this.linearVelocity.copy(vel);
+    this.angularVelocity.copy(angVel);
+
+    if (this.controls) {
+      this.controls.clearVirtualInputs?.();
+      this.controls.elevator = 0;
+      this.controls.aileron = 0;
+      this.controls.rudder = 0;
+      this.controls.brakes = 0;
+      this.controls.setParkingBrake?.(false);
+      this.controls.throttle = throttle;
+      this.controls.pitchTrim = pitchTrim;
+    }
+    if (this.gear) {
+      this.gear.setGearTarget?.(false);
+      this.gear.gearState = this.gear.isFixed ? 1.0 : 0.0;
+      this.gear.setBrakes?.(0);
+    }
+    if (this.aero) {
+      this.aero.spoilers = 0;
+      this.aero.flapsIndex = 0;
+      this.aero.currentFlapAngle = this.aero.flapAngles?.[0] ?? 0;
+      this.aero.pitchTrim = pitchTrim;
+      this.aero.massProperties?.setConfiguration?.(this.gear?.gearState ?? 0, 0);
+      this.aero.syncMassProperties?.();
+    }
+    if (this.engines) {
+      this.engines.setReverser?.(false, true);
+      this.engines.setThrottle?.(throttle);
+      this.engines.settleSpool?.();
+    }
+    this.lastOnGround = false;
+    this._hasGroundContact = false;
+    if (this.telemetry) {
+      this.telemetry.onGround = false;
+      this.telemetry.iasKnots = vel.length() * 1.94384;
+      this.telemetry.tasKnots = this.telemetry.iasKnots;
+      this.telemetry.altitudeM = pos.y;
+      this.telemetry.altitudeFt = pos.y * 3.28084;
+    }
+
+    if (this.aircraft?.group) {
+      this.aircraft.group.visible = true;
+      this.aircraft.group.position.copy(pos);
+      this.aircraft.group.quaternion.copy(quat);
+      this.aircraft.group.updateMatrixWorld?.(true);
+    }
+    this.renderPose?.reset?.(pos, quat);
+    this.cameraSystem?.snapToTarget?.(this.aircraft.group);
+    this.inputCoordinator?.updateInputBlocked?.(this);
+    this.updateHUD?.();
+    this.flightUi?.requestLayout?.();
+    this.showToast?.(() => t('manual.control.engaged'));
+    return true;
+  }
+
+  _buildAddonUiObservation(scenarioDescriptor) {
+    const locale = getLanguage();
+    if (this.squadronSpectator) {
+      return this.squadronSpectator.getObservation(locale);
+    }
+    const runnerState = this.addonScenarioRunner?.getState?.() ?? null;
+    return {
+      locale,
+      scenarioId: scenarioDescriptor?.id ?? null,
+      scenarioTitle: scenarioDescriptor?.title ?? scenarioDescriptor?.id ?? '',
+      status: runnerState?.status ?? 'active',
+      elapsedSec: Math.floor(runnerState?.elapsedSec ?? 0),
+    };
+  }
+
+  _syncAddonUiController(force = false) {
+    if (!this._addonUiController?.isActive?.()) return;
+    const scenarioDescriptor = this.addonScenarioRunner?.scenario ?? null;
+    const tick = Number.isSafeInteger(this.missileCombat?.dogfightTick)
+      ? this.missileCombat.dogfightTick
+      : Math.max(0, Math.round((this.totalSimTime ?? 0) * 120));
+    this._addonUiController.maybeStep(tick, this._buildAddonUiObservation(scenarioDescriptor), { force });
+  }
+
+  async _startAddonUiController(scenarioDescriptor, uiSeq) {
+    const descriptor = scenarioDescriptor?.uiController;
+    if (!descriptor) return;
+    this._addonUiControllerAbort?.abort();
+    const abortController = new AbortController();
+    this._addonUiControllerAbort = abortController;
+    try {
+      const module = await loadScenarioFlightUiController(descriptor, {
+        signal: abortController.signal,
+      });
+      if (abortController.signal.aborted || uiSeq !== this._addonUiControllerSeq
+        || this.addonScenarioRunner?.scenario !== scenarioDescriptor) {
+        return;
+      }
+      const controller = createScenarioFlightUiController(module, descriptor, {
+        flightUi: this.flightUi,
+        onCapabilityAction: capability => this.executeAddonUiCapability(capability),
+        onFoldChange: folded => this.squadronSpectator?.setRadioFolded?.(folded),
+        onFallback: () => {
+          if (uiSeq !== this._addonUiControllerSeq) return;
+          this._addonUiController = null;
+          this.squadronSpectator?.enableDefaultControlsPanel?.();
+          if (!this.squadronSpectator && this.addonScenarioRunner?.scenario === scenarioDescriptor) {
+            this.demoDirector.preferredPosition = 'top-center';
+            showMissionDialogue(this.demoDirector ?? {}, {
+              title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+              description: scenarioDescriptor.briefing ?? '',
+            });
+          }
+        },
+      });
+      if (abortController.signal.aborted || uiSeq !== this._addonUiControllerSeq
+        || this.addonScenarioRunner?.scenario !== scenarioDescriptor) {
+        controller.dispose();
+        return;
+      }
+      this._addonUiController = controller;
+      this._syncAddonUiController(true);
+    } catch {
+      if (abortController.signal.aborted || uiSeq !== this._addonUiControllerSeq) return;
+      this.squadronSpectator?.enableDefaultControlsPanel?.();
+      if (!this.squadronSpectator && this.addonScenarioRunner?.scenario === scenarioDescriptor) {
+        this.demoDirector.preferredPosition = 'top-center';
+        showMissionDialogue(this.demoDirector ?? {}, {
+          title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+          description: scenarioDescriptor.briefing ?? '',
+        });
+      }
+    }
+  }
+
   startAddonScenario(scenarioDescriptor) {
     if (!scenarioDescriptor) return null;
+    this._addonUiControllerSeq += 1;
+    const uiSeq = this._addonUiControllerSeq;
+    this._addonUiControllerAbort?.abort();
+    this._addonUiControllerAbort = null;
+    this._addonUiController?.dispose?.();
+    this._addonUiController = null;
+    for (const panel of this._addonStaticUiPanels) panel.dispose?.();
+    this._addonStaticUiPanels = [];
+    this.playerFaction = 'friendly';
+
     const playableIds = new Set((this.activePackState?.playableAircrafts ?? []).map(item => item.id));
     const keepPlayerChoice = playableIds.has(this.currentAircraftId);
     if (!keepPlayerChoice && scenarioDescriptor.aircraftId && this.currentAircraftId !== scenarioDescriptor.aircraftId
@@ -2160,25 +2378,58 @@ class FlightSimulator {
     this._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     this._carrierTrapResult = null;
     const state = this.addonScenarioRunner.start(scenarioDescriptor);
+
+    const hasUiController = Boolean(scenarioDescriptor.uiController);
+    const suppressDefaultUi = hasUiController
+      ? scenarioDescriptor.uiController.replaceDefaultUi !== false
+      : Boolean(Array.isArray(scenarioDescriptor.flightUi)
+        && scenarioDescriptor.flightUi.some(panel => panel?.replaceDefaultUi === true));
+
     const addonPanels = Array.isArray(scenarioDescriptor.flightUi)
-      ? scenarioDescriptor.flightUi.map(panel => (panel && typeof panel === 'object'
-        ? { ...panel, priority: Math.max(-500, Math.min(499, panel.priority ?? 0)) }
-        : panel))
+      ? scenarioDescriptor.flightUi.map(panel => {
+        if (!panel || typeof panel !== 'object') return panel;
+        const boundedPriority = Math.max(-500, Math.min(499, panel.priority ?? 0));
+        const needsDeclarative = panel.foldable === true
+          || (Array.isArray(panel.actions) && panel.actions.length > 0)
+          || typeof panel.title === 'object'
+          || typeof panel.text === 'object';
+        if (!needsDeclarative) return { ...panel, priority: boundedPriority };
+        const wrapped = createDeclarativeFlightUiPanel({
+          ...panel,
+          priority: panel.replaceDefaultUi === true ? 500 : boundedPriority,
+        }, {
+          flightUi: this.flightUi,
+          initialFolded: panel.foldedDefault === true,
+          onAction: action => this.executeAddonUiCapability(action.capability),
+          onFoldChange: folded => {
+            if (panel.replaceDefaultUi === true) this.squadronSpectator?.setRadioFolded?.(folded);
+          },
+        });
+        this._addonStaticUiPanels.push(wrapped);
+        return wrapped.panelDescriptor;
+      })
       : scenarioDescriptor.flightUi;
     this.flightUi?.setPanels('addon-scenario', addonPanels);
     if (scenarioDescriptor.spectator) {
       this.squadronSpectator?.dispose();
-      this.squadronSpectator = new SquadronSpectator(this, scenarioDescriptor);
+      this.squadronSpectator = new SquadronSpectator(this, scenarioDescriptor, {
+        mountControlsPanel: !suppressDefaultUi,
+        onTakeControl: () => this.takeControlOfSpectatedAircraft(),
+      });
       this.aircraft.group.visible = false;
       this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
       this.inputCoordinator.updateInputBlocked(this);
+      if (hasUiController) void this._startAddonUiController(scenarioDescriptor, uiSeq);
       return state;
     }
-    this.demoDirector.preferredPosition = 'top-center';
-    showMissionDialogue(this.demoDirector ?? {}, {
-      title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-      description: scenarioDescriptor.briefing ?? '',
-    });
+    if (hasUiController) void this._startAddonUiController(scenarioDescriptor, uiSeq);
+    if (!suppressDefaultUi) {
+      this.demoDirector.preferredPosition = 'top-center';
+      showMissionDialogue(this.demoDirector ?? {}, {
+        title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+        description: scenarioDescriptor.briefing ?? '',
+      });
+    }
     return state;
   }
 
@@ -2208,6 +2459,14 @@ class FlightSimulator {
   }
 
   stopAddonScenario() {
+    this._addonUiControllerSeq += 1;
+    this._addonUiControllerAbort?.abort();
+    this._addonUiControllerAbort = null;
+    this._addonUiController?.dispose?.();
+    this._addonUiController = null;
+    for (const panel of this._addonStaticUiPanels) panel.dispose?.();
+    this._addonStaticUiPanels = [];
+    this.playerFaction = 'friendly';
     if (this.squadronSpectator) {
       this.squadronSpectator.dispose();
       this.squadronSpectator = null;

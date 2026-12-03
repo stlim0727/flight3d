@@ -1,5 +1,5 @@
 import { Object3D } from 'three';
-import { bindText, t } from '../i18n/index.js';
+import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
 import { canFightDogfight } from '../persona/SquadronDogfight.js';
 
 function formationLabel(formations, faction, fallbackKey) {
@@ -11,10 +11,13 @@ function formationLabel(formations, faction, fallbackKey) {
 
 /** Coordinates camera tracking and shared-dock controls for spectator scenarios. */
 export class SquadronSpectator {
-  constructor(sim, descriptor) {
+  constructor(sim, descriptor, { mountControlsPanel = true, onTakeControl = null } = {}) {
     this.sim = sim;
     this.descriptor = descriptor;
     this.anchor = new Object3D();
+    this.onTakeControl = typeof onTakeControl === 'function' ? onTakeControl : null;
+    this.controlsPanelMounted = Boolean(mountControlsPanel);
+    this.externalFolded = false;
     this.followed = sim.missileCombat?.targets?.find(target => target.faction === 'friendly')
       ?? sim.missileCombat?.targets?.[0]
       ?? null;
@@ -31,6 +34,7 @@ export class SquadronSpectator {
     };
     this.status = null;
     this.followLabel = null;
+    this.takeControlBtn = null;
     this.next = null;
     this.radio = null;
     this.radioCalls = [];
@@ -86,12 +90,13 @@ export class SquadronSpectator {
           return el;
         };
 
-        const nextBtn = button('spectator.action.next', () => {
-          const live = this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
-          this.followed = live[(live.indexOf(this.followed) + 1) % live.length] ?? null;
-          this._snapshot.callsign = this.followed?.callsign ?? '';
-          this._syncText();
-        });
+        let takeControlBtn = null;
+        if (this.onTakeControl) {
+          takeControlBtn = button('spectator.action.takeControl', () => this.onTakeControl?.(this.followed));
+          takeControlBtn.classList.add('is-primary');
+          takeControlBtn.disabled = !this.canTakeControl();
+        }
+        const nextBtn = button('spectator.action.next', () => this.cycleFollowed());
         button('spectator.action.restart', () => this.sim.fly());
         button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
 
@@ -103,6 +108,7 @@ export class SquadronSpectator {
         container.append(root);
         this.status = status;
         this.followLabel = followLabel;
+        this.takeControlBtn = takeControlBtn;
         this.next = nextBtn;
         this.fold = fold;
         this.foldGlyph = foldGlyph;
@@ -114,6 +120,7 @@ export class SquadronSpectator {
           for (const unbind of unbinds) unbind();
           this.status = null;
           this.followLabel = null;
+          this.takeControlBtn = null;
           this.next = null;
           this.fold = null;
           this.foldGlyph = null;
@@ -130,7 +137,7 @@ export class SquadronSpectator {
       },
     };
 
-    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor, {
+    this.radioPanelDescriptor = {
       id: 'spectator-radio',
       overlap: true,
       priority: 400,
@@ -156,9 +163,86 @@ export class SquadronSpectator {
           this.radio = null;
         };
       },
-    }]);
+    };
+
+    const initialPanels = this.controlsPanelMounted
+      ? [this.panelDescriptor, this.radioPanelDescriptor]
+      : [this.radioPanelDescriptor];
+    this.sim.flightUi?.setPanels('spectator', initialPanels);
     globalThis.document?.body?.classList?.add('squadron-spectating');
     this.sim.flightUi?.layout?.();
+  }
+
+  canTakeControl(target = this.followed) {
+    return Boolean(target?.alive && this.onTakeControl
+      && this.sim.canTakeControlOfAircraft?.(target.aircraftId) !== false);
+  }
+
+  cycleFollowed() {
+    const live = this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    if (live.length === 0) {
+      this.followed = null;
+    } else {
+      this.followed = live[(live.indexOf(this.followed) + 1) % live.length] ?? live[0];
+    }
+    this._snapshot.callsign = this.followed?.callsign ?? '';
+    this._syncText();
+    if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
+    return this.followed;
+  }
+
+  setRadioFolded(folded) {
+    const next = Boolean(folded);
+    if (this.externalFolded === next) return;
+    const wasHidden = this.radio?.hidden;
+    this.externalFolded = next;
+    this._syncFolded();
+    if (this.radio && wasHidden !== this.radio.hidden) {
+      this.sim.flightUi?.requestLayout?.();
+    }
+  }
+
+  enableDefaultControlsPanel() {
+    if (this.controlsPanelMounted) return;
+    this.controlsPanelMounted = true;
+    this.folded = this.externalFolded;
+    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor, this.radioPanelDescriptor]);
+    this.sim.flightUi?.layout?.();
+  }
+
+  getObservation(locale = getLanguage()) {
+    const live = this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const {
+      friendlyCount,
+      hostileCount,
+      friendlySpotted,
+      hostileSpotted,
+      finished,
+      friendlyCanFight,
+      hostileCanFight,
+    } = this._snapshot;
+    return inLanguage(locale, () => ({
+      locale,
+      scenarioTitle: this.descriptor?.title || t('spectator.title'),
+      friendlyLabel: formationLabel(this.descriptor?.formations, 'friendly', 'spectator.side.friendly'),
+      hostileLabel: formationLabel(this.descriptor?.formations, 'hostile', 'spectator.side.hostile'),
+      friendlyCount,
+      hostileCount,
+      friendlySpotted,
+      hostileSpotted,
+      friendlyCanFight,
+      hostileCanFight,
+      finished,
+      liveCount: live.length,
+      followed: this.followed ? {
+        callsign: this.followed.callsign ?? '',
+        faction: this.followed.faction ?? 'friendly',
+        aircraftId: this.followed.aircraftId ?? '',
+        alive: Boolean(this.followed.alive),
+        canTakeControl: this.canTakeControl(this.followed),
+      } : null,
+      radioCount: this.radioCalls.length,
+    }));
   }
 
   _syncFolded() {
@@ -173,7 +257,8 @@ export class SquadronSpectator {
       this._refreshFoldText();
     }
     if (this.details) this.details.hidden = this.folded;
-    if (this.radio) this.radio.hidden = this.folded || this.radioCalls.length === 0;
+    const radioFolded = this.controlsPanelMounted ? this.folded : this.externalFolded;
+    if (this.radio) this.radio.hidden = radioFolded || this.radioCalls.length === 0;
   }
 
   setFolded(folded) {
@@ -287,6 +372,7 @@ export class SquadronSpectator {
     };
     this._syncText();
     this._syncRadio(combat.dogfightRadio ?? []);
+    if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     if (this.next) this.next.disabled = live.length < 2;
     return this.anchor;
   }

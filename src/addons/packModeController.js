@@ -43,7 +43,7 @@ export class PackModeController {
   constructor({
     storage,
     fetchImpl = globalThis.fetch,
-    coreVersion = '1.2.0',
+    coreVersion = '1.3.0',
     registeredPacks = DEFAULT_EXCLUSIVE_PACKS,
     verifyAsset = null,
     loadDefaultBaseCatalog = null,

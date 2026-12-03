@@ -18,6 +18,7 @@ export default {
   'spectator.following': '추적 중: {callsign}',
   'spectator.radio.contact': '{callsign} · 적기 {bearingDeg}° / {rangeKm} km',
   'spectator.action.next': '다음 기체',
+  'spectator.action.takeControl': '직접 조종',
   'spectator.action.restart': '재시작',
   'spectator.action.lobby': '로비',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [

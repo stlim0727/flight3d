@@ -18,6 +18,7 @@ function assetHosts(manifest) {
   if (manifest.aircraft?.cockpit?.url) urls.push(manifest.aircraft.cockpit.url);
   if (manifest.vessel?.model?.url) urls.push(manifest.vessel.model.url);
   if (manifest.aircraft?.livery?.tailEmblem?.map?.url) urls.push(manifest.aircraft.livery.tailEmblem.map.url);
+  if (manifest.scenario?.uiController?.url) urls.push(manifest.scenario.uiController.url);
   for (const spec of Object.values(manifest.aircraft?.livery?.materials ?? {})) {
     if (typeof spec?.map?.url === 'string') urls.push(spec.map.url);
   }

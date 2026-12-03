@@ -410,6 +410,27 @@ export class AirToAirMissileSystem {
     this.lockedTarget = null;
   }
 
+  removeTarget(target) {
+    const index = this.targets.indexOf(target);
+    if (index < 0) return false;
+    const previouslySelected = this.targets[this.selectedTargetIndex] ?? null;
+    this.targets.splice(index, 1);
+    if (this.lockedTarget === target) {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
+    }
+    if (previouslySelected === target) {
+      this.selectedTargetIndex = this.targets.findIndex(item => item.alive && item.hostile !== false);
+      this.lockProgress = 0;
+      this.lockedTarget = null;
+    } else if (previouslySelected) {
+      this.selectedTargetIndex = this.targets.indexOf(previouslySelected);
+    } else {
+      this.selectedTargetIndex = -1;
+    }
+    return true;
+  }
+
   getInFlightMissiles() {
     return this.missiles.filter(m => m.alive);
   }
@@ -700,6 +721,20 @@ export class AirToAirMissileSystem {
     // Once a side cannot fight, resolve existing rounds without starting another burst.
     const ceaseFire = world.spectator && !['friendly', 'hostile'].every(faction =>
       this.targets.some(target => target.faction === faction && canFightDogfight(target)));
+    const playerFaction = world?.playerFaction ?? 'friendly';
+    const playerProxy = world?.active && world.position && world.velocity && world.quaternion
+      ? {
+        id: 'player',
+        isPlayer: true,
+        alive: true,
+        faction: playerFaction,
+        position: world.position,
+        velocity: world.velocity,
+        quaternion: world.quaternion,
+        damage: 0,
+        callsign: 'PLAYER',
+      }
+      : null;
     for (const target of this.targets) {
       const gun = target.dogfightCannon;
       if (!gun) continue;
@@ -711,6 +746,7 @@ export class AirToAirMissileSystem {
       };
       if (!gun.trigger && !gun.firing && gun.bullets.length === 0) continue;
       const opponents = this.targets.filter(other => other.faction !== target.faction);
+      if (playerProxy && target.faction !== playerFaction) opponents.push(playerProxy);
       this._applyGunHits(gun.update(dt, gunWorld, opponents, { includeFriendly: true }), events, true);
     }
   }
@@ -735,6 +771,24 @@ export class AirToAirMissileSystem {
         canFight: canFightDogfight(target),
       };
     });
+    if (world?.active && world.position && world.velocity && world.quaternion) {
+      const playerForward = this._forward.set(0, 0, -1).applyQuaternion(world.quaternion);
+      aircraft.push({
+        key: -1,
+        groupId: '__player__',
+        faction: world.playerFaction ?? 'friendly',
+        offset: null,
+        position: world.position.clone(),
+        velocity: world.velocity.clone(),
+        quaternion: world.quaternion.clone(),
+        alive: true,
+        heading: Math.atan2(playerForward.x, -playerForward.z),
+        altitude: world.position.y,
+        iasKnots: Atmosphere.msToKnots(world.velocity.length()),
+        canFight: true,
+        isPlayer: true,
+      });
+    }
     for (let i = 0; i < pilots.length; i++) pilots[i].dogfight.observe(aircraft[i], aircraft, time, sample);
     for (let i = 0; i < pilots.length; i++) {
       const target = pilots[i];
@@ -1155,13 +1209,25 @@ export class AirToAirMissileSystem {
   }
 
   _updateGun(dt, world, events) {
-    this._applyGunHits(this.cannon.update(dt, world, this.targets), events);
+    const playerFaction = world?.playerFaction ?? 'friendly';
+    const targetFaction = target => target?.faction ?? (target?.hostile === false ? 'friendly' : 'hostile');
+    const opponents = this.targets.filter(target => targetFaction(target) !== playerFaction);
+    this._applyGunHits(this.cannon.update(dt, world, opponents, { includeFriendly: true }), events);
   }
 
   _applyGunHits(gunEvents, events, ai = false) {
     for (const event of gunEvents) {
       if (event.type !== 'bulletHit') {
         if (!ai) events.push(event);
+        continue;
+      }
+      if (event.target?.isPlayer) {
+        events.push({
+          type: 'playerGunHit',
+          source: 'gun',
+          damage: event.damage,
+          position: event.position.clone(),
+        });
         continue;
       }
       const damageScale = event.integrity || 1;

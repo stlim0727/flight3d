@@ -7,16 +7,16 @@ self.onmessage = async ({ data }) => {
     let value;
     switch (action) {
       case 'create':
-        vm = await createAddonBehaviorVm(data.source, data.descriptor, data.seed);
+        vm = await createAddonBehaviorVm(data.source, data.descriptor, data.seed, data.options);
         break;
       case 'step':
         value = vm.step(data.tick, data.observation);
         break;
-      case 'restore':
-        vm.restore(data.checkpoint);
-        break;
       case 'event':
         value = vm.event(data.event);
+        break;
+      case 'restore':
+        vm.restore(data.checkpoint);
         break;
       case 'dispose':
         vm.dispose();
