@@ -160,7 +160,7 @@ export class MissionRunner {
       if (generation === this.generation) {
         this.host?.stop();
         this.host = null;
-        this.adapter.release(this.record?.reason ?? null);
+        await this.adapter.release(this.record?.reason ?? null);
       }
     }
     return record;

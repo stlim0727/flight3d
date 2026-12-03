@@ -3,7 +3,6 @@ const STEP_TIMEOUT_MS = 250;
 
 export function createAddonBehaviorWorker(source, {
   createWorker = () => new Worker(new URL('./addonBehavior.worker.js', import.meta.url), { type: 'module' }),
-  disposeEvent,
 } = {}) {
   return {
     create(descriptor, seed) {
@@ -56,7 +55,7 @@ export function createAddonBehaviorWorker(source, {
           if (pending || closed) {
             close(new Error('behavior-worker-disposed'));
           } else {
-            void request('dispose', { event: disposeEvent }).catch(() => {}).finally(() => close(new Error('behavior-worker-disposed')));
+            void request('dispose').catch(() => {}).finally(() => close(new Error('behavior-worker-disposed')));
           }
         },
       };
@@ -73,7 +72,10 @@ export function createAddonBehaviorWorker(source, {
       await handle.request('restore', { checkpoint });
       handle.checkpoint = checkpoint;
     },
-    event() { return null; },
+    async event(handle, event) {
+      await handle.ready;
+      return handle.request('event', { event });
+    },
     dispose(handle) { handle.dispose(); },
   };
 }

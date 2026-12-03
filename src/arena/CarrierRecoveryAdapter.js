@@ -498,9 +498,9 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
   }
 
   function release(reason = null) {
-    behavior?.end(vesselTick);
+    const endBehavior = behavior?.end(vesselTick);
     behavior = null;
-    effects?.end(vesselTick);
+    const endEffects = effects?.end(vesselTick);
     effects = null;
     if (ownedLayer) ownedLayer.missionOwned = previousMissionOwner;
     ownedLayer = null;
@@ -528,6 +528,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     }
     restoreEnvironment({ trapped });
     sim.syncFlowUi?.();
+    return Promise.all([endBehavior, endEffects]);
   }
 
   function createEvaluator() {

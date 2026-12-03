@@ -26,7 +26,7 @@ export async function loadCarrierEffects(descriptor, signal) {
     maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
     fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
   });
-  return createAddonBehaviorWorker(source, { disposeEvent: { type: 'recovery-ended' } });
+  return createAddonBehaviorWorker(source);
 }
 
 const isPlain = value => Boolean(value) && Object.getPrototypeOf(value) === Object.prototype;
@@ -141,6 +141,7 @@ export function mountCarrierEffects(root, deck) {
 export function createCarrierEffects(module, descriptor, seed, view, record) {
   let handle;
   let active = true;
+  let ending = false;
   let state = 'off';
   let tick = 0;
   let elapsed = 0;
@@ -171,7 +172,7 @@ export function createCarrierEffects(module, descriptor, seed, view, record) {
   }
   return {
     async step(nextTick, snapshot) {
-      if (!active) return;
+      if (!active || ending) return;
       tick = nextTick;
       elapsed = tick / 120;
       try {
@@ -198,7 +199,7 @@ export function createCarrierEffects(module, descriptor, seed, view, record) {
       }
     },
     async restore(checkpoint) {
-      if (!active) return;
+      if (!active || ending) return;
       if (!Number.isSafeInteger(checkpoint?.tick) || checkpoint.tick < 0) return;
       tick = checkpoint.tick;
       try {
@@ -213,14 +214,17 @@ export function createCarrierEffects(module, descriptor, seed, view, record) {
         if (active) fail();
       }
     },
-    end(nextTick) {
-      if (!active) return;
+    async end(nextTick) {
+      if (!active || ending) return;
+      ending = true;
       tick = nextTick;
       try {
-        apply(module.event(handle, { type: 'mission-ended' }));
+        const command = await module.event(handle, { type: 'mission-ended' });
+        if (!active) return;
+        apply(command);
         record.events.push({ tick, type: 'ended' });
       } catch {
-        fail();
+        if (active) fail();
       }
       dispose();
     },
