@@ -254,6 +254,7 @@ test('carrier tower look follows the moving anchor and recenters without leaving
   const frame = () => system.update(1 / 60, anchor, {}, null, true);
 
   frame();
+  assert.equal(system.getModeName(), 'CARRIER TOWER');
   assert.ok(camera.quaternion.angleTo(anchor.quaternion) < 1e-7);
   system.applyDragDelta(100, 40, false);
   frame();
@@ -275,6 +276,10 @@ test('carrier tower look follows the moving anchor and recenters without leaving
   system.applyTouchDragDelta(-80, 25);
   frame();
   assert.ok(camera.quaternion.angleTo(anchor.quaternion) > 0.1);
+  system.autoResetGaze = true;
+  for (let frameIndex = 0; frameIndex < 600; frameIndex++) frame();
+  assert.equal(system.isPovModified(), false);
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) < 1e-7);
 
   system.setMode(CameraSystem.MODES.CHASE, true);
   system.update(1 / 60, anchor);
