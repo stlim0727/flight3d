@@ -663,7 +663,7 @@ export class AirToAirMissileSystem {
           altitudeM: pos.y,
         },
       });
-      if (pilotProfile) {
+      if (pilotProfile?.aircraftId === targetAircraftId) {
         const key = this.targets.length + 1;
         target.dogfightKey = key;
         target.dogfight = new SquadronDogfightPilot(pilotProfile, slot.index, key * 37, course,

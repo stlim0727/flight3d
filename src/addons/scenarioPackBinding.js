@@ -99,7 +99,10 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     events: freezeCopy(scenario.events ?? []),
     formations: freezeCopy((scenario.formations ?? []).map(formation => {
       const pilotProfile = formation.pilotProfile ?? legacyFormationPilotProfile(formation);
-      return pilotProfile ? { ...formation, pilotProfile } : formation;
+      // Inline profiles inherit their owning formation's aircraft.
+      return pilotProfile
+        ? { ...formation, pilotProfile: { ...pilotProfile, aircraftId: formation.aircraftId } }
+        : formation;
     })),
     vessels: freezeCopy(scenario.vessels ?? []),
     requiredAddons: freezeCopy(scenario.requiredAddons ?? []),

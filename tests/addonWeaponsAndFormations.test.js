@@ -99,18 +99,23 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
     control: { bankLimitDeg: 55, loadLimitG: 6, pitchRateLimitDegS: 20, smoothSeconds: 0.2, vibrationRms: 0.03 },
     guidance: { pursuitSpeedOffsetMps: 15, searchSpeedOffsetMps: 0, cruiseStallFactor: 1.5, closingStallFactor: 1.8 },
   };
+  formations[0].aircraftId = 'C172';
   formations[0].pilotProfile = pilotProfile;
   formations[1].pilotPersonaId = 'a6m2-dogfight';
   const descriptor = scenarioPackFromProfile({
     pins: [{ id: validScenario.id, version: validScenario.version, manifest: validScenario }],
   }, validScenario.id);
-  assert.deepEqual(descriptor.formations[0].pilotProfile, pilotProfile);
+  assert.deepEqual(descriptor.formations[0].pilotProfile, { ...pilotProfile, aircraftId: 'C172' });
   assert.equal(Object.isFrozen(descriptor.formations[0].pilotProfile.guidance), true);
   assert.equal(descriptor.formations[1].pilotProfile.stallSpeedKnots, 78);
   const combat = new AirToAirMissileSystem();
-  const [target] = combat.spawnFormation({ ...descriptor.formations[0], aircraftId: 'C172', count: 1 });
+  const [target] = combat.spawnFormation({ ...descriptor.formations[0], count: 1 });
   assert.equal(target.dogfight.profile.guidance.pursuitSpeedOffsetMps, 15);
 
+  const [mismatchedTarget] = combat.spawnFormation({ ...descriptor.formations[0], aircraftId: 'F16', count: 1 });
+  assert.equal(mismatchedTarget.dogfight, undefined);
+  formations[0].pilotProfile.aircraftId = 'F16';
+  assert.ok(validateAddonManifest(validScenario).errors.some(error => error.includes('pilotProfile.aircraftId')));
   formations[0].pilotProfile.control.smoothSeconds = 0;
   assert.ok(validateAddonManifest(validScenario).errors.some(error => error.includes('formations[0].pilotProfile')));
 });

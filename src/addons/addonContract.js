@@ -624,8 +624,12 @@ function validateScenarioFormations(formations, errors) {
     if (typeof formation.aircraftId !== 'string' || !formation.aircraftId.trim()) {
       errors.push(`${where}.aircraftId is required`);
     }
-    if (formation.pilotProfile !== undefined && !isFormationPilotProfile(formation.pilotProfile)) {
+    const pilotProfile = formation.pilotProfile;
+    if (pilotProfile !== undefined && !isFormationPilotProfile(pilotProfile)) {
       errors.push(`${where}.pilotProfile requires bounded flight, perception, and guidance settings`);
+    }
+    if (pilotProfile?.aircraftId !== undefined && pilotProfile.aircraftId !== formation.aircraftId) {
+      errors.push(`${where}.pilotProfile.aircraftId must match the formation aircraftId`);
     }
     if (formation.pilotPersonaId !== undefined && (typeof formation.pilotPersonaId !== 'string'
       || !IDENTIFIER.test(formation.pilotPersonaId)
