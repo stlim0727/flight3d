@@ -27,7 +27,9 @@ import {
 import { VulcanCannon, M61A1_VULCAN, buildGunSpec } from './VulcanCannon.js';
 import { F16_MISSILE_STATIONS, MISSILE_TYPES } from './missileSpecs.js';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
-import { SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC, canFightDogfight } from '../persona/SquadronDogfight.js';
+import {
+  SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC, canFightDogfight, pilotNoiseSeed,
+} from '../persona/SquadronDogfight.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
@@ -309,6 +311,8 @@ export class AirToAirMissileSystem {
     this.elapsed = 0;
     this.world = null;
     this.raid = null;
+    // Scenario seed for formation pilot noise; null keeps slot-derived seeds.
+    this.pilotSeed = null;
     this.nextPilotKey = 0;
     this.touchingAircraft = new Set();
     this.playerTrafficId = 'player';
@@ -346,6 +350,7 @@ export class AirToAirMissileSystem {
     this.cannon.reset();
     this.raid = null;
     this.raidPlayer = null;
+    this.pilotSeed = null;
     this.nextPilotKey = 0;
     this.playerTrafficId = 'player';
     this.touchingAircraft.clear();
@@ -714,9 +719,10 @@ export class AirToAirMissileSystem {
         const key = Math.max(this.nextPilotKey, this.targets.length) + 1;
         this.nextPilotKey = key;
         target.dogfightKey = key;
-        target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, key * 37, course,
+        const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
+        target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
-        target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: key * 37 });
+        target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
         const guns = resolveAircraftConfig(targetAircraftId)?.weapons?.guns;
         if (guns?.length) target.dogfightCannon = new VulcanCannon(buildGunSpec(guns));
       }

@@ -19,6 +19,19 @@ function noise(seed, sample, slot) {
   return ((bits ^ (bits >>> 13)) >>> 0) / 0xffffffff * 2 - 1;
 }
 
+/**
+ * Noise seed for one formation pilot. A seeded scenario mixes its seed with the
+ * pilot key, so changing the scenario seed changes every pilot's perception and
+ * reactions. Unseeded scenarios keep the slot-derived seed.
+ */
+export function pilotNoiseSeed(scenarioSeed, key) {
+  if (!Number.isSafeInteger(scenarioSeed)) return key * 37;
+  let bits = Math.imul(scenarioSeed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(key, 0xc2b2ae35);
+  bits = Math.imul(bits ^ (bits >>> 16), 0x7feb352d);
+  bits = Math.imul(bits ^ (bits >>> 15), 0x846ca68b);
+  return (bits ^ (bits >>> 16)) >>> 0;
+}
+
 export class SquadronDogfightPilot {
   constructor(profile, slot, seed, course, altitude, speed, offset) {
     Object.assign(this, { profile, slot, seed, course, altitude, speed, offset });
