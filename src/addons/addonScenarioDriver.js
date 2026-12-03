@@ -247,6 +247,9 @@ export function createAddonScenarioDriver(sim, {
     const raidObjective = scenarioDescriptor.objectives?.find(o => o.type === 'defend-vessel');
     if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && sim.missileCombat) {
       sim.missileCombat.reset?.();
+      // One objective seed reproduces the whole encounter, pilots included.
+      const seed = scenarioDescriptor.objectives?.find(o => Number.isSafeInteger(o?.seed))?.seed;
+      sim.missileCombat.pilotSeed = seed ?? null;
       if (raidObjective) {
         const defenders = scenarioDescriptor.formations.find(group => group.id === raidObjective.defenderGroupId);
         sim.missileCombat.raid = new CarrierRaid(raidObjective, defenders.count);
