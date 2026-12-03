@@ -105,12 +105,32 @@ test('the guest heap cannot allocate beyond its configured budget', async () => 
   }
 });
 
-test('the host can supply its own teardown event', async () => {
-  const source = guest('return null;')
-    .replace('event() { return null; }', 'event(handle, event) { handle.ended = event.type; }')
-    .replace('dispose() {}', `dispose(handle) {
-      if (handle.ended !== 'demo-ended') throw new Error('missing teardown event');
+test('an end event waits for an in-flight tick and disposal sends no extra event', async () => {
+  const source = guest('return { count: ++handle.count };')
+    .replace('event() { return null; }', `event(handle, event) {
+      if (event.type !== 'mission-ended') throw new Error('unexpected event');
+      return { count: ++handle.count };
     }`);
-  const vm = await createAddonBehaviorVm(source, {}, 1);
-  assert.doesNotThrow(() => vm.dispose({ type: 'demo-ended' }));
+  const requests = [];
+  const createWorker = () => {
+    const worker = createNodeWorker();
+    const postMessage = worker.postMessage;
+    worker.postMessage = message => {
+      requests.push(message);
+      postMessage(message);
+    };
+    return worker;
+  };
+  const module = createAddonBehaviorWorker(source, { createWorker });
+  const handle = module.create({}, 1);
+  try {
+    await handle.ready;
+    const step = module.step(handle, 0, {});
+    const event = module.event(handle, { type: 'mission-ended' });
+    assert.deepEqual(await Promise.all([step, event]), [{ count: 2 }, { count: 3 }]);
+  } finally {
+    module.dispose(handle);
+  }
+  assert.deepEqual(requests.find(request => request.action === 'event').event, { type: 'mission-ended' });
+  assert.equal(requests.find(request => request.action === 'dispose').event, undefined);
 });

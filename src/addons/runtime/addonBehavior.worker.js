@@ -15,8 +15,11 @@ self.onmessage = async ({ data }) => {
       case 'restore':
         vm.restore(data.checkpoint);
         break;
+      case 'event':
+        value = vm.event(data.event);
+        break;
       case 'dispose':
-        vm.dispose(data.event);
+        vm.dispose();
         vm = null;
         break;
       default:

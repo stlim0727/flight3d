@@ -87,11 +87,11 @@ export async function createAddonBehaviorVm(source, descriptor, seed) {
       restore(checkpoint) {
         withInput(checkpoint, data => invoke('restore', [handle, data]).dispose());
       },
-      dispose(event) {
+      event(event) {
+        return withInput(event, data => output(invoke('event', [handle, data])));
+      },
+      dispose() {
         try {
-          if (event !== undefined) {
-            withInput(event, data => invoke('event', [handle, data]).dispose());
-          }
           invoke('dispose', [handle]).dispose();
         } finally {
           dispose();

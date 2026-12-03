@@ -18,7 +18,7 @@ export async function loadCarrierVisualBehavior(descriptor, signal) {
     maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
     fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
   });
-  return createAddonBehaviorWorker(source, { disposeEvent: { type: 'recovery-ended' } });
+  return createAddonBehaviorWorker(source);
 }
 
 export function isCarrierVisualState(kind, state) {
@@ -47,6 +47,7 @@ export function createCarrierVisualBehavior(module, descriptor, seed, view, reco
   const validateState = state => isCarrierVisualState(descriptor.kind, state);
   let handle;
   let active = true;
+  let ending = false;
   let state = 'off';
   let tick = 0;
   const dispose = () => {
@@ -77,7 +78,7 @@ export function createCarrierVisualBehavior(module, descriptor, seed, view, reco
   }
   return {
     async step(nextTick, snapshot) {
-      if (!active) return;
+      if (!active || ending) return;
       tick = nextTick;
       const { rangeToRampM, centerlineOffsetM, glideSlopeErrorDeg, weightOnWheels } = snapshot;
       try {
@@ -96,7 +97,7 @@ export function createCarrierVisualBehavior(module, descriptor, seed, view, reco
       }
     },
     async restore(checkpoint) {
-      if (!active) return;
+      if (!active || ending) return;
       tick = checkpoint.tick;
       try {
         if (!validateState(checkpoint.state) || !validateState(checkpoint.guest?.state)) throw new Error('invalid-visual-checkpoint');
@@ -108,15 +109,18 @@ export function createCarrierVisualBehavior(module, descriptor, seed, view, reco
         if (active) fail();
       }
     },
-    end(nextTick) {
-      if (!active) return;
-      tick = nextTick;
+    async end(nextTick) {
+      if (!active || ending) return;
+      ending = true;
       try {
-        apply(module.event(handle, { type: 'recovery-ended' }));
+        const command = await module.event(handle, { type: 'recovery-ended' });
+        if (!active) return;
+        tick = nextTick;
+        apply(command);
         record.events.push({ tick, type: 'ended' });
         dispose();
       } catch {
-        fail();
+        if (active) fail();
       }
     },
     dispose,
