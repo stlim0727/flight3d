@@ -441,6 +441,8 @@ test('spectator CSS scopes hiding away from #hud-overlay and configures #flight-
   assert.match(layoutCss, /body\.squadron-spectating\s+:is\(/);
   assert.match(layoutCss, /body\.squadron-spectating\s+\.flight-ui\s*\{/);
   assert.match(layoutCss, /\.spectator-panel\s*\{/);
+  assert.doesNotMatch(layoutCss.match(/body\.squadron-spectating\s+:is\([^)]*\)/)?.[0] ?? '', /#hud-view/,
+    'scene contact markers keep their HUD canvas in spectator mode');
 });
 
 test('radio captions occupy the planner bottom overlay and retain only the last two calls', () => {

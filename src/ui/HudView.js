@@ -63,7 +63,8 @@ export class HudView {
   update() {
     const sim = this.sim;
     const hudFolded = typeof document !== 'undefined' && document.body?.classList.contains('hud-folded');
-    const hudActive = sim.cameraSystem.mode === CameraSystem.MODES.HUD
+    const spectating = typeof document !== 'undefined' && document.body?.classList.contains('squadron-spectating');
+    const hudActive = !spectating && sim.cameraSystem.mode === CameraSystem.MODES.HUD
       && !sim.cameraSystem.isLookingAwayFromCenter() && !sim.isCrashed && !hudFolded;
     // Cockpit and chase views keep a light target/weapon overlay so the player
     // can still see the lock without switching to the full HUD camera.
@@ -77,7 +78,7 @@ export class HudView {
     const visible = hudActive || combatOnly || markerOnly || Boolean(contactStyles);
     if (this.root.hidden === visible) this.root.hidden = !visible;
     if (this.arrowCanvas && this.arrowCanvas.hidden === visible) this.arrowCanvas.hidden = !visible;
-    document.body.classList.toggle('hud-camera-mode', hudActive);
+    if (typeof document !== 'undefined') document.body.classList.toggle('hud-camera-mode', hudActive);
     if (!visible) return;
     if (!hudActive) {
       this.drawCombatOnly(combat);
