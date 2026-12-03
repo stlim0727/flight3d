@@ -1,6 +1,14 @@
 import { isFormationPilotProfile } from './formationPilotProfile.js';
 import { legacyFormationPilotProfile } from '../persona/pacificPilotPersonas.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
+import {
+  FLIGHT_UI_CONTROLLER_ABI_VERSION,
+  FLIGHT_UI_CONTROLLER_KIND,
+  MAX_PANEL_ACTIONS,
+  isLocalizedTextValue,
+  validateFlightUiActionDescriptor,
+  validateFlightUiCapabilities,
+} from './flightUiControllerProtocol.js';
 export const ADDON_SCHEMA_VERSION = 1;
 export const CATALOG_SCHEMA_VERSION = 1;
 export const PROFILE_SCHEMA_VERSION = 1;
@@ -730,6 +738,7 @@ export const FLIGHT_UI_PREFERRED_POSITIONS = Object.freeze([
 ]);
 const FLIGHT_UI_PANEL_KEYS = new Set([
   'id', 'title', 'text', 'essential', 'priority', 'minWidth', 'preferredPosition', 'overlap',
+  'foldable', 'foldedDefault', 'replaceDefaultUi', 'actions',
 ]);
 
 function validateScenarioFlightUi(panels, errors) {
@@ -754,7 +763,7 @@ function validateScenarioFlightUi(panels, errors) {
     }
     ids.add(panel.id);
     for (const [field, maxLength] of [['title', 100], ['text', 2000]]) {
-      if (typeof panel[field] !== 'string' || !panel[field].trim() || panel[field].length > maxLength) {
+      if (!isLocalizedTextValue(panel[field], maxLength)) {
         errors.push(`${where}.${field} must be non-empty text of at most ${maxLength} characters`);
       }
     }
@@ -777,6 +786,29 @@ function validateScenarioFlightUi(panels, errors) {
     if (panel.minWidth !== undefined
       && (!Number.isInteger(panel.minWidth) || panel.minWidth < 160 || panel.minWidth > 480)) {
       errors.push(`${where}.minWidth must be an integer between 160 and 480`);
+    }
+    for (const boolField of ['foldable', 'foldedDefault', 'replaceDefaultUi']) {
+      if (panel[boolField] !== undefined && typeof panel[boolField] !== 'boolean') {
+        errors.push(`${where}.${boolField} must be a boolean`);
+      }
+    }
+    if (panel.actions !== undefined) {
+      if (!Array.isArray(panel.actions) || panel.actions.length > MAX_PANEL_ACTIONS) {
+        errors.push(`${where}.actions must be an array of at most ${MAX_PANEL_ACTIONS} items`);
+      } else {
+        const actionIds = new Set();
+        panel.actions.forEach((action, actionIndex) => {
+          const actionWhere = `${where}.actions[${actionIndex}]`;
+          validateFlightUiActionDescriptor(action, errors, actionWhere, {
+            requireCapability: true,
+            allowLocalized: true,
+          });
+          if (typeof action?.id === 'string') {
+            if (actionIds.has(action.id)) errors.push(`${actionWhere}.id must be unique`);
+            actionIds.add(action.id);
+          }
+        });
+      }
     }
   });
 }
@@ -883,6 +915,19 @@ function validateScenarioDeclaration(scenario, errors) {
       || !Array.isArray(effects.capabilities) || effects.capabilities.length !== required.length
       || !required.every(capability => effects.capabilities.includes(capability))) {
       errors.push('scenario.effects requires a pinned carrier effects v1 with its scoped capabilities and recovery vessel');
+    }
+  }
+  if (scenario.uiController !== undefined) {
+    const uiController = scenario.uiController;
+    if (!uiController || typeof uiController !== 'object' || Array.isArray(uiController)
+      || uiController.abiVersion !== FLIGHT_UI_CONTROLLER_ABI_VERSION
+      || uiController.kind !== FLIGHT_UI_CONTROLLER_KIND
+      || typeof uiController.url !== 'string'
+      || !/^https:\/\//.test(uiController.url)
+      || typeof uiController.sha256 !== 'string' || !SHA256.test(uiController.sha256)
+      || (uiController.replaceDefaultUi !== undefined && typeof uiController.replaceDefaultUi !== 'boolean')
+      || !validateFlightUiCapabilities(uiController.capabilities)) {
+      errors.push('scenario.uiController requires a pinned scenario-flight-ui v1 controller with valid url, sha256, and scoped capabilities');
     }
   }
   if (scenario.recovery !== undefined) {

@@ -20,7 +20,7 @@ export function presentCombatEvent(event, context = {}) {
   const kind = event.kind ?? event.type ?? null;
   if (!kind) return null;
 
-  const { view, explosionSystem, audio, camera, onKill, onGunEmpty } = context;
+  const { view, explosionSystem, audio, camera, onKill, onGunEmpty, onPlayerGunHit } = context;
 
   if (kind === 'launch') {
     const launchPos = event.position ?? event.missile?.position ?? null;
@@ -68,6 +68,11 @@ export function presentCombatEvent(event, context = {}) {
 
   if (kind === 'gunEmpty') {
     onGunEmpty?.(event);
+    return kind;
+  }
+
+  if (kind === 'playerGunHit') {
+    onPlayerGunHit?.(event);
     return kind;
   }
 

@@ -1,9 +1,21 @@
+import { MAX_BEHAVIOR_MESSAGE_BYTES, MAX_BEHAVIOR_SOURCE_BYTES } from './behaviorLimits.js';
+
 const START_TIMEOUT_MS = 5000;
 const STEP_TIMEOUT_MS = 250;
 
 export function createAddonBehaviorWorker(source, {
   createWorker = () => new Worker(new URL('./addonBehavior.worker.js', import.meta.url), { type: 'module' }),
+  maxSourceBytes,
+  maxMessageBytes,
 } = {}) {
+  const hasCustomSource = maxSourceBytes !== undefined && maxSourceBytes !== MAX_BEHAVIOR_SOURCE_BYTES;
+  const hasCustomMessage = maxMessageBytes !== undefined && maxMessageBytes !== MAX_BEHAVIOR_MESSAGE_BYTES;
+  const vmOptions = (hasCustomSource || hasCustomMessage)
+    ? {
+      ...(hasCustomSource ? { maxSourceBytes } : {}),
+      ...(hasCustomMessage ? { maxMessageBytes } : {}),
+    }
+    : undefined;
   return {
     create(descriptor, seed) {
       const worker = createWorker();
@@ -45,7 +57,12 @@ export function createAddonBehaviorWorker(source, {
         });
         return inFlight;
       };
-      const ready = request('create', { source, descriptor, seed }, START_TIMEOUT_MS);
+      const ready = request('create', {
+        source,
+        descriptor,
+        seed,
+        ...(vmOptions ? { options: vmOptions } : {}),
+      }, START_TIMEOUT_MS);
       // A cancelled flight may dispose the worker before its first tick.
       void ready.catch(() => {});
       return {

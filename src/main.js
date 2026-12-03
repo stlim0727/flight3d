@@ -484,6 +484,8 @@ class FlightSimulator {
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioDriver = createAddonScenarioDriver(this);
+    this.playerFaction = 'friendly';
+    this.playerDamage = 0;
     // A replay owns the combat feed: its recorded missile poses and bandit
     // states drive the director instead of the inactive live system.
     this.cameraSystem.setCombatStateProvider(() => {
@@ -986,7 +988,7 @@ class FlightSimulator {
     const customOrigin = this.world?.customOrigin;
     const sortie = { airport: this.activeAirport, aircraft: this.currentAircraftId,
       scenario: this.demoDirector?.isActive ? 'demo' : this.lastPresetType,
-      demoProfile: this.lobby.demoProfile, timeOfDay: this.sky.timeOfDay,
+      demoProfile: this.lobby?.demoProfile, timeOfDay: this.sky?.timeOfDay,
       deviceTime: this.deviceTimeOfDay === true,
       ...(this.activeMapPlace?.label ? { placeLabel: this.activeMapPlace.label } : {}),
       ...(this.activeMapPlace?.code ? { airportCode: this.activeMapPlace.code } : {}),
@@ -1583,7 +1585,7 @@ class FlightSimulator {
     });
   }
 
-  setAircraft(aircraftId = 'B738', pilotPreparation = false) {
+  setAircraft(aircraftId = 'B738', pilotPreparation = false, { transient = false, silent = false } = {}) {
     if (this.multiplayer?.locked) return;
     if (this.pilotArena?.active && !pilotPreparation) this.pilotArena.stop('aircraft-changed');
     const config = resolveAircraftConfig(aircraftId) || BOEING_737_800;
@@ -1597,10 +1599,12 @@ class FlightSimulator {
     }
 
     this.currentAircraftId = aircraftId;
-    if (this.lobby) {
-      this.lobby.aircraft = aircraftId;
+    if (!transient) {
+      if (this.lobby) {
+        this.lobby.aircraft = aircraftId;
+      }
+      saveSavedAircraft(aircraftId);
     }
-    saveSavedAircraft(aircraftId);
 
     // Each model is built once per session: re-constructing the 737 (geometry, cockpit
     // boolean cuts, per-vertex light-transfer binding, instrument canvases) on every
@@ -1660,7 +1664,9 @@ class FlightSimulator {
       this.cameraSystem.snapToTarget(this.aircraft.group);
     }
 
-    this.showToast(() => t('notice.aircraft', { name: config.name }));
+    if (!silent) {
+      this.showToast(() => t('notice.aircraft', { name: config.name }));
+    }
   }
 
   syncAircraftWeapons(config = resolveAircraftConfig(this.currentAircraftId)) {
@@ -1710,6 +1716,8 @@ class FlightSimulator {
       active: this.combatActive(),
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
+      playerFaction: this.playerFaction ?? 'friendly',
+      playerDamage: this.playerDamage ?? 0,
       formationsActive: Boolean(
         this.addonScenarioRunner?.active
         && this.addonScenarioRunner.scenario?.formations?.length > 0
@@ -1827,6 +1835,7 @@ class FlightSimulator {
       camera: this.camera,
       onKill: ev => this.showToast(() => t('weapons.splash.toast', { callsign: ev.target.callsign })),
       onGunEmpty: () => this.showToast(() => t('weapons.gun.empty')),
+      onPlayerGunHit: ev => this.applyPlayerCombatDamage(ev),
     });
   }
 
@@ -1937,6 +1946,7 @@ class FlightSimulator {
     this.updateAddonScenario(combatDt);
     const spectating = this.squadronSpectator;
     const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
+    this.addonScenarioDriver?.syncUi?.();
     if (spectating && this.cameraSystem.mode !== CameraSystem.MODES.CHASE) {
       this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
     }
@@ -2123,6 +2133,148 @@ class FlightSimulator {
   handleGazeCanvasClick(clientX, clientY) {
     this.inputCoordinator.handleGazeCanvasClick(this, clientX, clientY);
   }
+  canTakeControlOfAircraft(aircraftId) {
+    return Boolean(aircraftId && resolveAircraftConfig(aircraftId));
+  }
+
+  executeAddonUiCapability(capability) {
+    switch (capability) {
+      case 'camera.follow.cycle':
+        this.squadronSpectator?.cycleFollowed?.();
+        this.addonScenarioDriver?.syncUi?.(true);
+        return true;
+      case 'control.takeover.followed':
+        return this.takeControlOfSpectatedAircraft();
+      case 'scenario.restart':
+        this.fly();
+        return true;
+      case 'flow.returnToLobby':
+        this.gameFlow.returnToLobby(false);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  applyPlayerCombatDamage(event) {
+    if (!event || this.isCrashed) return false;
+    const delta = Number.isFinite(event.normalizedDamage)
+      ? event.normalizedDamage
+      : (Number.isFinite(event.damage) ? event.damage / (event.integrity || 1) : 0);
+    if (delta <= 0) return false;
+    this.playerDamage = Math.min(1, Math.max(0, (this.playerDamage ?? 0) + delta));
+    this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
+    if (this.playerDamage >= 1) {
+      this.triggerCrash?.({
+        collided: true,
+        type: 'AIR',
+        name: 'Shot Down',
+        description: 'Aircraft destroyed by enemy gunfire',
+        point: event.position?.clone?.() ?? this.position?.clone?.() ?? null,
+        speedKnots: this.telemetry?.iasKnots ?? 0,
+      }, this.linearVelocity);
+    }
+    return true;
+  }
+
+  takeControlOfSpectatedAircraft() {
+    const target = this.squadronSpectator?.followed ?? null;
+    if (!target?.alive || !this.canTakeControlOfAircraft(target.aircraftId)) return false;
+
+    const pos = target.position.clone();
+    const quat = target.quaternion.clone();
+    const vel = target.velocity.clone();
+    const angVel = target.flight?.angularVelocity ?? null;
+    const rawThrottle = target.flight?.command?.throttle ?? target.dogfightCommand?.controls?.throttle ?? 0.75;
+    const throttle = Number.isFinite(rawThrottle) ? Math.min(1, Math.max(0, rawThrottle)) : 0.75;
+    const pitchTrim = Number.isFinite(target.flight?.aero?.pitchTrim) ? target.flight.aero.pitchTrim : 0.9;
+    const faction = target.faction === 'hostile' ? 'hostile' : 'friendly';
+    const aircraftId = target.aircraftId;
+    const savedDamage = Number.isFinite(target.damage) ? Math.max(0, Math.min(0.99, target.damage)) : 0;
+    const savedAmmoState = target.dogfightCannon?.getAmmoState?.()
+      ?? (Number.isFinite(target.dogfightCannon?.rounds) ? { rounds: target.dogfightCannon.rounds } : null);
+
+    this.missileCombat?.removeTarget?.(target);
+    this.addonScenarioDriver?.resetUi?.();
+    this.playerFaction = faction;
+    this.playerDamage = savedDamage;
+    this.flightUi?.setPanels('addon-scenario');
+
+    if (this.squadronSpectator) {
+      this.squadronSpectator.dispose();
+      this.squadronSpectator = null;
+    }
+
+    if (this.currentAircraftId !== aircraftId) {
+      this.setAircraft?.(aircraftId, false, { transient: true, silent: true });
+    }
+    if (savedAmmoState) {
+      this.missileCombat?.cannon?.applyAmmoState?.(savedAmmoState);
+    }
+
+    this.isCrashed = false;
+    this.position.copy(pos);
+    this.quaternion.copy(quat);
+    this.linearVelocity.copy(vel);
+    if (this.angularVelocity?.set) this.angularVelocity.set(angVel?.x ?? 0, angVel?.y ?? 0, angVel?.z ?? 0);
+    else if (angVel) this.angularVelocity?.copy?.(angVel);
+
+    if (this.controls) {
+      this.controls.clearVirtualInputs?.();
+      this.controls.elevator = 0;
+      this.controls.aileron = 0;
+      this.controls.rudder = 0;
+      this.controls.brakes = 0;
+      this.controls.setParkingBrake?.(false);
+      this.controls.throttle = throttle;
+      this.controls.pitchTrim = pitchTrim;
+    }
+    if (this.gear) {
+      this.gear.setGearTarget?.(false);
+      this.gear.gearState = this.gear.isFixed ? 1.0 : 0.0;
+      this.gear.setBrakes?.(0);
+    }
+    if (this.aero) {
+      this.aero.spoilers = 0;
+      this.aero.flapsIndex = 0;
+      this.aero.currentFlapAngle = this.aero.flapAngles?.[0] ?? 0;
+      this.aero.pitchTrim = pitchTrim;
+      this.aero.massProperties?.setConfiguration?.(this.gear?.gearState ?? 0, 0);
+      this.aero.syncMassProperties?.();
+    }
+    if (this.engines) {
+      this.engines.setReverser?.(false, true);
+      this.engines.setThrottle?.(throttle);
+      this.engines.settleSpool?.();
+    }
+    this.lastOnGround = false;
+    this._hasGroundContact = false;
+    if (this.telemetry) {
+      this.telemetry.onGround = false;
+      this.telemetry.iasKnots = vel.length() * 1.94384;
+      this.telemetry.tasKnots = this.telemetry.iasKnots;
+      this.telemetry.altitudeM = pos.y;
+      this.telemetry.altitudeFt = pos.y * 3.28084;
+    }
+
+    if (this.aircraft?.group) {
+      this.aircraft.group.visible = true;
+      this.aircraft.group.position.copy(pos);
+      this.aircraft.group.quaternion.copy(quat);
+      this.aircraft.group.updateMatrixWorld?.(true);
+    }
+    this.renderPose?.reset?.(pos, quat);
+    this.cameraSystem?.snapToTarget?.(this.aircraft.group);
+    this.inputCoordinator?.updateInputBlocked?.(this);
+    this.updateHUD?.();
+    this.flightUi?.requestLayout?.();
+    if (this.flightRecorder || this.replayRecorder) {
+      this.beginFlightRecording?.();
+    }
+    this.showToast?.(() => t('manual.control.engaged'));
+    return true;
+  }
+
   startAddonScenario(scenarioDescriptor) {
     if (!scenarioDescriptor) return null;
     return this.scenarioSession.start(this.addonScenarioDriver, scenarioDescriptor);

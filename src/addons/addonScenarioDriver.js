@@ -3,17 +3,125 @@ import { FLOW } from '../ui/GameFlowController.js';
 import { SquadronSpectator } from '../ui/SquadronSpectator.js';
 import { hideMissionDialogue, showMissionDialogue, updateMissionDialogue } from '../ui/missionDialogue.js';
 import { localToWgs84 } from '../geospatial/TileCoordinateSystem.js';
-import { t } from '../i18n/index.js';
+import { getLanguage, t } from '../i18n/index.js';
+import { createDeclarativeFlightUiPanel } from '../ui/addonFlightUiRenderer.js';
+import { createScenarioFlightUiController, loadScenarioFlightUiController } from './ScenarioFlightUiController.js';
 import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap } from '../arena/carrierTrap.js';
 import { installVesselDeckSurface, clearVesselDeckSurface } from '../arena/missionAdapterApi.js';
 import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
 
 /** Translate an add-on descriptor and its objective events into simulator actions. */
-export function createAddonScenarioDriver(sim) {
+export function createAddonScenarioDriver(sim, {
+  loadUiController = loadScenarioFlightUiController,
+} = {}) {
   sim.addonScenarioRunner = new AddonScenarioRunner();
+  let uiController = null;
+  let uiControllerSeq = 0;
+  let uiControllerAbort = null;
+  let staticUiPanels = [];
+  let scenarioElapsedSec = 0;
+  let uiStartSimTime = 0;
+
+  function resetUi() {
+    uiControllerSeq += 1;
+    uiControllerAbort?.abort();
+    uiControllerAbort = null;
+    uiController?.dispose?.();
+    uiController = null;
+    for (const panel of staticUiPanels) panel.dispose?.();
+    staticUiPanels = [];
+    return uiControllerSeq;
+  }
+
+  function buildUiObservation(scenarioDescriptor) {
+    const locale = getLanguage();
+    if (sim.squadronSpectator) {
+      return sim.squadronSpectator.getObservation(locale);
+    }
+    const runnerState = sim.addonScenarioRunner?.getState?.() ?? null;
+    return {
+      locale,
+      scenarioId: scenarioDescriptor?.id ?? null,
+      scenarioTitle: scenarioDescriptor?.title ?? scenarioDescriptor?.id ?? '',
+      status: runnerState?.status ?? 'active',
+      elapsedSec: Math.floor(runnerState?.elapsedSec ?? 0),
+    };
+  }
+
+  function syncUi(force = false) {
+    if (!uiController?.isActive?.()) return;
+    const scenarioDescriptor = sim.addonScenarioRunner?.scenario ?? null;
+    const hasDogfightTargets = Boolean(sim.missileCombat?.targets?.some(target => target.dogfight));
+    let tick;
+    if (hasDogfightTargets && Number.isSafeInteger(sim.missileCombat?.dogfightTick)) {
+      tick = sim.missileCombat.dogfightTick;
+    } else {
+      const clockSec = scenarioElapsedSec > 0
+        ? scenarioElapsedSec
+        : (Number.isFinite(sim.addonScenarioRunner?.elapsedSec) && sim.addonScenarioRunner.elapsedSec > 0
+          ? sim.addonScenarioRunner.elapsedSec
+          : Math.max(0, (sim.totalSimTime ?? 0) - uiStartSimTime));
+      tick = Math.max(0, Math.round(clockSec * 120));
+    }
+    uiController.maybeStep(tick, buildUiObservation(scenarioDescriptor), { force });
+  }
+
+  function showFallbackBanner(scenarioDescriptor) {
+    sim.squadronSpectator?.enableDefaultControlsPanel?.();
+    if (!sim.squadronSpectator && sim.addonScenarioRunner?.scenario === scenarioDescriptor) {
+      sim.demoDirector.preferredPosition = 'top-center';
+      showMissionDialogue(sim.demoDirector ?? {}, {
+        title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+        description: scenarioDescriptor.briefing ?? '',
+      });
+    }
+  }
+
+  async function startUiController(scenarioDescriptor, uiSeq) {
+    const descriptor = scenarioDescriptor?.uiController;
+    if (!descriptor) return;
+    uiControllerAbort?.abort();
+    const abortController = new AbortController();
+    uiControllerAbort = abortController;
+    try {
+      const module = await loadUiController(descriptor, {
+        signal: abortController.signal,
+      });
+      if (abortController.signal.aborted || uiSeq !== uiControllerSeq
+        || sim.addonScenarioRunner?.scenario !== scenarioDescriptor) {
+        return;
+      }
+      const controller = createScenarioFlightUiController(module, descriptor, {
+        flightUi: sim.flightUi,
+        onCapabilityAction: capability => sim.executeAddonUiCapability?.(capability),
+        onFoldChange: folded => sim.squadronSpectator?.setRadioFolded?.(folded),
+        onFallback: () => {
+          if (uiSeq !== uiControllerSeq) return;
+          uiController = null;
+          showFallbackBanner(scenarioDescriptor);
+        },
+      });
+      if (abortController.signal.aborted || uiSeq !== uiControllerSeq
+        || sim.addonScenarioRunner?.scenario !== scenarioDescriptor) {
+        controller.dispose();
+        return;
+      }
+      uiController = controller;
+      syncUi(true);
+    } catch {
+      if (abortController.signal.aborted || uiSeq !== uiControllerSeq) return;
+      showFallbackBanner(scenarioDescriptor);
+    }
+  }
 
   function start(_session, scenarioDescriptor) {
+    const uiSeq = resetUi();
+    scenarioElapsedSec = 0;
+    uiStartSimTime = Number.isFinite(sim.totalSimTime) ? sim.totalSimTime : 0;
+    sim.playerFaction = 'friendly';
+    sim.playerDamage = 0;
+
     const playableIds = new Set((sim.activePackState?.playableAircrafts ?? []).map(item => item.id));
     const keepPlayerChoice = playableIds.has(sim.currentAircraftId);
     if (!keepPlayerChoice && scenarioDescriptor.aircraftId && sim.currentAircraftId !== scenarioDescriptor.aircraftId
@@ -46,29 +154,66 @@ export function createAddonScenarioDriver(sim) {
     sim._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     sim._carrierTrapResult = null;
     const state = sim.addonScenarioRunner.start(scenarioDescriptor);
+
+    const hasUiController = Boolean(scenarioDescriptor.uiController);
+    const suppressDefaultUi = hasUiController
+      ? scenarioDescriptor.uiController.replaceDefaultUi !== false
+      : Boolean(Array.isArray(scenarioDescriptor.flightUi)
+        && scenarioDescriptor.flightUi.some(panel => panel?.replaceDefaultUi === true));
+
     const addonPanels = Array.isArray(scenarioDescriptor.flightUi)
-      ? scenarioDescriptor.flightUi.map(panel => (panel && typeof panel === 'object'
-        ? { ...panel, priority: Math.max(-500, Math.min(499, panel.priority ?? 0)) }
-        : panel))
+      ? scenarioDescriptor.flightUi.map(panel => {
+        if (!panel || typeof panel !== 'object') return panel;
+        const boundedPriority = Math.max(-500, Math.min(499, panel.priority ?? 0));
+        const needsDeclarative = panel.foldable === true
+          || (Array.isArray(panel.actions) && panel.actions.length > 0)
+          || typeof panel.title === 'object'
+          || typeof panel.text === 'object';
+        if (!needsDeclarative) return { ...panel, priority: boundedPriority };
+        const wrapped = createDeclarativeFlightUiPanel({
+          ...panel,
+          priority: panel.replaceDefaultUi === true ? 500 : boundedPriority,
+        }, {
+          flightUi: sim.flightUi,
+          initialFolded: panel.foldedDefault === true,
+          onAction: action => sim.executeAddonUiCapability?.(action.capability),
+          onFoldChange: folded => {
+            if (panel.replaceDefaultUi === true) sim.squadronSpectator?.setRadioFolded?.(folded);
+          },
+        });
+        staticUiPanels.push(wrapped);
+        return wrapped.panelDescriptor;
+      })
       : scenarioDescriptor.flightUi;
     sim.flightUi?.setPanels('addon-scenario', addonPanels);
     if (scenarioDescriptor.spectator) {
       sim.squadronSpectator?.dispose();
-      sim.squadronSpectator = new SquadronSpectator(sim, scenarioDescriptor);
+      sim.squadronSpectator = new SquadronSpectator(sim, scenarioDescriptor, {
+        mountControlsPanel: !suppressDefaultUi,
+        onTakeControl: () => sim.takeControlOfSpectatedAircraft?.(),
+      });
       sim.aircraft.group.visible = false;
       sim.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
       sim.inputCoordinator.updateInputBlocked(sim);
+      if (hasUiController) void startUiController(scenarioDescriptor, uiSeq);
       return state;
     }
-    sim.demoDirector.preferredPosition = 'top-center';
-    showMissionDialogue(sim.demoDirector ?? {}, {
-      title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-      description: scenarioDescriptor.briefing ?? '',
-    });
+    if (hasUiController) void startUiController(scenarioDescriptor, uiSeq);
+    if (!suppressDefaultUi) {
+      sim.demoDirector.preferredPosition = 'top-center';
+      showMissionDialogue(sim.demoDirector ?? {}, {
+        title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+        description: scenarioDescriptor.briefing ?? '',
+      });
+    }
     return state;
   }
 
   function stop() {
+    resetUi();
+    scenarioElapsedSec = 0;
+    sim.playerFaction = 'friendly';
+    sim.playerDamage = 0;
     if (sim.squadronSpectator) {
       sim.squadronSpectator.dispose();
       sim.squadronSpectator = null;
@@ -91,6 +236,9 @@ export function createAddonScenarioDriver(sim) {
   }
 
   function update(dt, missionTrapResult) {
+    if (sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0) {
+      scenarioElapsedSec += dt;
+    }
     if (sim.squadronSpectator) return;
     if (missionTrapResult === undefined && sim.addonVessels?.missionOwned
       && sim.addonScenarioRunner?.scenario?.recovery) return;
@@ -185,5 +333,5 @@ export function createAddonScenarioDriver(sim) {
     }
   }
 
-  return { phase: 'after-combat', start, update, stop };
+  return { phase: 'after-combat', start, update, stop, syncUi, resetUi };
 }

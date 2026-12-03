@@ -143,6 +143,37 @@ export class VulcanCannon {
     this._muzzleIndex = 0;
   }
 
+  /** Snapshot current ammunition counts per mount cleanly for aircraft takeover. */
+  getAmmoState() {
+    return {
+      rounds: this.rounds,
+      mountRounds: this._mounts.map(mount => mount.rounds),
+    };
+  }
+
+  /** Restore per-mount ammunition counts after configuring gun specs. */
+  applyAmmoState(state) {
+    if (!state || typeof state !== 'object') return;
+    if (Array.isArray(state.mountRounds) && state.mountRounds.length === this._mounts.length) {
+      for (let i = 0; i < this._mounts.length; i++) {
+        const mount = this._mounts[i];
+        const raw = Number(state.mountRounds[i]);
+        mount.rounds = Number.isFinite(raw)
+          ? Math.max(0, Math.min(mount.spec.capacity, Math.round(raw)))
+          : mount.spec.capacity;
+      }
+    } else if (Number.isFinite(state.rounds)) {
+      let remaining = Math.max(0, Math.min(this.spec.capacity, Math.round(state.rounds)));
+      for (const mount of this._mounts) {
+        const allocated = Math.min(mount.spec.capacity, remaining);
+        mount.rounds = allocated;
+        remaining -= allocated;
+      }
+    }
+    this.rounds = this._mounts.reduce((sum, mount) => sum + mount.rounds, 0);
+    this._emptyNotified = this.rounds <= 0;
+  }
+
   /** Ground-crew resupply keeps any rounds already in flight. */
   reload() {
     for (const mount of this._mounts) mount.rounds = mount.spec.capacity;

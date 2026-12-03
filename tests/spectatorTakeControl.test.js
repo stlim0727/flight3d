@@ -1,0 +1,496 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Quaternion, Vector3 } from 'three';
+import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
+import { SquadronSpectator } from '../src/ui/SquadronSpectator.js';
+import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
+import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
+import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
+import { presentCombatEvent } from '../src/weapons/combatPresentation.js';
+import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
+import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
+import { getLanguage, setLanguage } from '../src/i18n/index.js';
+import { FlightRecorder } from '../src/core/FlightRecorder.js';
+import { ReplayRecorder } from '../src/core/ReplayRecorder.js';
+import { FLOW } from '../src/ui/GameFlowController.js';
+import { createAddonScenarioDriver } from '../src/addons/addonScenarioDriver.js';
+import { SimulatorClass } from './helpers/simulatorClass.js';
+
+function createDomStub() {
+  class StubClassList {
+    constructor() { this.classes = new Set(); }
+    add(...names) { for (const name of names) this.classes.add(name); }
+    remove(...names) { for (const name of names) this.classes.delete(name); }
+    contains(name) { return this.classes.has(name); }
+  }
+
+  class StubElement {
+    constructor(tagName, ownerDocument) {
+      this.tagName = tagName.toLowerCase();
+      this.ownerDocument = ownerDocument;
+      this.children = [];
+      this.parentNode = null;
+      this.listeners = new Map();
+      this.attributes = new Map();
+      this.classList = new StubClassList();
+      this.textContent = '';
+      this.type = '';
+      this.disabled = false;
+      this.hidden = false;
+      this.open = false;
+      this.tabIndex = 0;
+      this.isContentEditable = false;
+      this.isConnected = true;
+      this.clientWidth = 760;
+      this.clientHeight = 180;
+      this.style = {
+        values: new Map(),
+        setProperty: (name, value) => this.style.values.set(name, value),
+        removeProperty: name => this.style.values.delete(name),
+      };
+    }
+    append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
+    insertBefore(node, referenceNode) {
+      if (node.parentNode) {
+        const idx = node.parentNode.children.indexOf(node);
+        if (idx !== -1) node.parentNode.children.splice(idx, 1);
+      }
+      node.parentNode = this;
+      if (referenceNode && this.children.includes(referenceNode)) {
+        this.children.splice(this.children.indexOf(referenceNode), 0, node);
+      } else {
+        this.children.push(node);
+      }
+      return node;
+    }
+    remove() {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx !== -1) this.parentNode.children.splice(idx, 1);
+      this.parentNode = null;
+    }
+    contains(node) {
+      for (let current = node; current; current = current.parentNode) {
+        if (current === this) return true;
+      }
+      return false;
+    }
+    closest(selector) {
+      const tags = selector.split(',').map(part => part.trim().split('[')[0]);
+      for (let current = this; current; current = current.parentNode) {
+        if (tags.includes(current.tagName)) return current;
+      }
+      return null;
+    }
+    setAttribute(name, value) { this.attributes.set(name, String(value)); }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
+    set className(value) { this.classes = new Set(String(value).split(/\s+/).filter(Boolean)); }
+    get className() { return [...this.classes].join(' '); }
+    toggleAttribute(name, force) {
+      const present = force ?? !this.attributes.has(name);
+      if (present) this.attributes.set(name, '');
+      else this.attributes.delete(name);
+      return present;
+    }
+    focus() { this.ownerDocument.activeElement = this; }
+    addEventListener(type, listener) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(listener);
+      this.listeners.set(type, list);
+    }
+    dispatchEvent(event) {
+      for (const listener of this.listeners.get(event.type) ?? []) listener(event);
+    }
+    click() { this.dispatchEvent({ type: 'click', target: this }); }
+  }
+
+  const doc = {
+    activeElement: null,
+    documentElement: { lang: 'en' },
+    body: null,
+    createElement(tagName) { return new StubElement(tagName, doc); },
+  };
+  doc.body = doc.createElement('body');
+  return { doc, host: doc.createElement('div') };
+}
+
+function withSpectatorEnv(fn) {
+  const prevRo = globalThis.ResizeObserver;
+  const prevDoc = globalThis.document;
+  const prevLang = getLanguage();
+  const storage = { setItem() {} };
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  try {
+    setLanguage('en', storage);
+    const { doc, host } = createDomStub();
+    globalThis.document = doc;
+    return fn({ doc, host, storage });
+  } finally {
+    globalThis.ResizeObserver = prevRo;
+    globalThis.document = prevDoc;
+    setLanguage(prevLang, storage);
+  }
+}
+
+function makeStubTarget(callsign, faction, aircraftId = 'f6f-hellcat', alive = true) {
+  return {
+    id: Math.random(),
+    callsign,
+    faction,
+    aircraftId,
+    alive,
+    damage: 0,
+    dogfightCannon: { rounds: 100, bullets: [] },
+    position: new Vector3(0, 1850, 0),
+    velocity: new Vector3(-90, 0, 0),
+    quaternion: new Quaternion(),
+  };
+}
+
+test('SquadronSpectator suppresses built-in controls panel when mountControlsPanel is false and restores fallback on demand', () => {
+  withSpectatorEnv(({ doc, host }) => {
+    const planner = new FlightUiPlanner(host);
+    const f1 = makeStubTarget('HELLCAT 1', 'friendly', 'f6f-hellcat');
+    const h1 = makeStubTarget('ZERO 1', 'hostile', 'a6m2-zero');
+    const combat = {
+      targets: [f1, h1],
+      dogfightSightings: new Set(['friendly']),
+      dogfightRadio: [{ callsign: 'HELLCAT 1', bearingDeg: 270, rangeKm: '5.0' }],
+    };
+    const taken = [];
+    const sim = {
+      flightUi: planner,
+      missileCombat: combat,
+      canTakeControlOfAircraft: id => id === 'f6f-hellcat',
+      fly() {},
+      gameFlow: { returnToLobby() {} },
+    };
+
+    const spectator = new SquadronSpectator(sim, {
+      title: 'Midway 4v4 Dogfight',
+      formations: [
+        { id: 'hellcat', faction: 'friendly', aircraftId: 'f6f-hellcat' },
+        { id: 'zero', faction: 'hostile', aircraftId: 'a6m2-zero' },
+      ],
+    }, {
+      mountControlsPanel: false,
+      onTakeControl: target => taken.push(target.callsign),
+    });
+
+    assert.equal(doc.body.classList.contains('squadron-spectating'), true);
+    assert.equal(planner.row.children.length, 0);
+    assert.equal(planner.bottomCenter.children.length, 1);
+
+    spectator.refresh(combat);
+    assert.equal(spectator.radio.hidden, false);
+
+    const obsEn = spectator.getObservation('en');
+    assert.equal(obsEn.locale, 'en');
+    assert.equal(obsEn.followed.callsign, 'HELLCAT 1');
+    assert.equal(obsEn.followed.canTakeControl, true);
+    assert.equal(obsEn.friendlySpotted, true);
+
+    spectator.setRadioFolded(true);
+    assert.equal(spectator.radio.hidden, true);
+    spectator.setRadioFolded(false);
+    assert.equal(spectator.radio.hidden, false);
+
+    assert.equal(spectator.cycleFollowed(), h1);
+    const obsZero = spectator.getObservation('ko');
+    assert.equal(obsZero.followed.callsign, 'ZERO 1');
+    assert.equal(obsZero.followed.canTakeControl, false);
+
+    // Fallback restores the built-in panel with Take control button.
+    spectator.enableDefaultControlsPanel();
+    assert.equal(planner.row.children.length, 1);
+    assert.equal(spectator.takeControlBtn.disabled, true);
+    assert.equal(spectator.cycleFollowed(), f1);
+    assert.equal(spectator.takeControlBtn.disabled, false);
+    spectator.takeControlBtn.click();
+    assert.deepEqual(taken, ['HELLCAT 1']);
+
+    spectator.dispose();
+  });
+});
+
+test('AirToAirMissileSystem removeTarget preserves remaining targets cleanly and post-takeover combat targets human player by faction', () => {
+  const combat = new AirToAirMissileSystem();
+  const f16a = new BanditTarget({
+    callsign: 'FRIEND 1',
+    position: new Vector3(0, 1850, 0),
+    velocity: new Vector3(0, 0, -150),
+    aircraftId: 'F16',
+    faction: 'friendly',
+    groupId: 'f',
+    allowRespawn: false,
+  });
+  const f16b = new BanditTarget({
+    callsign: 'HOSTILE 1',
+    position: new Vector3(0, 1850, -350),
+    velocity: new Vector3(0, 0, -150),
+    aircraftId: 'F16',
+    faction: 'hostile',
+    groupId: 'h',
+    allowRespawn: false,
+  });
+
+  const persona = legacyFormationPilotProfile({ aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight' });
+  f16b.flight = new BanditFlightModel(f16b.position, f16b.velocity);
+  f16b.quaternion = f16b.flight.quaternion;
+  f16b.pilotPerception = { sample: values => ({ instruments: {
+    headingDeg: { mean: values.headingDeg },
+    altitudeFt: { mean: values.altitudeFt },
+    iasKnots: { mean: values.iasKnots },
+  } }) };
+  f16b.dogfightKey = 1;
+  f16b.dogfight = new SquadronDogfightPilot(persona, 0, 11, 0, 1850, 150, new Vector3());
+
+  combat.addTarget(f16a);
+  combat.addTarget(f16b);
+  combat.selectTarget(f16b);
+  assert.equal(combat.removeTarget(f16a), true);
+  assert.equal(combat.targets.length, 1);
+  assert.equal(combat.selectedTarget(), f16b);
+
+  // Friendly human ahead of hostile AI pilot gets visually spotted by hostile AI.
+  const dt = 1 / 120;
+  const activeWorldFriendly = {
+    active: true,
+    playerFaction: 'friendly',
+    position: new Vector3(0, 1850, -700),
+    velocity: new Vector3(0, 0, -150),
+    quaternion: new Quaternion(),
+    onGround: false,
+    terrainHeight: () => 0,
+  };
+  for (let i = 0; i < 600; i++) combat.update(dt, activeWorldFriendly);
+  assert.equal(combat.dogfightSightings.has('hostile'), true);
+  assert.equal(f16b.dogfight.lastContact?.key, -1);
+
+  // If player took over a hostile aircraft, player's cannon targets friendly faction instead.
+  combat.reset();
+  const friendlyTarget = new BanditTarget({
+    callsign: 'HELLCAT 2',
+    position: new Vector3(0, 1850, -200),
+    velocity: new Vector3(0, 0, -90),
+    aircraftId: 'F16',
+    faction: 'friendly',
+    allowRespawn: false,
+  });
+  const wingmanZero = new BanditTarget({
+    callsign: 'ZERO 2',
+    position: new Vector3(0, 1850, -200),
+    velocity: new Vector3(0, 0, -90),
+    aircraftId: 'F16',
+    faction: 'hostile',
+    allowRespawn: false,
+  });
+  combat.addTarget(friendlyTarget);
+  combat.addTarget(wingmanZero);
+  combat.setGunTrigger(true);
+  const events = [];
+  for (let i = 0; i < 60; i++) {
+    events.push(...combat.update(dt, {
+      active: true,
+      playerFaction: 'hostile',
+      position: new Vector3(0, 1850, 0),
+      velocity: new Vector3(0, 0, -120),
+      quaternion: new Quaternion(),
+      onGround: false,
+      terrainHeight: () => 0,
+    }));
+  }
+  assert.ok(friendlyTarget.damage > 0);
+  assert.equal(wingmanZero.damage, 0);
+
+  // Opposing AI dogfight gun burst hitting player proxy emits playerGunHit.
+  combat.reset();
+  const shooter = new BanditTarget({
+    callsign: 'ZERO 1',
+    position: new Vector3(0, 1850, 0),
+    velocity: new Vector3(0, 0, -240),
+    aircraftId: 'F16',
+    faction: 'hostile',
+    groupId: 'h',
+    allowRespawn: false,
+  });
+  shooter.flight = new BanditFlightModel(shooter.position, shooter.velocity);
+  shooter.quaternion = shooter.flight.quaternion;
+  shooter.pilotPerception = { sample: values => ({ instruments: {
+    headingDeg: { mean: values.headingDeg },
+    altitudeFt: { mean: values.altitudeFt },
+    iasKnots: { mean: values.iasKnots },
+  } }) };
+  shooter.dogfightKey = 2;
+  shooter.dogfight = new SquadronDogfightPilot(persona, 0, 11, 0, 1850, 240, new Vector3());
+  shooter.dogfightCannon = new VulcanCannon({ ...M61A1_VULCAN, hitRadiusM: 18 });
+  combat.addTarget(shooter);
+  const hitEvents = [];
+  const targetAheadWorld = {
+    active: true,
+    playerFaction: 'friendly',
+    position: new Vector3(0, 0, -180).applyQuaternion(shooter.quaternion).add(shooter.position),
+    velocity: shooter.velocity.clone(),
+    quaternion: new Quaternion(),
+    onGround: false,
+    terrainHeight: () => 0,
+  };
+  for (let i = 0; i < 360; i++) {
+    targetAheadWorld.position
+      .set(0, 0, -180)
+      .applyQuaternion(shooter.quaternion)
+      .add(shooter.position);
+    targetAheadWorld.velocity.copy(shooter.velocity);
+    hitEvents.push(...combat.update(dt, targetAheadWorld));
+  }
+  const hitEvent = hitEvents.find(event => event.type === 'playerGunHit' && event.source === 'gun');
+  assert.ok(hitEvent);
+  assert.equal(hitEvent.integrity, 1);
+  assert.equal(hitEvent.normalizedDamage, hitEvent.damage);
+
+  // Player gun hits flow through combat presentation into cumulative damage and AIR crash.
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    isCrashed: false,
+    playerDamage: 0,
+    position: new Vector3(0, 1850, 0),
+    linearVelocity: new Vector3(0, 0, -180),
+    telemetry: { iasKnots: 350 },
+    cameraSystem: { trauma: 0, addTrauma(amount) { this.trauma += amount; } },
+    crashes: [],
+    triggerCrash(result, vel) {
+      this.isCrashed = true;
+      this.crashResult = result;
+      this.crashes.push({ result, vel });
+    },
+  });
+  for (let i = 0; i < 4; i++) {
+    assert.equal(presentCombatEvent({
+      type: 'playerGunHit',
+      source: 'gun',
+      damage: 25,
+      integrity: 100,
+      normalizedDamage: 0.25,
+      position: new Vector3(1, 2, 3),
+    }, { onPlayerGunHit: ev => sim.applyPlayerCombatDamage(ev) }), 'playerGunHit');
+  }
+  assert.equal(sim.playerDamage, 1);
+  assert.equal(sim.isCrashed, true);
+  assert.equal(sim.crashResult.type, 'AIR');
+  assert.ok(sim.cameraSystem.trauma > 0);
+});
+
+test('VulcanCannon and takeControlOfSpectatedAircraft preserve per-mount ammo and target damage across aircraft swap', () => {
+  const combat = new AirToAirMissileSystem();
+  const target = new BanditTarget({
+    callsign: 'ZERO 3',
+    position: new Vector3(10, 1850, -50),
+    velocity: new Vector3(0, 0, -170),
+    aircraftId: 'a6m2-zero',
+    faction: 'hostile',
+    groupId: 'zero',
+    allowRespawn: false,
+  });
+  target.quaternion = new Quaternion();
+  target.damage = 0.42;
+  target.dogfightCannon = new VulcanCannon(buildGunSpec([
+    { caliberMm: 7.7, capacity: 500, roundsPerSecond: 15, muzzleOffsets: [[-0.2, 0.4, -2]] },
+    { caliberMm: 20, capacity: 60, roundsPerSecond: 10, muzzleOffsets: [[2, -0.1, -1]] },
+  ]));
+  target.dogfightCannon.applyAmmoState({ mountRounds: [125, 0] });
+  combat.addTarget(target);
+
+  const playerSpec = buildGunSpec([
+    { caliberMm: 7.7, capacity: 500, roundsPerSecond: 15, muzzleOffsets: [[-0.2, 0.4, -2]] },
+    { caliberMm: 20, capacity: 60, roundsPerSecond: 10, muzzleOffsets: [[2, -0.1, -1]] },
+  ]);
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    currentAircraftId: 'f6f-hellcat',
+    activeAirport: 'coastal',
+    lastPresetType: 'preset',
+    flightRecorder: new FlightRecorder(),
+    replayRecorder: new ReplayRecorder(),
+    missileCombat: combat,
+    squadronSpectator: { followed: target, disposed: false, dispose() { this.disposed = true; } },
+    isCrashed: false,
+    position: new Vector3(),
+    quaternion: new Quaternion(),
+    linearVelocity: new Vector3(),
+    angularVelocity: new Vector3(1, 2, 3),
+    aircraft: { group: { visible: false, position: new Vector3(), quaternion: new Quaternion() } },
+    canTakeControlOfAircraft: () => true,
+    setAircraft(nextId) {
+      this.currentAircraftId = nextId;
+      this.missileCombat.cannon.setSpec(playerSpec);
+    },
+    showToast() {},
+  });
+  sim.beginFlightRecording();
+  assert.equal(sim.replayRecorder.metadata.aircraft, 'f6f-hellcat');
+
+  assert.equal(sim.takeControlOfSpectatedAircraft(), true);
+  assert.equal(sim.currentAircraftId, 'a6m2-zero');
+  assert.equal(sim.playerFaction, 'hostile');
+  assert.equal(sim.playerDamage, 0.42);
+  assert.equal(sim.flightRecorder.metadata.aircraft, 'a6m2-zero');
+  assert.equal(sim.replayRecorder.metadata.aircraft, 'a6m2-zero');
+  assert.equal(sim.missileCombat.cannon.rounds, 125);
+  assert.deepEqual(sim.missileCombat.cannon.getAmmoState(), { rounds: 125, mountRounds: [125, 0] });
+
+  // Scalar depleted state clamps cleanly to 0 and marks cannon empty.
+  sim.missileCombat.cannon.applyAmmoState({ rounds: 0 });
+  assert.equal(sim.missileCombat.cannon.rounds, 0);
+  assert.equal(sim.missileCombat.cannon._emptyNotified, true);
+});
+
+test('non-dogfight scenario UI controller receives advancing ticks even when dogfightTick is 0', async () => {
+  const seenTicks = [];
+  const sim = {
+    currentAircraftId: 'F16',
+    gameFlow: { state: FLOW.FLIGHT },
+    demoDirector: {},
+    totalSimTime: 10,
+    missileCombat: new AirToAirMissileSystem(),
+    flightUi: { setPanels() {} },
+  };
+  const driver = createAddonScenarioDriver(sim, {
+    loadUiController: async () => ({
+      create: () => ({}),
+      async step(_h, tick) {
+        seenTicks.push(tick);
+        return null;
+      },
+      async event() { return null; },
+      snapshot() { return {}; },
+      restore() {},
+      dispose() {},
+    }),
+  });
+  const scenario = {
+    id: 'non-dogfight',
+    title: 'Non-dogfight',
+    flightUi: [],
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 60 }],
+    events: [],
+    uiController: {
+      abiVersion: 1,
+      kind: 'scenario-flight-ui',
+      capabilities: ['flightUi.panel.set'],
+      url: 'https://packs.example/ui.js',
+      sha256: 'a'.repeat(64),
+    },
+  };
+
+  driver.start({}, scenario);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  driver.syncUi(true);
+  driver.update(0.5);
+  driver.syncUi();
+  driver.update(0.5);
+  driver.syncUi();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  driver.stop();
+
+  assert.equal(seenTicks[0], 0);
+  assert.ok(seenTicks.some(tick => tick >= 60));
+  assert.ok(seenTicks.some(tick => tick >= 120));
+});

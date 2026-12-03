@@ -6,8 +6,11 @@ const getQuickJS = memoizePromiseFactory(() => newQuickJSWASMModuleFromVariant(r
 const GUEST_DEADLINE_MS = 25;
 const encoder = new TextEncoder();
 
-export async function createAddonBehaviorVm(source, descriptor, seed) {
-  if (typeof source !== 'string' || encoder.encode(source).length > MAX_BEHAVIOR_SOURCE_BYTES) {
+export async function createAddonBehaviorVm(source, descriptor, seed, {
+  maxSourceBytes = MAX_BEHAVIOR_SOURCE_BYTES,
+  maxMessageBytes = MAX_BEHAVIOR_MESSAGE_BYTES,
+} = {}) {
+  if (typeof source !== 'string' || encoder.encode(source).length > maxSourceBytes) {
     throw new Error('behavior-source-size');
   }
   const QuickJS = await getQuickJS();
@@ -55,7 +58,7 @@ export async function createAddonBehaviorVm(source, descriptor, seed) {
     const invoke = (name, args) => call(methods.get(name), args);
     const input = value => {
       const json = JSON.stringify(value);
-      if (encoder.encode(json).length > MAX_BEHAVIOR_MESSAGE_BYTES) throw new Error('behavior-input-size');
+      if (encoder.encode(json).length > maxMessageBytes) throw new Error('behavior-input-size');
       const text = context.newString(json);
       try { return call(parse, [text]); } finally { text.dispose(); }
     };
@@ -69,7 +72,7 @@ export async function createAddonBehaviorVm(source, descriptor, seed) {
         serialized = call(stringify, [result]);
         if (context.typeof(serialized) !== 'string') throw new Error('invalid-behavior-output');
         const json = context.getString(serialized);
-        if (encoder.encode(json).length > MAX_BEHAVIOR_MESSAGE_BYTES) throw new Error('behavior-output-size');
+        if (encoder.encode(json).length > maxMessageBytes) throw new Error('behavior-output-size');
         return JSON.parse(json);
       } finally {
         serialized?.dispose();

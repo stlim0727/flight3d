@@ -34,10 +34,15 @@ function resolveMinWidth(panel) {
   return Number.isFinite(value) ? value : 240;
 }
 
+function resolveEssential(item) {
+  const source = item?.panel?.essential !== undefined ? item.panel.essential : item?.essential;
+  return Boolean(typeof source === 'function' ? source() : source);
+}
+
 export function planFlightUi(panels, { width, height, forceDisclosure = false }) {
   const placed = panels.filter(panel => !entryIgnoresDock(panel));
   const ordered = [...placed].sort((a, b) =>
-    Number(Boolean(b.essential)) - Number(Boolean(a.essential))
+    Number(resolveEssential(b)) - Number(resolveEssential(a))
     || (b.priority ?? 0) - (a.priority ?? 0)
     || (POSITION_RANK[preferredPosition(a)] ?? DOCKED_POSITIONS.length)
       - (POSITION_RANK[preferredPosition(b)] ?? DOCKED_POSITIONS.length));
@@ -45,7 +50,7 @@ export function planFlightUi(panels, { width, height, forceDisclosure = false })
   const needsDisclosure = forceDisclosure || totalWidth > width || height < CARD_HEIGHT;
   const canShowCards = height >= CARD_HEIGHT + (needsDisclosure ? DISCLOSURE_HEIGHT : 0);
   const essentialOnly = !canShowCards && height >= ESSENTIAL_CARD_HEIGHT;
-  const allEssentialFit = !forceDisclosure && essentialOnly && ordered.every(panel => panel.essential) && totalWidth <= width;
+  const allEssentialFit = !forceDisclosure && essentialOnly && ordered.every(panel => resolveEssential(panel)) && totalWidth <= width;
   const reserveDisclosureWidth = essentialOnly && !allEssentialFit
     && height < ESSENTIAL_CARD_HEIGHT + DISCLOSURE_HEIGHT;
   const visible = [];
@@ -54,7 +59,7 @@ export function planFlightUi(panels, { width, height, forceDisclosure = false })
 
   for (const panel of ordered) {
     const minWidth = resolveMinWidth(panel);
-    if ((canShowCards || (essentialOnly && panel.essential)) && minWidth <= remaining) {
+    if ((canShowCards || (essentialOnly && resolveEssential(panel))) && minWidth <= remaining) {
       visible.push(panel);
       remaining -= minWidth + GAP;
     } else {
@@ -916,12 +921,13 @@ export class FlightUiPlanner {
         const measuredH = Math.ceil(rect?.height ?? 0);
         const width = Math.max(minWidth, measuredW || minWidth);
         const height = Math.max(36, measuredH || CARD_HEIGHT);
+        const essential = resolveEssential(entry);
         const solverItem = {
           kind: 'card',
           entry,
           id: `card:${panel.id}`,
           priority: entry.priority ?? 0,
-          essential: Boolean(entry.essential),
+          essential,
           preferredPosition: entry.preferredPosition,
           fallbackPositions: entryIgnoresDock(entry) ? [] : undefined,
           layer: 'layout',
@@ -930,7 +936,7 @@ export class FlightUiPlanner {
           width,
           height,
           minWidth,
-          minHeight: Math.min(height, entry.essential ? ESSENTIAL_CARD_HEIGHT : CARD_HEIGHT),
+          minHeight: Math.min(height, essential ? ESSENTIAL_CARD_HEIGHT : CARD_HEIGHT),
           order: entry.order ?? 0,
         };
         cardRecords.push({ entry, solverItem, bottomCenter: false });

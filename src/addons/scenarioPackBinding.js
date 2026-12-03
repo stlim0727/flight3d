@@ -94,6 +94,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     pilotProfile: freezeCopy(scenario.pilotProfile ?? null),
     behavior: freezeCopy(scenario.behavior ?? null),
     effects: freezeCopy(scenario.effects ?? null),
+    uiController: freezeCopy(scenario.uiController ?? null),
     recovery: resolveRecovery(scenario),
     objectives: freezeCopy(scenario.objectives ?? []),
     events: freezeCopy(scenario.events ?? []),

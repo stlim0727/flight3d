@@ -901,48 +901,58 @@ body.squadron-spectating .hud-top-bar {
   width: fit-content;
   right: auto;
 }
-body.squadron-spectating .flight-ui :is(summary, .flight-ui-overflow, .flight-ui-card:has(.spectator-panel)) {
+body.squadron-spectating .flight-ui :is(summary, .flight-ui-overflow, .flight-ui-card:has(.spectator-panel), .flight-ui-card:has(.addon-flight-ui-panel)) {
   background: var(--flight-control-surface, rgba(10, 22, 36, .5));
 }
 body.squadron-spectating .flight-ui-overflow {
   /* The open disclosure sits in front of the docked cards. */
   z-index: 1;
 }
-.flight-ui .flight-ui-card:has(.spectator-panel) {
+.flight-ui .flight-ui-card:has(.spectator-panel),
+.flight-ui .flight-ui-card:has(.addon-flight-ui-panel) {
   max-height: none;
   overflow: visible;
   padding: 6px 10px;
 }
-.flight-ui-card.spectator-foldable {
+.flight-ui-card.spectator-foldable,
+.flight-ui-card.flight-ui-foldable {
   position: relative;
 }
-.flight-ui-card.spectator-foldable:not(.is-folded) {
+.flight-ui-card.spectator-foldable:not(.is-folded),
+.flight-ui-card.flight-ui-foldable:not(.is-folded) {
   width: min(300px, var(--planner-max-width, 300px));
 }
-.flight-ui-card.spectator-foldable:not(.is-folded) h2 {
+.flight-ui-card.spectator-foldable:not(.is-folded) h2,
+.flight-ui-card.flight-ui-foldable:not(.is-folded) h2 {
   padding-right: 34px;
 }
-.flight-ui-card.spectator-foldable:not(.is-folded) .spectator-header {
+.flight-ui-card.spectator-foldable:not(.is-folded) .spectator-header,
+.flight-ui-card.flight-ui-foldable:not(.is-folded) .flight-ui-panel-header {
   position: absolute;
   top: 6px;
   right: 8px;
 }
-.flight-ui-card.spectator-foldable.is-folded {
+.flight-ui-card.spectator-foldable.is-folded,
+.flight-ui-card.flight-ui-foldable.is-folded {
   width: fit-content;
   min-width: 44px;
   padding: 4px;
   display: flex;
   justify-content: center;
 }
-.flight-ui-card.spectator-foldable.is-folded h2 {
+.flight-ui-card.spectator-foldable.is-folded h2,
+.flight-ui-card.flight-ui-foldable.is-folded h2 {
   display: none;
 }
-.flight-ui-card.spectator-foldable.is-folded .spectator-header {
+.flight-ui-card.spectator-foldable.is-folded .spectator-header,
+.flight-ui-card.flight-ui-foldable.is-folded .flight-ui-panel-header {
   position: static;
 }
-.flight-ui-card:has(.spectator-panel) h2 {
+.flight-ui-card:has(.spectator-panel) h2,
+.flight-ui-card:has(.addon-flight-ui-panel) h2 {
   margin-bottom: 2px;
 }
+.addon-flight-ui-panel,
 .spectator-panel {
   display: flex;
   flex-direction: column;
@@ -951,11 +961,19 @@ body.squadron-spectating .flight-ui-overflow {
   font-size: 12px;
   line-height: 1.25;
 }
-.spectator-header {
+.spectator-header,
+.flight-ui-panel-header {
   display: flex;
   justify-content: flex-end;
 }
-.spectator-fold-btn {
+.flight-ui-panel-header[hidden],
+.flight-ui-panel-details[hidden],
+.flight-ui-lines[hidden],
+.flight-ui-actions[hidden] {
+  display: none;
+}
+.spectator-fold-btn,
+.flight-ui-fold-btn {
   min-height: 26px;
   padding: 2px 8px;
   font-size: 11px;
@@ -963,21 +981,42 @@ body.squadron-spectating .flight-ui-overflow {
   box-shadow: none;
 }
 .spectator-status,
-.spectator-follow {
+.spectator-follow,
+.flight-ui-lines,
+.flight-ui-line {
   overflow-wrap: anywhere;
 }
-.spectator-actions {
+.flight-ui-panel-details,
+.flight-ui-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.spectator-actions,
+.flight-ui-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 1px;
 }
-.spectator-actions .btn {
+.spectator-actions .btn,
+.flight-ui-actions .btn {
   min-height: 26px;
   padding: 2px 8px;
   font-size: 11px;
   line-height: 1.2;
   box-shadow: none;
+}
+.spectator-actions .btn.is-primary,
+.flight-ui-actions .btn.is-primary {
+  background: #157598;
+  border-color: #538aa4;
+  color: #f0f9ff;
+}
+.spectator-actions .btn:disabled,
+.flight-ui-actions .btn:disabled {
+  opacity: .4;
+  cursor: not-allowed;
 }
 
 /* Overlays share the bottom safe area without taking space in the top dock. */
