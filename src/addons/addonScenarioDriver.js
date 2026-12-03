@@ -98,7 +98,6 @@ export function createAddonScenarioDriver(sim, {
   }
 
   function resetUi() {
-    resetScripts();
     uiControllerSeq += 1;
     uiControllerAbort?.abort();
     uiControllerAbort = null;
@@ -287,6 +286,7 @@ export function createAddonScenarioDriver(sim, {
 
   function stop() {
     resetUi();
+    resetScripts();
     scenarioElapsedSec = 0;
     sim.playerFaction = 'friendly';
     sim.playerDamage = 0;

@@ -127,6 +127,10 @@ export function validateScriptCommand(command, capabilities) {
     if (!capabilities.includes('flightUi.panel.set')) {
       return { ok: false, error: 'panel command requires flightUi.panel.set' };
     }
+    // Button events are not routed to scripts yet; reject rather than show dead controls.
+    if (Array.isArray(command.panel?.actions) && command.panel.actions.length > 0) {
+      return { ok: false, error: 'script panels do not support actions yet' };
+    }
     const panel = validateFlightUiPanelCommand(command.panel, []);
     if (!panel.ok) return panel;
     result.panel = panel.command;

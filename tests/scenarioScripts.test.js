@@ -41,6 +41,7 @@ test('command validation is deny-by-default', () => {
   assert.equal(validateScriptCommand({ spawn: {} }, caps).ok, false);
   assert.equal(validateScriptCommand({ panel: { title: 'x' } }, caps).ok, false);
   assert.equal(validateScriptCommand({ panel: { title: 'x' } }, ['flightUi.panel.set']).ok, true);
+  assert.equal(validateScriptCommand({ panel: { title: 'x', actions: [{ id: 'a', label: 'A' }] } }, ['flightUi.panel.set']).ok, false);
   assert.equal(validateScriptCommand(null, caps).ok, true);
 });
 
