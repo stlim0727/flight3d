@@ -1107,7 +1107,7 @@ test('AddonPicker shows a separate source link for each catalog addon', async ()
   });
 });
 
-test('AddonPicker pack switch explains 1942 scope and switches through the caller', async () => {
+test('AddonPicker pack switch displays the catalog notice and switches through the caller', async () => {
   const storage = memoryStorage();
   const pack = {
     id: 'pacific-war-1942',
@@ -1120,6 +1120,11 @@ test('AddonPicker pack switch explains 1942 scope and switches through the calle
     const picker = new AddonPicker({
       storage,
       registeredPacks: [pack],
+      validateCatalog: () => ({ ok: true }),
+      fetchImpl: async url => {
+        assert.equal(url, pack.catalogUrl);
+        return Response.json({ pack: { ...pack, pickerNotice: 'Read the catalog-specific briefing.' }, addons: [] });
+      },
       onActivatePackTarget: async target => {
         activated = target;
         return { ok: true, activePack: { pack, catalogUrl: pack.catalogUrl } };
@@ -1128,9 +1133,10 @@ test('AddonPicker pack switch explains 1942 scope and switches through the calle
     picker.mount(parent);
     slots['.addon-switch-pack'].dispatch('click');
     assert.equal(picker.screen, 'switch');
+    await new Promise(resolve => setImmediate(resolve));
     const card = slots['.addon-switch-list'].children.find(child => child.className === 'addon-switch-card' && child.children.length === 4);
     const notice = card.children[2].textContent;
-    assert.match(notice, /자유 비행이 제공되지 않습니다/);
+    assert.equal(notice, 'Read the catalog-specific briefing.');
     const activate = card.children[3];
     assert.match(activate.textContent, /1942로 전환/);
     activate.dispatch('click');

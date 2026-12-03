@@ -23,10 +23,8 @@ function requestSignal(missionSignal) {
 }
 
 /** Approval sources come from host configuration. The manifest supplies a pin. */
-export async function loadApprovedAddonBehavior(descriptor, signal, {
+export async function loadApprovedAddonSource(descriptor, signal, {
   maxSourceBytes = MAX_BEHAVIOR_SOURCE_BYTES,
-  maxMessageBytes,
-  createWorker,
   fetchImpl,
   cryptoImpl,
 } = {}) {
@@ -41,11 +39,16 @@ export async function loadApprovedAddonBehavior(descriptor, signal, {
     throw new Error('unreviewed-module');
   }
   const sourceSignal = requestSignal(signal);
-  const source = await loadVerifiedAddonSource(descriptor, {
+  return loadVerifiedAddonSource(descriptor, {
     maxBytes: maxSourceBytes,
     cryptoImpl,
     fetchImpl: url => doFetch(url, { signal: sourceSignal, credentials: 'omit' }),
   });
+}
+
+export async function loadApprovedAddonBehavior(descriptor, signal, options = {}) {
+  const source = await loadApprovedAddonSource(descriptor, signal, options);
+  const { createWorker, maxSourceBytes, maxMessageBytes } = options;
   return createAddonBehaviorWorker(source, {
     ...(createWorker ? { createWorker } : {}),
     ...(maxSourceBytes !== undefined ? { maxSourceBytes } : {}),

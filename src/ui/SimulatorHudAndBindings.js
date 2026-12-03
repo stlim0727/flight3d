@@ -14,7 +14,7 @@ import { ReplayPanel } from './ReplayPanel.js';
 import { DebriefOverlay } from './DebriefOverlay.js';
 import { initLobbyScreen } from './LobbyScreen.js';
 import { TheaterLobbyView } from './TheaterLobby.js';
-import { resolvePropellerRpm } from './tacticalHud.js';
+import { hudEngineReadout, hudFlightOverlay, resolvePropellerRpm } from './tacticalHud.js';
 
 import { addonMapBookmarks } from '../addons/regionVisuals.js';
 import { loadMapFlightPlaces, mapPlanRegion } from '../config/mapFlightPlaces.js';
@@ -231,7 +231,7 @@ class SimulatorHudAndBindingsMethods {
     const elKills = document.getElementById('hud-kills');
     const elKillsItem = elKills?.closest('[data-hud="kills"]');
     const hudConfig = this.activeHudConfig?.() ?? { preset: 'default' };
-    const isWw2 = hudConfig.preset === 'ww2-prop';
+    const reflector = hudFlightOverlay(hudConfig) === 'reflector';
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.hudPreset = hudConfig.preset ?? 'default';
     }
@@ -242,7 +242,7 @@ class SimulatorHudAndBindingsMethods {
     if (elVsi) elVsi.textContent = `${Math.round(this.telemetry.vsiFpm)} FPM`;
     if (elN1) {
       const n1Label = elN1.closest('[data-hud="n1"]')?.querySelector('.hud-label');
-      if (isWw2) {
+      if (hudEngineReadout(hudConfig) === 'propeller') {
         const rpm = resolvePropellerRpm(this.telemetry);
         const thrPct = Math.round(Math.max(0, Math.min(100, (this.telemetry.throttle ?? 0) * 100)));
         if (n1Label) n1Label.textContent = rpm !== null ? 'THR / RPM' : 'THR';
@@ -252,7 +252,7 @@ class SimulatorHudAndBindingsMethods {
         elN1.textContent = `${Math.round(this.telemetry.engine1 ? this.telemetry.engine1.n1 : 22)}%`;
       }
     }
-    const showCombatStrip = isWw2 || Boolean(this.combatActive?.());
+    const showCombatStrip = reflector || Boolean(this.combatActive?.());
     if (elAmmoItem) elAmmoItem.hidden = !showCombatStrip;
     if (elAmmo && showCombatStrip && this.missileCombat?.cannon) {
       elAmmo.textContent = `${this.missileCombat.cannon.rounds}/${this.missileCombat.cannon.capacity}`;
@@ -263,7 +263,7 @@ class SimulatorHudAndBindingsMethods {
       elKills.textContent = `${this.missileCombat.splashCount ?? 0}`;
     }
     const apBar = document.getElementById('ap-bar');
-    if (apBar) apBar.hidden = isWw2 || hudConfig.showAutopilot === false;
+    if (apBar) apBar.hidden = reflector || hudConfig.showAutopilot === false;
     if (elFlaps) elFlaps.textContent = `${Math.round(this.telemetry.flapDegree)}°`;
     if (elGear) {
       const states = Object.values(this.telemetry.gearDamage || {});
@@ -290,7 +290,7 @@ class SimulatorHudAndBindingsMethods {
       }
     }
     if (elPapi && elPapiItem) {
-      const papi = isWw2 ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
+      const papi = reflector ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
         x: this.position.x, z: this.position.z,
         altitudeFt: this.telemetry.altitudeFt,
         headingDeg: this.telemetry.headingDeg,

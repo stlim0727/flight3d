@@ -54,6 +54,14 @@ export function computeVesselBearings(playerPos, playerHeadingDeg, vessels = [])
   return result;
 }
 
+export function hudFlightOverlay(hudConfig) {
+  return hudConfig?.flightOverlay ?? (hudConfig?.preset === 'ww2-prop' ? 'reflector' : 'flight');
+}
+
+export function hudEngineReadout(hudConfig) {
+  return hudConfig?.engineReadout ?? (hudConfig?.preset === 'ww2-prop' ? 'propeller' : 'turbine');
+}
+
 /**
  * Resolve effective HUD weapon and RWR capabilities for an aircraft and active
  * HUD preset. Keeps missile-capable aircraft with 0 remaining rounds distinct
@@ -78,7 +86,8 @@ export function resolveCombatCapabilities({
     hasMissiles,
     hasRwr,
     preset: hudConfig?.preset ?? 'default',
-    gunsight: hudConfig?.gunsight ?? (hudConfig?.preset === 'ww2-prop' ? 'reflector-mk8' : 'default'),
+    ...(hudConfig?.flightOverlay === undefined ? {} : { flightOverlay: hudConfig.flightOverlay }),
+    gunsight: hudConfig?.gunsight ?? (hudFlightOverlay(hudConfig) === 'reflector' ? 'reflector-mk8' : 'default'),
   });
 }
 

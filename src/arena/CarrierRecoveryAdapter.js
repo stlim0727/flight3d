@@ -1,3 +1,5 @@
+import { loadApprovedAddonSource } from '../addons/runtime/loadApprovedAddonBehavior.js';
+import { createAddonPilotHost } from '../pilot/AddonPilotHost.js';
 /** Core-owned carrier recovery using a pinned scenario, aircraft, and deck. */
 import { DECK_STATUS_BOARD_KIND, createCarrierVisualBehavior, loadCarrierVisualBehavior, mountCarrierVisualBehavior } from './CarrierVisualBehavior.js';
 import { CARRIER_EFFECTS_KIND } from './carrierBehaviorProtocol.js';
@@ -278,6 +280,9 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
 
   async function prepare() {
     checkAbort();
+    const pilotProgram = options.useAddonPilot ? scenario.pilotProgram : null;
+    const pilotSource = pilotProgram ? await loadApprovedAddonSource(pilotProgram, signal) : null;
+    checkAbort();
     let module;
     if (scenario.behavior) {
       behaviorRecord = { vesselId: objective.vesselId, kind: scenario.behavior.kind, events: [], checkpoints: [] };
@@ -385,7 +390,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       configuration: { gearDown: true, flapIndex: sim.aero.flapsIndex,
         pitchTrimDeg: solution.handsOffTrimDeg, spoilers: 0, reverser: false },
       environmentSeed: seed, sensorSeed, sensorNoiseEnabled: noise,
-      calibration: 'pacific-carrier-v1',
+      calibration: profile.id,
     };
     const initialSnapshot = snapshot(0);
     if (initialSnapshot.weightOnWheels) invalid('approach spawn is not airborne');
@@ -412,7 +417,10 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
         effects = createCarrierEffects(effectsModule, scenario.effects, seed, view, effectsRecord);
       }
     }
-    return { manifest, initialSnapshot, behaviorRecord, effectsRecord };
+    return {
+      manifest, initialSnapshot, behaviorRecord, effectsRecord,
+      ...(pilotSource === null ? {} : { pilotSource, pilotHost: createAddonPilotHost() }),
+    };
   }
 
   function acquire({ human: humanPilot = false } = {}) {

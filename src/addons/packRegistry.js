@@ -10,13 +10,10 @@ export const DEFAULT_EXCLUSIVE_PACKS = Object.freeze([
     id: 'pacific-war-1942',
     alias: 'pacific',
     title: 'Pacific War 1942',
-    subtitle: 'Midway Carrier Operations',
-    description: 'Fictionalized 1942 Midway carrier air clash — fly USN F6F Hellcat CAP with CV-6 Enterprise against IJN A6M2 Zero formations.',
     repo: 'stlim0727/flight3d-pacific-war',
     catalogUrl: 'https://raw.githubusercontent.com/stlim0727/flight3d-pacific-war/main/catalog.json',
     behaviorApprovalsUrl: 'https://raw.githubusercontent.com/stlim0727/flight3d-pacific-war/main/behavior-approvals.json',
     mode: 'exclusive',
-    theme: 'pacific-1942',
   }),
 ]);
 

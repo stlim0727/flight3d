@@ -25,6 +25,8 @@ import { AirToAirMissileSystem } from '../src/weapons/AirToAirMissileSystem.js';
 import {
   buildScenarioHudSnapshot,
   computeVesselBearings,
+  hudEngineReadout,
+  hudFlightOverlay,
   resolveCombatCapabilities,
   resolvePropellerRpm,
 } from '../src/ui/tacticalHud.js';
@@ -446,6 +448,20 @@ test('C02: valid Exclusive Pack fixture resolves defaults to correctly typed run
   assert.equal(resolved.backdropRegion.id, 'pacific/region/midway-sea');
   assert.deepEqual(resolved.playableAircrafts.map(a => a.packId), ['pacific/aircraft/f6f-hellcat']);
   assert.equal(resolved.aircrafts.length, 2); // Both F6F and A6M2 loaded as dependencies
+});
+
+test('theater presentation works for another pack without a special registry entry', async () => {
+  const { catalog, files } = buildPacificFixture();
+  const hud = { preset: 'default', flightOverlay: 'reflector', engineReadout: 'propeller' };
+  Object.assign(catalog.pack, { id: 'harbor-training', title: 'Harbor Training', pickerNotice: 'Practice harbor approaches.', hud });
+  const resolved = await resolveExclusivePackCatalog(catalog, {
+    catalogUrl: PACIFIC_CATALOG_URL, coreVersion: '1.0.0', fetchImpl: makeFetch(files),
+  });
+  assert.equal(resolved.pack.pickerNotice, 'Practice harbor approaches.');
+  assert.equal(hudFlightOverlay(resolved.pack.hud), 'reflector');
+  assert.equal(hudEngineReadout(resolved.pack.hud), 'propeller');
+  assert.equal(resolveCombatCapabilities({ hudConfig: resolved.pack.hud }).gunsight, 'reflector-mk8');
+  assert.equal(hudEngineReadout({ flightOverlay: 'reflector' }), 'turbine');
 });
 
 test('C03: invalid Exclusive Pack fixtures fail with actionable errors before activation', () => {

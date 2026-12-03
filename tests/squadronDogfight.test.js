@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
-import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { SquadronDogfightPilot, canFightDogfight } from '../src/persona/SquadronDogfight.js';
 
 const profile = legacyFormationPilotProfile({ aircraftId: 'f6f-hellcat', pilotPersonaId: 'f6f-dogfight' });

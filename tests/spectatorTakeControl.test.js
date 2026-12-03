@@ -8,7 +8,7 @@ import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
 import { presentCombatEvent } from '../src/weapons/combatPresentation.js';
 import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
-import { legacyFormationPilotProfile } from '../src/persona/pacificPilotPersonas.js';
+import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { getLanguage, setLanguage } from '../src/i18n/index.js';
 import { FlightRecorder } from '../src/core/FlightRecorder.js';
 import { ReplayRecorder } from '../src/core/ReplayRecorder.js';
