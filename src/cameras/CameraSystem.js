@@ -347,10 +347,12 @@ export class CameraSystem {
     }
     if (fixedSpectatorView) {
       removeGazeAssist(this.camera, this);
-      this.camera.position.copy(aircraftMesh.position);
-      this.camera.quaternion.copy(aircraftMesh.quaternion);
-      this.camera.updateMatrixWorld();
       this.fixedSpectatorViewActive = true;
+      this.updateEdgePan(dt);
+      this.updatePovReturn(dt);
+      this.updatePovButtonState();
+      this.modes.tower.updateFixed(this.camera, aircraftMesh, this);
+      this.isHatLooking = false;
       return;
     }
     this.updateSpeedSensation(dt, flightState);

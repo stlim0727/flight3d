@@ -1959,8 +1959,10 @@ class FlightSimulator {
     const spectating = this.squadronSpectator;
     const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
     this.addonScenarioDriver?.syncUi?.();
-    if (spectating && this.cameraSystem.mode !== CameraSystem.MODES.CHASE) {
-      this.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
+    const fixedSpectatorView = spectating?.followed?.fixedView;
+    if (spectating) {
+      const spectatorMode = fixedSpectatorView ? CameraSystem.MODES.TOWER : CameraSystem.MODES.CHASE;
+      if (this.cameraSystem.mode !== spectatorMode) this.cameraSystem.setMode(spectatorMode, true);
     }
 
     // 4. Update Cockpit Visibility & Audio
@@ -2074,7 +2076,7 @@ class FlightSimulator {
     this.cameraSystem.applyBaseFov(targetFov);
     this.mobileHeadTracking?.update(performance.now());
     this.cameraSystem.update(frameDelta, cameraAnchor, spectating ? {} : this.telemetry,
-      (x, z) => this.currentTerrain.getHeight(x, z), spectating?.followed?.fixedView);
+      (x, z) => this.currentTerrain.getHeight(x, z), fixedSpectatorView);
     // Audio samples the camera after its motion for this frame, so the
     // listener displacement and frameDelta share one time base.
     const cameraToAircraftMeters = this.camera.position.distanceTo(this.aircraft.group.position);

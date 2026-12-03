@@ -10,6 +10,17 @@ export class TowerCameraMode {
     camera.lookAt(aircraftMesh.position.clone().add(new THREE.Vector3(0, 1.5, 0)));
   }
 
+  static updateFixed(camera, anchor, cs) {
+    camera.position.copy(anchor.position);
+    const rotation = camera.rotation.setFromQuaternion(anchor.quaternion, 'YXZ');
+    rotation.set(
+      THREE.MathUtils.clamp(rotation.x + cs.towerLookPitch, -1.5, 1.5),
+      rotation.y + cs.towerLookYaw,
+      rotation.z,
+    );
+    camera.updateMatrixWorld();
+  }
+
   static update(camera, aircraftMesh, cs) {
     camera.position.copy(cs.towerPos);
     camera.up.set(0, 1, 0);
