@@ -1,10 +1,10 @@
-import { Group, Quaternion, Vector3 } from 'three';
+import { Euler, Group, Quaternion, Vector3 } from 'three';
 import { loadScenarioEntityModel } from './loadScenarioEntityModel.js';
 
-const MAX_ACTIVE = 8;
+const MAX_ACTIVE = 16;
 const MAX_PENDING = 4;
 const MAX_SPAWNS = 64;
-const UP = new Vector3(0, 1, 0);
+const DEG = Math.PI / 180;
 
 function disposeModel(model) {
   const geometries = new Set();
@@ -43,9 +43,11 @@ export function createScenarioEntities(scene, { loadModel = loadScenarioEntityMo
     if (entity.model) disposeModel(entity.model);
   }
 
-  function setPose(entity, { x, y, z, headingDeg }, duration = 0) {
+  // Models face -Z. Heading turns clockwise from above, positive pitch raises
+  // the nose and positive roll lowers the right wing.
+  function setPose(entity, { x, y, z, headingDeg, pitchDeg = 0, rollDeg = 0 }, duration = 0) {
     const position = new Vector3(x, y, z);
-    const rotation = new Quaternion().setFromAxisAngle(UP, -headingDeg * Math.PI / 180);
+    const rotation = new Quaternion().setFromEuler(new Euler(pitchDeg * DEG, -headingDeg * DEG, -rollDeg * DEG, 'YXZ'));
     if (duration === 0) {
       entity.root.position.copy(position);
       entity.root.quaternion.copy(rotation);

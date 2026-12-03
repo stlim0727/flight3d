@@ -42,23 +42,56 @@ test('seeded raid turns produce reproducible hits, splashes, early aborts and te
   assert.notDeepEqual(run(72, 60, true), run(72, 60, false));
 });
 
-test('staged queue reserves the lane, holds for recovery or deck damage and resumes one launch at a time', () => {
+test('staged launches reserve the deck, roll for two turns and hand off at the bow', () => {
   const raid = new CarrierRaid({ ...rules, launchMode: 'staged' }, 4);
   const launches = [];
+  let accept = true;
   const board = { ...roster, deckBusy: true };
-  const step = dt => raid.advance(dt, () => board, (_v, index) => { launches.push([raid.turn, index]); return true; });
+  const step = dt => raid.advance(dt, () => board, (_v, index) => {
+    if (!accept) return false;
+    launches.push([raid.turn, index]);
+    return true;
+  });
   step(6);
   assert.equal(raid.queue, 4);
+  assert.equal(raid.observation().launching, null);
   board.deckBusy = false;
   step(0);
-  assert.deepEqual(launches, []);
   step(2);
-  raid.closedUntil = 8;
+  // The leading aircraft leaves its spot and starts its deck run.
+  assert.deepEqual(raid.observation().launching, { index: 0, startTurn: 4, dueTurn: 6 });
+  assert.equal(raid.observation().queued, 3);
+  // A deck hit or traffic during the run does not stop an aircraft already rolling,
+  // but the closure holds the next one at the start line.
+  raid.closedUntil = 9;
+  board.deckBusy = true;
   step(6);
-  assert.deepEqual(launches, [[4,0]]);
-  step(6);
-  assert.deepEqual(launches, [[4,0],[8,1],[10,2]]);
-  assert.equal(raid.queue, 1);
+  assert.deepEqual(launches, [[6, 0]]);
+  assert.equal(raid.observation().launching, null);
+  board.deckBusy = false;
+  step(2);
+  assert.equal(raid.observation().launching, null);
+  step(2);
+  assert.deepEqual(raid.observation().launching, { index: 1, startTurn: 9, dueTurn: 11 });
+  // Back-to-back: the next run starts on the handoff turn.
+  step(4);
+  assert.deepEqual(launches, [[6, 0], [11, 1]]);
+  assert.deepEqual(raid.observation().launching, { index: 2, startTurn: 11, dueTurn: 13 });
+  accept = false;
+  step(4);
+  assert.deepEqual(raid.observation().launching, { index: 2, startTurn: 11, dueTurn: 13 });
+  accept = true;
+  step(2);
+  assert.deepEqual(launches, [[6, 0], [11, 1], [14, 2]]);
+  // This seed lands a deck hit on turn 13, so the last aircraft waits for turn 16.
+  assert.equal(raid.closedUntil, 16);
+  assert.equal(raid.observation().launching, null);
+  step(4);
+  assert.deepEqual(raid.observation().launching, { index: 3, startTurn: 16, dueTurn: 18 });
+  assert.equal(raid.queue, 0);
+  assert.deepEqual(raid.log.filter(e => e.cause === 'launch').map(e => [e.turn, e.target]),
+    [[6, 'defender-1'], [11, 'defender-2'], [14, 'defender-3']]);
+  assert.equal(new CarrierRaid(rules, 4).observation().launching, null);
   const reset = new CarrierRaid({ ...rules, launchMode: 'staged' }, 4);
   assert.equal(reset.queue, 4);
   assert.equal(reset.integrity, 4);
@@ -91,4 +124,26 @@ test('real formation roster survives takeover, ignores the camera and feeds the 
   assert.equal(combat.raid.attackers.length, 8);
   combat.reset();
   assert.equal(buildScriptObservation(sim, ['world.raid']).raid, null);
+});
+
+test('a staged defender appears past the bow at liftoff speed when its deck run ends', () => {
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  combat.raid = new CarrierRaid({ ...rules, launchMode: 'staged' }, 2);
+  combat.raid.defenderFormation = { id: 'blue', faction: 'friendly', aircraftId: 'F16', count: 2,
+    pattern: 'finger-four', start: { altitudeM: 260, headingDeg: 270, speedKnots: 165 } };
+  const vessel = new VesselInstance({ id: 'ship', headingDeg: 270, descriptor: {
+    flightDeck: { widthM: 30, lengthM: 240, heightM: 16.5, launchSlots: [{ id: 'bow', x: -4, z: -75 }] } } });
+  const world = { active: false, spectator: true, formationsActive: true, raidVessel: vessel,
+    position: new Vector3(), quaternion: new Quaternion(), velocity: new Vector3() };
+  for (let i = 0; i < 2; i++) combat.update(2, world);
+  assert.equal(combat.targets.length, 0);
+  assert.equal(combat.raid.observation().launching.dueTurn, 3);
+  combat.update(2, world);
+  assert.equal(combat.targets.length, 1);
+  const [fighter] = combat.targets;
+  const exit = vessel.bowExitWorldPose(0, 10);
+  assert.ok(Math.hypot(fighter.position.x - exit.x, fighter.position.z - exit.z) < 1);
+  assert.ok(Math.abs(fighter.position.y - (exit.y + 5)) < 1);
+  assert.ok(Math.abs(fighter.velocity.length() / 0.514444 - 85) < 1);
+  assert.equal(vessel.sampleDeckSurface(fighter.position.x, fighter.position.z), null);
 });

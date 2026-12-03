@@ -47,6 +47,11 @@ const UP = new THREE.Vector3(0, 1, 0);
 let nextTargetId = 0;
 let nextMissileId = 0;
 
+// Handoff from a scripted deck run to the flight model, ahead of the bow.
+const LAUNCH_EXIT_CLEARANCE_M = 10;
+const LAUNCH_EXIT_HEIGHT_M = 5;
+const LAUNCH_EXIT_KNOTS = 85;
+
 function terrainImpactFraction(prevPosition, position, terrainHeight) {
   if (!terrainHeight) return null;
   const samples = 8;
@@ -805,11 +810,11 @@ export class AirToAirMissileSystem {
       return { vessel, defenders: members(raid.rules.defenderGroupId), escorts: members(raid.rules.escortGroupId),
         deckBusy: (!world.spectator && onDeck(world.position)) || this.targets.some(t => t.alive && onDeck(t.position)) };
     }, (vessel, slotOffset) => {
-      const slot = vessel.launchSlotWorldPose(0);
-      if (!slot) return false;
+      // The scenario script draws the deck run; flight begins just past the bow.
+      const exit = vessel.bowExitWorldPose(0, LAUNCH_EXIT_CLEARANCE_M);
+      if (!exit) return false;
       const formation = raid.defenderFormation;
-      // The arcade launch places one aircraft at the end of its reserved launch turn.
-      const start = { ...slot, altitudeM: slot.y + 60, speedKnots: formation.start.speedKnots };
+      const start = { ...exit, altitudeM: exit.y + LAUNCH_EXIT_HEIGHT_M, speedKnots: LAUNCH_EXIT_KNOTS };
       this.spawnFormation({ ...formation, count: 1, start }, { slotOffset });
       return true;
     });
