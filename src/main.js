@@ -840,6 +840,11 @@ class FlightSimulator {
     } else {
       this.controls.inputBlocked = this.multiplayer?.modalOpen || this.multiplayer?.room?.session.state === 'starting' || this.gameFlow?.blocksFlightInput?.() || this.shadowDemo?.active || Boolean(this.devRunner?.blocksInput) || Boolean(this.pilotArena?.active && this.pilotArena?.record?.pilotKind !== 'human') || Boolean(this.demoDirector?.isRestartConfirmOpen);
     }
+    const aircraftControlsDisabled = Boolean(this.controls?.aircraftControlsDisabled);
+    const bodyClassList = document.body?.classList;
+    if (bodyClassList && bodyClassList.contains?.('aircraft-controls-disabled') !== aircraftControlsDisabled) {
+      bodyClassList.toggle?.('aircraft-controls-disabled', aircraftControlsDisabled);
+    }
     if (state !== FLOW.FLIGHT) {
       if (this.inputCoordinator) {
         this.inputCoordinator.releaseAllControls(this.controls);

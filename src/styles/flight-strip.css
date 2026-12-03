@@ -38,23 +38,36 @@
   flex-basis: 32px;
   font-size: 18px;
 }
-.flight-strip-v2 .hud-top-bar .flight-toolbar {
-  position: static;
-  width: auto;
-  max-width: none !important;
+.flight-strip-v2 .flight-toolbar,
+.flight-strip-v2.compact-ui .flight-toolbar,
+.flight-strip-v2.compact-ui.touch-mode .flight-toolbar {
+  --strip-gap: 4px;
+  width: max-content;
   height: 44px;
   min-width: 0;
   flex-wrap: nowrap;
-  justify-content: start;
+  justify-content: flex-start;
   margin: 0;
-  overflow: visible;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: 0;
+  border-radius: 0;
   background: none;
   backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   gap: var(--strip-gap);
+}
+.flight-strip-v2 .hud-top-bar > .flight-toolbar,
+.flight-strip-v2.compact-ui .hud-top-bar > .flight-toolbar,
+.flight-strip-v2.compact-ui.touch-mode .hud-top-bar > .flight-toolbar {
+  position: static;
+  width: auto;
+  max-width: none !important;
+  overflow: visible;
   touch-action: auto;
 }
-.flight-strip-v2 .hud-top-bar .flight-toolbar > .btn {
+body.flight-strip-v2 .flight-toolbar > .btn {
   width: auto;
   min-width: 0;
   height: 44px;
@@ -64,6 +77,12 @@
   background: var(--flight-button-surface);
   border: 1px solid rgba(181, 211, 234, .25);
   border-radius: 6px;
+}
+body.flight-strip-v2 .flight-toolbar > .btn:disabled,
+body.flight-strip-v2 .flight-toolbar > .btn[disabled] {
+  background: var(--flight-button-surface) !important;
+  border-color: rgba(181, 211, 234, .18) !important;
+  opacity: .55;
 }
 .flight-strip-v2 .flight-toolbar > .btn[aria-pressed="true"],
 .flight-strip-v2 .flight-toolbar > .btn[aria-expanded="true"] {
@@ -106,7 +125,7 @@ body.flight-strip-v2.demo-active .flight-toolbar > #btn-skip-demo {
   white-space: normal;
 }
 .flight-strip-v2:not(.demo-active) .flight-toolbar > #btn-skip-demo,
-.flight-strip-v2 :is(.hud-top-bar, .flight-strip-panel) [hidden],
+.flight-strip-v2 :is(.hud-top-bar, .flight-toolbar, .flight-strip-panel) [hidden],
 .flight-strip-v2 .flight-strip-panel[hidden],
 .flight-strip-close,
 .flight-strip-v2 #btn-open-cockpit-pov { display: none !important; }
@@ -174,13 +193,13 @@ body.flight-strip-v2.demo-active .flight-toolbar > #btn-skip-demo {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
   .flight-strip-v2 .hud-top-actions { grid-column: 3; grid-row: 1; }
-  .flight-strip-v2 .hud-top-bar .flight-toolbar {
+  .flight-strip-v2 .hud-top-bar > .flight-toolbar {
     grid-column: 1 / -1;
     grid-row: 2;
   }
   .flight-strip-v2 .hud-top-actions :is(.ap-bar, .ap-toggle-btn) { width: 74px; }
   .flight-strip-v2 .hud-top-actions .ap-toggle-btn { flex-basis: 74px; }
-  .flight-strip-v2 .hud-top-bar .flight-toolbar > .btn {
+  body.flight-strip-v2 .flight-toolbar > .btn {
     flex-basis: min(var(--strip-button-width, 44px), var(--strip-button-limit, 44px));
   }
 }

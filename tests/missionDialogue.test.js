@@ -131,6 +131,7 @@ test('minimizing or hiding the banner updates planner panel and pill elements', 
   assert.equal(pillUpdates.at(-1)[0], 'mission-banner');
   assert.equal(pillUpdates.at(-1)[1]?.[0]?.id, 'mission-pill');
   assert.equal(pillUpdates.at(-1)[1]?.[0]?.element, elements.openBtn);
+  assert.equal(pillUpdates.at(-1)[1]?.[0]?.minWidth, undefined);
 
   expandMissionDialogue(elements);
   assert.equal(released.length, 2);
