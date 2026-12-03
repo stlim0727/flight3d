@@ -3,12 +3,36 @@ import { CameraSystem } from '../cameras/CameraSystem.js';
 import { t } from '../i18n/index.js';
 import { distanceLabel } from '../multiplayer/remoteIndicator.js';
 import { MISSILE_TYPES } from '../weapons/missileSpecs.js';
+import { FLOW } from './GameFlowController.js';
 import { hudFlightOverlay } from './tacticalHud.js';
 import { hudDirection, projectHudDirection } from './HudProjection.js';
 
 export const MAX_BANDIT_LOCATOR_RANGE_M = 15000;
 
 const tapeWidth = (scale) => Math.max(54, 76 * scale);
+
+function strokeContactSymbol(ctx, x, y, size, shape) {
+  ctx.beginPath();
+  if (shape === 'diamond') {
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x + size, y);
+    ctx.lineTo(x, y + size);
+    ctx.lineTo(x - size, y);
+    ctx.closePath();
+  } else if (shape === 'ship') {
+    ctx.rect(x - size, y - size * .6, size * 2, size * 1.2);
+  } else {
+    const tick = size * .55;
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        ctx.moveTo(x + sx * size, y + sy * (size - tick));
+        ctx.lineTo(x + sx * size, y + sy * size);
+        ctx.lineTo(x + sx * (size - tick), y + sy * size);
+      }
+    }
+  }
+  ctx.stroke();
+}
 
 /** HUD is a camera presentation; all commands use the existing flight controls. */
 export class HudView {
@@ -33,6 +57,7 @@ export class HudView {
     this._hudInverse = new Quaternion();
     this._hudPoint = new Vector3();
     this._hudForward = new Vector3();
+    this._vesselMarkerPoint = new Vector3();
   }
 
   update() {
@@ -48,7 +73,8 @@ export class HudView {
     // label so the viewer can tell what the shot is following.
     const markers = this.replayMarkers();
     const markerOnly = !hudActive && !sim.isCrashed && !hudFolded && Boolean(markers?.length);
-    const visible = hudActive || combatOnly || markerOnly;
+    const pacificContacts = !sim.isCrashed && !hudFolded && this.hasPacificContacts();
+    const visible = hudActive || combatOnly || markerOnly || pacificContacts;
     if (this.root.hidden === visible) this.root.hidden = !visible;
     if (this.arrowCanvas && this.arrowCanvas.hidden === visible) this.arrowCanvas.hidden = !visible;
     document.body.classList.toggle('hud-camera-mode', hudActive);
@@ -56,10 +82,61 @@ export class HudView {
     if (!hudActive) {
       this.drawCombatOnly(combat);
       if (markers?.length) this.drawReplayMarkers(markers, this.root.clientWidth, this.root.clientHeight);
-      return;
+    } else {
+      const heading = ((Math.round(sim.telemetry.headingDeg || 0) % 360) + 360) % 360;
+      this.draw(sim.telemetry, heading, combat);
     }
-    const heading = ((Math.round(sim.telemetry.headingDeg || 0) % 360) + 360) % 360;
-    this.draw(sim.telemetry, heading, combat);
+    if (pacificContacts) {
+      this.drawPacificContacts(this.root.clientWidth, this.root.clientHeight, combat?.selectedTarget);
+    }
+  }
+
+  hasPacificContacts() {
+    const sim = this.sim;
+    return sim.activePackState?.pack?.id === 'pacific-war-1942'
+      && Boolean(sim.addonScenarioRunner?.scenario)
+      && sim.gameFlow?.state === FLOW.FLIGHT
+      && !sim.startingFlight && !sim.replayDirector?.active;
+  }
+
+  drawPacificContacts(width, height, selectedTarget) {
+    if (!width || !height) return;
+    const { ctx, sim } = this;
+    const scale = Math.min(1, width / 1100);
+    const size = Math.max(9, 13 * scale);
+    const font = Math.max(10, 12 * scale);
+    ctx.save();
+    ctx.font = `600 ${font}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = '#0c1014';
+    ctx.shadowBlur = 4;
+
+    const drawMarker = (position, faction, label, shape) => {
+      const screen = this.projectWorld(position, width, height);
+      const { x, y } = screen;
+      if (screen.behind || x < 0 || x > width || y < 0 || y > height) return;
+
+      const color = faction === 'friendly' ? '#60a5fa' : faction === 'hostile' ? '#ff6b57' : '#ffaa44';
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      strokeContactSymbol(ctx, x, y, size, shape);
+      const range = sim.camera.position.distanceTo(position) / 1852;
+      ctx.fillText(`${label}  ${range.toFixed(1)} NM`, x, y - size - font);
+    };
+
+    for (const aircraft of sim.missileCombat?.targets ?? []) {
+      if (!aircraft.alive || aircraft === selectedTarget) continue;
+      drawMarker(aircraft.position, aircraft.faction, aircraft.callsign,
+        aircraft.faction === 'hostile' ? 'diamond' : 'corners');
+    }
+    for (const vessel of sim.addonVessels?.vessels ?? []) {
+      const position = this._vesselMarkerPoint.copy(vessel.position);
+      position.y += vessel.descriptor?.flightDeck?.heightM ?? 0;
+      drawMarker(position, vessel.faction, vessel.descriptor?.name ?? vessel.id, 'ship');
+    }
+    ctx.restore();
   }
 
   /** Live armed-aircraft state, or the recorded combat state while a replay owns the scene. */
@@ -533,24 +610,11 @@ export class HudView {
         ctx.strokeStyle = targetColor;
         ctx.fillStyle = targetColor;
         ctx.lineWidth = 1.8;
-        if (locked) {
+        strokeContactSymbol(ctx, x, y, size, locked ? 'diamond' : 'corners');
+        if (!locked && caps.hasMissiles && state.lockProgress > 0) {
           ctx.beginPath();
-          ctx.moveTo(x, y - size); ctx.lineTo(x + size, y);
-          ctx.lineTo(x, y + size); ctx.lineTo(x - size, y); ctx.closePath(); ctx.stroke();
-        } else {
-          const tick = size * .55;
-          for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-            ctx.beginPath();
-            ctx.moveTo(x + sx * size, y + sy * size - sy * tick);
-            ctx.lineTo(x + sx * size, y + sy * size);
-            ctx.lineTo(x + sx * size - sx * tick, y + sy * size);
-            ctx.stroke();
-          }
-          if (caps.hasMissiles && state.lockProgress > 0) {
-            ctx.beginPath();
-            ctx.arc(x, y, size + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.lockProgress);
-            ctx.stroke();
-          }
+          ctx.arc(x, y, size + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.lockProgress);
+          ctx.stroke();
         }
 
         ctx.font = `600 ${small}px monospace`;
