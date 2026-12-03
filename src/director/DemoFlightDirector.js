@@ -16,6 +16,7 @@ import { CoastalDemoScenario } from './scenarios/CoastalDemoScenario.js';
 import { NeonDepartureScenario } from './scenarios/NeonDepartureScenario.js';
 import { AutopilotControlSession } from '../controls/AutopilotControlSession.js';
 import { F16GimpoScenario } from './scenarios/F16GimpoScenario.js';
+import { ScenarioSession } from '../core/ScenarioSession.js';
 
 /**
  * Autonomous Cinematic Demo Flight Director
@@ -48,6 +49,16 @@ export class DemoFlightDirector {
 
   constructor(simulator) {
     this.sim = simulator;
+    this.scenarioSession = simulator.scenarioSession ?? new ScenarioSession();
+    this.scenarioDriver = {
+      phase: 'before-physics',
+      start: (session, airport, profile) => this._start(session, airport, profile),
+      update: dt => this.update(dt),
+      stop: (...args) => {
+        this.closeRestartConfirm?.();
+        this._stop(...args);
+      },
+    };
     this.controlSession = null;
     this.isActive = false;
     this.waitingForTerrain = false;
@@ -343,6 +354,10 @@ export class DemoFlightDirector {
       this.resolvedTime = { hours: this.sim.sky.timeOfDay, device: Boolean(this.sim.deviceTimeOfDay) };
     }
     this.sim.stopAddonScenario?.();
+    return this.scenarioSession.start(this.scenarioDriver, targetAirport, requestedProfile);
+  }
+
+  _start(session, targetAirport, requestedProfile) {
     this.sim.setCustomWorldOrigin?.(null);
     this.sim.activeMapPlace = null;
     this.activeDemoAircraft = this.sim.currentAircraftId || 'B738';
@@ -403,7 +418,7 @@ export class DemoFlightDirector {
         const expectedAirport = airport;
         const expectedProfile = this.profile;
         airportSwitch.then(() => {
-          if (!this.isActive || !this.waitingForTerrain || this.activeDemoAirport !== expectedAirport) return;
+          if (!this.scenarioSession.isCurrent(session) || !this.waitingForTerrain) return;
           if (this.sim.activeAirport !== expectedAirport) {
             this.stop();
             return;
@@ -416,7 +431,7 @@ export class DemoFlightDirector {
             this.sim.gear?.setBrakes(1);
           }
         }).catch(() => {
-          if (this.isActive && this.waitingForTerrain && this.activeDemoAirport === expectedAirport) {
+          if (this.scenarioSession.isCurrent(session) && this.waitingForTerrain) {
             this.stop();
           }
         });
@@ -491,8 +506,14 @@ export class DemoFlightDirector {
     this.stop();
   }
 
-  stop(message = null, keepParkingBrake = false, { preserveThrottle = false } = {}) {
-    this.closeRestartConfirm?.();
+  stop(message = null, keepParkingBrake = false, options = {}) {
+    if (!this.scenarioSession.stop(this.scenarioDriver, message, keepParkingBrake, options)) {
+      this.closeRestartConfirm?.();
+      this._stop(message, keepParkingBrake, options);
+    }
+  }
+
+  _stop(message, keepParkingBrake, { preserveThrottle = false } = {}) {
     if (!this.isActive) return;
     this.sim?.voiceChallengeOverlay?.hide();
     const retainSpeedBrakes=this.getActiveScenario()===this.sihwaTourScenario;
