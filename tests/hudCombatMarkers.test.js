@@ -110,3 +110,60 @@ test('drawTargetLocator directs drawing to arrowCtx on top layer when available'
   assert.equal(arrowCtxUsed, true, 'draws to arrowCtx');
   assert.equal(mainCtxUsed, false, 'does not fall back to mainCtx when arrowCtx is available');
 });
+
+test('Pacific markers track live contacts, skip the selected target and honor the flight lifecycle', () => {
+  const labels = [];
+  const ctx = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, rect() {}, stroke() {},
+    fillText(label, x, y) { labels.push({ label: label.split('  ')[0], x, y, color: this.fillStyle }); },
+  };
+  const aircraft = (callsign, faction, x, z, alive = true) => ({
+    callsign, faction, alive, position: new Vector3(x, 0, z),
+  });
+  const ally = aircraft('ALLY', 'friendly', -30, -300);
+  const enemy = aircraft('ENEMY', 'hostile', 30, -300);
+  const selected = aircraft('SELECTED', 'hostile', 0, -300);
+  const vessel = {
+    id: 'carrier',
+    faction: 'friendly',
+    position: { x: 0, y: 0, z: -300 },
+    descriptor: { name: 'Enterprise', flightDeck: { heightM: 15 } },
+  };
+  const sim = {
+    activePackState: { pack: { id: 'pacific-war-1942' } },
+    addonScenarioRunner: { scenario: {} },
+    gameFlow: { state: 'flight' },
+    camera: new PerspectiveCamera(60, 16 / 9),
+    missileCombat: {
+      targets: [ally, enemy, selected, aircraft('DOWN', 'friendly', 0, -300, false),
+        aircraft('REAR', 'hostile', 0, 300), aircraft('OFFSCREEN', 'hostile', 5000, -300)],
+    },
+    addonVessels: { vessels: [vessel] },
+  };
+  const hud = Object.assign(Object.create(HudView.prototype), {
+    ctx, sim, _hudInverse: new Quaternion(), _hudPoint: new Vector3(), _vesselMarkerPoint: new Vector3(),
+  });
+
+  assert.equal(hud.hasPacificContacts(), true);
+  hud.drawPacificContacts(1600, 900, selected);
+  assert.deepEqual(labels.map(({ label, color }) => [label, color]), [
+    ['ALLY', '#60a5fa'], ['ENEMY', '#ff6b57'], ['Enterprise', '#60a5fa'],
+  ]);
+  assert.ok(labels[0].x < 800 && labels[1].x > 800);
+  assert.ok(labels[2].y < 450, 'carrier marker is projected at flight-deck height');
+  vessel.position.x = 50;
+  ally.alive = false;
+  labels.length = 0;
+  hud.drawPacificContacts(1600, 900, selected);
+  assert.deepEqual(labels.map(({ label }) => label), ['ENEMY', 'Enterprise']);
+  assert.ok(labels[1].x > 800, 'carrier marker follows the moving vessel');
+
+  sim.replayDirector = { active: true };
+  assert.equal(hud.hasPacificContacts(), false);
+  sim.replayDirector.active = false;
+  sim.gameFlow.state = 'lobby';
+  assert.equal(hud.hasPacificContacts(), false);
+  sim.gameFlow.state = 'flight';
+  sim.activePackState = null;
+  assert.equal(hud.hasPacificContacts(), false);
+});
