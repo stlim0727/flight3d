@@ -1720,6 +1720,7 @@ class FlightSimulator {
       active: this.combatActive(),
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
+      raidVessel: this.missileCombat?.raid && this.addonVessels?.vessels?.find(v => v.id === this.missileCombat.raid.rules.vesselId),
       playerAircraftId: this.currentAircraftId,
       playerFaction: this.playerFaction ?? 'friendly',
       playerDamage: this.playerDamage ?? 0,
@@ -2157,6 +2158,8 @@ class FlightSimulator {
         return true;
       case 'control.takeover.followed':
         return this.takeControlOfSpectatedAircraft();
+      case 'raid.cover':
+        return this.gameFlow?.state === FLOW.FLIGHT && Boolean(this.missileCombat?.raid?.orderCover());
       case 'scenario.restart':
         this.fly();
         return true;

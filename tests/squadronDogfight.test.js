@@ -11,6 +11,21 @@ const makePlane = (key, faction, z) => ({
   velocity: new Vector3(0, 0, -100), quaternion: new Quaternion(), heading: 0, iasKnots: 190,
 });
 
+test('a fruitless raid pursuit rejoins for one turn and can reacquire its assignment', () => {
+  const pilot = makePilot();
+  const self = { ...makePlane(1, 'friendly', 0), canFight: true };
+  pilot.fresh = true;
+  pilot.contact = { key: 2 };
+  assert.equal(pilot.raidRegroup(self, null, 1), null);
+  assert.equal(pilot.raidRegroup(self, null, 8), null);
+  assert.equal(pilot.raidRegroup(self, null, 15).heading, pilot.course);
+  assert.equal(pilot.mode, 'rejoin');
+  assert.ok(pilot.raidRegroup(self, null, 19));
+  assert.equal(pilot.raidRegroup(self, null, 20), null);
+  pilot.contact = { key: 3 };
+  assert.equal(pilot.raidRegroup(self, null, 32), null);
+});
+
 test('visual tracks need acquisition time, expire, and are reacquired without hidden target data', () => {
   const pilot = makePilot();
   const self = makePlane(1, 'friendly', 0);

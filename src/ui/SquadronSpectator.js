@@ -297,6 +297,7 @@ export class SquadronSpectator {
       friendlyCanFight,
       hostileCanFight,
     } = this._snapshot;
+    if (this.sim.missileCombat?.raid) return this.sim.missileCombat.raid.report();
     if (finished) {
       if (friendlyCount && hostileCount) {
         if (friendlyCanFight || hostileCanFight) {
@@ -359,7 +360,7 @@ export class SquadronSpectator {
     const friendlyCanFight = live.some(target => target.faction === 'friendly' && canFightDogfight(target));
     const hostileCanFight = live.some(target => target.faction === 'hostile' && canFightDogfight(target));
     const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
-    this.finished ||= !roundsInFlight && (!friendlyCanFight || !hostileCanFight);
+    this.finished ||= combat.raid ? combat.raid.status !== 'active' : !roundsInFlight && (!friendlyCanFight || !hostileCanFight);
 
     const followable = [...live, ...this.getViewpoints()];
     if (!followable.includes(this.followed)) this.followed = followable[0] ?? null;

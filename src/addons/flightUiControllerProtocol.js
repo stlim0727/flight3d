@@ -15,6 +15,7 @@ export const FLIGHT_UI_ACTION_CAPABILITIES = Object.freeze([
   'camera.follow.cycle',
   'control.takeover.followed',
   'scenario.restart',
+  'raid.cover',
   'flow.returnToLobby',
 ]);
 export const ALL_FLIGHT_UI_CAPABILITIES = Object.freeze([

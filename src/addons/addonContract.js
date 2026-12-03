@@ -1010,6 +1010,7 @@ function validateScenarioDeclaration(scenario, errors) {
       'land-on-vessel',
       'photograph-landmark',
       'destroy-group',
+      'defend-vessel',
       'survive',
     ];
     scenario.objectives.forEach((objective, index) => {
@@ -1019,6 +1020,17 @@ function validateScenarioDeclaration(scenario, errors) {
         return;
       }
       if (!objective.id || typeof objective.id !== 'string') errors.push(`${where}.id is required`);
+      if (objective.type === 'defend-vessel') {
+        const group = (id, faction) => Array.isArray(scenario.formations)
+          && scenario.formations.some(f => f?.id === id && f.faction === faction);
+        if (!Array.isArray(scenario.vessels) || !scenario.vessels.some(v => v?.id === objective.vesselId)
+          || !group(objective.defenderGroupId, 'friendly') || !group(objective.escortGroupId, 'hostile')
+          || !['airborne', 'staged'].includes(objective.launchMode)
+          || !Number.isInteger(objective.attackers) || objective.attackers < 1 || objective.attackers > 8
+          || !Number.isInteger(objective.integrity) || objective.integrity < 1 || objective.integrity > 8
+          || !Number.isInteger(objective.seed) || objective.seed < 0 || objective.seed > 0xffffffff
+          || scenario.objectives.length !== 1) errors.push(where + ' requires one bounded raid and declared vessel and groups');
+      }
       if (objective.type === 'reach-waypoint' && (!validBounds(objective.bounds ?? null)
         || !Number.isFinite(objective.altitudeM))) {
         errors.push(`${where} needs bounds and a finite altitudeM`);
