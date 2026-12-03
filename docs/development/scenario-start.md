@@ -86,3 +86,8 @@ run after combat, including updates supplied by the carrier mission. A new
 scenario releases the previous driver before installing its own resources.
 Airport-loading callbacks check the identity of the demo start that requested
 the load before continuing.
+
+Built-in demo implementations and opening stages are registered in
+`src/director/scenarios/bundledDemoDefinitions.js`. The definitions also
+declare optional departure voice prompts and handoff behavior. Lobby choices
+and their display text come from `src/director/demoProfiles.js`.

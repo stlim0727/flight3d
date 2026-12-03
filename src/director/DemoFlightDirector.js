@@ -1,51 +1,19 @@
-import { SihwaTourScenario } from './scenarios/SihwaTourScenario.js';
-import { F16LuklaScenario } from './scenarios/F16LuklaScenario.js';
-import { F16CanyonSlalomScenario } from './scenarios/F16CanyonSlalomScenario.js';
-import { F16CanyonChaseScenario } from './scenarios/F16CanyonChaseScenario.js';
-import { IncheonDepartureScenario } from './scenarios/IncheonDepartureScenario.js';
-import { JejuBangkokDepartureScenario } from './scenarios/JejuBangkokDepartureScenario.js';
-import { IncheonCessnaScenario } from './scenarios/IncheonCessnaScenario.js';
 import { t } from '../i18n/index.js';
 import { setMissionDialogueMode, updateMissionDialogue, expandMissionDialogue, minimizeMissionDialogue, hideMissionDialogue, missionDialoguePanel } from '../ui/missionDialogue.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
-import { LuklaCircuitScenario } from './scenarios/LuklaCircuitScenario.js';
-import { CessnaDemoScenario } from './scenarios/CessnaDemoScenario.js';
-import { CessnaProximityScenario } from './scenarios/CessnaProximityScenario.js';
 import { resolveDemoProfile } from './demoProfiles.js';
-import { CoastalDemoScenario } from './scenarios/CoastalDemoScenario.js';
-import { NeonDepartureScenario } from './scenarios/NeonDepartureScenario.js';
 import { AutopilotControlSession } from '../controls/AutopilotControlSession.js';
-import { F16GimpoScenario } from './scenarios/F16GimpoScenario.js';
 import { ScenarioSession } from '../core/ScenarioSession.js';
 
-/**
- * Autonomous Cinematic Demo Flight Director
- * 
- * Modular, scenario-driven demo flight architecture supporting:
- * 1. Nepal Tenzing-Hillary Airport (Lukla VNLK):
- *    - Continuous, non-teleporting circuit flight:
- *    - Runway 24 Downhill 11.7% Cliff Dive Takeoff Roll (Cockpit View, TOGA 100%)
- *    - Dudh Kosi Canyon Gorge Plunge & Liftoff (Gear Cam, Retraction over gorge)
- *    - 180° Canyon Turnaround & Himalayan Summit Panorama (Flyby / Chase View at 3,000m)
- *    - Canyon Final Approach to RW06 on 4.28° Steep Glideslope (Cockpit Captain View)
- *    - 11.7% Uphill Touchdown, Tire Smoke, Reverser & Full Brake Rollout onto Apron
- *    - Seamless Handover to User Manual Flight
- * 
- * 2. Coastal International Airport (Runway 09L):
- *    - Pre-Flight Drone Orbit Inspection (Elevated 360° Drone View, Flaps 5, Golden Morning)
- *    - Runway 09L Takeoff Roll (Cockpit View, TOGA 100%, Vr rotation)
- *    - Liftoff & Climb (Chase Exterior View, Gear Retraction, Mountains & City)
- *    - Scenic Coastal Banking Turn (Wing View, 20° Bank over Bay & Hills)
- *    - Ocean Waves & Shipping Fleet Cruise (Cinematic Flyby View, Gerstner Waves & Ships)
- *    - 3NM Final Approach on 3° Glideslope (Cockpit View, PAPI Guidance)
- *    - Flare, Touchdown, Spoilers & Reverse Thrust Rollout (Gear/Chase View, Safe Stop)
- *    - Post-Landing Drone Orbit Showcase (Elevated 360° Drone View, Safe Stop Inspection)
- *    - Seamless Handover to User Manual Flight
- */
+import {
+  BUNDLED_DEMO_STAGES, bundledDemoAirport, bundledDemoDefinition, canStartBundledDemo, createBundledDemoScenarios,
+} from './scenarios/bundledDemoDefinitions.js';
+
+/** Drives the lifecycle, controls, and presentation of a cinematic demo. */
 export class DemoFlightDirector {
-  static LUKLA_STAGES = LuklaCircuitScenario.STAGES;
-  static COASTAL_STAGES = CoastalDemoScenario.STAGES;
-  static STAGES = CoastalDemoScenario.STAGES;
+  static LUKLA_STAGES = BUNDLED_DEMO_STAGES.lukla;
+  static COASTAL_STAGES = BUNDLED_DEMO_STAGES.coastal;
+  static STAGES = BUNDLED_DEMO_STAGES.coastal;
 
   constructor(simulator) {
     this.sim = simulator;
@@ -67,20 +35,8 @@ export class DemoFlightDirector {
     this.stageTimer = 0;
     this.totalTimer = 0;
 
-    this.sihwaTourScenario=new SihwaTourScenario(this,simulator);
-    // Scenarios
-    this.luklaScenario = new LuklaCircuitScenario(this, simulator);
-    this.coastalScenario = new CoastalDemoScenario(this, simulator);
-    this.incheonCessnaScenario = new IncheonCessnaScenario(this, simulator);
-    this.incheonDepartureScenario = new IncheonDepartureScenario(this, simulator);
-    this.jejuBangkokScenario = new JejuBangkokDepartureScenario(this, simulator);
-    this.f16Scenario = new F16LuklaScenario(this, simulator);
-    this.f16CanyonScenario = new F16CanyonChaseScenario(this, simulator);
-    this.f16SlalomScenario = new F16CanyonSlalomScenario(this, simulator);
-    this.cessnaScenario = new CessnaDemoScenario(this, simulator);
-    this.cessnaProximityScenario = new CessnaProximityScenario(this, simulator);
-    this.neonDepartureScenario = new NeonDepartureScenario(this, simulator);
-    this.f16GimpoScenario = new F16GimpoScenario(this, simulator);
+    // Retain the named scenario instances used by the demo diagnostics and harnesses.
+    Object.assign(this, createBundledDemoScenarios(this, simulator));
     this.activeDemoAircraft = this.sim.currentAircraftId || 'B738';
     this.profile = 'classic';
 
@@ -116,22 +72,12 @@ export class DemoFlightDirector {
     this._boundOnCycleMode = () => this.onUserCameraChange();
   }
 
+  getActiveDemoDefinition() {
+    return bundledDemoDefinition(this.activeDemoAircraft, this.activeDemoAirport, this.profile);
+  }
+
   getActiveScenario() {
-    if(this.activeDemoAirport==='incheon' && this.profile==='gimpo-sortie')return this.f16GimpoScenario;
-    if(this.activeDemoAirport==='incheon' && this.profile==='sihwa-tour')return this.sihwaTourScenario;
-    if (this.activeDemoAircraft === 'F16') {
-      return this.profile === 'canyon-slalom' ? this.f16SlalomScenario
-        : this.profile === 'canyon-chase' ? this.f16CanyonScenario : this.f16Scenario;
-    }
-    if (this.activeDemoAirport === 'incheon' && this.activeDemoAircraft === 'B738') {
-      return this.profile === 'jeju-bangkok-2503' ? this.jejuBangkokScenario : this.incheonDepartureScenario;
-    }
-    if (this.activeDemoAircraft === 'C172') {
-      if (this.activeDemoAirport === 'incheon') return this.incheonCessnaScenario;
-      return this.profile === 'proximity' ? this.cessnaProximityScenario : this.cessnaScenario;
-    }
-    if (this.activeDemoAirport === 'neon') return this.neonDepartureScenario;
-    return this.activeDemoAirport === 'lukla' ? this.luklaScenario : this.coastalScenario;
+    return this[this.getActiveDemoDefinition().slot];
   }
 
   initUI() {
@@ -261,52 +207,10 @@ export class DemoFlightDirector {
   }
 
   requestManualControl() {
-    const scenario = this.getActiveScenario();
-    if (this.isActive && (scenario === this.incheonDepartureScenario || scenario === this.jejuBangkokScenario) && this.sim?.voiceChallengeOverlay) {
-      const isBangkok = scenario === this.jejuBangkokScenario;
-      const options = [
-        {
-          id: 'a',
-          tag: 'A',
-          primary: isBangkok ? t('departure.bangkok.voice.optA.primary') : t('departure.voice.esc.optA.primary'),
-          secondary: isBangkok ? t('departure.bangkok.voice.optA.secondary') : t('departure.voice.esc.optA.secondary'),
-          phrases: isBangkok ? [
-            'Jeju Air 2503, taking manual control',
-            'taking manual control',
-            'Jeju Air 2503',
-            'Jeju Air Two Five Zero Three',
-            '제주항공 2503, 직접 조종 인계',
-            '제주항공 이오공삼 직접 조종 인계',
-            '제주항공 2503',
-            '직접 조종 인계'
-          ] : [
-            'Jeju Air 1102, taking manual control',
-            'taking manual control',
-            'Jeju Air 1102',
-            '제주항공 1102, 직접 조종 인계',
-            '제주항공 일일공이 직접 조종 인계',
-            '제주항공 1102',
-            '직접 조종 인계'
-          ]
-        },
-        {
-          id: 'b',
-          tag: 'B',
-          primary: t('departure.voice.esc.optB.primary'),
-          secondary: t('departure.voice.esc.optB.secondary'),
-          phrases: [
-            'Disengaging autopilot, manual control',
-            'autopilot disconnect',
-            'manual control',
-            '오토파일럿 해제, 수동 조종 전환',
-            '오토파일럿 해제',
-            '수동 조종 전환'
-          ]
-        }
-      ];
-
+    const { manualControlOptions } = this.getActiveDemoDefinition();
+    if (this.isActive && manualControlOptions && this.sim?.voiceChallengeOverlay) {
       this.sim.voiceChallengeOverlay.show({
-        options,
+        options: manualControlOptions(),
         onPass: () => {
           this.stop(() => t('manual.control.engaged'));
         }
@@ -341,13 +245,7 @@ export class DemoFlightDirector {
     this.closeRestartConfirm?.();
     // The bridge flight is flown by hand; a demo may only take over another airport.
     if (this.sim.bridgeFlight?.active && (!targetAirport || targetAirport === this.sim.activeAirport)) return false;
-    const incheon = (targetAirport || this.sim.activeAirport) === 'incheon';
-    const resolved = incheon ? resolveDemoProfile(this.sim.currentAircraftId, 'incheon', requestedProfile).id : null;
-    const sihwa = resolved === 'sihwa-tour';
-    const gimpo = resolved === 'gimpo-sortie';
-    if (!sihwa && !gimpo && incheon && !['B738', 'C172'].includes(this.sim.currentAircraftId)) return false;
-    if (!sihwa && !gimpo && this.sim.currentAircraftId === 'F16'
-      && (targetAirport || this.sim.activeAirport) !== 'lukla') return false;
+    if (!canStartBundledDemo(this.sim.currentAircraftId, targetAirport || this.sim.activeAirport, requestedProfile)) return false;
     this.sim.devRunner?.stop();
     if (this.isActive) this.stop();
     if (!this.resolvedTime && Number.isFinite(this.sim.sky?.timeOfDay)) {
@@ -363,7 +261,8 @@ export class DemoFlightDirector {
     this.activeDemoAircraft = this.sim.currentAircraftId || 'B738';
 
     const airport = targetAirport || this.sim.activeAirport || (this.sim.luklaTerrain ? 'lukla' : 'coastal');
-    if (airport === 'lukla') this._prepareLuklaStream();
+    const { labelKey, streamedAirport } = bundledDemoAirport(airport);
+    if (streamedAirport) this._prepareAirportStream(streamedAirport);
     const airportSwitch = (this.sim.setAirport && this.sim.activeAirport !== airport)
       ? this.sim.setAirport(airport)
       : null;
@@ -399,10 +298,9 @@ export class DemoFlightDirector {
     // region or DEM loads. isActive lets Esc, presets and airport changes cancel it.
     const waitingForAirportSwitch = Boolean(this.sim.setAirport && this.sim.activeAirport !== airport);
     const streamer = this.sim.airportStreamer;
-    const waitingForStreamedAirport = airport === 'lukla' && Boolean(streamer)
-      && !streamer.regionFor?.('VNLK');
+    const waitingForStreamedAirport = Boolean(streamedAirport && streamer && !streamer.regionFor?.(streamedAirport));
     this.waitingForTerrain = waitingForAirportSwitch || waitingForStreamedAirport
-      || (airport === 'lukla' && this.sim.currentTerrain?.isLoaded === false);
+      || Boolean(streamedAirport && this.sim.currentTerrain?.isLoaded === false);
     if (this.waitingForTerrain) {
       // Discard the previous airport's pose once the destination airport is active.
       // Cancellation must leave a safe runway spawn rather than sea-level flight.
@@ -447,59 +345,29 @@ export class DemoFlightDirector {
       this.audioInitiated = true;
     }
 
-    if (this.profile==='gimpo-sortie' && this.activeDemoAirport==='incheon') {
-      this.setStage(F16GimpoScenario.STAGES.PREPARE);
-    } else if (this.profile==='sihwa-tour' && this.activeDemoAirport==='incheon') {
-      this.setStage(SihwaTourScenario.STAGES.COAST);
-    } else if (this.activeDemoAircraft === 'F16') {
-      if (this.profile === 'canyon-slalom') {
-        this.setStage(F16CanyonSlalomScenario.STAGES.INGRESS);
-      } else if (this.profile === 'canyon-chase') {
-        this.setStage(F16CanyonChaseScenario.STAGES.INGRESS);
-      } else {
-        this.setStage(F16LuklaScenario.STAGES.ESTABLISH);
-      }
-    } else if (this.activeDemoAirport === 'incheon' && this.activeDemoAircraft === 'B738') {
-      this.setStage(IncheonDepartureScenario.STAGES.GATE);
-    } else if (this.activeDemoAircraft === 'C172') {
-      if (this.activeDemoAirport === 'incheon') {
-        this.setStage(IncheonCessnaScenario.STAGES.TAKEOFF);
-      } else if (this.profile === 'proximity') {
-        this.setStage(CessnaProximityScenario.STAGES.SHIP_BUZZ);
-      } else {
-        this.setStage(CessnaDemoScenario.STAGES.ESTABLISH);
-      }
-    } else if (this.activeDemoAirport === 'neon') {
-      this.setStage(NeonDepartureScenario.STAGES.LINEUP);
-    } else if (this.activeDemoAirport === 'lukla') {
-      this.setStage(DemoFlightDirector.LUKLA_STAGES.CLIFF_TAKEOFF);
-    } else {
-      this.setStage(DemoFlightDirector.COASTAL_STAGES.PREFLIGHT_ORBIT);
-    }
+    this.setStage(this.getActiveDemoDefinition().openingStage);
 
     if (this.sim.showToast) {
-      const airportKey = this.activeDemoAirport === 'incheon' ? 'incheon.airport' : this.activeDemoAirport === 'lukla' ? 'airport.lukla.name'
-        : this.activeDemoAirport === 'neon' ? 'neon.metropolis' : 'coastal.airport.09l';
-      this.sim.showToast(() => t('starting.value.cinematic.demo.flight', { value: t(airportKey) }));
+      this.sim.showToast(() => t('starting.value.cinematic.demo.flight', { value: t(labelKey) }));
     }
   }
 
-
-  _prepareLuklaStream() {
+  _prepareAirportStream(airportCode) {
     const streamer = this.sim.airportStreamer;
-    if (!streamer || this._luklaStreamHeld) return;
-    streamer.setHome?.('VNLK');
-    streamer.holdDestination?.('VNLK');
+    if (!streamer || this._airportStreamHeld) return;
+    streamer.setHome?.(airportCode);
+    streamer.holdDestination?.(airportCode);
     streamer.releaseGroundHold?.();
-    streamer.ensure?.('VNLK');
-    this._luklaStreamHeld = true;
+    streamer.ensure?.(airportCode);
+    this._airportStreamHeld = true;
   }
 
-  _releaseLuklaStream() {
-    if (!this._luklaStreamHeld) return;
-    this._luklaStreamHeld = false;
+  _releaseAirportStream() {
+    if (!this._airportStreamHeld) return;
+    this._airportStreamHeld = false;
     this.sim.airportStreamer?.releaseDestinationHold?.();
   }
+
   stopForCrash(crashResult) {
     if (!this.isActive) return;
     this.getActiveScenario().recordFailure?.(crashResult);
@@ -516,15 +384,16 @@ export class DemoFlightDirector {
   _stop(message, keepParkingBrake, { preserveThrottle = false } = {}) {
     if (!this.isActive) return;
     this.sim?.voiceChallengeOverlay?.hide();
-    const retainSpeedBrakes=this.getActiveScenario()===this.sihwaTourScenario;
-    this.getActiveScenario().stop?.();
+    const { retainSpeedBrakes, cancelResultForAircraft } = this.getActiveDemoDefinition();
+    const scenario = this.getActiveScenario();
+    scenario.stop?.();
     this.sim.flightUi?.setPanels('demo');
     this.sim.flightUi?.setPanels('mission-banner');
-    if (this.activeDemoAircraft === 'B738' && this.activeDemoAirport === 'lukla' &&
-        ['pending', 'running'].includes(this.luklaScenario.result.status)) {
-      this.luklaScenario.result.status = 'cancelled';
+    if (this.activeDemoAircraft === cancelResultForAircraft
+      && ['pending', 'running'].includes(scenario.result?.status)) {
+      scenario.result.status = 'cancelled';
     }
-    this._releaseLuklaStream();
+    this._releaseAirportStream();
     this.waitingForTerrain = false;
     this.isActive = false;
     this.controlSession?.release();
@@ -632,8 +501,9 @@ export class DemoFlightDirector {
         this.stop(() => t('could.not.load.lukla.terrain.refresh.and'));
         return;
       }
-      const streamReady = this.activeDemoAirport !== 'lukla' || !this.sim.airportStreamer
-        || Boolean(this.sim.airportStreamer.regionFor?.('VNLK'));
+      const { streamedAirport } = bundledDemoAirport(this.activeDemoAirport);
+      const streamReady = !streamedAirport || !this.sim.airportStreamer
+        || Boolean(this.sim.airportStreamer.regionFor?.(streamedAirport));
       if (this.sim.currentTerrain?.isLoaded !== false && streamReady) {
         this.start(this.activeDemoAirport, this.profile);
       }

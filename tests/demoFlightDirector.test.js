@@ -710,3 +710,39 @@ it('ignores a rejected airport switch from a superseded demo at the same airport
   assert.strictEqual(director.waitingForTerrain, false);
   director.stop();
 });
+
+it('launches every bundled demo profile at the registered opening stage', () => {
+  const launches = [
+    ['B738', 'coastal', 'classic', 'coastalScenario', 'PREFLIGHT_ORBIT'],
+    ['B738', 'lukla', 'classic', 'luklaScenario', 'CLIFF_TAKEOFF'],
+    ['B738', 'neon', 'neon-departure', 'neonDepartureScenario', 'LINEUP'],
+    ['B738', 'incheon', 'incheon-departure', 'incheonDepartureScenario', 'GATE'],
+    ['B738', 'incheon', 'jeju-bangkok-2503', 'jejuBangkokScenario', 'GATE'],
+    ['B738', 'incheon', 'sihwa-tour', 'sihwaTourScenario', 'COAST'],
+    ['C172', 'coastal', 'proximity', 'cessnaProximityScenario', 'SHIP_BUZZ'],
+    ['C172', 'coastal', 'scenic', 'cessnaScenario', 'ESTABLISH'],
+    ['C172', 'lukla', 'maneuvers', 'cessnaScenario', 'ESTABLISH'],
+    ['C172', 'incheon', 'incheon-tour', 'incheonCessnaScenario', 'TAKEOFF'],
+    ['C172', 'incheon', 'sihwa-tour', 'sihwaTourScenario', 'COAST'],
+    ['F16', 'lukla', 'low-pass', 'f16Scenario', 'ESTABLISH'],
+    ['F16', 'lukla', 'canyon-slalom', 'f16SlalomScenario', 'INGRESS'],
+    ['F16', 'lukla', 'canyon-chase', 'f16CanyonScenario', 'INGRESS'],
+    ['F16', 'incheon', 'gimpo-sortie', 'f16GimpoScenario', 'PREPARE'],
+    ['F16', 'incheon', 'sihwa-tour', 'sihwaTourScenario', 'COAST'],
+  ];
+
+  for (const [aircraft, airport, profile, slot, opening] of launches) {
+    const sim = createMockSimulator(airport);
+    sim.currentAircraftId = aircraft;
+    const director = new DemoFlightDirector(sim);
+    let stage;
+    director.setStage = value => { stage = value; };
+
+    assert.notStrictEqual(director.start(airport, profile), false, profile);
+    assert.strictEqual(director.profile, profile);
+    assert.strictEqual(director.getActiveScenario(), director[slot], profile);
+    assert.ok(Number.isInteger(stage), profile);
+    assert.strictEqual(stage, director[slot].constructor.STAGES[opening], profile);
+    director.stop();
+  }
+});
