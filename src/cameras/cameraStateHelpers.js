@@ -51,6 +51,8 @@ export function resetLook(cs, options = {}) {
   cs.chaseVibration.set(0, 0, 0);
   cs.wingLookYaw = 0;
   cs.wingLookPitch = 0;
+  cs.towerLookYaw = 0;
+  cs.towerLookPitch = 0;
   cs.gearLookYaw = 0;
   cs.gearLookPitch = 0;
   cs.flybyLookYaw = 0;

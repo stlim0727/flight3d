@@ -40,6 +40,8 @@ export function initCameraState(cs) {
 
   cs.gearCamOffset = new THREE.Vector3(2.2, -2.4, 6.2);
   cs.gearLookTarget = new THREE.Vector3(-0.5, -1.9, -2.5);
+  cs.towerLookYaw = 0;
+  cs.towerLookPitch = 0;
   cs.gearLookYaw = 0;
   cs.gearLookPitch = 0;
 
