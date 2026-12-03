@@ -206,3 +206,20 @@ test('separation picks the escape that also clears other nearby aircraft', () =>
     position: new Vector3(-25, 100, 0), velocity: new Vector3(0, 0, -150) };
   assert.equal(separationGuidance(a, [a, threat, neighbour]).direction, 1);
 });
+
+test('separation climbs away from traffic below and descends away from traffic above', () => {
+  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
+    position: new Vector3(0, 1000, 0), velocity: new Vector3(0, 0, -150) };
+  const b = { key: 2, alive: true, trafficRadius: 7, heading: Math.PI,
+    position: new Vector3(0, 1012, -600), velocity: new Vector3(0, 0, 150) };
+  const forA = separationGuidance(a, [a, b]), forB = separationGuidance(b, [a, b]);
+  assert.equal(forA.vertical, -1);
+  assert.ok(forA.altitude < a.position.y);
+  assert.equal(forB.vertical, 1);
+  assert.ok(forB.altitude > b.position.y);
+  // Level traffic splits by identity, and a held sense is kept.
+  b.position.y = 1000;
+  assert.equal(separationGuidance(a, [a, b]).vertical, -1);
+  assert.equal(separationGuidance(b, [a, b]).vertical, 1);
+  assert.equal(separationGuidance(a, [a, b], { otherKey: 2, direction: 1, vertical: 1 }).vertical, 1);
+});
