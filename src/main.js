@@ -934,6 +934,10 @@ class FlightSimulator {
     return this.scenarioStartCoordinator.start(options);
   }
 
+  get rankedMode() {
+    return this.pilotArena?.active === true && this.pilotMissionAdapter?.rankedMode === true;
+  }
+
   async startValleyMission({ pilotKind = 'human' } = {}) {
     this.lastPresetType = 'valley';
     if (!this.pilotMissionStarter) {

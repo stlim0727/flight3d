@@ -19,6 +19,7 @@ export class PilotMissionAdapter {
   constructor(sim, { missionAdapters = new Map(), coreApi = MISSION_ADAPTER_CORE_API } = {}) {
     this.sim = sim;
     this.current = null;
+    this.rankedMode = false;
     this.missionAdapters = new Map(missionAdapters);
     this.coreApi = coreApi;
   }
@@ -37,12 +38,17 @@ export class PilotMissionAdapter {
       this.sim.crashResult = null;
     }
     this.current?.release();
-    // Every runner start, including a results-screen retry, owns a fresh recording.
-    // Replay uses SlalomMissionAdapter directly and does not enter this path.
-    this.sim.beginFlightRecording?.();
     const isValley = options.missionId === 'valley-slalom-v1' || options.missionId === 'valley-low-v1' || options.missionId === 'valley';
     const factory = options.scenarioDescriptor?.recovery === options.missionId
       ? createCarrierRecoveryAdapter : this.missionAdapters.get(options.missionId);
+    // Built-in missions submit scores. End the add-on scenario before their
+    // preparation can change scenery or advance the flight.
+    this.rankedMode = !factory && (isValley || options.missionId === 'takeoff-basic-v1'
+      || options.missionId === 'landing-basic-v1');
+    if (this.rankedMode && this.sim.addonScenarioRunner?.scenario) this.sim.stopAddonScenario?.();
+    // Every runner start, including a results-screen retry, owns a fresh recording.
+    // Replay uses SlalomMissionAdapter directly and does not enter this path.
+    this.sim.beginFlightRecording?.();
     this.current = factory
       ? assertMissionAdapter(factory({ sim: this.sim, options, core: this.coreApi }))
       : isValley
@@ -62,7 +68,10 @@ export class PilotMissionAdapter {
   restoreEffects(checkpoint) { return this.current?.restoreEffects?.(checkpoint); }
   updateEffects(elapsed) { return this.current?.updateEffects?.(elapsed); }
   pose() { return this.current.pose(); }
-  release(reason = null) { return this.current?.release(reason); }
+  release(reason = null) {
+    try { return this.current?.release(reason); }
+    finally { this.rankedMode = false; }
+  }
   observe(perception, snapshot, tick, evaluator) {
     return this.current.observe?.(perception, snapshot, tick, evaluator) ?? perception.sample(snapshot, tick);
   }
