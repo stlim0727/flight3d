@@ -1,4 +1,5 @@
 import { validateAddonManifest } from './addonContract.js';
+import { legacyFormationPilotProfile } from '../persona/pacificPilotPersonas.js';
 
 function freezeCopy(value) {
   if (!value || typeof value !== 'object') return value;
@@ -96,7 +97,10 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     recovery: resolveRecovery(scenario),
     objectives: freezeCopy(scenario.objectives ?? []),
     events: freezeCopy(scenario.events ?? []),
-    formations: freezeCopy(scenario.formations ?? []),
+    formations: freezeCopy((scenario.formations ?? []).map(formation => {
+      const pilotProfile = formation.pilotProfile ?? legacyFormationPilotProfile(formation);
+      return pilotProfile ? { ...formation, pilotProfile } : formation;
+    })),
     vessels: freezeCopy(scenario.vessels ?? []),
     requiredAddons: freezeCopy(scenario.requiredAddons ?? []),
     aircraftId: aircraftPin?.manifest?.aircraft?.id ?? null,

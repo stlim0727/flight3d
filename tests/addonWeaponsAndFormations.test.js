@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
+import { scenarioPackFromProfile } from '../src/addons/scenarioPackBinding.js';
 import { buildGunSpec, VulcanCannon } from '../src/weapons/VulcanCannon.js';
 import { AirToAirMissileSystem } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
@@ -88,6 +89,30 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
     },
   };
   assert.equal(validateAddonManifest(validScenario).ok, true);
+
+  const formations = validScenario.scenario.formations;
+  validScenario.scenario.spectator = true;
+  const pilotProfile = {
+    stallSpeedKnots: 90,
+    reactionSec: { nominal: 0.8, startleMaximum: 1.4 },
+    perception: { opticalRangeM: 4500, opticalBearingErrorDeg: 3, contactTtlSec: 2 },
+    control: { bankLimitDeg: 55, loadLimitG: 6, pitchRateLimitDegS: 20, smoothSeconds: 0.2, vibrationRms: 0.03 },
+    guidance: { pursuitSpeedOffsetMps: 15, searchSpeedOffsetMps: 0, cruiseStallFactor: 1.5, closingStallFactor: 1.8 },
+  };
+  formations[0].pilotProfile = pilotProfile;
+  formations[1].pilotPersonaId = 'a6m2-dogfight';
+  const descriptor = scenarioPackFromProfile({
+    pins: [{ id: validScenario.id, version: validScenario.version, manifest: validScenario }],
+  }, validScenario.id);
+  assert.deepEqual(descriptor.formations[0].pilotProfile, pilotProfile);
+  assert.equal(Object.isFrozen(descriptor.formations[0].pilotProfile.guidance), true);
+  assert.equal(descriptor.formations[1].pilotProfile.stallSpeedKnots, 78);
+  const combat = new AirToAirMissileSystem();
+  const [target] = combat.spawnFormation({ ...descriptor.formations[0], aircraftId: 'C172', count: 1 });
+  assert.equal(target.dogfight.profile.guidance.pursuitSpeedOffsetMps, 15);
+
+  formations[0].pilotProfile.control.smoothSeconds = 0;
+  assert.ok(validateAddonManifest(validScenario).errors.some(error => error.includes('formations[0].pilotProfile')));
 });
 
 test('buildGunSpec + VulcanCannon cycles muzzleOffsets and ignores friendly targets', () => {
