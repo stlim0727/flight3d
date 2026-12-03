@@ -157,7 +157,7 @@ export function createSimulatorScenarioStart(sim) {
         }
         if (scenarioDescriptor) {
           sim.startAddonScenario?.(scenarioDescriptor);
-          sim.pendingAddonScenarioPilot = (scenarioDescriptor.recovery ?? scenarioDescriptor.missionAdapter?.missionId) ? scenarioDescriptor : null;
+          sim.pendingAddonScenarioPilot = scenarioDescriptor.recovery ? scenarioDescriptor : null;
         }
         return result;
       },

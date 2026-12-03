@@ -10,6 +10,17 @@ function freezeCopy(value) {
   return Object.freeze(copy);
 }
 
+function resolveRecovery(scenario) {
+  if (scenario.recovery) return scenario.recovery;
+  // Older carrier manifests declare a page-level adapter alongside the same
+  // data required by host-owned recovery. Only bind that data.
+  const carrierRecovery = 'carrier-landing-v1';
+  return scenario.missionAdapter?.missionId === carrierRecovery
+    && scenario.pilotProfile?.missionId === carrierRecovery
+    && scenario.objectives.filter(objective => objective.type === 'land-on-vessel').length === 1
+    ? carrierRecovery : null;
+}
+
 /**
  * Bind a pinned `scenario` addon manifest from a resolved profile into a frozen
  * runtime descriptor, resolving its required aircraft and region landmarks.
@@ -82,8 +93,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     pilotProfile: freezeCopy(scenario.pilotProfile ?? null),
     behavior: freezeCopy(scenario.behavior ?? null),
     effects: freezeCopy(scenario.effects ?? null),
-    recovery: scenario.recovery ?? null,
-    missionAdapter: freezeCopy(scenario.missionAdapter ?? null),
+    recovery: resolveRecovery(scenario),
     objectives: freezeCopy(scenario.objectives ?? []),
     events: freezeCopy(scenario.events ?? []),
     formations: freezeCopy(scenario.formations ?? []),

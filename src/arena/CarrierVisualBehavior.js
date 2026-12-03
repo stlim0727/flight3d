@@ -2,7 +2,7 @@ import { Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
 import { isDeckStatusBoardState, mountCarrierDeckStatusBoard } from './CarrierDeckStatusBoard.js';
 import { createAddonBehaviorWorker } from '../addons/runtime/addonBehaviorWorker.js';
 import { MAX_BEHAVIOR_SOURCE_BYTES } from '../addons/runtime/behaviorLimits.js';
-import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
+import { loadVerifiedAddonSource } from '../addons/runtime/loadVerifiedAddonSource.js';
 
 export const DECK_STATUS_BOARD_KIND = 'carrier-deck-status-board';
 const REVIEWED_DIGESTS = new Map([

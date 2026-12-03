@@ -201,6 +201,16 @@ in the arena panel, has no HUD page and no scoreboard entries; those belong to t
 controller work that follows, and no slalom score exists to compare yet.
 
 
+## Pinned carrier recovery scenarios
+
+Scenario manifests select the host's carrier recovery with
+`recovery: "carrier-landing-v1"`. Flight3d also recognizes legacy
+`missionAdapter.missionId` declarations for that mission when the scenario
+includes a matching pilot profile and exactly one vessel landing objective.
+Flight3d binds the manifest data and leaves the old script URL unused. Other
+legacy adapter declarations have no autonomous mission and retain their
+declarative scenario behavior.
+
 ## Carrier approach-light behavior
 
 Flight3d verifies the reviewed approach-light source digest before sending it

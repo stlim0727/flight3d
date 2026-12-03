@@ -945,7 +945,7 @@ class FlightSimulator {
   }
 
   async startAddonScenarioMission(descriptor, { seed, playback = 'realtime' } = {}) {
-    const missionId = descriptor?.recovery ?? descriptor?.missionAdapter?.missionId;
+    const missionId = descriptor?.recovery;
     if (!missionId) return null;
     if (!this.pilotMissionStarter) {
       const { installPilotArena } = await import('./ui/PilotArenaPanel.js');

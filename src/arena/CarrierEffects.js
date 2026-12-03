@@ -3,7 +3,7 @@ import { createWakeTexture } from '../environment/ShipAssets.js';
 import { createAddonBehaviorWorker } from '../addons/runtime/addonBehaviorWorker.js';
 import { MAX_BEHAVIOR_SOURCE_BYTES } from '../addons/runtime/behaviorLimits.js';
 import { CARRIER_EFFECTS_KIND } from './carrierBehaviorProtocol.js';
-import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
+import { loadVerifiedAddonSource } from '../addons/runtime/loadVerifiedAddonSource.js';
 
 const REVIEWED_DIGESTS = new Set([
   // Keep the original digest for previously pinned scenarios.
