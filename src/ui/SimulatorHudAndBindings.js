@@ -372,6 +372,11 @@ class SimulatorHudAndBindingsMethods {
       }
     }
     this.updateAutopilotUI();
+    const aircraftControlsDisabled = Boolean(this.controls?.aircraftControlsDisabled);
+    const bodyClassList = document.body?.classList;
+    if (bodyClassList && bodyClassList.contains?.('aircraft-controls-disabled') !== aircraftControlsDisabled) {
+      bodyClassList.toggle?.('aircraft-controls-disabled', aircraftControlsDisabled);
+    }
     updateControlState(this.telemetry, this.cameraSystem, {
       demoActive: Boolean(this.demoDirector?.isActive),
       controlsDisabled: this.controls.aircraftControlsDisabled || this.controls.inputBlocked || this.isCrashed,

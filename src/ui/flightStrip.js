@@ -63,8 +63,13 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
     if (!enabled) return;
     if (open === 'display') setOpen('');
     settingsToggle.hidden = desktop.matches;
-    if (singleRow.matches) topActions.insertBefore(cameraToggle, settingsToggle);
-    else bar.append(cameraToggle);
+    if (singleRow.matches) {
+      if (bar.parentElement !== topBar) topBar.insertBefore(bar, topActions);
+      topActions.insertBefore(cameraToggle, settingsToggle);
+    } else {
+      if (bar.parentElement !== hud) hud.append(bar);
+      bar.append(cameraToggle);
+    }
     (desktop.matches ? topActions : settings).append(mute, fullscreen, hudFold);
     flightUi?.requestLayout?.();
   }
@@ -83,7 +88,6 @@ export function createFlightStrip({ hud, topBar, topActions, bar, cameraStrip, c
     setOpen('');
     for (const [, panel] of Object.values(groups)) panel.classList.toggle('flight-strip-panel', active);
     if (active) {
-      topBar.insertBefore(bar, topActions);
       hud.append(cameraStrip);
       cameraStrip.append(pov);
       topActions.append(settingsToggle);

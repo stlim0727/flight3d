@@ -64,7 +64,6 @@ export function minimizeMissionDialogue(elements) {
       preferredPosition: () => (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1024px)')?.matches
         ? 'top-left'
         : 'top-center'),
-      minWidth: 96,
       minHeight: 36,
       spill: 'never',
     }]);
