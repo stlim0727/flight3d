@@ -19,6 +19,7 @@ export default {
   'spectator.radio.contact': '{callsign} · Contact {bearingDeg}° / {rangeKm} km',
   'spectator.action.next': 'Next aircraft',
   'spectator.action.nextView': 'Next view',
+  'spectator.targetList': 'Follow target',
   'spectator.action.takeControl': 'Take control',
   'spectator.action.restart': 'Restart',
   'spectator.action.lobby': 'Lobby',

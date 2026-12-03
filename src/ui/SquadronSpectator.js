@@ -79,6 +79,18 @@ export class SquadronSpectator {
         followLabel.className = 'spectator-follow';
         unbinds.push(bindText(followLabel, () => this._formatFollow()));
 
+        const pick = doc.createElement('select');
+        pick.className = 'spectator-target-select';
+        pick.addEventListener('change', () => {
+          const targets = this.getFollowableTargets();
+          this.setFollowed(targets[Number(pick.value)] ?? null);
+        });
+        unbinds.push(bindText(pick, () => {
+          this._syncTargetList();
+          return t('spectator.targetList');
+        }, 'aria-label'));
+        unbinds.push(bindText(pick, () => t('spectator.targetList'), 'title'));
+
         const actions = doc.createElement('div');
         actions.className = 'spectator-actions';
         const button = (labelKey, action) => {
@@ -107,11 +119,14 @@ export class SquadronSpectator {
         const initialLiveCount = this.getFollowableTargets().length;
         nextBtn.disabled = initialLiveCount < 2;
 
-        details.append(status, followLabel, actions);
+        details.append(status, followLabel, pick, actions);
         root.append(header, details);
         container.append(root);
         this.status = status;
         this.followLabel = followLabel;
+        this.targetSelect = pick;
+        this._targetKey = null;
+        this._syncTargetList();
         this.takeControlBtn = takeControlBtn;
         this.next = nextBtn;
         this.fold = fold;
@@ -124,6 +139,7 @@ export class SquadronSpectator {
           for (const unbind of unbinds) unbind();
           this.status = null;
           this.followLabel = null;
+          this.targetSelect = null;
           this.takeControlBtn = null;
           this.next = null;
           this.fold = null;
@@ -186,6 +202,46 @@ export class SquadronSpectator {
     return [...(combat?.targets?.filter(target => target.alive) ?? []), ...this.getViewpoints()];
   }
 
+  _targetLabel(target, index) {
+    const name = target.callsign || target.aircraftId || `#${index + 1}`;
+    if (target.faction === 'friendly' || target.faction === 'hostile') {
+      const side = t(target.faction === 'hostile' ? 'spectator.side.hostile' : 'spectator.side.friendly');
+      return `${name} (${side})`;
+    }
+    return name;
+  }
+
+  /** Rebuild the follow list when followable targets or locale change and keep selection in sync. */
+  _syncTargetList(targets = this.getFollowableTargets()) {
+    const select = this.targetSelect;
+    if (!select) return;
+    const key = `${getLanguage()}|${targets.map((target, index) => this._targetLabel(target, index)).join('|')}`;
+    if (key !== this._targetKey) {
+      this._targetKey = key;
+      while (select.children.length > 0) select.children[0].remove();
+      for (let index = 0; index < targets.length; index++) {
+        const option = select.ownerDocument.createElement('option');
+        option.value = String(index);
+        option.textContent = this._targetLabel(targets[index], index);
+        select.append(option);
+      }
+    }
+    const index = targets.indexOf(this.followed);
+    select.value = index >= 0 ? String(index) : '';
+    select.disabled = targets.length < 2;
+  }
+
+  setFollowed(target) {
+    const targets = this.getFollowableTargets();
+    if (target && !targets.includes(target)) return this.followed;
+    this.followed = target ?? null;
+    this._snapshot.callsign = this.followed?.callsign ?? '';
+    this._syncText();
+    this._syncTargetList(targets);
+    if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
+    return this.followed;
+  }
+
   cycleFollowed() {
     const live = this.getFollowableTargets();
     if (live.length === 0) {
@@ -195,6 +251,7 @@ export class SquadronSpectator {
     }
     this._snapshot.callsign = this.followed?.callsign ?? '';
     this._syncText();
+    this._syncTargetList(live);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     return this.followed;
   }
@@ -382,6 +439,7 @@ export class SquadronSpectator {
     };
     this._syncText();
     this._syncRadio(combat.dogfightRadio ?? []);
+    this._syncTargetList(followable);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     if (this.next) this.next.disabled = followable.length < 2;
     return this.anchor;

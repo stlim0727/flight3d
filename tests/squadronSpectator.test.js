@@ -542,3 +542,69 @@ test('SquadronSpectator folds into a compact, localized pill without rebuilding 
     assert.equal(spectator.card, null);
   });
 });
+
+test('SquadronSpectator target list selector switches between live aircraft and viewpoints and localizes live', () => {
+  withSpectatorEnv(({ host, storage }) => {
+    const planner = new FlightUiPlanner(host);
+    const hellcat = makeTarget('HELLCAT 1', 'friendly', 100);
+    const zero = makeTarget('ZERO 1', 'hostile', -200);
+    const carrierView = {
+      callsign: 'USS Enterprise CV-6',
+      faction: 'friendly',
+      alive: true,
+      viewOnly: true,
+      position: new Vector3(500, 24, -300),
+      quaternion: new Quaternion(),
+    };
+    const combat = {
+      targets: [hellcat, zero],
+      dogfightSightings: new Set(),
+      dogfightRadio: [],
+    };
+    const spectator = new SquadronSpectator({
+      flightUi: planner,
+      missileCombat: combat,
+      gameFlow: { returnToLobby() {} },
+    }, {}, { onTakeControl: () => {}, getViewpoints: () => [carrierView] });
+
+    const select = spectator.targetSelect;
+    assert.ok(select);
+    assert.equal(select.disabled, false);
+    assert.deepEqual(
+      select.children.map(option => option.textContent),
+      ['HELLCAT 1 (Friendly)', 'ZERO 1 (Hostile)', 'USS Enterprise CV-6 (Friendly)'],
+    );
+    assert.equal(select.value, '0');
+    assert.equal(spectator.takeControlBtn.disabled, false);
+
+    // Select the view-only carrier viewpoint from the dropdown
+    select.value = '2';
+    select.dispatchEvent({ type: 'change', target: select });
+    assert.equal(spectator.followed, carrierView);
+    assert.equal(spectator.followLabel.textContent, 'Following USS Enterprise CV-6');
+    assert.equal(spectator.takeControlBtn.disabled, true);
+
+    const anchor = spectator.refresh(combat);
+    assert.equal(anchor.position.x, 500);
+    assert.equal(anchor.position.y, 24);
+    assert.equal(anchor.position.z, -300);
+
+    // Live localization updates option labels and aria-label
+    setLanguage('ko', storage);
+    assert.equal(select.getAttribute('aria-label'), '추적 대상');
+    assert.deepEqual(
+      select.children.map(option => option.textContent),
+      ['HELLCAT 1 (아군)', 'ZERO 1 (적군)', 'USS Enterprise CV-6 (아군)'],
+    );
+
+    // Removing a dead aircraft updates the list while preserving viewpoint selection
+    zero.alive = false;
+    spectator.refresh(combat);
+    assert.equal(spectator.followed, carrierView);
+    assert.equal(select.children.length, 2);
+    assert.equal(select.value, '1');
+
+    spectator.dispose();
+    assert.equal(spectator.targetSelect, null);
+  });
+});
