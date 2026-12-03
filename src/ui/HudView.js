@@ -19,7 +19,7 @@ function strokeContactSymbol(ctx, x, y, size, shape) {
     ctx.lineTo(x, y + size);
     ctx.lineTo(x - size, y);
     ctx.closePath();
-  } else if (shape === 'ship') {
+  } else if (shape === 'rectangle') {
     ctx.rect(x - size, y - size * .6, size * 2, size * 1.2);
   } else {
     const tick = size * .55;
@@ -73,8 +73,8 @@ export class HudView {
     // label so the viewer can tell what the shot is following.
     const markers = this.replayMarkers();
     const markerOnly = !hudActive && !sim.isCrashed && !hudFolded && Boolean(markers?.length);
-    const pacificContacts = !sim.isCrashed && !hudFolded && this.hasPacificContacts();
-    const visible = hudActive || combatOnly || markerOnly || pacificContacts;
+    const contactStyles = !sim.isCrashed && !hudFolded ? this.scenarioContactStyles() : null;
+    const visible = hudActive || combatOnly || markerOnly || Boolean(contactStyles);
     if (this.root.hidden === visible) this.root.hidden = !visible;
     if (this.arrowCanvas && this.arrowCanvas.hidden === visible) this.arrowCanvas.hidden = !visible;
     document.body.classList.toggle('hud-camera-mode', hudActive);
@@ -86,20 +86,19 @@ export class HudView {
       const heading = ((Math.round(sim.telemetry.headingDeg || 0) % 360) + 360) % 360;
       this.draw(sim.telemetry, heading, combat);
     }
-    if (pacificContacts) {
-      this.drawPacificContacts(this.root.clientWidth, this.root.clientHeight, combat?.selectedTarget);
+    if (contactStyles) {
+      this.drawScenarioContacts(this.root.clientWidth, this.root.clientHeight, contactStyles, combat?.selectedTarget);
     }
   }
 
-  hasPacificContacts() {
+  scenarioContactStyles() {
     const sim = this.sim;
-    return sim.activePackState?.pack?.id === 'pacific-war-1942'
-      && Boolean(sim.addonScenarioRunner?.scenario)
-      && sim.gameFlow?.state === FLOW.FLIGHT
-      && !sim.startingFlight && !sim.replayDirector?.active;
+    if (!sim.addonScenarioRunner?.scenario || sim.gameFlow?.state !== FLOW.FLIGHT
+      || sim.startingFlight || sim.replayDirector?.active) return null;
+    return sim.activeHudConfig?.()?.contactMarkers ?? null;
   }
 
-  drawPacificContacts(width, height, selectedTarget) {
+  drawScenarioContacts(width, height, styles, selectedTarget) {
     if (!width || !height) return;
     const { ctx, sim } = this;
     const scale = Math.min(1, width / 1100);
@@ -113,12 +112,14 @@ export class HudView {
     ctx.shadowColor = '#0c1014';
     ctx.shadowBlur = 4;
 
-    const drawMarker = (position, faction, label, shape) => {
+    const drawMarker = (position, faction, label, kind) => {
+      if (!Object.hasOwn(styles, faction)) return;
+      const { color, [kind]: shape } = styles[faction];
+      if (!shape) return;
       const screen = this.projectWorld(position, width, height);
       const { x, y } = screen;
       if (screen.behind || x < 0 || x > width || y < 0 || y > height) return;
 
-      const color = faction === 'friendly' ? '#60a5fa' : faction === 'hostile' ? '#ff6b57' : '#ffaa44';
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       strokeContactSymbol(ctx, x, y, size, shape);
@@ -128,13 +129,12 @@ export class HudView {
 
     for (const aircraft of sim.missileCombat?.targets ?? []) {
       if (!aircraft.alive || aircraft === selectedTarget) continue;
-      drawMarker(aircraft.position, aircraft.faction, aircraft.callsign,
-        aircraft.faction === 'hostile' ? 'diamond' : 'corners');
+      drawMarker(aircraft.position, aircraft.faction, aircraft.callsign, 'aircraft');
     }
     for (const vessel of sim.addonVessels?.vessels ?? []) {
       const position = this._vesselMarkerPoint.copy(vessel.position);
       position.y += vessel.descriptor?.flightDeck?.heightM ?? 0;
-      drawMarker(position, vessel.faction, vessel.descriptor?.name ?? vessel.id, 'ship');
+      drawMarker(position, vessel.faction, vessel.descriptor?.name ?? vessel.id, 'vessel');
     }
     ctx.restore();
   }
