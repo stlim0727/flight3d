@@ -2,7 +2,7 @@ import { Euler, Group, Quaternion, Vector3 } from 'three';
 import { loadScenarioEntityModel } from './loadScenarioEntityModel.js';
 
 const MAX_ACTIVE = 16;
-const MAX_PENDING = 4;
+const DEFAULT_MAX_PENDING = 4;
 const MAX_SPAWNS = 64;
 const DEG = Math.PI / 180;
 
@@ -30,7 +30,10 @@ function disposeModel(model) {
   for (const geometry of geometries) geometry.dispose();
 }
 
-export function createScenarioEntities(scene, { loadModel = loadScenarioEntityModel } = {}) {
+export function createScenarioEntities(scene, {
+  loadModel = loadScenarioEntityModel,
+  maxPending = DEFAULT_MAX_PENDING,
+} = {}) {
   const entities = new Map();
   let elapsed = 0;
   let pending = 0;
@@ -96,7 +99,7 @@ export function createScenarioEntities(scene, { loadModel = loadScenarioEntityMo
         const entity = entities.get(key);
         switch (operation.op) {
           case 'spawn':
-            if (entity || entities.size >= MAX_ACTIVE || pending >= MAX_PENDING || spawns >= MAX_SPAWNS) break;
+            if (entity || entities.size >= MAX_ACTIVE || pending >= maxPending || spawns >= MAX_SPAWNS) break;
             void spawn(key, owner, assets.find(asset => asset.id === operation.assetId), operation.pose);
             break;
           case 'setPose':

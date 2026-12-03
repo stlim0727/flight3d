@@ -72,7 +72,9 @@ export function createAddonScenarioDriver(sim, {
     const descriptors = scenarioDescriptor?.scripts;
     if (!Array.isArray(descriptors) || descriptors.length === 0 || sim.rankedMode === true) return;
     if (sim.scene && descriptors.some(script => script.capabilities.includes('entities.spawn'))) {
-      scriptEntities = createEntities(sim.scene);
+      // The approach can show eight D3As alongside the battery and payload visuals.
+      const raidApproach = sim.missileCombat?.raid?.rules.approachTurns;
+      scriptEntities = createEntities(sim.scene, raidApproach ? { maxPending: 12 } : undefined);
     }
     if (sim.scene && descriptors.some(script => script.capabilities.includes('fx.emit'))) {
       scriptEffects = createScenarioEffects(sim.scene);
@@ -309,7 +311,13 @@ export function createAddonScenarioDriver(sim, {
     sim.flightUi?.setPanels('addon-scenario', addonPanels);
     if (scenarioDescriptor.spectator) {
       sim.squadronSpectator?.dispose();
-      const viewpoints = (scenarioDescriptor.spectatorViews ?? []).map(view => ({
+      const raid = sim.missileCombat?.raid;
+      const raidViews = raid?.rules.approachTurns ? raid.attackers.map(attacker => ({
+        kind: 'raid-aircraft', attacker, label: `D3A ${attacker.index + 1}`,
+      })) : [];
+      const configuredViews = (scenarioDescriptor.spectatorViews ?? []).filter(view => !raidViews.some(raidView =>
+        view.kind === 'script-entity' && view.scriptId === 'carrier-defense' && view.entityId === raidView.attacker.id));
+      const viewpoints = [...raidViews, ...configuredViews].map(view => ({
         view,
         callsign: view.label,
         viewOnly: true,
@@ -328,6 +336,14 @@ export function createAddonScenarioDriver(sim, {
             if (anchor) {
               target.position.copy(anchor.position);
               target.quaternion.copy(anchor.quaternion);
+            }
+          } else if (view.kind === 'raid-aircraft') {
+            const vessel = sim.addonVessels?.vessels?.find(item => item.id === raid.rules.vesselId);
+            if (vessel) {
+              const { x, y, z, headingDeg } = raid.attackerDisplayPose(view.attacker, vessel);
+              target.position.set(x, y, z);
+              target.quaternion.setFromEuler(orientation.set(0, -headingDeg * Math.PI / 180, 0));
+              target.alive = true;
             }
           } else {
             const vessel = sim.addonVessels?.vessels?.find(item => item.id === view.vesselId);
