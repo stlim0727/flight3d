@@ -2065,7 +2065,8 @@ class FlightSimulator {
     }
     this.cameraSystem.applyBaseFov(targetFov);
     this.mobileHeadTracking?.update(performance.now());
-    this.cameraSystem.update(frameDelta, cameraAnchor, spectating ? {} : this.telemetry, (x, z) => this.currentTerrain.getHeight(x, z));
+    this.cameraSystem.update(frameDelta, cameraAnchor, spectating ? {} : this.telemetry,
+      (x, z) => this.currentTerrain.getHeight(x, z), spectating?.followed?.fixedView);
     // Audio samples the camera after its motion for this frame, so the
     // listener displacement and frameDelta share one time base.
     const cameraToAircraftMeters = this.camera.position.distanceTo(this.aircraft.group.position);
@@ -2183,7 +2184,7 @@ class FlightSimulator {
 
   takeControlOfSpectatedAircraft() {
     const target = this.squadronSpectator?.followed ?? null;
-    if (!target?.alive || !this.canTakeControlOfAircraft(target.aircraftId)) return false;
+    if (!target?.alive || target.viewOnly || !this.canTakeControlOfAircraft(target.aircraftId)) return false;
 
     const pos = target.position.clone();
     const quat = target.quaternion.clone();

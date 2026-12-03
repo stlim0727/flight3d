@@ -85,6 +85,9 @@ export function createScenarioEntities(scene, { loadModel = loadScenarioEntityMo
   }
 
   return {
+    getAnchor(owner, id) {
+      return entities.get(`${owner}:${id}`)?.root ?? null;
+    },
     apply(owner, assets, operations) {
       for (const operation of operations) {
         const key = `${owner}:${operation.id}`;

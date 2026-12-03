@@ -337,7 +337,7 @@ export class CameraSystem {
   beginPauseView() { return beginPauseView(this); }
   endPauseView() { return endPauseView(this); }
   updateCrashView(dt, snap = false) { CrashCameraMode.update(this, dt, snap); }
-  update(dt, aircraftMesh, flightState = {}, getTerrainHeight = null) {
+  update(dt, aircraftMesh, flightState = {}, getTerrainHeight = null, fixedSpectatorView = false) {
     if (this.crashView) {
       removeGazeAssist(this.camera, this);
       this._frameDt = dt;
@@ -345,8 +345,20 @@ export class CameraSystem {
       this.applyActiveGaze(this.crashView.target || aircraftMesh?.position);
       return;
     }
+    if (fixedSpectatorView) {
+      removeGazeAssist(this.camera, this);
+      this.camera.position.copy(aircraftMesh.position);
+      this.camera.quaternion.copy(aircraftMesh.quaternion);
+      this.camera.updateMatrixWorld();
+      this.fixedSpectatorViewActive = true;
+      return;
+    }
     this.updateSpeedSensation(dt, flightState);
     if (getTerrainHeight) this.setTerrain(getTerrainHeight);
+    if (this.fixedSpectatorViewActive) {
+      this.fixedSpectatorViewActive = false;
+      this.snapToTarget(aircraftMesh);
+    }
     updateAutoAndTemporary(this, dt, aircraftMesh, flightState);
 
     const planePos = aircraftMesh.position;

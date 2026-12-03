@@ -1,3 +1,4 @@
+import { Euler, Quaternion, Vector3 } from 'three';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { FLOW } from '../ui/GameFlowController.js';
 import { SquadronSpectator } from '../ui/SquadronSpectator.js';
@@ -300,7 +301,39 @@ export function createAddonScenarioDriver(sim, {
     sim.flightUi?.setPanels('addon-scenario', addonPanels);
     if (scenarioDescriptor.spectator) {
       sim.squadronSpectator?.dispose();
+      const viewpoints = (scenarioDescriptor.spectatorViews ?? []).map(view => ({
+        view,
+        callsign: view.label,
+        viewOnly: true,
+        fixedView: view.kind === 'vessel',
+        alive: false,
+        position: new Vector3(),
+        quaternion: new Quaternion(),
+      }));
+      const orientation = new Euler(0, 0, 0, 'YXZ');
       sim.squadronSpectator = new SquadronSpectator(sim, scenarioDescriptor, {
+        getViewpoints: () => viewpoints.filter(target => {
+          const { view } = target;
+          if (view.kind === 'script-entity') {
+            const anchor = scriptEntities?.getAnchor?.(`addon-script:${view.scriptId}`, view.entityId);
+            target.alive = Boolean(anchor);
+            if (anchor) {
+              target.position.copy(anchor.position);
+              target.quaternion.copy(anchor.quaternion);
+            }
+          } else {
+            const vessel = sim.addonVessels?.vessels?.find(item => item.id === view.vesselId);
+            target.alive = Boolean(vessel);
+            if (vessel) {
+              const [localX, height, localZ] = view.offset;
+              const { x, z } = vessel.localToWorldXZ(localX, localZ);
+              target.position.set(x, vessel.position.y + height, z);
+              orientation.set((view.pitchDeg ?? 0) * Math.PI / 180, -vessel.headingDeg * Math.PI / 180, 0);
+              target.quaternion.setFromEuler(orientation);
+            }
+          }
+          return target.alive;
+        }),
         mountControlsPanel: !suppressDefaultUi,
         onTakeControl: () => sim.takeControlOfSpectatedAircraft?.(),
       });

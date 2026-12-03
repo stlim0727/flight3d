@@ -11,10 +11,11 @@ function formationLabel(formations, faction, fallbackKey) {
 
 /** Coordinates camera tracking and shared-dock controls for spectator scenarios. */
 export class SquadronSpectator {
-  constructor(sim, descriptor, { mountControlsPanel = true, onTakeControl = null } = {}) {
+  constructor(sim, descriptor, { mountControlsPanel = true, onTakeControl = null, getViewpoints = () => [] } = {}) {
     this.sim = sim;
     this.descriptor = descriptor;
     this.anchor = new Object3D();
+    this.getViewpoints = getViewpoints;
     this.onTakeControl = typeof onTakeControl === 'function' ? onTakeControl : null;
     this.controlsPanelMounted = Boolean(mountControlsPanel);
     this.externalFolded = false;
@@ -92,15 +93,18 @@ export class SquadronSpectator {
 
         let takeControlBtn = null;
         if (this.onTakeControl) {
-          takeControlBtn = button('spectator.action.takeControl', () => this.onTakeControl?.(this.followed));
+          takeControlBtn = button('spectator.action.takeControl', () => {
+            if (this.canTakeControl()) this.onTakeControl(this.followed);
+          });
           takeControlBtn.classList.add('is-primary');
           takeControlBtn.disabled = !this.canTakeControl();
         }
-        const nextBtn = button('spectator.action.next', () => this.cycleFollowed());
+        const nextLabel = this.descriptor?.spectatorViews?.length ? 'spectator.action.nextView' : 'spectator.action.next';
+        const nextBtn = button(nextLabel, () => this.cycleFollowed());
         button('spectator.action.restart', () => this.sim.fly());
         button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
 
-        const initialLiveCount = this.sim.missileCombat?.targets?.filter(target => target.alive).length ?? 0;
+        const initialLiveCount = this.getFollowableTargets().length;
         nextBtn.disabled = initialLiveCount < 2;
 
         details.append(status, followLabel, actions);
@@ -174,12 +178,16 @@ export class SquadronSpectator {
   }
 
   canTakeControl(target = this.followed) {
-    return Boolean(target?.alive && this.onTakeControl
+    return Boolean(target?.alive && !target.viewOnly && this.onTakeControl
       && this.sim.canTakeControlOfAircraft?.(target.aircraftId) !== false);
   }
 
+  getFollowableTargets(combat = this.sim.missileCombat) {
+    return [...(combat?.targets?.filter(target => target.alive) ?? []), ...this.getViewpoints()];
+  }
+
   cycleFollowed() {
-    const live = this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const live = this.getFollowableTargets();
     if (live.length === 0) {
       this.followed = null;
     } else {
@@ -211,7 +219,7 @@ export class SquadronSpectator {
   }
 
   getObservation(locale = getLanguage()) {
-    const live = this.sim.missileCombat?.targets?.filter(target => target.alive) ?? [];
+    const live = this.getFollowableTargets();
     const {
       friendlyCount,
       hostileCount,
@@ -353,7 +361,8 @@ export class SquadronSpectator {
     const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
     this.finished ||= !roundsInFlight && (!friendlyCanFight || !hostileCanFight);
 
-    if (!this.followed?.alive) this.followed = live[0] ?? null;
+    const followable = [...live, ...this.getViewpoints()];
+    if (!followable.includes(this.followed)) this.followed = followable[0] ?? null;
     if (this.followed) {
       this.anchor.position.copy(this.followed.position);
       this.anchor.quaternion.copy(this.followed.quaternion);
@@ -373,7 +382,7 @@ export class SquadronSpectator {
     this._syncText();
     this._syncRadio(combat.dogfightRadio ?? []);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
-    if (this.next) this.next.disabled = live.length < 2;
+    if (this.next) this.next.disabled = followable.length < 2;
     return this.anchor;
   }
 
