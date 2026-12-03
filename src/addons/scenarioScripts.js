@@ -25,6 +25,7 @@ export const ALL_SCRIPT_CAPABILITIES = Object.freeze([
   ...SCRIPT_WORLD_CAPABILITIES, ...SCRIPT_WRITE_CAPABILITIES,
 ]);
 
+const MPS_PER_KNOT = 0.514444;
 const SCRIPT_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 
@@ -100,11 +101,11 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
     }));
   }
   if (granted.has('world.vessels')) {
-    observation.vessels = nearest(sim.addonVessels?.vessels ?? [], vessel => vessel).map(({ item }) => ({
+    observation.vessels = nearest(sim.addonVessels?.vessels ?? [], vessel => vessel.position).map(({ item, pose }) => ({
       id: String(item.id ?? ''),
-      x: round(item.x), y: round(item.y), z: round(item.z),
+      x: round(pose.x), y: round(pose.y), z: round(pose.z),
       headingDeg: round(item.headingDeg),
-      speedKnots: round(item.speedKnots),
+      speedKnots: round((item.speedMps ?? 0) / MPS_PER_KNOT),
     }));
   }
   return observation;
@@ -165,12 +166,14 @@ export function createScenarioScriptHost(module, descriptor, {
   let handle;
   let inFlight = null;
   let pending = null;
+  const checkpointWaiters = [];
   let faults = 0;
 
   const dispose = () => {
     if (!active) return;
     active = false;
     pending = null;
+    for (const waiter of checkpointWaiters.splice(0)) waiter.resolve(null);
     try { if (handle !== undefined) module.dispose(handle); } catch { /* host teardown is authoritative */ }
     handle = undefined;
   };
@@ -181,7 +184,12 @@ export function createScenarioScriptHost(module, descriptor, {
   };
   const drain = async () => {
     try {
-      while (active && pending) {
+      while (active && (pending || checkpointWaiters.length > 0)) {
+        if (checkpointWaiters.length > 0) {
+          const waiter = checkpointWaiters.shift();
+          try { waiter.resolve(await module.takeSnapshot(handle)); } catch (error) { waiter.reject(error); }
+          continue;
+        }
         const next = pending;
         pending = null;
         try {
@@ -214,8 +222,13 @@ export function createScenarioScriptHost(module, descriptor, {
       inFlight ??= drain();
       return inFlight;
     },
-    /** Checkpoint on demand, e.g. for replay/profile save. */
-    checkpoint: async () => (active ? module.takeSnapshot(handle) : null),
+    /** Checkpoint on demand, serialized with steps on the Worker transport. */
+    checkpoint() {
+      if (!active) return Promise.resolve(null);
+      const result = new Promise((resolve, reject) => checkpointWaiters.push({ resolve, reject }));
+      inFlight ??= drain();
+      return result;
+    },
     isActive: () => active,
     whenIdle: () => inFlight ?? Promise.resolve(),
     dispose,

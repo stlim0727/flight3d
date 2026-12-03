@@ -51,7 +51,7 @@ test('observations only contain granted channels and bounded tracks', () => {
     missileCombat: {
       targets: Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, alive: true, position: { x: i * 10, y: 1, z: 0 } })),
     },
-    addonVessels: { vessels: [{ id: 'cv', x: 5, y: 0, z: 5, headingDeg: 90, speedKnots: 20 }] },
+    addonVessels: { vessels: [{ id: 'cv', position: { x: 5, y: 0, z: 5 }, headingDeg: 90, speedMps: 10.28888 }] },
   };
   const none = buildScriptObservation(sim, ['world.clock'], { tick: 3, elapsedSec: 1 });
   assert.deepEqual(Object.keys(none), ['clock']);
@@ -59,6 +59,8 @@ test('observations only contain granted channels and bounded tracks', () => {
   assert.equal(all.aircraft.length, 8);
   assert.equal(all.aircraft[0].id, 't0');
   assert.equal(all.vessels[0].id, 'cv');
+  assert.equal(all.vessels[0].x, 5);
+  assert.equal(all.vessels[0].speedKnots, 20);
   assert.equal(all.player.speedMps, 50);
   assert.equal(all.clock, undefined);
 });
@@ -132,6 +134,20 @@ test('infinite loops are interrupted and larger payloads fit the script message 
   try {
     await host.step(0, { list: Array.from({ length: 400 }, (_, i) => i) });
     assert.equal(commands[0].panel.title, 'n=400');
+  } finally {
+    host.dispose();
+  }
+});
+
+test('on-demand checkpoint issued during a step waits instead of racing the Worker', async () => {
+  const source = guest('handle.n += 1; return null;');
+  const module = createAddonBehaviorWorker(source, { createWorker: createNodeAddonWorker });
+  const host = createScenarioScriptHost(module, descriptor(source));
+  try {
+    const stepped = host.step(0, {});
+    const checkpoint = host.checkpoint();
+    assert.deepEqual(await checkpoint, { n: 2 });
+    await stepped;
   } finally {
     host.dispose();
   }
