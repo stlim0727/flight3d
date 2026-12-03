@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createNodeAddonWorker } from './helpers/nodeAddonWorker.js';
-import { createAddonBehaviorWorker } from '../src/addons/runtime/addonBehaviorWorker.js';
+import { createAddonBehaviorWorker, createAddonBehaviorWorkerPool } from '../src/addons/runtime/addonBehaviorWorker.js';
 import {
   MAX_SCENARIO_SCRIPT_MESSAGE_BYTES,
   buildScriptObservation,
@@ -152,4 +152,35 @@ test('on-demand checkpoint issued during a step waits instead of racing the Work
   } finally {
     host.dispose();
   }
+});
+
+test('scenario scripts share a Worker while faults, state and disposal stay isolated', async t => {
+  let workers = 0;
+  const pool = createAddonBehaviorWorkerPool(() => {
+    workers++;
+    return createNodeAddonWorker();
+  });
+  t.after(pool.dispose);
+  const source = guest('handle.n += 1; return null;');
+  const faulty = guest('while (true) {}');
+  const create = (code, seed) => createScenarioScriptHost(
+    createAddonBehaviorWorker(code, { createWorker: pool.openPort }),
+    descriptor(code),
+    { seed, maxFaults: 1 },
+  );
+
+  const first = create(source, 1);
+  const second = create(source, 10);
+  const cancelled = create(source, 100);
+  cancelled.dispose();
+  await Promise.all([first.step(0, {}), second.step(0, {})]);
+  assert.deepEqual(await first.checkpoint(), { n: 2 });
+  assert.deepEqual(await second.checkpoint(), { n: 11 });
+
+  first.dispose();
+  const looping = create(faulty, 0);
+  await Promise.all([looping.step(12, {}), second.step(12, {})]);
+  assert.equal(looping.isActive(), false);
+  assert.deepEqual(await second.checkpoint(), { n: 12 });
+  assert.equal(workers, 1);
 });
