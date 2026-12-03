@@ -1,3 +1,4 @@
+import { validateScenarioScripts } from './scenarioScripts.js';
 import { isFormationPilotProfile } from './formationPilotProfile.js';
 import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
@@ -942,6 +943,7 @@ function validateScenarioDeclaration(scenario, errors) {
       errors.push('scenario.uiController requires a pinned scenario-flight-ui v1 controller with valid url, sha256, and scoped capabilities');
     }
   }
+  if (scenario.scripts !== undefined) errors.push(...validateScenarioScripts(scenario.scripts));
   if (scenario.recovery !== undefined) {
     if (scenario.recovery !== 'carrier-landing-v1'
       || scenario.pilotProfile?.missionId !== scenario.recovery

@@ -10,10 +10,17 @@ import { createCarrierTrapState, effectiveCarrierTrapLimits, updateCarrierTrap }
 import { installVesselDeckSurface, clearVesselDeckSurface } from '../arena/missionAdapterApi.js';
 import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
+import {
+  SCRIPT_STEP_HZ,
+  buildScriptObservation,
+  createScenarioScriptHost,
+  loadScenarioScript,
+} from './scenarioScripts.js';
 
 /** Translate an add-on descriptor and its objective events into simulator actions. */
 export function createAddonScenarioDriver(sim, {
   loadUiController = loadScenarioFlightUiController,
+  loadScript = loadScenarioScript,
 } = {}) {
   sim.addonScenarioRunner = new AddonScenarioRunner();
   let uiController = null;
@@ -22,6 +29,73 @@ export function createAddonScenarioDriver(sim, {
   let staticUiPanels = [];
   let scenarioElapsedSec = 0;
   let uiStartSimTime = 0;
+  let scriptHosts = [];
+  let scriptAbort = null;
+  let scriptSeq = 0;
+  let scriptNextStepSec = 0;
+
+  function resetScripts() {
+    scriptSeq += 1;
+    scriptAbort?.abort();
+    scriptAbort = null;
+    for (const entry of scriptHosts) {
+      entry.host.dispose();
+      sim.flightUi?.setPanels?.(entry.owner);
+      entry.panel?.dispose?.();
+    }
+    scriptHosts = [];
+    scriptNextStepSec = 0;
+  }
+
+  /** Tier-0 scripts are skipped in ranked/certified modes. */
+  function startScripts(scenarioDescriptor) {
+    resetScripts();
+    const descriptors = scenarioDescriptor?.scripts;
+    if (!Array.isArray(descriptors) || descriptors.length === 0 || sim.rankedMode === true) return;
+    const seq = scriptSeq;
+    const abort = new AbortController();
+    scriptAbort = abort;
+    descriptors.forEach((descriptor, index) => {
+      void (async () => {
+        try {
+          const module = await loadScript(descriptor, { signal: abort.signal });
+          if (abort.signal.aborted || seq !== scriptSeq) { module.dispose?.(); return; }
+          const entry = { owner: `addon-script:${descriptor.id}`, capabilities: descriptor.capabilities, panel: null, host: null };
+          entry.host = createScenarioScriptHost(module, descriptor, {
+            seed: index + 1,
+            onCommand: command => {
+              if (!command.panel) return;
+              if (entry.panel) {
+                entry.panel.update(command.panel);
+              } else {
+                entry.panel = createDeclarativeFlightUiPanel({
+                  id: entry.owner, ...command.panel, priority: 0,
+                }, { flightUi: sim.flightUi });
+                sim.flightUi?.setPanels?.(entry.owner, [entry.panel.panelDescriptor]);
+              }
+            },
+          });
+          if (abort.signal.aborted || seq !== scriptSeq) { entry.host.dispose(); return; }
+          scriptHosts.push(entry);
+        } catch {
+          /* a failed script never affects the flight */
+        }
+      })();
+    });
+  }
+
+  function stepScripts() {
+    if (scriptHosts.length === 0 || scenarioElapsedSec < scriptNextStepSec) return;
+    scriptNextStepSec = scenarioElapsedSec + 1 / SCRIPT_STEP_HZ;
+    const tick = Math.max(0, Math.round(scenarioElapsedSec * 120));
+    const status = sim.addonScenarioRunner?.getState?.()?.status ?? 'active';
+    for (const entry of scriptHosts) {
+      if (!entry.host.isActive()) continue;
+      void entry.host.step(tick, buildScriptObservation(sim, entry.capabilities, {
+        tick, elapsedSec: scenarioElapsedSec, status,
+      }));
+    }
+  }
 
   function resetUi() {
     uiControllerSeq += 1;
@@ -154,6 +228,7 @@ export function createAddonScenarioDriver(sim, {
     sim._carrierTrapLimits = trapObjective ? effectiveCarrierTrapLimits(trapObjective.carrierTrap ?? {}) : null;
     sim._carrierTrapResult = null;
     const state = sim.addonScenarioRunner.start(scenarioDescriptor);
+    startScripts(scenarioDescriptor);
 
     const hasUiController = Boolean(scenarioDescriptor.uiController);
     const suppressDefaultUi = hasUiController
@@ -211,6 +286,7 @@ export function createAddonScenarioDriver(sim, {
 
   function stop() {
     resetUi();
+    resetScripts();
     scenarioElapsedSec = 0;
     sim.playerFaction = 'friendly';
     sim.playerDamage = 0;
@@ -238,6 +314,7 @@ export function createAddonScenarioDriver(sim, {
   function update(dt, missionTrapResult) {
     if (sim.gameFlow?.state === FLOW.FLIGHT && Number.isFinite(dt) && dt > 0) {
       scenarioElapsedSec += dt;
+      stepScripts();
     }
     if (sim.squadronSpectator) return;
     if (missionTrapResult === undefined && sim.addonVessels?.missionOwned

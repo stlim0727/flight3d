@@ -10,7 +10,10 @@ self.onmessage = async ({ data }) => {
         vm = await createAddonBehaviorVm(data.source, data.descriptor, data.seed, data.options);
         break;
       case 'step':
-        value = vm.step(data.tick, data.observation);
+        value = vm.step(data.tick, data.observation, data.options);
+        break;
+      case 'snapshot':
+        value = vm.snapshot();
         break;
       case 'event':
         value = vm.event(data.event);
