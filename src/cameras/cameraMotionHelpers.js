@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { normalizeAngle } from './cameraPovControls.js';
 
 export function snapToTarget(cs, aircraftMesh) {
   const behindLocal = new THREE.Vector3(0, cs.chaseHeight, cs.chaseDistance);
@@ -56,6 +57,10 @@ export function applyMouseDelta(cs, dx, dy, isTouch = (cs.activeTouchId !== null
     case cs.constructor.MODES.WING:
       cs.wingLookYaw = Math.max(-cs.constructor.WING_LOOK_YAW_LIMIT, Math.min(cs.constructor.WING_LOOK_YAW_LIMIT, cs.wingLookYaw - dx * sensitivity));
       cs.wingLookPitch = Math.max(-cs.constructor.WING_LOOK_PITCH_LIMIT, Math.min(cs.constructor.WING_LOOK_PITCH_LIMIT, cs.wingLookPitch - dy * sensitivity));
+      break;
+    case cs.constructor.MODES.TOWER:
+      cs.towerLookYaw = normalizeAngle(cs.towerLookYaw - dx * sensitivity);
+      cs.towerLookPitch = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, cs.towerLookPitch - dy * sensitivity));
       break;
     case cs.constructor.MODES.DRONE:
       cs.droneOrbitAngle -= dx * 0.005;

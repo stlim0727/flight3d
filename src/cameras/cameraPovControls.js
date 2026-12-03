@@ -25,6 +25,8 @@ export function isPovModified(cs) {
       return Math.abs(normalizeAngle(cs.chaseYaw)) > 0.001 || Math.abs(cs.chasePitch) > 0.001;
     case cs.constructor.MODES.WING:
       return Math.abs(normalizeAngle(cs.wingLookYaw)) > 0.001 || Math.abs(cs.wingLookPitch) > 0.001;
+    case cs.constructor.MODES.TOWER:
+      return Math.abs(normalizeAngle(cs.towerLookYaw)) > 0.001 || Math.abs(cs.towerLookPitch) > 0.001;
     case cs.constructor.MODES.GEAR:
       return Math.abs(cs.gearLookYaw) > 0.001 || Math.abs(cs.gearLookPitch) > 0.001;
     default:
@@ -56,6 +58,10 @@ export function getPovIndicatorAngle(cs) {
     case cs.constructor.MODES.WING:
       deltaYaw = normalizeAngle(cs.wingLookYaw);
       deltaPitch = cs.wingLookPitch;
+      break;
+    case cs.constructor.MODES.TOWER:
+      deltaYaw = normalizeAngle(cs.towerLookYaw);
+      deltaPitch = cs.towerLookPitch;
       break;
     case cs.constructor.MODES.GEAR:
       deltaYaw = -cs.gearLookYaw;
@@ -214,6 +220,11 @@ export function updatePovReturn(cs, dt) {
       cs.wingLookPitch = stepToward(cs.wingLookPitch, 0);
       break;
     }
+    case cs.constructor.MODES.TOWER: {
+      cs.towerLookYaw = stepTowardAngle(cs.towerLookYaw, 0);
+      cs.towerLookPitch = stepToward(cs.towerLookPitch, 0);
+      break;
+    }
     case cs.constructor.MODES.GEAR: {
       cs.gearLookYaw = stepToward(cs.gearLookYaw, 0);
       cs.gearLookPitch = stepToward(cs.gearLookPitch, 0);
@@ -230,6 +241,7 @@ export function updatePovReturn(cs, dt) {
     if (cs.mode === cs.constructor.MODES.CHASE) cs.chaseYaw = 0;
     else if (cs.mode === cs.constructor.MODES.COCKPIT) cs.lookYaw = 0;
     else if (cs.mode === cs.constructor.MODES.WING) cs.wingLookYaw = 0;
+    else if (cs.mode === cs.constructor.MODES.TOWER) cs.towerLookYaw = 0;
   }
 
   cs.updatePovButtonState();
