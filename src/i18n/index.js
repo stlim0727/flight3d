@@ -9,6 +9,13 @@ export const locales = {
 export const STORAGE_KEY = 'flight3d.language';
 let language = 'ko';
 const bindings = new Map();
+const languageListeners = new Set();
+
+export function onLanguageChange(listener) {
+  if (typeof listener !== 'function') return () => {};
+  languageListeners.add(listener);
+  return () => languageListeners.delete(listener);
+}
 
 export function resolveLanguage(saved, preferred = []) {
   if (Object.hasOwn(locales, saved)) return saved;
@@ -85,6 +92,7 @@ export function setLanguage(next, storage) {
       else element.setAttribute(attribute, value);
     }
   }
+  for (const listener of [...languageListeners]) listener(next);
   return true;
 }
 

@@ -1,4 +1,4 @@
-import { bindText, getLanguage, t } from '../i18n/index.js';
+import { bindText, getLanguage, onLanguageChange, t } from '../i18n/index.js';
 import { resolveLocalizedText } from '../addons/flightUiControllerProtocol.js';
 
 function resolveLines(spec, locale) {
@@ -45,8 +45,13 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
   let linesEl = null;
   let actionsEl = null;
   let baseUnbinds = [];
-  const lineRecords = [];
+  const lineElements = [];
   const buttonMap = new Map();
+
+  const clearBaseUnbinds = () => {
+    for (const unbind of baseUnbinds) unbind();
+    baseUnbinds = [];
+  };
 
   const syncFoldUi = () => {
     const isFoldable = Boolean(spec.foldable);
@@ -76,22 +81,18 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
     if (!linesEl) return;
     const doc = linesEl.ownerDocument;
     const nextLines = resolveLines(spec, locale);
-    while (lineRecords.length > nextLines.length) {
-      const removed = lineRecords.pop();
-      removed.unbind();
-      removed.el.remove();
+    while (lineElements.length > nextLines.length) {
+      lineElements.pop().remove();
     }
     nextLines.forEach((value, index) => {
-      const record = lineRecords[index];
-      if (!record) {
-        const el = doc.createElement('div');
+      let el = lineElements[index];
+      if (!el) {
+        el = doc.createElement('div');
         el.className = 'flight-ui-line';
-        const unbind = bindText(el, () => resolveLines(spec, getLanguage())[index] ?? '');
         linesEl.append(el);
-        lineRecords.push({ el, unbind });
-      } else if (record.el.textContent !== value) {
-        record.el.textContent = value;
+        lineElements.push(el);
       }
+      if (el.textContent !== value) el.textContent = value;
     });
     linesEl.hidden = nextLines.length === 0;
   };
@@ -204,10 +205,20 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
       foldGlyph = doc.createElement('span');
       foldGlyph.className = 'fold-glyph';
       foldGlyph.setAttribute('aria-hidden', 'true');
+      clearBaseUnbinds();
       baseUnbinds = [
         bindText(foldBtn, () => (folded ? t('ui.unfold') : t('ui.fold')), 'aria-label'),
         bindText(foldBtn, () => (folded ? t('ui.unfold') : t('ui.fold')), 'title'),
         bindText(foldGlyph, () => (folded ? '▴' : '▾')),
+        onLanguageChange(locale => {
+          if (disposed) return;
+          const prevCount = lineElements.length;
+          syncLines(locale);
+          if (lineElements.length !== prevCount) {
+            if (flightUi?.requestLayout) flightUi.requestLayout();
+            else flightUi?.layout?.();
+          }
+        }),
       ];
       foldBtn.addEventListener('click', () => setFolded(!folded));
       header.append(foldBtn);
@@ -226,9 +237,8 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
       syncAll();
 
       return () => {
-        for (const unbind of baseUnbinds) unbind();
-        baseUnbinds = [];
-        while (lineRecords.length) lineRecords.pop().unbind();
+        clearBaseUnbinds();
+        lineElements.length = 0;
         for (const record of buttonMap.values()) record.unbind();
         buttonMap.clear();
         setClass(card, 'flight-ui-foldable', false);
@@ -260,6 +270,7 @@ export function createDeclarativeFlightUiPanel(initialSpec, {
     isFolded: () => folded,
     dispose() {
       disposed = true;
+      clearBaseUnbinds();
     },
   };
 }

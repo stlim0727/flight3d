@@ -149,7 +149,7 @@ function createDomStub() {
   return { doc, host: doc.createElement('div') };
 }
 
-function withUiEnv(fn) {
+async function withUiEnv(fn) {
   const prevRo = globalThis.ResizeObserver;
   const prevDoc = globalThis.document;
   const prevLang = getLanguage();
@@ -159,7 +159,7 @@ function withUiEnv(fn) {
     setLanguage('en', storage);
     const { doc, host } = createDomStub();
     globalThis.document = doc;
-    return fn({ doc, host, storage });
+    return await fn({ doc, host, storage });
   } finally {
     globalThis.ResizeObserver = prevRo;
     globalThis.document = prevDoc;
@@ -388,6 +388,7 @@ test('QuickJS UI controller renders one foldable card, reuses DOM buttons, gates
 
     try {
       await controller.maybeStep(0, { callsign: 'HELLCAT 1', canTake: true });
+      assert.ok(globalThis.document);
       assert.equal(fallbackCalls, 0);
       assert.equal(capabilityCalls.length, 0);
       assert.equal(planner.row.children.length, 1);
@@ -485,14 +486,14 @@ test('QuickJS UI controller rejects undeclared capability commands and invokes f
   });
 });
 
-test('static declarative flightUi panel translates localized title, text lines, and button labels live', () => {
-  withUiEnv(({ host, storage }) => {
+test('static declarative flightUi panel translates localized title, text lines, and button labels live', async () => {
+  await withUiEnv(({ host, storage }) => {
     const planner = new FlightUiPlanner(host);
     const clicked = [];
     const panel = createDeclarativeFlightUiPanel({
       id: 'localized',
       title: { en: 'Midway 4v4', ko: '미드웨이 4대4' },
-      text: { en: 'Line A\nLine B', ko: '가\n나' },
+      text: { en: 'One line', ko: '가\n나\n다' },
       foldable: true,
       actions: [{ id: 'go', label: { en: 'Take control', ko: '직접 조종' }, capability: 'control.takeover.followed' }],
     }, {
@@ -508,13 +509,21 @@ test('static declarative flightUi panel translates localized title, text lines, 
     const btn = details.children[1].children[0];
 
     assert.equal(heading.textContent, 'Midway 4v4');
-    assert.deepEqual(lines.children.map(el => el.textContent), ['Line A', 'Line B']);
+    assert.deepEqual(lines.children.map(el => el.textContent), ['One line']);
+    assert.equal(lines.hidden, false);
     assert.equal(btn.textContent, 'Take control');
 
     setLanguage('ko', storage);
     assert.equal(heading.textContent, '미드웨이 4대4');
-    assert.deepEqual(lines.children.map(el => el.textContent), ['가', '나']);
+    assert.deepEqual(lines.children.map(el => el.textContent), ['가', '나', '다']);
+    assert.equal(lines.hidden, false);
     assert.equal(btn.textContent, '직접 조종');
+
+    setLanguage('en', storage);
+    assert.equal(heading.textContent, 'Midway 4v4');
+    assert.deepEqual(lines.children.map(el => el.textContent), ['One line']);
+    assert.equal(lines.hidden, false);
+    assert.equal(btn.textContent, 'Take control');
 
     btn.click();
     assert.deepEqual(clicked, ['control.takeover.followed']);

@@ -427,6 +427,7 @@ export class PhysicsIntegratorMethods {
     this.crashDebriefRemaining = null;
     this.isCrashed = false;
     this.crashResult = null;
+    this.playerDamage = 0;
     this.explosionSystem?.clear?.({ preservePersistent: true });
     this.aircraftBreakup?.aircraft?.resetCrashVisuals?.();
     this.aircraftBreakup?.clear?.({ persist: true, duration: 30 });

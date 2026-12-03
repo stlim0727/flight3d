@@ -490,6 +490,7 @@ class FlightSimulator {
     this.rearmSystem = new RearmSystem();
     this.addonScenarioRunner = new AddonScenarioRunner();
     this.playerFaction = 'friendly';
+    this.playerDamage = 0;
     this._addonUiController = null;
     this._addonUiControllerSeq = 0;
     this._addonUiControllerAbort = null;
@@ -1725,6 +1726,7 @@ class FlightSimulator {
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
       playerFaction: this.playerFaction ?? 'friendly',
+      playerDamage: this.playerDamage ?? 0,
       formationsActive: Boolean(
         this.addonScenarioRunner?.active
         && this.addonScenarioRunner.scenario?.formations?.length > 0
@@ -1842,6 +1844,7 @@ class FlightSimulator {
       camera: this.camera,
       onKill: ev => this.showToast(() => t('weapons.splash.toast', { callsign: ev.target.callsign })),
       onGunEmpty: () => this.showToast(() => t('weapons.gun.empty')),
+      onPlayerGunHit: ev => this.applyPlayerCombatDamage(ev),
     });
   }
 
@@ -2162,6 +2165,40 @@ class FlightSimulator {
     }
   }
 
+  _resetAddonUiState() {
+    this._addonUiControllerSeq = (this._addonUiControllerSeq ?? 0) + 1;
+    this._addonUiControllerAbort?.abort();
+    this._addonUiControllerAbort = null;
+    this._addonUiController?.dispose?.();
+    this._addonUiController = null;
+    if (Array.isArray(this._addonStaticUiPanels)) {
+      for (const panel of this._addonStaticUiPanels) panel.dispose?.();
+    }
+    this._addonStaticUiPanels = [];
+    return this._addonUiControllerSeq;
+  }
+
+  applyPlayerCombatDamage(event) {
+    if (!event || this.isCrashed) return false;
+    const delta = Number.isFinite(event.normalizedDamage)
+      ? event.normalizedDamage
+      : (Number.isFinite(event.damage) ? event.damage / (event.integrity || 1) : 0);
+    if (delta <= 0) return false;
+    this.playerDamage = Math.min(1, Math.max(0, (this.playerDamage ?? 0) + delta));
+    this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
+    if (this.playerDamage >= 1) {
+      this.triggerCrash?.({
+        collided: true,
+        type: 'AIR',
+        name: 'Shot Down',
+        description: 'Aircraft destroyed by enemy gunfire',
+        point: event.position?.clone?.() ?? this.position?.clone?.() ?? null,
+        speedKnots: this.telemetry?.iasKnots ?? 0,
+      }, this.linearVelocity);
+    }
+    return true;
+  }
+
   takeControlOfSpectatedAircraft() {
     const target = this.squadronSpectator?.followed ?? null;
     if (!target?.alive || !this.canTakeControlOfAircraft(target.aircraftId)) return false;
@@ -2169,26 +2206,20 @@ class FlightSimulator {
     const pos = target.position.clone();
     const quat = target.quaternion.clone();
     const vel = target.velocity.clone();
-    const angVel = target.flight?.angularVelocity?.clone?.() ?? new THREE.Vector3();
-    const throttle = THREE.MathUtils.clamp(
-      target.flight?.command?.throttle ?? target.dogfightCommand?.controls?.throttle ?? 0.75,
-      0,
-      1,
-    );
+    const angVel = target.flight?.angularVelocity ?? null;
+    const rawThrottle = target.flight?.command?.throttle ?? target.dogfightCommand?.controls?.throttle ?? 0.75;
+    const throttle = Number.isFinite(rawThrottle) ? Math.min(1, Math.max(0, rawThrottle)) : 0.75;
     const pitchTrim = Number.isFinite(target.flight?.aero?.pitchTrim) ? target.flight.aero.pitchTrim : 0.9;
     const faction = target.faction === 'hostile' ? 'hostile' : 'friendly';
     const aircraftId = target.aircraftId;
+    const savedDamage = Number.isFinite(target.damage) ? Math.max(0, Math.min(0.99, target.damage)) : 0;
+    const savedAmmoState = target.dogfightCannon?.getAmmoState?.()
+      ?? (Number.isFinite(target.dogfightCannon?.rounds) ? { rounds: target.dogfightCannon.rounds } : null);
 
-    this.playerFaction = faction;
     this.missileCombat?.removeTarget?.(target);
-
-    this._addonUiControllerSeq += 1;
-    this._addonUiControllerAbort?.abort();
-    this._addonUiControllerAbort = null;
-    this._addonUiController?.dispose?.();
-    this._addonUiController = null;
-    for (const panel of this._addonStaticUiPanels) panel.dispose?.();
-    this._addonStaticUiPanels = [];
+    this._resetAddonUiState();
+    this.playerFaction = faction;
+    this.playerDamage = savedDamage;
     this.flightUi?.setPanels('addon-scenario');
 
     if (this.squadronSpectator) {
@@ -2199,12 +2230,16 @@ class FlightSimulator {
     if (this.currentAircraftId !== aircraftId) {
       this.setAircraft?.(aircraftId, false, { transient: true, silent: true });
     }
+    if (savedAmmoState) {
+      this.missileCombat?.cannon?.applyAmmoState?.(savedAmmoState);
+    }
 
     this.isCrashed = false;
     this.position.copy(pos);
     this.quaternion.copy(quat);
     this.linearVelocity.copy(vel);
-    this.angularVelocity.copy(angVel);
+    if (this.angularVelocity?.set) this.angularVelocity.set(angVel?.x ?? 0, angVel?.y ?? 0, angVel?.z ?? 0);
+    else if (angVel) this.angularVelocity?.copy?.(angVel);
 
     if (this.controls) {
       this.controls.clearVirtualInputs?.();
@@ -2336,15 +2371,9 @@ class FlightSimulator {
 
   startAddonScenario(scenarioDescriptor) {
     if (!scenarioDescriptor) return null;
-    this._addonUiControllerSeq += 1;
-    const uiSeq = this._addonUiControllerSeq;
-    this._addonUiControllerAbort?.abort();
-    this._addonUiControllerAbort = null;
-    this._addonUiController?.dispose?.();
-    this._addonUiController = null;
-    for (const panel of this._addonStaticUiPanels) panel.dispose?.();
-    this._addonStaticUiPanels = [];
+    const uiSeq = this._resetAddonUiState();
     this.playerFaction = 'friendly';
+    this.playerDamage = 0;
 
     const playableIds = new Set((this.activePackState?.playableAircrafts ?? []).map(item => item.id));
     const keepPlayerChoice = playableIds.has(this.currentAircraftId);
@@ -2459,14 +2488,9 @@ class FlightSimulator {
   }
 
   stopAddonScenario() {
-    this._addonUiControllerSeq += 1;
-    this._addonUiControllerAbort?.abort();
-    this._addonUiControllerAbort = null;
-    this._addonUiController?.dispose?.();
-    this._addonUiController = null;
-    for (const panel of this._addonStaticUiPanels) panel.dispose?.();
-    this._addonStaticUiPanels = [];
+    this._resetAddonUiState();
     this.playerFaction = 'friendly';
+    this.playerDamage = 0;
     if (this.squadronSpectator) {
       this.squadronSpectator.dispose();
       this.squadronSpectator = null;

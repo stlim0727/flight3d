@@ -1,0 +1,6 @@
+jobs:
+  checks:
+    steps:
+      - uses: owner/action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: >-
+          owner/action@main

@@ -731,7 +731,7 @@ export class AirToAirMissileSystem {
         position: world.position,
         velocity: world.velocity,
         quaternion: world.quaternion,
-        damage: 0,
+        damage: world.playerDamage ?? 0,
         callsign: 'PLAYER',
       }
       : null;
@@ -1222,10 +1222,13 @@ export class AirToAirMissileSystem {
         continue;
       }
       if (event.target?.isPlayer) {
+        const integrity = event.integrity || 1;
         events.push({
           type: 'playerGunHit',
           source: 'gun',
           damage: event.damage,
+          integrity,
+          normalizedDamage: event.damage / integrity,
           position: event.position.clone(),
         });
         continue;

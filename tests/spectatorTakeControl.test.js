@@ -5,10 +5,12 @@ import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { SquadronSpectator } from '../src/ui/SquadronSpectator.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
-import { M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
+import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
+import { presentCombatEvent } from '../src/weapons/combatPresentation.js';
 import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
 import { resolvePersonaProfile } from '../src/persona/pacificPilotPersonas.js';
 import { getLanguage, setLanguage } from '../src/i18n/index.js';
+import { SimulatorClass } from './helpers/simulatorClass.js';
 
 function createDomStub() {
   class StubClassList {
@@ -337,5 +339,93 @@ test('AirToAirMissileSystem removeTarget preserves remaining targets cleanly and
     targetAheadWorld.velocity.copy(shooter.velocity);
     hitEvents.push(...combat.update(dt, targetAheadWorld));
   }
-  assert.ok(hitEvents.some(event => event.type === 'playerGunHit' && event.source === 'gun'));
+  const hitEvent = hitEvents.find(event => event.type === 'playerGunHit' && event.source === 'gun');
+  assert.ok(hitEvent);
+  assert.equal(hitEvent.integrity, 1);
+  assert.equal(hitEvent.normalizedDamage, hitEvent.damage);
+
+  // Player gun hits flow through combat presentation into cumulative damage and AIR crash.
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    isCrashed: false,
+    playerDamage: 0,
+    position: new Vector3(0, 1850, 0),
+    linearVelocity: new Vector3(0, 0, -180),
+    telemetry: { iasKnots: 350 },
+    cameraSystem: { trauma: 0, addTrauma(amount) { this.trauma += amount; } },
+    crashes: [],
+    triggerCrash(result, vel) {
+      this.isCrashed = true;
+      this.crashResult = result;
+      this.crashes.push({ result, vel });
+    },
+  });
+  for (let i = 0; i < 4; i++) {
+    assert.equal(presentCombatEvent({
+      type: 'playerGunHit',
+      source: 'gun',
+      damage: 25,
+      integrity: 100,
+      normalizedDamage: 0.25,
+      position: new Vector3(1, 2, 3),
+    }, { onPlayerGunHit: ev => sim.applyPlayerCombatDamage(ev) }), 'playerGunHit');
+  }
+  assert.equal(sim.playerDamage, 1);
+  assert.equal(sim.isCrashed, true);
+  assert.equal(sim.crashResult.type, 'AIR');
+  assert.ok(sim.cameraSystem.trauma > 0);
+});
+
+test('VulcanCannon and takeControlOfSpectatedAircraft preserve per-mount ammo and target damage across aircraft swap', () => {
+  const combat = new AirToAirMissileSystem();
+  const target = new BanditTarget({
+    callsign: 'ZERO 3',
+    position: new Vector3(10, 1850, -50),
+    velocity: new Vector3(0, 0, -170),
+    aircraftId: 'a6m2-zero',
+    faction: 'hostile',
+    groupId: 'zero',
+    allowRespawn: false,
+  });
+  target.quaternion = new Quaternion();
+  target.damage = 0.42;
+  target.dogfightCannon = new VulcanCannon(buildGunSpec([
+    { caliberMm: 7.7, capacity: 500, roundsPerSecond: 15, muzzleOffsets: [[-0.2, 0.4, -2]] },
+    { caliberMm: 20, capacity: 60, roundsPerSecond: 10, muzzleOffsets: [[2, -0.1, -1]] },
+  ]));
+  target.dogfightCannon.applyAmmoState({ mountRounds: [125, 0] });
+  combat.addTarget(target);
+
+  const playerSpec = buildGunSpec([
+    { caliberMm: 7.7, capacity: 500, roundsPerSecond: 15, muzzleOffsets: [[-0.2, 0.4, -2]] },
+    { caliberMm: 20, capacity: 60, roundsPerSecond: 10, muzzleOffsets: [[2, -0.1, -1]] },
+  ]);
+  const sim = Object.assign(Object.create(SimulatorClass.prototype), {
+    currentAircraftId: 'f6f-hellcat',
+    missileCombat: combat,
+    squadronSpectator: { followed: target, disposed: false, dispose() { this.disposed = true; } },
+    isCrashed: false,
+    position: new Vector3(),
+    quaternion: new Quaternion(),
+    linearVelocity: new Vector3(),
+    angularVelocity: new Vector3(1, 2, 3),
+    aircraft: { group: { visible: false, position: new Vector3(), quaternion: new Quaternion() } },
+    canTakeControlOfAircraft: () => true,
+    setAircraft(nextId) {
+      this.currentAircraftId = nextId;
+      this.missileCombat.cannon.setSpec(playerSpec);
+    },
+    showToast() {},
+  });
+
+  assert.equal(sim.takeControlOfSpectatedAircraft(), true);
+  assert.equal(sim.currentAircraftId, 'a6m2-zero');
+  assert.equal(sim.playerFaction, 'hostile');
+  assert.equal(sim.playerDamage, 0.42);
+  assert.equal(sim.missileCombat.cannon.rounds, 125);
+  assert.deepEqual(sim.missileCombat.cannon.getAmmoState(), { rounds: 125, mountRounds: [125, 0] });
+
+  // Scalar depleted state clamps cleanly to 0 and marks cannon empty.
+  sim.missileCombat.cannon.applyAmmoState({ rounds: 0 });
+  assert.equal(sim.missileCombat.cannon.rounds, 0);
+  assert.equal(sim.missileCombat.cannon._emptyNotified, true);
 });
