@@ -48,3 +48,25 @@ test('missing, oversized, malformed and mismatched approvals prevent source fetc
   await assert.rejects(loadCarrierVisualBehavior(descriptor), /unreviewed-module/);
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), replies.map(() => policyUrl));
 });
+
+test('source gets its own deadline and still follows mission cancellation', async t => {
+  const approvalDeadline = new AbortController();
+  const sourceDeadline = new AbortController();
+  const mission = new AbortController();
+  const deadlines = [approvalDeadline, sourceDeadline];
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => deadlines.shift().signal);
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    if (url === policyUrl) {
+      return Response.json({ schemaVersion: 1, approvals: [{ kind, abiVersion, sha256 }] });
+    }
+    approvalDeadline.abort();
+    assert.equal(signal.aborted, false);
+    mission.abort();
+    assert.equal(signal.aborted, true);
+    signal.throwIfAborted();
+  });
+
+  await assert.rejects(loadCarrierEffects(descriptor, mission.signal), { name: 'AbortError' });
+  assert.equal(timeout.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 2);
+});

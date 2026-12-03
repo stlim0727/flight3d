@@ -17,21 +17,26 @@ async function checkApproval(url, descriptor, signal) {
   }
 }
 
+function requestSignal(missionSignal) {
+  const timeout = AbortSignal.timeout(5000);
+  return missionSignal ? AbortSignal.any([missionSignal, timeout]) : timeout;
+}
+
 /** Approval sources come from host configuration. The manifest supplies a pin. */
 export async function loadApprovedAddonBehavior(descriptor, signal) {
   if (descriptor?.abiVersion !== 1 || typeof descriptor.sha256 !== 'string'
     || !SHA256.test(descriptor.sha256)) throw new Error('unreviewed-module');
 
-  const timeout = AbortSignal.timeout(5000);
-  const loadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const approvalSignal = requestSignal(signal);
   try {
-    await Promise.any(APPROVAL_URLS.map(url => checkApproval(url, descriptor, loadSignal)));
+    await Promise.any(APPROVAL_URLS.map(url => checkApproval(url, descriptor, approvalSignal)));
   } catch {
     throw new Error('unreviewed-module');
   }
+  const sourceSignal = requestSignal(signal);
   const source = await loadVerifiedAddonSource(descriptor, {
     maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
-    fetchImpl: url => fetch(url, { signal: loadSignal, credentials: 'omit' }),
+    fetchImpl: url => fetch(url, { signal: sourceSignal, credentials: 'omit' }),
   });
   return createAddonBehaviorWorker(source);
 }
