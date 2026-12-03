@@ -1,4 +1,4 @@
-import { createCarrierBehaviorVm } from './carrierBehaviorVm.js';
+import { createAddonBehaviorVm } from './addonBehaviorVm.js';
 
 let vm;
 self.onmessage = async ({ data }) => {
@@ -7,7 +7,7 @@ self.onmessage = async ({ data }) => {
     let value;
     switch (action) {
       case 'create':
-        vm = await createCarrierBehaviorVm(data.source, data.descriptor, data.seed);
+        vm = await createAddonBehaviorVm(data.source, data.descriptor, data.seed);
         break;
       case 'step':
         value = vm.step(data.tick, data.observation);
@@ -16,7 +16,7 @@ self.onmessage = async ({ data }) => {
         vm.restore(data.checkpoint);
         break;
       case 'dispose':
-        vm.dispose();
+        vm.dispose(data.event);
         vm = null;
         break;
       default:

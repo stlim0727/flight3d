@@ -1,12 +1,12 @@
 import releaseSync from '@jitl/quickjs-wasmfile-release-sync';
 import { memoizePromiseFactory, newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 
-import { MAX_BEHAVIOR_SOURCE_BYTES, MAX_BEHAVIOR_MESSAGE_BYTES } from './carrierBehaviorProtocol.js';
+import { MAX_BEHAVIOR_SOURCE_BYTES, MAX_BEHAVIOR_MESSAGE_BYTES } from './behaviorLimits.js';
 const getQuickJS = memoizePromiseFactory(() => newQuickJSWASMModuleFromVariant(releaseSync));
 const GUEST_DEADLINE_MS = 25;
 const encoder = new TextEncoder();
 
-export async function createCarrierBehaviorVm(source, descriptor, seed) {
+export async function createAddonBehaviorVm(source, descriptor, seed) {
   if (typeof source !== 'string' || encoder.encode(source).length > MAX_BEHAVIOR_SOURCE_BYTES) {
     throw new Error('behavior-source-size');
   }
@@ -87,9 +87,11 @@ export async function createCarrierBehaviorVm(source, descriptor, seed) {
       restore(checkpoint) {
         withInput(checkpoint, data => invoke('restore', [handle, data]).dispose());
       },
-      dispose() {
+      dispose(event) {
         try {
-          withInput({ type: 'recovery-ended' }, data => invoke('event', [handle, data]).dispose());
+          if (event !== undefined) {
+            withInput(event, data => invoke('event', [handle, data]).dispose());
+          }
           invoke('dispose', [handle]).dispose();
         } finally {
           dispose();

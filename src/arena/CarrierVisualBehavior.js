@@ -1,7 +1,7 @@
 import { Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
 import { isDeckStatusBoardState, mountCarrierDeckStatusBoard } from './CarrierDeckStatusBoard.js';
-import { createCarrierBehaviorWorker } from './CarrierBehaviorWorker.js';
-import { MAX_BEHAVIOR_SOURCE_BYTES } from './carrierBehaviorProtocol.js';
+import { createAddonBehaviorWorker } from '../addons/runtime/addonBehaviorWorker.js';
+import { MAX_BEHAVIOR_SOURCE_BYTES } from '../addons/runtime/behaviorLimits.js';
 import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
 
 export const DECK_STATUS_BOARD_KIND = 'carrier-deck-status-board';
@@ -18,7 +18,7 @@ export async function loadCarrierVisualBehavior(descriptor, signal) {
     maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
     fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
   });
-  return createCarrierBehaviorWorker(source);
+  return createAddonBehaviorWorker(source, { disposeEvent: { type: 'recovery-ended' } });
 }
 
 export function isCarrierVisualState(kind, state) {

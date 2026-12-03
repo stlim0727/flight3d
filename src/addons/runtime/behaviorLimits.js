@@ -1,0 +1,2 @@
+export const MAX_BEHAVIOR_SOURCE_BYTES = 16 * 1024;
+export const MAX_BEHAVIOR_MESSAGE_BYTES = 2048;

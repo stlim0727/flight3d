@@ -1,7 +1,8 @@
 import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry, DoubleSide } from 'three';
 import { createWakeTexture } from '../environment/ShipAssets.js';
-import { createCarrierBehaviorWorker } from './CarrierBehaviorWorker.js';
-import { CARRIER_EFFECTS_KIND, MAX_BEHAVIOR_SOURCE_BYTES } from './carrierBehaviorProtocol.js';
+import { createAddonBehaviorWorker } from '../addons/runtime/addonBehaviorWorker.js';
+import { MAX_BEHAVIOR_SOURCE_BYTES } from '../addons/runtime/behaviorLimits.js';
+import { CARRIER_EFFECTS_KIND } from './carrierBehaviorProtocol.js';
 import { loadVerifiedAddonSource } from './addonMissionAdapterLoader.js';
 
 const REVIEWED_DIGESTS = new Set([
@@ -25,7 +26,7 @@ export async function loadCarrierEffects(descriptor, signal) {
     maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
     fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
   });
-  return createCarrierBehaviorWorker(source);
+  return createAddonBehaviorWorker(source, { disposeEvent: { type: 'recovery-ended' } });
 }
 
 const isPlain = value => Boolean(value) && Object.getPrototypeOf(value) === Object.prototype;

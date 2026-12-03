@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker as NodeWorker } from 'node:worker_threads';
-import { createCarrierBehaviorWorker } from '../src/arena/CarrierBehaviorWorker.js';
-import { createCarrierBehaviorVm } from '../src/arena/carrierBehaviorVm.js';
+import { createAddonBehaviorWorker } from '../src/addons/runtime/addonBehaviorWorker.js';
+import { createAddonBehaviorVm } from '../src/addons/runtime/addonBehaviorVm.js';
 
 const guest = action => `
   export function create(_, seed) { return { count: seed }; }
@@ -14,7 +14,7 @@ const guest = action => `
 `;
 
 function createNodeWorker() {
-  const url = new URL('../src/arena/carrierBehavior.worker.js', import.meta.url).href;
+  const url = new URL('../src/addons/runtime/addonBehavior.worker.js', import.meta.url).href;
   const node = new NodeWorker(`
     const { parentPort } = require('node:worker_threads');
     global.self = { postMessage: data => parentPort.postMessage(data) };
@@ -32,13 +32,13 @@ function createNodeWorker() {
 }
 
 test('a real Worker runs the guest in QuickJS and restores a checkpoint', async () => {
-  const module = createCarrierBehaviorWorker(guest(`
+  const module = createAddonBehaviorWorker(guest(`
     if ([typeof fetch, typeof document, typeof self, typeof Date, typeof Math.random]
       .some(value => value !== "undefined")) throw new Error("ambient authority");
     handle.count += 1;
     return { state: handle.count % 2 ? "green" : "amber" };
-  `), createNodeWorker);
-  const handle = module.create({ kind: 'carrier-approach-light' }, 7);
+  `), { createWorker: createNodeWorker });
+  const handle = module.create({ kind: 'test-behavior' }, 7);
   try {
     assert.deepEqual(await module.step(handle, 0, {}), { state: 'amber' });
     const checkpoint = module.snapshot(handle);
@@ -51,14 +51,14 @@ test('a real Worker runs the guest in QuickJS and restores a checkpoint', async 
 });
 
 test('guest execution is interrupted and oversized output is rejected', async () => {
-  const endless = await createCarrierBehaviorVm(guest('while (true) {}'), {}, 1);
+  const endless = await createAddonBehaviorVm(guest('while (true) {}'), {}, 1);
   try {
     assert.throws(() => endless.step(0, {}), /behavior-guest-error/);
   } finally {
     endless.dispose();
   }
 
-  const oversized = await createCarrierBehaviorVm(guest('return "x".repeat(4096);'), {}, 1);
+  const oversized = await createAddonBehaviorVm(guest('return "x".repeat(4096);'), {}, 1);
   try {
     assert.throws(() => oversized.step(0, {}), /behavior-output-size/);
   } finally {
@@ -68,10 +68,10 @@ test('guest execution is interrupted and oversized output is rejected', async ()
 
 test('disposal terminates an outstanding Worker request immediately', async () => {
   let terminated = false;
-  const module = createCarrierBehaviorWorker('', () => ({
+  const module = createAddonBehaviorWorker('', { createWorker: () => ({
     postMessage() {},
     terminate() { terminated = true; },
-  }));
+  }) });
   const handle = module.create({}, 0);
   const step = module.step(handle, 0, {});
   module.dispose(handle);
@@ -81,7 +81,7 @@ test('disposal terminates an outstanding Worker request immediately', async () =
 
 test('the Worker is terminated if a tick misses its wall-clock deadline', async () => {
   let terminated = false;
-  const module = createCarrierBehaviorWorker('', () => {
+  const createWorker = () => {
     const worker = {
       postMessage({ id, action }) {
         if (action === 'create') queueMicrotask(() => worker.onmessage({ data: { id, ok: true } }));
@@ -89,17 +89,28 @@ test('the Worker is terminated if a tick misses its wall-clock deadline', async 
       terminate() { terminated = true; },
     };
     return worker;
-  });
+  };
+  const module = createAddonBehaviorWorker('', { createWorker });
   const handle = module.create({}, 0);
   await assert.rejects(module.step(handle, 0, {}), /behavior-worker-timeout/);
   assert.equal(terminated, true);
 });
 
 test('the guest heap cannot allocate beyond its configured budget', async () => {
-  const vm = await createCarrierBehaviorVm(guest('return "x".repeat(16 * 1024 * 1024);'), {}, 1);
+  const vm = await createAddonBehaviorVm(guest('return "x".repeat(16 * 1024 * 1024);'), {}, 1);
   try {
     assert.throws(() => vm.step(0, {}), /behavior-guest-error/);
   } finally {
     vm.dispose();
   }
+});
+
+test('the host can supply its own teardown event', async () => {
+  const source = guest('return null;')
+    .replace('event() { return null; }', 'event(handle, event) { handle.ended = event.type; }')
+    .replace('dispose() {}', `dispose(handle) {
+      if (handle.ended !== 'demo-ended') throw new Error('missing teardown event');
+    }`);
+  const vm = await createAddonBehaviorVm(source, {}, 1);
+  assert.doesNotThrow(() => vm.dispose({ type: 'demo-ended' }));
 });
