@@ -12,6 +12,14 @@ export async function loadVerifiedAddonSource({ url, sha256 } = {}, {
   }
   const response = await fetchImpl(url);
   if (!response?.ok) throw new Error(`mission-adapter-fetch-failed: ${response?.status ?? 'no-response'}`);
+  const source = await readBoundedAddonText(response, maxBytes);
+  const encoded = new TextEncoder().encode(source);
+  const digest = await cryptoImpl.subtle.digest('SHA-256', encoded);
+  if (sha256Hex(digest) !== sha256) throw new Error('mission-adapter-checksum-mismatch');
+  return source;
+}
+
+export async function readBoundedAddonText(response, maxBytes) {
   let source;
   if (Number.isFinite(maxBytes) && response.body) {
     const decoder = new TextDecoder();
@@ -34,9 +42,6 @@ export async function loadVerifiedAddonSource({ url, sha256 } = {}, {
   } else {
     source = await response.text();
   }
-  const encoded = new TextEncoder().encode(source);
-  if (encoded.byteLength > maxBytes) throw new Error('behavior-source-size');
-  const digest = await cryptoImpl.subtle.digest('SHA-256', encoded);
-  if (sha256Hex(digest) !== sha256) throw new Error('mission-adapter-checksum-mismatch');
+  if (new TextEncoder().encode(source).byteLength > maxBytes) throw new Error('behavior-source-size');
   return source;
 }

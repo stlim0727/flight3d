@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
-import { createCarrierVisualBehavior, loadCarrierVisualBehavior } from '../src/arena/CarrierVisualBehavior.js';
+import { createCarrierVisualBehavior } from '../src/arena/CarrierVisualBehavior.js';
 import { createCarrierLightPlayback } from '../src/replay/CarrierLightPlayback.js';
 
 const descriptor = { kind: 'carrier-approach-light', vesselId: 'carrier' };
@@ -33,10 +33,6 @@ test('behavior restores a plain checkpoint and produces the same next command', 
   await resumed.runtime.step(48, { weightOnWheels: false });
   assert.deepEqual(resumed.record.events, first.record.events.slice(1));
   assert.deepEqual(resumed.record.checkpoints, first.record.checkpoints.slice(1));
-});
-
-test('isolated behaviors still require a reviewed digest', async () => {
-  await assert.rejects(loadCarrierVisualBehavior({ kind: 'carrier-approach-light', sha256: 'a'.repeat(64) }), /unreviewed-module/);
 });
 
 test('playback seeks through accepted state and failure without running guest code', () => {

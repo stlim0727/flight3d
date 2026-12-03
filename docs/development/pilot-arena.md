@@ -222,7 +222,11 @@ caps source and message sizes and terminates an unresponsive Worker. On
 failure, core removes the light and keeps running the recovery mission.
 
 Recorded light events drive playback without guest execution. Checkpoints record
-the guest's plain state. The digest allowlist remains active during this rollout.
+the guest's plain state. The host reads versioned approval documents from the URLs configured in the
+pack registry. Each approved entry binds a behavior kind, ABI version, and
+source digest. The scenario selects a pin and the host verifies the source
+bytes before execution. When approval or source verification fails, any
+affected presentation behavior is skipped while the mission continues.
 
 ## Carrier effects capability
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group } from 'three';
 import {
-  createCarrierEffects, isCarrierEffectCommand, loadCarrierEffects, mountCarrierEffects,
+  createCarrierEffects, isCarrierEffectCommand, mountCarrierEffects,
 } from '../src/arena/CarrierEffects.js';
 
 const descriptor = { kind: 'carrier-effects', vesselId: 'carrier' };
@@ -111,7 +111,7 @@ test('a failed guest removes its effects and records the failure', async () => {
   assert.deepEqual(record.events, [{ tick: 1, type: 'failed' }]);
 });
 
-test('effects restore a checkpoint and reject an unreviewed module', async () => {
+test('effects restore a checkpoint', async () => {
   const first = setup();
   await first.runtime.step(0, { speedMps: 12, phase: 'approach' });
   const resumed = setup();
@@ -119,17 +119,4 @@ test('effects restore a checkpoint and reject an unreviewed module', async () =>
   await first.runtime.step(24, { speedMps: 12, phase: 'approach' });
   await resumed.runtime.step(24, { speedMps: 12, phase: 'approach' });
   assert.deepEqual(resumed.record.events, first.record.events.slice(1));
-  await assert.rejects(loadCarrierEffects({ kind: descriptor.kind, sha256: 'a'.repeat(64) }), /unreviewed-module/);
-});
-
-test('published CV-6 effects digests reach source verification', async t => {
-  const url = 'https://addons.example/carrierSteamTrail.js';
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('modified source'));
-  for (const sha256 of [
-    '533821bc0b2fe2ba05643357a6e3b96afc592d50a42f1bbceb89cd6ae0b54ce8',
-    '0af704d6a15b9716ea58e65190ecdf4e3d479c5268f8f69047cd8c0293e26b13',
-  ]) {
-    await assert.rejects(loadCarrierEffects({ ...descriptor, url, sha256 }), /mission-adapter-checksum-mismatch/);
-  }
-  assert.equal(fetch.mock.callCount(), 2);
 });

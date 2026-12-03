@@ -1,24 +1,15 @@
 import { Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
 import { isDeckStatusBoardState, mountCarrierDeckStatusBoard } from './CarrierDeckStatusBoard.js';
-import { createAddonBehaviorWorker } from '../addons/runtime/addonBehaviorWorker.js';
-import { MAX_BEHAVIOR_SOURCE_BYTES } from '../addons/runtime/behaviorLimits.js';
-import { loadVerifiedAddonSource } from '../addons/runtime/loadVerifiedAddonSource.js';
+import { loadApprovedAddonBehavior } from '../addons/runtime/loadApprovedAddonBehavior.js';
 
 export const DECK_STATUS_BOARD_KIND = 'carrier-deck-status-board';
-const REVIEWED_DIGESTS = new Map([
-  ['carrier-approach-light', '2c286bbed3f32b0647d49efadc5e0fe9f0379a5bfc55c5d4fa99119511b1c794'],
-  [DECK_STATUS_BOARD_KIND, '8f1e014b44755e3f2fc852299ddfb5e516656042995b13f7e045387903155013'],
-]);
 const colors = new Map([['off', 0x222222], ['amber', 0xffb633], ['green', 0x40ff87]]);
 
 export async function loadCarrierVisualBehavior(descriptor, signal) {
-  if (!REVIEWED_DIGESTS.has(descriptor.kind) || descriptor.sha256 !== REVIEWED_DIGESTS.get(descriptor.kind)) throw new Error('unreviewed-module');
-  const timeout = AbortSignal.timeout(5000);
-  const source = await loadVerifiedAddonSource(descriptor, {
-    maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
-    fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
-  });
-  return createAddonBehaviorWorker(source);
+  if (descriptor.kind !== 'carrier-approach-light' && descriptor.kind !== DECK_STATUS_BOARD_KIND) {
+    throw new Error('unreviewed-module');
+  }
+  return loadApprovedAddonBehavior(descriptor, signal);
 }
 
 export function isCarrierVisualState(kind, state) {

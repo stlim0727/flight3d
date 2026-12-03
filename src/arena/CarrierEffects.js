@@ -1,16 +1,8 @@
 import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry, DoubleSide } from 'three';
 import { createWakeTexture } from '../environment/ShipAssets.js';
-import { createAddonBehaviorWorker } from '../addons/runtime/addonBehaviorWorker.js';
-import { MAX_BEHAVIOR_SOURCE_BYTES } from '../addons/runtime/behaviorLimits.js';
+import { loadApprovedAddonBehavior } from '../addons/runtime/loadApprovedAddonBehavior.js';
 import { CARRIER_EFFECTS_KIND } from './carrierBehaviorProtocol.js';
-import { loadVerifiedAddonSource } from '../addons/runtime/loadVerifiedAddonSource.js';
 
-const REVIEWED_DIGESTS = new Set([
-  // Keep the original digest for previously pinned scenarios.
-  '533821bc0b2fe2ba05643357a6e3b96afc592d50a42f1bbceb89cd6ae0b54ce8',
-  // stlim0727/flight3d-pacific-war#51 updated steam placement and wake size.
-  '0af704d6a15b9716ea58e65190ecdf4e3d479c5268f8f69047cd8c0293e26b13',
-]);
 const MAX_EMITTERS_PER_TICK = 4;
 const MAX_LIVE_EMITTERS = 48;
 const MAX_LIFE_SEC = 12;
@@ -18,15 +10,8 @@ const STATES = new Set(['off', 'emitting']);
 const TYPES = new Set(['steam-puff', 'wake-trail']);
 
 export async function loadCarrierEffects(descriptor, signal) {
-  if (descriptor.kind !== CARRIER_EFFECTS_KIND || !REVIEWED_DIGESTS.has(descriptor.sha256)) {
-    throw new Error('unreviewed-module');
-  }
-  const timeout = AbortSignal.timeout(5000);
-  const source = await loadVerifiedAddonSource(descriptor, {
-    maxBytes: MAX_BEHAVIOR_SOURCE_BYTES,
-    fetchImpl: url => fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout }),
-  });
-  return createAddonBehaviorWorker(source);
+  if (descriptor.kind !== CARRIER_EFFECTS_KIND) throw new Error('unreviewed-module');
+  return loadApprovedAddonBehavior(descriptor, signal);
 }
 
 const isPlain = value => Boolean(value) && Object.getPrototypeOf(value) === Object.prototype;
