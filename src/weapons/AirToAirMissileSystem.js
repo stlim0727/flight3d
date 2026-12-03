@@ -26,7 +26,6 @@ import {
 import { VulcanCannon, M61A1_VULCAN, buildGunSpec } from './VulcanCannon.js';
 import { F16_MISSILE_STATIONS, MISSILE_TYPES } from './missileSpecs.js';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
-import { resolvePersonaProfile } from '../persona/pacificPilotPersonas.js';
 import { SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC, canFightDogfight } from '../persona/SquadronDogfight.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
@@ -610,7 +609,7 @@ export class AirToAirMissileSystem {
       ? formation.orbitRadiusM
       : 1200;
     const spawned = [];
-    const persona = resolvePersonaProfile(formation.pilotPersonaId);
+    const pilotProfile = formation.pilotProfile;
     const course = THREE.MathUtils.degToRad(formation.start.headingDeg ?? 0);
     for (const slot of slots) {
       const pos = new THREE.Vector3(slot.position.x, slot.position.y, slot.position.z);
@@ -664,10 +663,10 @@ export class AirToAirMissileSystem {
           altitudeM: pos.y,
         },
       });
-      if (persona?.pilot?.task === 'dogfight' && persona.aircraftId === targetAircraftId) {
+      if (pilotProfile?.aircraftId === targetAircraftId) {
         const key = this.targets.length + 1;
         target.dogfightKey = key;
-        target.dogfight = new SquadronDogfightPilot(persona, slot.index, key * 37, course,
+        target.dogfight = new SquadronDogfightPilot(pilotProfile, slot.index, key * 37, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: key * 37 });
         const guns = resolveAircraftConfig(targetAircraftId)?.weapons?.guns;
@@ -755,7 +754,7 @@ export class AirToAirMissileSystem {
           if (this.dogfightRadio.length > 2) this.dogfightRadio.shift();
           for (const wingman of pilots) {
             if (wingman === target || wingman.groupId !== self.groupId || wingman.faction !== self.faction) continue;
-            const ready = time + 0.8 + wingman.dogfight.profile.pilot.reactionSec.nominal;
+            const ready = time + 0.8 + wingman.dogfight.profile.reactionSec.nominal;
             wingman.dogfight.receiveCall(self.key, {
               ready, expires: ready + 3, observedAt: pilot.contact.seen,
               senderPosition: self.position.clone().divideScalar(100).round().multiplyScalar(100),
@@ -764,10 +763,10 @@ export class AirToAirMissileSystem {
           }
         }
       }
-      const visibleLeader = leader.position.distanceTo(self.position) <= pilot.profile.pilot.perception.opticalRangeM
+      const visibleLeader = leader.position.distanceTo(self.position) <= pilot.profile.perception.opticalRangeM
         ? leader : null;
       const { heading, altitude, speed, bankLimit, aim } = pilot.guidance(self, visibleLeader, time);
-      const control = pilot.profile.pilot.control;
+      const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
       const command = target.flight.computeGuidance(heading - (self.heading + target.flight.euler.y),
         Math.max(terrain + 350, altitude - (self.altitude - self.position.y)), speed, {

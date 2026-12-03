@@ -33,7 +33,7 @@ export class SquadronDogfightPilot {
   }
 
   observe(self, aircraft, time, sample) {
-    const { perception, reactionSec } = this.profile.pilot;
+    const { perception, reactionSec } = this.profile;
     for (const other of aircraft) {
       if (!other.alive || other.faction === self.faction) continue;
       const delta = other.position.clone().sub(self.position);
@@ -102,10 +102,11 @@ export class SquadronDogfightPilot {
   guidance(self, leader, time) {
     this.updateCalls(time);
     const contact = this.fresh ? this.contact : null;
-    const hellcat = this.profile.id === 'f6f-dogfight';
+    const { guidance, stallSpeedKnots, control } = this.profile;
+    const { extension } = guidance;
     const speed = self.iasKnots * 0.514444;
-    const stall = this.profile.aircraft.performance.stallKts.clean * 0.514444;
-    const bankLimit = this.profile.pilot.control.bankLimitDeg;
+    const stall = stallSpeedKnots * 0.514444;
+    const bankLimit = control.bankLimitDeg;
     if (self.canFight === false) {
       this.mode = 'withdraw';
       return {
@@ -113,15 +114,15 @@ export class SquadronDogfightPilot {
         speed: this.speed, bankLimit: 25,
       };
     }
-    if (hellcat && this.mode === 'engage' && (speed < stall * 1.55
-      || (!this.fresh && this.lastContact?.range < 1000))) {
-      this.extendUntil = time + 5;
+    if (extension && this.mode === 'engage' && (speed < stall * extension.stallFactor
+      || (!this.fresh && this.lastContact?.range < extension.lostContactRangeM))) {
+      this.extendUntil = time + extension.durationSec;
       this.extendHeading = self.heading;
     }
 
-    if (time < this.extendUntil) {
+    if (extension && time < this.extendUntil) {
       this.mode = 'extend';
-      return { heading: this.extendHeading, altitude: Math.max(this.altitude, self.position.y), speed: this.speed + 18, bankLimit: 25 };
+      return { heading: this.extendHeading, altitude: Math.max(this.altitude, self.position.y), speed: this.speed + extension.speedOffsetMps, bankLimit: extension.bankLimitDeg };
     }
     if (contact) {
       this.mode = 'engage';
@@ -134,9 +135,9 @@ export class SquadronDogfightPilot {
       const elevation = Math.atan2(aim.y, horizontalRange);
       const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
       const closing = -relativeVelocity.dot(aim) / Math.max(1, aim.length());
-      const pursuitSpeed = hellcat ? this.speed + 12 : Math.max(stall * 1.65, this.speed - 8);
+      const pursuitSpeed = Math.max(stall * guidance.cruiseStallFactor, this.speed + guidance.pursuitSpeedOffsetMps);
       const speedDemand = this.hasTurnedBack && horizontalRange < 850 && closing > 25
-        ? Math.max(stall * (hellcat ? 1.8 : 1.65), pursuitSpeed - (closing - 25) * 0.3) : pursuitSpeed;
+        ? Math.max(stall * guidance.closingStallFactor, pursuitSpeed - (closing - 25) * 0.3) : pursuitSpeed;
       return {
         heading: headingOf(aim),
         altitude: self.position.y + (this.hasTurnedBack && horizontalRange < 650
@@ -149,7 +150,7 @@ export class SquadronDogfightPilot {
     const call = this.call;
     const lastSeen = this.lastContact?.seen ?? -Infinity;
     if (call && time >= call.ready && time < call.expires
-      && time - lastSeen > this.profile.pilot.perception.contactTtlSec
+      && time - lastSeen > this.profile.perception.contactTtlSec
       && call.observedAt > lastSeen) {
       this.mode = 'support';
       const position = call.position.clone()
@@ -182,7 +183,7 @@ export class SquadronDogfightPilot {
         ? self.heading + side * degToRad(150) : bearing + sweep;
       return {
         heading, altitude: searchContact.position.y,
-        speed: hellcat ? this.speed : Math.max(stall * 1.65, this.speed - 8),
+        speed: Math.max(stall * guidance.cruiseStallFactor, this.speed + guidance.searchSpeedOffsetMps),
         bankLimit,
       };
     }

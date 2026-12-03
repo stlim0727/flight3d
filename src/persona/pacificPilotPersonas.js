@@ -226,3 +226,20 @@ export function resolvePersonaIds({ aircraftId, task } = {}) {
     .filter(id => (!aircraftId || PERSONA_PROFILES[id].aircraftId === aircraftId)
       && (!task || PILOT_PERSONAS[PERSONA_PROFILES[id].personaId].task === task));
 }
+
+// Adapter for immutable scenario pins published before inline pilot profiles.
+export function legacyFormationPilotProfile(formation) {
+  if (typeof formation?.pilotPersonaId !== 'string') return null;
+  const profile = resolvePersonaProfile(formation.pilotPersonaId);
+  if (profile?.pilot?.task !== 'dogfight' || profile.aircraftId !== formation.aircraftId) return null;
+  const extension = profile.id === 'f6f-dogfight' ? {
+    stallFactor: 1.55, lostContactRangeM: 1000, durationSec: 5, speedOffsetMps: 18, bankLimitDeg: 25,
+  } : undefined;
+  const { reactionSec, perception, control } = profile.pilot;
+  return {
+    stallSpeedKnots: profile.aircraft.performance.stallKts.clean, reactionSec, perception, control,
+    guidance: extension
+      ? { pursuitSpeedOffsetMps: 12, searchSpeedOffsetMps: 0, cruiseStallFactor: 0, closingStallFactor: 1.8, extension }
+      : { pursuitSpeedOffsetMps: -8, searchSpeedOffsetMps: -8, cruiseStallFactor: 1.65, closingStallFactor: 1.65 },
+  };
+}

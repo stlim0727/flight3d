@@ -1,4 +1,5 @@
-import { resolvePersonaProfile } from '../persona/pacificPilotPersonas.js';
+import { isFormationPilotProfile } from './formationPilotProfile.js';
+import { legacyFormationPilotProfile } from '../persona/pacificPilotPersonas.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 export const ADDON_SCHEMA_VERSION = 1;
 export const CATALOG_SCHEMA_VERSION = 1;
@@ -623,12 +624,17 @@ function validateScenarioFormations(formations, errors) {
     if (typeof formation.aircraftId !== 'string' || !formation.aircraftId.trim()) {
       errors.push(`${where}.aircraftId is required`);
     }
-    if (formation.pilotPersonaId !== undefined) {
-      const profile = typeof formation.pilotPersonaId === 'string'
-        ? resolvePersonaProfile(formation.pilotPersonaId) : null;
-      if (profile?.pilot?.task !== 'dogfight' || profile.aircraftId !== formation.aircraftId) {
-        errors.push(`${where}.pilotPersonaId must be a dogfight persona for its aircraftId`);
-      }
+    const pilotProfile = formation.pilotProfile;
+    if (pilotProfile !== undefined && !isFormationPilotProfile(pilotProfile)) {
+      errors.push(`${where}.pilotProfile requires bounded flight, perception, and guidance settings`);
+    }
+    if (pilotProfile?.aircraftId !== undefined && pilotProfile.aircraftId !== formation.aircraftId) {
+      errors.push(`${where}.pilotProfile.aircraftId must match the formation aircraftId`);
+    }
+    if (formation.pilotPersonaId !== undefined && (typeof formation.pilotPersonaId !== 'string'
+      || !IDENTIFIER.test(formation.pilotPersonaId)
+      || (formation.pilotProfile === undefined && !legacyFormationPilotProfile(formation)))) {
+      errors.push(`${where}.pilotPersonaId must be a dogfight persona for its aircraftId`);
     }
     if (!Number.isInteger(formation.count) || formation.count < 1 || formation.count > 12) {
       errors.push(`${where}.count must be an integer between 1 and 12`);
@@ -801,7 +807,7 @@ function validateScenarioDeclaration(scenario, errors) {
   if (scenario.spectator === true) {
     const formations = Array.isArray(scenario.formations) ? scenario.formations : [];
     if (!['friendly', 'hostile'].every(faction => formations.some(formation => formation?.faction === faction))
-      || formations.some(formation => !formation?.pilotPersonaId || formation.respawn)
+      || formations.some(formation => !(formation?.pilotProfile || formation?.pilotPersonaId) || formation.respawn)
       || new Set(formations.map(formation => formation?.id)).size !== formations.length) {
       errors.push('scenario.spectator needs distinct persona formations on both factions with respawn disabled');
     }
