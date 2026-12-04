@@ -299,10 +299,13 @@ body.compact-ui[data-lobby-mode="theater"] .lobby-actions {
 }
 .theater-git-info {
   margin: 0;
-  font: 11px/1.5 ui-monospace, monospace;
-  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: 12px/1.5 ui-monospace, monospace;
+  color: #cbd5e1;
 }
-.theater-git-info a { color: #bae6fd; text-decoration: underline; text-underline-offset: 2px; }
+.theater-git-info a { color: #7dd3fc; text-decoration: underline; text-underline-offset: 2px; }
 .theater-section { display: flex; flex-direction: column; gap: 6px; }
 .theater-scenario-list,
 .theater-aircraft-list {

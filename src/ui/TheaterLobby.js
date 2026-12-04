@@ -3,8 +3,9 @@ import { catalogGitInfo } from '../addons/catalogGitInfo.js';
 import { describeCommitAge } from './BuildInfo.js';
 
 const GIT_LABELS = {
-  catalogRef: '카탈로그 브랜치',
-  catalogGit: '카탈로그 커밋',
+  repository: 'Add-on repository',
+  catalogRef: 'Package branch',
+  catalogGit: 'Package commit',
 };
 
 /**
@@ -269,13 +270,15 @@ export class TheaterLobbyView {
       </div>` : '';
 
     const git = catalogGitInfo(activePack.catalog);
-    const gitText = [git?.ref, git?.revision, git?.commitDate ? describeCommitAge(git.commitDate) : null]
-      .filter(Boolean)
-      .map((value, index) => `${index === 0 ? GIT_LABELS.catalogRef : GIT_LABELS.catalogGit}: ${value}`)
-      .join(' · ');
-    const gitHtml = gitText ? `
-      <p class="theater-git-info" data-theater-git>${escapeHtml(gitText)}${git.href ? `
-        <a href="${escapeAttr(git.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(git.revision)}</a>` : ''}
+    const repositoryLabel = git?.repository ? `${GIT_LABELS.repository}: ${git.repository}` : '';
+    const commitParts = [git?.ref, git?.commitDate ? describeCommitAge(git.commitDate) : null].filter(Boolean);
+    const commitLabel = git?.revision ? `${GIT_LABELS.catalogGit}: ${git.href
+      ? `<a href="${escapeAttr(git.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(git.revision)}</a>`
+      : escapeHtml(git.revision)}${commitParts.length ? ` · ${escapeHtml(commitParts.join(' · '))}` : ''}` : '';
+    const gitHtml = (repositoryLabel || commitLabel) ? `
+      <p class="theater-git-info" data-theater-git>
+        ${repositoryLabel ? `<span>${escapeHtml(repositoryLabel)}</span>` : ''}
+        ${commitLabel ? `<span>${commitLabel}</span>` : ''}
       </p>` : '';
 
     this.theaterRoot.innerHTML = `
