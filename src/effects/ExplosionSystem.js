@@ -14,6 +14,12 @@ const SURFACE_STANDOFF = 1.2;
 // Even a slow light-aircraft strike flashes on contact, unlike a fuel fire.
 const CONTACT_FLASH_MIN = 0.4;
 const CONTACT_FLASH_LIFE = 0.22;
+// The flare swells threefold over its life, from 10 m at a light single's
+// strike (power 1); see Rolandjg/fableflight crash.rs. Bounded for heavy hits.
+const CONTACT_FLASH_STANDOFF = 2;
+const CONTACT_FLASH_SIZE = 10;
+const CONTACT_FLASH_GROWTH = 3;
+const CONTACT_FLASH_MAX = 45;
 const MAX_CONTACT_FLASHES = 4;
 const MAX_IMPACT_MARKS = 4;
 const IMPACT_MARK_LIFE = 12;
@@ -22,11 +28,23 @@ const IMPACT_MARK_FADE = 4;
 // on the dark Neon façades, so the glow is what shows the strike there.
 const IMPACT_MARK_HOT = 1;
 const IMPACT_MARK_COOL = 5;
+// A strike up a building's side scorches the street below, where the burning
+// wreck lands. Fuel state is not known here, so half tanks are assumed.
+const SCORCH_MIN_LIFT = 6;
+const SCORCH_RADIUS = 12;
+const SCORCH_FUEL_SHARE = 0.35 + 0.65 * 0.5;
+const SCORCH_GROW = 1.2;
+const SCORCH_LIFE = 30;
 const MARK_EMBER = new THREE.Color(0xff6a1f);
 const MARK_SOOT = new THREE.Color(0x1c1916);
 const MARK_TEXTURE_SIZE = 64;
 const UP = new THREE.Vector3(0, 1, 0);
 const PLANE_FACING = new THREE.Vector3(0, 0, 1);
+
+/** Impact strength as a light single's strike at 65 m/s, as in the reference crash model. */
+function impactPower(speed) {
+  return THREE.MathUtils.clamp(speed / 65, 0.7, 2.2);
+}
 
 /** Mark shape: bright centre, ragged radial falloff; tinted by the material. Pure data so tests need no canvas. */
 function createImpactMarkTexture() {
@@ -291,7 +309,7 @@ export class ExplosionSystem {
       flash.light.visible = true;
       flash.life = 0;
       flash.maxLife = 0.32;
-      if (normal) this.spawnContactFlash(origin, flashHeat, spread);
+      if (normal) this.spawnContactFlash(pos, normal, impactPower(speed));
     }
     if (heat > 0) {
       if (isAir) {
@@ -327,7 +345,10 @@ export class ExplosionSystem {
         p.vel.y = Math.max(1, p.vel.y);
       }
     }
-    if (normal) this.spawnImpactMark(pos, normal, spread);
+    if (normal) {
+      this.spawnImpactMark(pos, normal, THREE.MathUtils.clamp(3 + 6 * spread, 3, 10));
+      this.spawnStreetScorch(pos, normal, impactPower(speed));
+    }
     // Mid-air detonations leave no ground wreck; a persistent smoke column
     // suspended in the sky would outlive the fireball at the wrong position.
     if (crashResult.type !== 'AIR') {
@@ -344,7 +365,7 @@ export class ExplosionSystem {
   }
 
   /** Brief, bounded contact flare; its sprite is depth-clipped by the struck surface. */
-  spawnContactFlash(pos, strength, spread) {
+  spawnContactFlash(point, normal, power) {
     if (this.contactFlashes.length >= MAX_CONTACT_FLASHES) {
       const oldest = this.contactFlashes.shift();
       this.group.remove(oldest.sprite);
@@ -358,8 +379,8 @@ export class ExplosionSystem {
       blending: THREE.AdditiveBlending,
       depthWrite: false
     }));
-    const scale = THREE.MathUtils.clamp(5 + 7 * spread * Math.min(1.4, strength + 0.4), 4, 14);
-    sprite.position.copy(pos);
+    const scale = Math.min(CONTACT_FLASH_SIZE * power, CONTACT_FLASH_MAX / CONTACT_FLASH_GROWTH);
+    sprite.position.copy(point).addScaledVector(normal, CONTACT_FLASH_STANDOFF);
     sprite.scale.set(scale, scale, 1);
     // Drawn after the dust it lights; the struck wall still depth-clips it.
     sprite.renderOrder = 1;
@@ -367,8 +388,24 @@ export class ExplosionSystem {
     this.contactFlashes.push({ sprite, scale, life: 0, maxLife: CONTACT_FLASH_LIFE });
   }
 
-  /** Short-lived soot decal on the struck surface at the contact point. */
-  spawnImpactMark(point, normal, spread) {
+  /**
+   * Burn mark on the street below a strike up a wall, a little out from its
+   * foot. Roof strikes and low wall strikes leave only the surface mark.
+   */
+  spawnStreetScorch(point, normal, power) {
+    const out = new THREE.Vector3(normal.x, 0, normal.z);
+    if (!this.terrain || out.lengthSq() < 0.25) return;
+    out.normalize();
+    const radius = SCORCH_RADIUS * power * SCORCH_FUEL_SHARE;
+    const at = point.clone().addScaledVector(out, radius * 0.5);
+    const ground = this.terrain.getHeight(at.x, at.z);
+    if (!Number.isFinite(ground) || point.y - ground < SCORCH_MIN_LIFT) return;
+    at.y = ground;
+    this.spawnImpactMark(at, UP, radius * 2, { scorch: true });
+  }
+
+  /** Short-lived decal on the struck surface: a glowing mark, or a street scorch. */
+  spawnImpactMark(point, normal, size, { scorch = false } = {}) {
     if (this.impactMarks.length >= MAX_IMPACT_MARKS) this.removeImpactMark(0);
     this.markGeometry ??= new THREE.PlaneGeometry(1, 1);
     const mesh = new THREE.Mesh(this.markGeometry, this.createImpactMarkMaterial());
@@ -376,10 +413,24 @@ export class ExplosionSystem {
     mesh.position.copy(point).addScaledVector(normal, 0.05);
     mesh.quaternion.setFromUnitVectors(PLANE_FACING, normal);
     mesh.rotateZ(Math.random() * Math.PI * 2);
-    const size = THREE.MathUtils.clamp(3 + 6 * spread, 3, 10);
     mesh.scale.set(size, size, 1);
+    if (scorch) mesh.material.color.copy(MARK_SOOT);
     this.group.add(mesh);
-    this.impactMarks.push({ mesh, life: 0, maxLife: IMPACT_MARK_LIFE });
+    this.impactMarks.push({ mesh, size, scorch, life: 0, maxLife: scorch ? SCORCH_LIFE : IMPACT_MARK_LIFE });
+    if (scorch) this.updateImpactMark(this.impactMarks.at(-1));
+  }
+
+  updateImpactMark(m) {
+    const fade = 0.9 * Math.min(1, (m.maxLife - m.life) / IMPACT_MARK_FADE);
+    if (m.scorch) {
+      // The scorch spreads with the burning spill, then holds.
+      const s = m.size * (0.3 + 0.7 * Math.min(1, m.life / SCORCH_GROW));
+      m.mesh.scale.set(s, s, 1);
+      m.mesh.material.opacity = fade;
+      return;
+    }
+    m.mesh.material.color.lerpColors(MARK_EMBER, MARK_SOOT, THREE.MathUtils.smoothstep(m.life, IMPACT_MARK_HOT, IMPACT_MARK_COOL));
+    m.mesh.material.opacity = fade;
   }
 
   removeImpactMark(index) {
@@ -683,7 +734,7 @@ export class ExplosionSystem {
         f.sprite.material.dispose();
         this.contactFlashes.splice(i, 1);
       } else {
-        const s = f.scale * (1 + 0.6 * t);
+        const s = f.scale * (1 + (CONTACT_FLASH_GROWTH - 1) * t);
         f.sprite.scale.set(s, s, 1);
         f.sprite.material.opacity = (1 - t) * (1 - t);
       }
@@ -693,12 +744,8 @@ export class ExplosionSystem {
     for (let i = this.impactMarks.length - 1; i >= 0; i--) {
       const m = this.impactMarks[i];
       m.life += dt;
-      if (m.life >= m.maxLife) {
-        this.removeImpactMark(i);
-      } else {
-        m.mesh.material.color.lerpColors(MARK_EMBER, MARK_SOOT, THREE.MathUtils.smoothstep(m.life, IMPACT_MARK_HOT, IMPACT_MARK_COOL));
-        m.mesh.material.opacity = 0.9 * Math.min(1, (m.maxLife - m.life) / IMPACT_MARK_FADE);
-      }
+      if (m.life >= m.maxLife) this.removeImpactMark(i);
+      else this.updateImpactMark(m);
     }
 
     // 2. Update shockwaves

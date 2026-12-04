@@ -53,6 +53,10 @@ test('a façade strike flashes, ejects dust and fragments outward and leaves a s
   system.spawnExplosion({ type: 'BUILDING', point, normal }, new THREE.Vector3(60, -2, 3));
 
   assert.equal(system.contactFlashes.length, 1);
+  const flare = system.contactFlashes[0];
+  near(flare.sprite.position, new THREE.Vector3(-2, 50, 0), 'flare starts 2 m off the face');
+  // A light single's strike: power is speed / 65 m/s, flare 10 m per unit of power.
+  assert.ok(Math.abs(flare.scale - 10 * Math.hypot(60, -2, 3) / 65) < 1e-6);
   const flash = system.lightPool[0].light;
   assert.ok(flash.intensity > 0, 'a slow strike still flashes');
   assert.ok(flash.position.x < 0 && flash.distance <= 60, 'flash light is off the façade and bounded');
@@ -72,7 +76,9 @@ test('a façade strike flashes, ejects dust and fragments outward and leaves a s
   assert.deepEqual(normal.toArray(), [-1, 0, 0]);
 
   const ember = mark.material.color.clone();
-  system.update(0.3);
+  system.update(0.2);
+  assert.ok(flare.sprite.scale.x > flare.scale * 2.6, 'the flare swells about threefold');
+  system.update(0.1);
   assert.equal(system.contactFlashes.length, 0, 'the flash is brief');
   for (let t = 0; t < 5; t += 0.1) system.update(0.1);
   assert.ok(mark.material.color.r < ember.r * 0.2, 'the glowing mark cools to soot');
@@ -86,6 +92,32 @@ test('a façade strike flashes, ejects dust and fragments outward and leaves a s
   system.clear();
   assert.equal(system.impactMarks.length + system.contactFlashes.length, 0);
   assert.equal(system.group.children.length, system.lightPool.length);
+  system.dispose();
+});
+
+test('a strike up a wall scorches the street below, but a roof or low strike does not', () => {
+  const system = explosionSystem();
+  system.terrain = { getHeight: () => 2 };
+  const normal = new THREE.Vector3(-1, 0, 0);
+  system.spawnExplosion({ type: 'BUILDING', point: new THREE.Vector3(0, 50, 0), normal }, new THREE.Vector3(60, 0, 0));
+  assert.equal(system.impactMarks.length, 2);
+  const scorch = system.impactMarks.find(m => m.scorch);
+  const radius = 12 * (60 / 65) * (0.35 + 0.65 * 0.5);
+  near(scorch.mesh.position, new THREE.Vector3(-radius / 2, 2.05, 0), 'scorch lies in the street, out from the wall foot', 1e-6);
+  near(new THREE.Vector3(0, 0, 1).applyQuaternion(scorch.mesh.quaternion), new THREE.Vector3(0, 1, 0), 'scorch faces up', 1e-5);
+  assert.ok(Math.abs(scorch.mesh.scale.x - 0.3 * radius * 2) < 1e-6, 'scorch starts small');
+  assert.ok(scorch.mesh.material.color.r < 0.05, 'a scorch is soot, not a glowing mark');
+  system.update(1.3);
+  assert.ok(Math.abs(scorch.mesh.scale.x - radius * 2) < 1e-6, 'scorch spreads within 1.2 s');
+  for (let t = 0; t < 20; t += 0.5) system.update(0.5);
+  assert.ok(system.impactMarks.includes(scorch) && system.impactMarks.length === 1, 'the scorch outlasts the wall mark');
+  for (let t = 0; t < 10; t += 0.5) system.update(0.5);
+  assert.equal(system.impactMarks.length, 0, 'the scorch is bounded in time');
+
+  system.spawnExplosion({ type: 'BUILDING', point: new THREE.Vector3(0, 6, 0), normal }, new THREE.Vector3(60, 0, 0));
+  system.spawnExplosion({ type: 'BUILDING', point: new THREE.Vector3(0, 60, 0), normal: new THREE.Vector3(0, 1, 0) },
+    new THREE.Vector3(30, -40, 0));
+  assert.equal(system.impactMarks.filter(m => m.scorch).length, 0);
   system.dispose();
 });
 

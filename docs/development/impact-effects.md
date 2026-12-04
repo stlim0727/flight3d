@@ -28,18 +28,27 @@ the roof. Other obstacles still report the probe centre and no normal.
 With a `normal`, `spawnExplosion` anchors the solid-impact effects to the surface:
 
 - Emission starts 1.2 m off the surface; sprites are depth-clipped by the wall.
-- A bounded contact flare (≤ 0.22 s, ≤ 14 m sprite) and a flash light that is
-  off the surface with a 40–110 m range fire even below the fuel-fire threshold,
-  so a C172 strike flashes.
+- A contact flare starts 2 m off the surface and swells threefold in 0.22 s,
+  from 10 m per unit of impact power (speed / 65 m/s, 0.7–2.2; ≤ 45 m). Sizes
+  follow the reference crash model (Rolandjg/fableflight `crash.rs`). It draws
+  after the dust it lights (`renderOrder` 1); the struck wall depth-clips it.
+  A flash light off the surface with a 40–110 m range fires even below the
+  fuel-fire threshold, so a C172 strike flashes.
 - Dust spreads across the face and drifts outward; fragments, fire and comets
   are emitted in a cone about the normal. Incoming momentum keeps only its
   component along the surface, so nothing is thrown into the building.
-- A decal (3–10 m, unlit, with the shared `applyLogDepthOffset` depth bias) glows ember-orange for 1 s, cools to
-  soot by 5 s, and fades out between 8 and 12 s. Soot alone is invisible on the
-  dark Neon façades; the glow is what marks the strike there. At most four marks
-  exist; `clear()` removes them. Its program is linked in the startup explosion
-  warmup, so the first mark does not compile a shader.
-- The contact flare draws after the dust it lights (`renderOrder` 1).
+- A wall decal (3–10 m, unlit, with the shared `applyLogDepthOffset` depth bias)
+  glows ember-orange for 1 s, cools to soot by 5 s, and fades out between 8 and
+  12 s. Soot alone is invisible on the dark Neon façades; the glow is what marks
+  the strike there.
+- A wall strike at least 6 m above the ground also scorches the street below,
+  half a radius out from the wall foot, as in the reference model. Radius is
+  12 m × power × the fuel share (half tanks assumed: fuel state is not known
+  here); it spreads from 30 % to full size in 1.2 s and fades out by 30 s.
+  Roof strikes and low wall strikes leave only the surface mark. On the unlit
+  Neon streets at night the soot scorch is barely visible.
+- At most four marks exist; `clear()` removes them. The decal program is linked
+  in the startup explosion warmup, so the first mark does not compile a shader.
 
 The replay crash marker stores `point` (cm) and `normal` (1e-3); playback stages
 the impact there. Tracks recorded before this keep the aircraft origin.
