@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3, Euler } from 'three';
-import { BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
+import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { F16_FALCON } from '../src/config/aircraftConfigs.js';
 
@@ -87,6 +87,22 @@ test('terrain collision kills the target and respawn restores a fresh F16', () =
   const position = target.position.clone();
   target.update(1);
   assert.deepEqual(target.position, position);
+});
+
+test('formation flight emits one terrain contact without awarding a combat kill', () => {
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  const target = patrol(180, 780, 1);
+  combat.addTarget(target);
+  const world = { formationsActive: true, spectator: true, terrainHeight: () => 0 };
+  const first = combat.update(1 / 120, world);
+  assert.equal(target.alive, false);
+  assert.deepEqual(first.map(event => event.type), ['aircraftTerrainContact']);
+  assert.equal(first[0].target, target);
+  assert.equal(first[0].source, 'terrain');
+  assert.equal(first[0].surfaceY, 0);
+  assert.ok(first[0].position.y <= 2);
+  assert.equal(combat.splashCount, 0);
+  assert.deepEqual(combat.update(1 / 120, world), []);
 });
 
 test('Bandit validates pilot commands and blocks new surface deflection during G-LOC', () => {
