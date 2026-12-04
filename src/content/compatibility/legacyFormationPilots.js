@@ -58,6 +58,20 @@ const LEGACY_PROFILES = new Map(Object.entries({
       "cruiseStallFactor": 1.65,
       "closingStallFactor": 1.65
     }
+  },
+  "d3a1-val-bomber": {
+    "aircraftId": "d3a1-val",
+    "pilotKind": "bomber",
+    "stallSpeedKnots": 72,
+    "control": {
+      "bankLimitDeg": 50, "loadLimitG": 5, "pitchRateLimitDegS": 15,
+      "smoothSeconds": 0.22, "vibrationRms": 0.02
+    },
+    "dive": {
+      "startRangeM": [700, 5200], "releaseRangeM": [200, 900],
+      "releaseAltitudeM": [100, 450], "minimumAltitudeM": [80, 300],
+      "diveAngleDeg": [15, 60], "speedStallFactor": [1.2, 2.4]
+    }
   }
 }));
 
