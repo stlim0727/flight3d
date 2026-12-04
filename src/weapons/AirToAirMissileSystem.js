@@ -944,6 +944,12 @@ export class AirToAirMissileSystem {
     for (const target of this.targets) {
       const gun = target.dogfightCannon;
       if (!gun) continue;
+      const selected = target.dogfight?.contact;
+      if (selected && !target.dogfight.fresh && target.dogfight.shotUntil > 0
+        && target.dogfight.shotUntil <= this.dogfightTick * dt && !target.dogfight.burstEvaluated) {
+        target.dogfight.recordBurstOutcome(this.dogfightTick * dt, target.dogfight.burstHits ?? 0);
+        target.dogfight.burstHits = 0;
+      }
       gun.setTrigger(canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
         && (this.dogfightTick * dt) < target.dogfight.shotUntil);
       const gunWorld = {
@@ -958,7 +964,12 @@ export class AirToAirMissileSystem {
       const decision = this.dogfightDiagnostics.get(target.dogfightKey)?.decisions.at(-1);
       if (decision) {
         decision.roundsFired += rounds - gun.rounds;
-        for (const hit of hits) if (hit.type === 'bulletHit') decision.hits++;
+        for (const hit of hits) {
+          if (hit.type === 'bulletHit') {
+            decision.hits++;
+            if (target.dogfight) target.dogfight.burstHits = (target.dogfight.burstHits ?? 0) + 1;
+          }
+        }
       }
       this._applyGunHits(hits, events, true);
     }
@@ -1052,7 +1063,7 @@ export class AirToAirMissileSystem {
         && { otherKey: separation.otherKey, direction: separation.direction, vertical: separation.vertical };
       const regroup = !separation && !pilot.bomber && this.raid && pilot.raidRegroup(self, visibleLeader, time);
       const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = separation || regroup
-        || pilot.guidance(self, visibleLeader, time, world, this);
+        || pilot.guidance(self, visibleLeader, time, this._sightFor(target));
       if (separation) pilot.mode = 'separate';
       const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
@@ -1069,7 +1080,7 @@ export class AirToAirMissileSystem {
           + vibration, axis === 'throttle' ? 0 : -1, 1);
       }
       target.dogfightCommand = { controls: command, equipment: null };
-      const trigger = !separation && pilot.trigger(self, aircraft, aim, time);
+      const trigger = !separation && pilot.trigger(self, aircraft, aim, time, this._sightFor(target));
       if (!trigger) pilot.shotUntil = time;
       let trace = this.dogfightDiagnostics.get(self.key);
       if (!trace) {
@@ -1106,11 +1117,24 @@ export class AirToAirMissileSystem {
         aimRangeM: aim ? Math.round(aim.length()) : null,
         aimErrorDeg: aim ? Number(THREE.MathUtils.radToDeg(aimError).toFixed(1)) : null,
         fireDecision: separation ? 'separation' : pilot.fireDecision,
+        pipperMissM: pilot.sightError ? Math.round(Math.hypot(pilot.sightError.rightM, pilot.sightError.upM) * 10) / 10 : null,
+        leadBiasDeg: pilot.leadBiasDeg ?? 0,
         roundsRemaining: target.dogfightCannon?.rounds ?? null, roundsFired: 0, hits: 0,
       });
       // Keep 20 seconds of decisions per pilot at the normal decision rate.
       if (trace.decisions.length > 20 / DOGFIGHT_SAMPLE_SEC) trace.decisions.shift();
     }
+  }
+
+  _sightFor(target) {
+    const gun = target.dogfightCannon;
+    const contact = target.dogfight?.contact;
+    if (!gun || !contact) return null;
+    const other = this.targets.find(item => item.dogfightKey === contact.key && item.alive);
+    if (!other || other.faction === target.faction) return null;
+    return gun.sightSolution({
+      position: target.position, velocity: target.velocity, quaternion: target.quaternion,
+    }, other, contact.key);
   }
 
   /** Map of groupId -> { total, alive, faction } for active scenario formations. */

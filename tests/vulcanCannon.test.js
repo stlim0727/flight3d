@@ -259,3 +259,19 @@ test('a frozen frame clears the gun firing flag without consuming ammunition', (
   assert.equal(system.cannon.firing, false, 'pause cannot leave a stale muzzle flash/audio flag');
   assert.ok(system.cannon.rounds < 510, 'rounds already fired stay spent');
 });
+
+test('sightSolution reports the ballistic pipper gap in aircraft axes', () => {
+  const cannon = new VulcanCannon();
+  const pose = world({ velocity: new Vector3(0, 0, -100) });
+  const target = new BanditTarget({
+    callsign: 'BANDIT 1', position: new Vector3(0, 3000, -500),
+    velocity: new Vector3(0, 0, 0),
+  });
+  const sight = cannon.sightSolution(pose, target, 7);
+  assert.ok(sight);
+  assert.equal(sight.key, 7);
+  assert.ok(sight.rangeM > 490 && sight.rangeM < 510);
+  assert.ok(Math.abs(sight.rightM) < 0.01, 'no lateral offset on a centered target');
+  assert.ok(sight.upM > 0, 'gravity compensation puts the pipper above the target');
+  assert.ok(sight.missM > 0 && sight.missM < 10);
+});
