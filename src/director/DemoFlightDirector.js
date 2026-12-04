@@ -88,10 +88,21 @@ export class DemoFlightDirector {
     this.skipBtn = document.getElementById('btn-skip-demo');
     this.closeBtn = document.getElementById('btn-demo-close');
     this.openBtn = document.getElementById('btn-demo-open');
+    this.demoBtn = document.getElementById('btn-demo');
     this.badgeEl = this.bannerEl?.querySelector('.demo-badge');
     this.badgeTextEl = document.getElementById('demo-badge-text');
     this.pillTextEl = document.getElementById('demo-pill-text');
     this.preferredPosition = 'top-center';
+
+    if (this.demoBtn) {
+      this.demoBtn.addEventListener('click', () => {
+        if (this.isActive) {
+          this.requestRestart();
+        } else {
+          this.start();
+        }
+      });
+    }
 
     if (this.skipBtn) {
       this.skipBtn.addEventListener('click', () => {
@@ -337,6 +348,7 @@ export class DemoFlightDirector {
       return;
     }
     this.sim.controls?.setParkingBrake?.(false);
+    this.demoBtn?.classList.add('active');
 
     // Ensure audio starts on first user interaction or when allowed
     if (!this.audioInitiated && this.sim.audio) {
@@ -396,6 +408,7 @@ export class DemoFlightDirector {
     this._releaseAirportStream();
     this.waitingForTerrain = false;
     this.isActive = false;
+    this.demoBtn?.classList.remove('active');
     this.controlSession?.release();
     this.sim.controls?.clearVirtualInputs?.();
     if (typeof document !== 'undefined') {

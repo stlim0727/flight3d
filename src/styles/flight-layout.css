@@ -87,6 +87,12 @@ body {
 .hud-top-actions .quick-mute { font-size: calc(18px * var(--ui-scale, 1)); }
 /* Reserve the AP slot during demo to keep every other control stationary. */
 body.demo-active .hud-top-actions .ap-toggle-btn { opacity: .45; }
+.btn-demo-toggle.active {
+  background: linear-gradient(135deg, #0284c7, #0369a1) !important;
+  border-color: #38bdf8 !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.6) !important;
+}
 
 /* One row, anchored to the right edge: aircraft actions | Take control | camera modes |
    fullscreen | ⋯. Fixed bases keep the row still while labels change; when a
