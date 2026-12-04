@@ -163,6 +163,7 @@ export class SquadronDogfightPilot {
       const measured = self.position.clone().add(delta.normalize().applyAxisAngle(UP, -error).multiplyScalar(measuredRange));
       this.tracks.set(other.key, {
         key: other.key,
+        strikePending: other.strikePending,
         first: track?.sample === sample - 1 ? track.first : time,
         seen: time,
         sample,
@@ -197,7 +198,9 @@ export class SquadronDogfightPilot {
     };
     fresh.sort((a, b) => score(b) - score(a) || a.range - b.range || a.key - b.key);
     const productive = fresh.filter(track => !this.unproductiveUntil.has(track.key));
-    const candidates = productive.length ? productive : fresh;
+    const available = productive.length ? productive : fresh;
+    const strikes = this.intercept ? available.filter(track => track.strikePending) : [];
+    const candidates = strikes.length ? strikes : available;
     const assigned = candidates.length ? candidates[(this.assignmentIndex ?? Math.floor(this.slot / 2)) % candidates.length] : null;
     // Hold a visible assignment through noisy frame-to-frame closure changes.
     const selected = candidates.find(track => track.key === this.lastContact?.key) ?? assigned;
