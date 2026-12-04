@@ -15,6 +15,9 @@ import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { EARTH_RADIUS_M } from './AerialPerspective.js';
 import { RENDER_QUALITY, resolveRenderQuality } from '../config/renderQuality.js';
 import { authorityZonesFromBounds, createAuthorityZones, zoneDistance } from '@stlim0727/flightsim-core/terrain/AuthorityZones.js';
+import {
+  createTerrainDetailUniforms, installTerrainDetail, terrainDetailAnchor, yieldToStreamedImagery,
+} from './terrainDetailShader.js';
 
 export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
 
@@ -122,6 +125,7 @@ const detailFadeMs = 350;
 const detailEdgeWidth = 0.035;
 const imageryNeighbors = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 const tileSphere = new THREE.Sphere();
+const grainEye = new THREE.Vector3();
 const viewCenter = new THREE.Vector3();
 
 export function isExampleTileUrl(url) {
@@ -153,7 +157,7 @@ export function applyTerrainMaterialQuality(material, quality) {
   }
 }
 
-function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null) {
+function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null) {
   const isUltraLow = quality === 'ultraLow';
   const isPerformance = quality === 'performance';
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -290,6 +294,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
         varying vec3 vTerrainViewPosition;
       #endif
     ` + shader.fragmentShader;
+    if (grain) installTerrainDetail(shader, grain);
   };
   return material;
 }
@@ -710,6 +715,11 @@ export class OpenWorldTerrain {
       ultraDetailTileLimit: imageryBudget?.ultraDetailTileLimit ?? ultraDetailTileLimit,
       anisotropy: imageryBudget?.anisotropy ?? defaultAnisotropy,
     };
+    this.grain = createTerrainDetailUniforms();
+    // Lukla's anchor draws the same triangles as the streamed localMesh; let the
+    // streamed surface (sharper imagery, ground grain) win wherever it has loaded.
+    // The surface handed in may be the UnifiedWorld, which exposes Lukla's anchor as `mesh`.
+    if (localSurface?.mesh?.isMesh) yieldToStreamedImagery(localSurface.mesh.material);
     this.group = new THREE.Group();
     this.group.name = 'Streaming open-world terrain';
     this.tiles = new Map();
@@ -1008,6 +1018,7 @@ export class OpenWorldTerrain {
       for (const [key, controller] of this.pending) if (!keys.has(key)) controller.abort();
       for (const key of this.retry.keys()) if (!keys.has(key)) this.retry.delete(key);
     }
+    this.updateGrainAnchor(position, camera);
     this.updateImageryDetail(camera, viewportHeight);
     this.updateTileResources();
     const now = performance.now();
@@ -1018,6 +1029,20 @@ export class OpenWorldTerrain {
     }
     this.updateFarTerrain(position, camera, now);
     this.distanceFade.value = reducedGeometry ? 1 : this.farTiles.size ? this.farOpacity.value : 0;
+  }
+
+  /** Keep ground-grain coordinates small near the eye without moving the pattern. */
+  updateGrainAnchor(position, camera) {
+    const eye = grainEye;
+    if (camera?.matrixWorld) {
+      camera.updateWorldMatrix?.(true, false);
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      this.group.updateWorldMatrix(true, false);
+      this.group.worldToLocal(eye);
+    } else {
+      eye.set(position.x, position.y, position.z);
+    }
+    terrainDetailAnchor(eye.x, eye.z, this.renderQuality, this.grain.terrainDetailAnchor.value);
   }
 
   updateFarTerrain(position, camera, now) {
@@ -1488,7 +1513,7 @@ export class OpenWorldTerrain {
         edges: { value: new THREE.Vector4(1, 1, 1, 1) },
         corners: { value: new THREE.Vector4(1, 1, 1, 1) },
       };
-      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette);
+      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette, this.grain);
       if (local) applyFarSunShadow(material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
