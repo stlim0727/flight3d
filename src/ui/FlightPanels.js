@@ -507,8 +507,7 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
         spill: 'never',
         reservePlayfield: true,
         isVisible: el => el.parentElement !== topBar
-          && !document.body.classList.contains('hud-folded')
-          && !document.body.classList.contains('squadron-spectating'),
+          && !document.body.classList.contains('hud-folded'),
       },
       {
         id: 'hud-unfold',
