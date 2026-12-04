@@ -1,3 +1,5 @@
+import { advanceWingLoss, localizedFireDamage, localizedFlightEffects } from '../physics/localizedCombatDamage.js';
+import { Atmosphere } from '../physics/Atmosphere.js';
 import * as THREE from 'three';
 import { t } from '../i18n/index.js';
 import { terrainConflictSeconds } from '../systems/FlightWarnings.js';
@@ -190,22 +192,56 @@ export class PhysicsIntegratorMethods {
       ? this.demoDirector.getActiveScenario()?.towingForces?.()
       : null;
 
+    const damage = this.playerLocalizedDamage;
+    const effects = damage && localizedFlightEffects(damage);
+    const wingLost = advanceWingLoss(damage, dt);
+    const fireDamage = localizedFireDamage(damage, dt);
+    if (wingLost || fireDamage > 0) {
+      this.applyPlayerCombatDamage({
+        source: wingLost ? 'wingLoss' : 'fuelFire', normalizedDamage: wingLost ? 1 : fireDamage,
+      });
+      if (this.isCrashed) return;
+    }
+    let externalMomentBody = towing?.moment;
+    if (effects?.rollBias || effects?.noseDown) {
+      const airspeedSq = this.linearVelocity.distanceToSquared(this.aero.windWorld);
+      const momentScale = 0.5 * Atmosphere.getConditions(this.position.y).density * airspeedSq * this.aero.wingArea;
+      externalMomentBody = (this.combatMomentBody ??= new THREE.Vector3()).set(
+        momentScale * this.aero.meanChord * effects.noseDown, 0,
+        momentScale * this.aero.wingspan * effects.rollBias,
+      );
+      if (towing?.moment) externalMomentBody.add(towing.moment);
+    }
+
     const inputs = {
-      elevator: this.controls.elevator,
-      aileron: this.controls.aileron,
-      rudder: this.controls.rudder,
-      throttle: this.controls.throttle,
+      elevator: this.controls.elevator * (effects?.pitchYawAuthority ?? 1),
+      aileron: this.controls.aileron * (effects?.rollAuthority ?? 1),
+      rudder: this.controls.rudder * (effects?.pitchYawAuthority ?? 1),
+      throttle: Math.min(this.controls.throttle, effects?.throttleCap ?? 1),
       brakes: this.controls.brakes,
       pitchTrim: this.controls.pitchTrim,
       bypassPilotPhysiology: isAutonomousDemo,
-      autopilotElevator,
-      autopilotAileron,
+      autopilotElevator: autopilotElevator === undefined ? undefined : autopilotElevator * (effects?.pitchYawAuthority ?? 1),
+      autopilotAileron: autopilotAileron === undefined ? undefined : autopilotAileron * (effects?.rollAuthority ?? 1),
       externalForceWorld: towing?.force,
-      externalMomentBody: towing?.moment,
+      externalMomentBody,
     };
 
     const previousTelemetry = this.telemetry;
-    const result = core.integrateSubstep(dt, inputs, environment);
+    const coreTelemetry = core.telemetry;
+    const gLoadScale = effects?.gLoadScale ?? 1;
+    if (gLoadScale > 1) {
+      core.telemetry = { ...coreTelemetry, gForce: 1 + ((coreTelemetry?.gForce ?? 1) - 1) * gLoadScale };
+    }
+    const previousEngineFailure = effects?.engineFailed && core.engines.failed[0];
+    if (effects?.engineFailed) core.engines.setEngineFailure(0, true);
+    let result;
+    try {
+      result = core.integrateSubstep(dt, inputs, environment);
+    } finally {
+      if (effects?.engineFailed) core.engines.setEngineFailure(0, previousEngineFailure);
+      if (!result) core.telemetry = coreTelemetry;
+    }
     this.syncFromPhysicsCore(core);
 
     // Preserve this substep's contact kinematics for local mission judging.
@@ -518,6 +554,7 @@ export class PhysicsIntegratorMethods {
     this.isCrashed = false;
     this.crashResult = null;
     this.playerDamage = 0;
+    this.playerLocalizedDamage = null;
     this.obstacleContact?.reset();
     this.collisionDetector?.resetProbeDeformation?.();
     this.aircraftDents?.reset();

@@ -36,6 +36,7 @@ function normalizeGunMount(gun) {
     capacity: Math.max(1, Math.round(Number.isFinite(gun.capacity) && gun.capacity > 0 ? gun.capacity : 400)),
     roundsPerSecond: Math.max(1, Number.isFinite(gun.roundsPerSecond) && gun.roundsPerSecond > 0 ? gun.roundsPerSecond : 15),
     muzzleVelocityMps: Number.isFinite(gun.muzzleVelocityMps) && gun.muzzleVelocityMps > 0 ? gun.muzzleVelocityMps : 850,
+    gravityScale: Number.isFinite(gun.gravityScale) && gun.gravityScale > 0 ? gun.gravityScale : 1,
     projectileMassKg: Number.isFinite(gun.projectileMassKg) && gun.projectileMassKg > 0 ? gun.projectileMassKg : 0.045,
     projectileDiameterM: diameterM,
     crossSectionM2: Math.PI * (diameterM / 2) ** 2,
@@ -260,7 +261,7 @@ export class VulcanCannon {
           * bSpec.dragCoefficient * bSpec.crossSectionM2 / bSpec.projectileMassKg;
         bullet.velocity.addScaledVector(bullet.velocity, -dragAccel * dt / speed);
       }
-      bullet.velocity.y -= GRAVITY * dt;
+      bullet.velocity.y -= GRAVITY * (bSpec.gravityScale ?? 1) * dt;
       bullet.position.addScaledVector(bullet.velocity, dt);
 
       for (const target of targets) {
@@ -354,29 +355,30 @@ export class VulcanCannon {
    */
   aimPoint(world, target) {
     if (!target?.alive || !world?.position) return null;
+    const spec = this._mounts.find(mount => mount.rounds > 0)?.spec ?? this.spec;
     this._forward.copy(FORWARD).applyQuaternion(world.quaternion);
-    const offsets = Array.isArray(this.spec.muzzleOffsets) && this.spec.muzzleOffsets.length > 0
-      ? this.spec.muzzleOffsets
-      : [this.spec.muzzleOffset];
+    const offsets = Array.isArray(spec.muzzleOffsets) && spec.muzzleOffsets.length > 0
+      ? spec.muzzleOffsets
+      : [spec.muzzleOffset];
     const port = offsets[0];
     this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
     this._los.copy(target.position).sub(this._muzzle);
     const rangeM = this._los.length();
-    if (rangeM < 1 || rangeM > this.spec.gunRangeM) return null;
+    if (rangeM < 1 || rangeM > spec.gunRangeM) return null;
 
     // Average projectile speed is below the muzzle value because drag bleeds
     // speed over the flight; 0.9 is the calibration for this 20 mm round.
     const targetVelocity = target.velocity ?? this._zero.set(0, 0, 0);
-    let timeOfFlight = rangeM / (this.spec.muzzleVelocityMps * 0.9);
+    let timeOfFlight = rangeM / (spec.muzzleVelocityMps * 0.9);
     const ownAlong = (world.velocity ?? this._zero.set(0, 0, 0)).dot(this._los) / rangeM;
-    if (ownAlong > 0) timeOfFlight = rangeM / (this.spec.muzzleVelocityMps * 0.9 + ownAlong);
+    if (ownAlong > 0) timeOfFlight = rangeM / (spec.muzzleVelocityMps * 0.9 + ownAlong);
     for (let iteration = 0; iteration < 3; iteration++) {
       this._predicted.copy(target.position).addScaledVector(targetVelocity, timeOfFlight);
       this._los.copy(this._predicted).sub(this._muzzle);
       const predictedRange = this._los.length();
       if (predictedRange < 1) break;
       this._relative.copy(world.velocity ?? this._zero.set(0, 0, 0))
-        .addScaledVector(this._forward, this.spec.muzzleVelocityMps)
+        .addScaledVector(this._forward, spec.muzzleVelocityMps)
         .sub(targetVelocity);
       const closure = this._relative.dot(this._los) / predictedRange;
       timeOfFlight = predictedRange / Math.max(MIN_CLOSURE, closure);
@@ -385,7 +387,7 @@ export class VulcanCannon {
     // The pipper must sit above the predicted target by the ballistic drop:
     // the projectile falls while it travels, so the gun points high.
     this._aimPoint.copy(target.position).addScaledVector(targetVelocity, timeOfFlight);
-    this._aimPoint.y += 0.5 * GRAVITY * timeOfFlight * timeOfFlight;
+    this._aimPoint.y += 0.5 * GRAVITY * (spec.gravityScale ?? 1) * timeOfFlight * timeOfFlight;
     return { point: this._aimPoint, rangeM, timeOfFlight, inRange: true };
   }
 

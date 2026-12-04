@@ -581,7 +581,7 @@ function validateAircraftWeapons(weapons, errors) {
         return;
       }
       if (!IDENTIFIER.test(gun.id ?? '')) errors.push(`${where}.id is invalid`);
-      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg']) {
+      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg', 'gravityScale']) {
         if (gun[field] !== undefined && (!Number.isFinite(gun[field]) || gun[field] <= 0)) {
           errors.push(`${where}.${field} must be positive`);
         }
@@ -1241,6 +1241,13 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   if (type === 'aircraft') {
     validateAircraftBinding(manifest.aircraft, errors, manifest);
     validateAircraftWeapons(manifest.aircraft?.weapons, errors);
+    const { damageMultiplier, fuelFireChance } = manifest.aircraft ?? {};
+    if (damageMultiplier !== undefined && (!Number.isFinite(damageMultiplier) || damageMultiplier <= 0)) {
+      errors.push('aircraft.damageMultiplier must be positive');
+    }
+    if (fuelFireChance !== undefined && (!Number.isFinite(fuelFireChance) || fuelFireChance < 0 || fuelFireChance > 1)) {
+      errors.push('aircraft.fuelFireChance must be between 0 and 1');
+    }
     if (manifest.aircraft?.extends !== undefined) {
       if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
     } else {

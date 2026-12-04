@@ -1,3 +1,6 @@
+import { t } from '../../src/i18n/index.js';
+import { resolveAircraftConfig } from '../../src/config/aircraftConfigs.js';
+import { applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage, damageRoll } from '../../src/physics/localizedCombatDamage.js';
 import { createSimulatorScenarioStart } from '../../src/core/simulatorScenarioStart.js';
 import { createSimulatorFlightStart } from '../../src/core/simulatorFlightStart.js';
 import { readFileSync } from 'node:fs';
@@ -41,6 +44,12 @@ export const SimulatorClass = new Function(
   'showMissionDialogue',
   'updateMissionDialogue',
   'applyResolvedTimeOfDay',
+  't',
+  'resolveAircraftConfig',
+  'applyLocalizedHit',
+  'classifyLocalizedHit',
+  'createLocalizedDamage',
+  'damageRoll',
   `return (${source.slice(start, end)});`,
 )(
   createSimulatorScenarioStart,
@@ -66,4 +75,10 @@ export const SimulatorClass = new Function(
   showMissionDialogue,
   updateMissionDialogue,
   applyResolvedTimeOfDay,
+  t,
+  resolveAircraftConfig,
+  applyLocalizedHit,
+  classifyLocalizedHit,
+  createLocalizedDamage,
+  damageRoll,
 );
