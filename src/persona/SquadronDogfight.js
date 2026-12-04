@@ -10,15 +10,20 @@ export const WITHDRAW_DAMAGE = 0.8;
 const SEARCH_SWEEP_RAD = degToRad(55);
 const GUNNERY = {
   trackRangeM: 650,
-  acceptanceM: 8,
+  acceptanceM: 5,
   acceptanceDeg: 4,
   stableSec: 0.4,
   headingGain: 0.0016,
   altitudeGain: 0.35,
   closureMaxMps: 120,
   closureGain: 0.35,
+  minimumClosureMps: 0,
+  maxClosureBoostMps: 30,
+  maxFireRangeM: 900,
   maxLeadBiasDeg: 2.5,
   burstFeedbackSec: 1.5,
+  unproductiveAfterMisses: 2,
+  unproductiveSec: 6,
 };
 
 function gunnery(profile) {
@@ -67,6 +72,16 @@ export class SquadronDogfightPilot {
     this.burstEvaluated = false;
     this.burstStartError = null;
     this.leadBiasDeg = 0;
+    this.missStreaks = new Map();
+    this.unproductiveUntil = new Map();
+    this.closureMps = null;
+    this.targetSwitchReason = null;
+  }
+
+  contactClosure(self, contact) {
+    const relativeVelocity = contact.velocity.clone().sub(self.velocity);
+    const bearing = contact.position.clone().sub(self.position).normalize();
+    return -relativeVelocity.dot(bearing);
   }
 
   updateSight(self, sight, time) {
@@ -101,6 +116,15 @@ export class SquadronDogfightPilot {
         this.leadBiasDeg = clamp(this.leadBiasDeg + this.burstStartError.rightM * 0.01,
           -settings.maxLeadBiasDeg, settings.maxLeadBiasDeg);
       } else if (hits > 0) this.leadBiasDeg *= 0.5;
+      if (this.contact?.key !== undefined) {
+        const key = this.contact.key;
+        const streak = hits > 0 ? 0 : (this.missStreaks.get(key) ?? 0) + 1;
+        this.missStreaks.set(key, streak);
+        if (streak >= settings.unproductiveAfterMisses) {
+          this.unproductiveUntil.set(key, time + settings.unproductiveSec);
+          this.targetSwitchReason = 'unproductive';
+        }
+      }
     }
     if (time - this.sightSince > settings.burstFeedbackSec) this.leadBiasDeg *= 0.9;
   }
@@ -147,10 +171,28 @@ export class SquadronDogfightPilot {
     const confirmed = [...this.tracks.values()].filter(track => track.confirmed);
     const fresh = confirmed.filter(track => track.sample === sample);
     // Pairs distribute their attention across the visible contacts.
-    fresh.sort((a, b) => a.range - b.range || a.key - b.key);
+    const settings = gunnery(this.profile);
+    for (const [key, until] of this.unproductiveUntil) if (time >= until) this.unproductiveUntil.delete(key);
+    const score = track => {
+      const closure = this.contactClosure(self, track);
+      let value = 1 / Math.max(50, track.range) + Math.max(0, closure) * 0.002;
+      if (closure < settings.minimumClosureMps) value -= 0.01;
+      if (this.unproductiveUntil.has(track.key)) value -= 10;
+      if (track.key === this.lastContact?.key) value += 0.004;
+      return value;
+    };
+    fresh.sort((a, b) => score(b) - score(a) || a.range - b.range || a.key - b.key);
     const assigned = fresh.length ? fresh[Math.floor(this.slot / 2) % fresh.length] : null;
     const prior = fresh.find(track => track.key === this.lastContact?.key);
-    const selected = prior && prior.range <= assigned.range + 450 ? prior : assigned;
+    const priorScore = prior ? score(prior) : -Infinity;
+    const assignedScore = assigned ? score(assigned) : -Infinity;
+    const selected = prior && priorScore >= assignedScore - 0.003 ? prior : assigned;
+    if (selected && selected.key !== this.lastContact?.key) {
+      this.targetSwitchReason = this.unproductiveUntil.has(selected.key) ? 'unproductive' : 'better-geometry';
+      this.sightSince = -Infinity;
+      this.solutionSince = -Infinity;
+      this.sightError = null;
+    }
     if (selected) {
       this.lastContact = selected;
       const turn = wrap(selected.bearing - self.heading);
@@ -232,6 +274,7 @@ export class SquadronDogfightPilot {
       const error = this.updateSight(self, perceivedSight, time);
       if (error && sight.rangeM <= settings.trackRangeM) this.mode = 'gun-track';
       else this.mode = 'engage';
+      this.closureMps = this.contactClosure(self, contact);
       const relative = contact.position.clone().sub(self.position);
       const relativeVelocity = contact.velocity.clone().sub(self.velocity);
       const flightTime = Math.min(contact.range / 700, 0.8);
@@ -243,7 +286,10 @@ export class SquadronDogfightPilot {
         const closure = -targetVelocity.clone().sub(self.velocity).dot(lineOfSight);
         const speedDemand = closure > settings.closureMaxMps
           ? Math.max(stall * 1.2, self.velocity.length() - (closure - settings.closureMaxMps) * settings.closureGain)
-          : this.speed + guidance.pursuitSpeedOffsetMps;
+          : closure < settings.minimumClosureMps
+            ? Math.min(this.speed + settings.maxClosureBoostMps, Math.max(this.speed, self.velocity.length() + 6))
+            : this.speed + guidance.pursuitSpeedOffsetMps;
+        this.closureMps = closure;
         const heading = headingOf(aim);
         const altitude = self.position.y + clamp(aim.y, -250, 250);
         if (this.sightMissM === undefined) this.sightMissM = null;
@@ -329,7 +375,7 @@ export class SquadronDogfightPilot {
   trigger(self, aircraft, aim, time, sight = null) {
     const settings = gunnery(this.profile);
     this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
-    if (!this.fresh || !aim || aim.length() > 500) return false;
+    if (!this.fresh || !aim || aim.length() > settings.maxFireRangeM) return false;
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
     if (!sight || !sight.inRange) {
       if (forward.angleTo(aim) > degToRad(4)) {
