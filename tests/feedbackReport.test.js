@@ -350,6 +350,28 @@ test('spectator reports capture AI decisions and raid events without a flight re
   assert.equal(bounded.squadronDiagnosticsOmittedForBudget, true);
 });
 
+test('oversized squadron diagnostics preserve the entire flight report', () => {
+  const sim = {
+    debriefReport: {
+      reason: 'crash', durationSec: 30,
+      peaks: { gForce: { timeSec: 15, gForce: 4 } },
+      touchdowns: [{ timeSec: 28, sinkRateFpm: -200 }],
+      samples: [{ timeSec: 0, altitudeFt: 500 }, { timeSec: 30, altitudeFt: 0 }],
+      crash: { type: 'terrain', name: 'Terrain impact' },
+    },
+  };
+  const budgetBytes = 1000;
+  const original = gatherFeedbackFullReport(sim, { budgetBytes });
+  const pilot = { key: 1, decisions: Array.from({ length: 100 }, (_, timeSec) => ({
+    timeSec, mode: 'rejoin', contactKey: 2, fireDecision: 'no-aim', roundsRemaining: 500,
+  })) };
+  sim.missileCombat = { dogfightDiagnostics: new Map([[pilot.key, pilot]]) };
+
+  const bounded = gatherFeedbackFullReport(sim, { budgetBytes });
+  assert.deepEqual(bounded, { ...original, squadronDiagnosticsOmittedForBudget: true });
+  assert.ok(new TextEncoder().encode(JSON.stringify(bounded)).length <= budgetBytes);
+});
+
 test('createFeedbackReport attaches fullReport and screenshot only when provided', () => {
   const fullReport = { kind: 'flight3d.sortie.v1', report: { reason: 'landed' }, track: null };
   const screenshot = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';

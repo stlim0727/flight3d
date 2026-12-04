@@ -269,8 +269,10 @@ export function gatherFeedbackFullReport(sim, { budgetBytes = FULL_REPORT_BUDGET
     samples: Array.isArray(recorder?.samples) ? [...recorder.samples] : [],
   };
   let sortie = JSON.parse(JSON.stringify(createSortie(rawReport, held ? (sim.debriefReplay ?? null) : null)));
+  const hasBudget = Number.isFinite(budgetBytes) && budgetBytes > 0;
+  if (hasBudget) sortie = boundFullReport(sortie, budgetBytes);
   if (pilots.length || raid) {
-    sortie.squadronDiagnostics = JSON.parse(JSON.stringify({
+    const squadronDiagnostics = JSON.parse(JSON.stringify({
       seed: combat.pilotSeed,
       pilots,
       ...(raid ? { raid: {
@@ -279,9 +281,10 @@ export function gatherFeedbackFullReport(sim, { budgetBytes = FULL_REPORT_BUDGET
         events: raid.log,
       } } : {}),
     }));
-  }
-  if (Number.isFinite(budgetBytes) && budgetBytes > 0) {
-    sortie = boundFullReport(sortie, budgetBytes);
+    const withDiagnostics = { ...sortie, squadronDiagnostics };
+    if (!hasBudget || byteLength(JSON.stringify(withDiagnostics)) <= budgetBytes) return withDiagnostics;
+    const withOmission = { ...sortie, squadronDiagnosticsOmittedForBudget: true };
+    if (byteLength(JSON.stringify(withOmission)) <= budgetBytes) return withOmission;
   }
   return sortie;
 }
@@ -327,10 +330,6 @@ function boundFullReport(sortie, budgetBytes) {
         truncatedForBudget: true,
       },
     };
-  }
-  if (byteLength(JSON.stringify(sortie)) > budgetBytes && sortie.squadronDiagnostics) {
-    const { squadronDiagnostics, ...rest } = sortie;
-    return { ...rest, squadronDiagnosticsOmittedForBudget: true };
   }
   return sortie;
 }
