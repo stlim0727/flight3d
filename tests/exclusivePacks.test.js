@@ -897,6 +897,49 @@ test('L01a: theater lobby shows the active catalog Git metadata with a commit li
   view.dispose();
 });
 
+test('L01b: theater lobby uses the live add-on repository HEAD when GitHub reports a newer commit', async () => {
+  setLanguage('en', { setItem() {} });
+  const pacific = buildPacificFixture();
+  const oldCommit = '32a6c3667ea17a9926436babd55e15d6458ef1df';
+  const liveCommit = '07cd781b07d44f714b2c5f56f2b263cb078ec9bb';
+  const liveDate = new Date(Date.now() - 12 * 60_000).toISOString();
+  Object.assign(pacific.catalog, {
+    git: {
+      repository: 'https://github.com/stlim0727/flight3d-pacific-war',
+      ref: 'main',
+      commit: oldCommit,
+      revision: oldCommit.slice(0, 7),
+      commitDate: new Date(Date.now() - 5 * 24 * 60 * 60_000).toISOString(),
+    },
+  });
+  const apiUrl = 'https://api.github.com/repos/stlim0727/flight3d-pacific-war/commits/main';
+  pacific.files.set(apiUrl, JSON.stringify({
+    sha: liveCommit,
+    commit: { committer: { date: liveDate } },
+  }));
+  const fetchImpl = makeFetch(pacific.files);
+  const resolved = await resolveExclusivePackCatalog(pacific.catalog, {
+    catalogUrl: PACIFIC_CATALOG_URL,
+    coreVersion: '1.0.0',
+    fetchImpl,
+  });
+  assert.equal(resolved.liveGitHead?.commit, liveCommit);
+
+  const theaterRoot = { hidden: true, innerHTML: '', addEventListener() {}, removeEventListener() {}, replaceChildren() { this.innerHTML = ''; } };
+  const view = new TheaterLobbyView({
+    switcherRoot: { hidden: false, innerHTML: '', addEventListener() {}, removeEventListener() {} },
+    theaterRoot,
+    body: { dataset: {} },
+    getModeState: () => ({ mode: 'exclusive', activeState: resolved, loading: null, lastError: null }),
+  });
+  view.mount();
+
+  assert.match(theaterRoot.innerHTML, /07cd781/);
+  assert.match(theaterRoot.innerHTML, /Merged 12 minutes ago/);
+  assert.doesNotMatch(theaterRoot.innerHTML, /32a6c36|Merged 5 days ago/);
+  view.dispose();
+});
+
 test('L02: Midway sortie spawns declared airborne start, formations, and vessels exactly once', async () => {
   const pacific = buildPacificFixture();
   const resolved = await resolveExclusivePackCatalog(pacific.catalog, {

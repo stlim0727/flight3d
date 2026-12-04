@@ -269,7 +269,7 @@ export class TheaterLobbyView {
         <button type="button" class="btn pack-retry-btn" data-theater-action="retry">Retry</button>
       </div>` : '';
 
-    const git = catalogGitInfo(activePack.catalog);
+    const git = catalogGitInfo(activePack.catalog, activePack.liveGitHead);
     const repositoryLabel = git?.repository ? `${GIT_LABELS.repository}: ${git.repository}` : '';
     const commitParts = [git?.ref, git?.commitDate ? describeCommitAge(git.commitDate) : null].filter(Boolean);
     const commitLabel = git?.revision ? `${GIT_LABELS.catalogGit}: ${git.href
