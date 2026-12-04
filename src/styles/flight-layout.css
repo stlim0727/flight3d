@@ -868,10 +868,8 @@ body:has(
 body.squadron-spectating :is(
   .hud-strip,
   .hud-top-actions,
-  .flight-toolbar,
   .flight-more-panel,
   .flight-strip-panel,
-  #camera-strip,
   #ap-bar,
   #ap-panel,
   #pov-actions-bar,
