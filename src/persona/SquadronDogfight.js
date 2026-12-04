@@ -6,7 +6,7 @@ const headingOf = v => Math.atan2(v.x, -v.z);
 export const DOGFIGHT_SAMPLE_SEC = 0.2;
 const LOOKOUT_HALF_ANGLE = degToRad(115);
 const CONTACT_PREDICTION_SEC = 3;
-const WITHDRAW_DAMAGE = 0.8;
+export const WITHDRAW_DAMAGE = 0.8;
 const SEARCH_SWEEP_RAD = degToRad(55);
 
 export function canFightDogfight(target) {

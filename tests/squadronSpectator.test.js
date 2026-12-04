@@ -625,3 +625,26 @@ test('SquadronSpectator target list selector switches between live aircraft and 
     assert.equal(spectator.targetSelect, null);
   });
 });
+
+
+test('unarmed bombers stay active and available for takeover until they withdraw', () => {
+  withSpectatorEnv(({ host }) => {
+    const fighter = makeTarget('BLUE 1', 'friendly', 50);
+    const bomber = makeTarget('RED 1', 'hostile', -50);
+    bomber.bomber = {};
+    delete bomber.dogfightCannon;
+    const combat = { targets: [fighter, bomber], dogfightSightings: new Set() };
+    const sim = { flightUi: new FlightUiPlanner(host), missileCombat: combat };
+    const selected = [];
+    const spectator = new SquadronSpectator(sim, {}, { onTakeControl: target => selected.push(target) });
+    spectator.refresh(combat);
+    assert.equal(spectator.finished, false);
+    assert.equal(spectator.cycleFollowed(), bomber);
+    spectator.takeControlBtn.click();
+    assert.deepEqual(selected, [bomber]);
+    bomber.damage = 0.8;
+    spectator.refresh(combat);
+    assert.equal(spectator.finished, true);
+    spectator.dispose();
+  });
+});
