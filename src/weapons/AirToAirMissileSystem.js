@@ -806,7 +806,7 @@ export class AirToAirMissileSystem {
     if (fireDamage > 0 && target.alive) {
       target.damage = addDamage(target.damage, fireDamage);
       target.damageState = combatDamageState(target.damage);
-      if (target.damage >= 1) this._finishDamageKill(target, events, { source: 'fuelFire' });
+      if (target.damage >= 1) this._finishDamageKill(target, events, { source: 'fuelFire', ignitionSource: target.localizedDamage.ignitionSource ?? null });
     }
     const surfaceY = target.update(dt, world.terrainHeight, this.missiles);
     if (surfaceY !== undefined) {
@@ -1598,7 +1598,7 @@ export class AirToAirMissileSystem {
     let fatal = false;
     if (localized) {
       const result = applyLocalizedHit(localized, hitZone, amount,
-        damageRoll((this.pilotSeed ?? 0) ^ (target.dogfightKey ?? 0), localized.hitCount + 1));
+        damageRoll((this.pilotSeed ?? 0) ^ (target.dogfightKey ?? 0), localized.hitCount + 1), { source });
       amount = result.damage;
       fatal = result.fatal;
       target.lastHitZone = hitZone;
@@ -1627,7 +1627,7 @@ export class AirToAirMissileSystem {
   }
 
   _finishDamageKill(target, events, {
-    source, missile = null, amount = 0, hitZone = target.lastHitZone,
+    source, missile = null, amount = 0, hitZone = target.lastHitZone, ignitionSource,
     detonationEmitted = false, targetPosition = target.position,
   }) {
     target.alive = false;
@@ -1641,6 +1641,7 @@ export class AirToAirMissileSystem {
     }
     events.push({
       type: 'kill', target, missile, source, amount,
+      ...(ignitionSource !== undefined && { ignitionSource }),
       hitZone,
       damageZones: target.damageZones ? { ...target.damageZones } : null,
       position: targetPosition.clone(), velocity: target.velocity.clone(),

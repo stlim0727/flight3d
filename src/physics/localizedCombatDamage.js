@@ -18,16 +18,20 @@ export function createLocalizedDamage(config) {
     cockpitHits: 0,
     hitCount: 0,
     burning: false,
+    ignitionSource: null,
     wingLossSeconds: null,
   };
 }
 
-export function applyLocalizedHit(state, zone, amount, roll, { player = false } = {}) {
+export function applyLocalizedHit(state, zone, amount, roll, { player = false, source = null } = {}) {
   const damage = amount * state.multiplier;
   state.zones[zone] = addDamage(state.zones[zone], damage * 1.35);
   state.hitCount++;
   if (zone === 'cockpit') state.cockpitHits++;
-  if (zone === 'fuselage' && roll < state.fuelFireChance) state.burning = true;
+  if (!state.burning && zone === 'fuselage' && roll < state.fuelFireChance) {
+    state.burning = true;
+    state.ignitionSource = source;
+  }
   if (state.wingLossSeconds === null && (state.zones.wingL >= 1 || state.zones.wingR >= 1)) {
     state.wingLossSeconds = 0.65;
   }
