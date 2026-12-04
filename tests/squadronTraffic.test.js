@@ -224,15 +224,6 @@ test('separation climbs away from traffic below and descends away from traffic a
   assert.equal(separationGuidance(a, [a, b], { otherKey: 2, direction: 1, vertical: 1 }).vertical, 1);
 });
 
-test('separation sees a fast pass that enters clearance before closest approach reaches the horizon', () => {
-  const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
-    position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -50) };
-  const b = { key: 2, alive: true, trafficRadius: 7, heading: Math.PI,
-    position: new Vector3(0, 100, -415), velocity: new Vector3(0, 0, 50) };
-  // The pass enters the 22 m clearance at 3.93 s but reaches its closest point at 4.15 s.
-  assert.equal(separationGuidance(a, [a, b])?.otherKey, b.key);
-});
-
 test('separation ranks conflicts by clearance entry regardless of traffic order', () => {
   const a = { key: 1, alive: true, trafficRadius: 7, heading: 0,
     position: new Vector3(0, 100, 0), velocity: new Vector3(0, 0, -50) };

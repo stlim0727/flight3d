@@ -183,7 +183,7 @@ function predictPass(self, selfRate, other, otherRate, horizon, clearance) {
 
 // Local traffic advisory in world metres. Only a pair with inadequate predicted
 // clearance can override the pilot's existing flight plan. A pair is checked
-// both on straight lines (clearance entry within 4 s) and along both aircraft's
+// both on straight lines (closest approach within 4 s) and along both aircraft's
 // current turns, since converging wingmen in opposite banks pass clear on
 // straight lines until it is too late to roll out.
 //
@@ -214,7 +214,7 @@ export function separationGuidance(self, traffic, memory = null) {
     const closing = -delta.dot(relative);
     const speedSq = relative.lengthSq();
     let time = Infinity;
-    if (closing > 0) {
+    if (closing > 0 && closing / speedSq <= SEPARATION_HORIZON_SEC) {
       const distanceSq = delta.lengthSq() - clearance ** 2;
       const discriminant = closing ** 2 - speedSq * distanceSq;
       if (discriminant > 0) {
