@@ -5,7 +5,7 @@ import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/ai
 import { toBodyOffset } from '../src/physics/combatDamage.js';
 import {
   advanceWingLoss, applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage,
-  localizedFireDamage, localizedFlightEffects,
+  localizedFireDamage, localizedFlightEffects, localizedRollMoment,
 } from '../src/physics/localizedCombatDamage.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { shrapnelHitZone } from '../src/weapons/AntiAirDefense.js';
@@ -42,12 +42,40 @@ test('aircraft orientation maps world hits into each of the six zones', () => {
   const origin = new Vector3(11, 200, -80);
   const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
   for (const [point, zone] of [
-    [[-2, 1, -3], 'wingL'], [[2, 1, 3], 'wingR'], [[0, 0, 2], 'engine'],
-    [[0, 0, -3], 'tail'], [[0, 0.4, 0], 'cockpit'], [[0, 0.29, 0], 'fuselage'],
+    [[-2, 1, -3], 'wingL'], [[2, 1, 3], 'wingR'], [[0, 0, -3], 'engine'],
+    [[0, 0, 2], 'tail'], [[0, 0.4, 0], 'cockpit'], [[0, 0.29, 0], 'fuselage'],
   ]) {
     const world = new Vector3(...point).applyQuaternion(rotation).add(origin);
     assert.equal(classifyLocalizedHit(toBodyOffset(world, origin, rotation)), zone);
   }
+});
+
+test('localized damage roll moment follows the sign of actual lift', () => {
+  const state = createLocalizedDamage({ damageMultiplier: 1 });
+  applyLocalizedHit(state, 'wingL', 0.2, 1);
+  const effects = localizedFlightEffects(state);
+  assert.ok(effects.rollBias > 0);
+  assert.equal(localizedRollMoment(effects, 0.8), effects.rollBias);
+  assert.equal(localizedRollMoment(effects, -0.8), -effects.rollBias);
+
+  const flight = new BanditFlightModel(new Vector3(0, 1000, 0), new Vector3(0, 0, -80));
+  const positiveLift = flight.measure(1 / 120, 1000, 1000);
+  assert.ok(positiveLift.cl > 0);
+  flight.step(1 / 120, 0.2, 1000, null, state);
+  assert.ok(flight.angularVelocity.z > 0, 'left wing damage rolls +Z under positive lift');
+
+  const pushOver = new BanditFlightModel(new Vector3(0, 1000, 0), new Vector3(0, 45, -220));
+  pushOver.quaternion.identity();
+  const negativeLift = pushOver.measure(1 / 120, 1000, 1000);
+  assert.ok(negativeLift.cl < 0);
+  const baseline = new BanditFlightModel(new Vector3(0, 1000, 0), new Vector3(0, 45, -220));
+  baseline.quaternion.identity();
+  baseline.command.elevator = -0.2;
+  pushOver.command.elevator = -0.2;
+  baseline.step(1 / 120, 0, 1000);
+  pushOver.step(1 / 120, 0, 1000, null, state);
+  assert.ok(pushOver.angularVelocity.z < baseline.angularVelocity.z,
+    'left wing damage reverses the roll increment under negative lift');
 });
 
 test('component hits drive roll, throttle limits, wing loss and tail authority', () => {

@@ -1,4 +1,4 @@
-import { advanceWingLoss, localizedFireDamage, localizedFlightEffects } from '../physics/localizedCombatDamage.js';
+import { advanceWingLoss, localizedFireDamage, localizedFlightEffects, localizedRollMoment } from '../physics/localizedCombatDamage.js';
 import { Atmosphere } from '../physics/Atmosphere.js';
 import * as THREE from 'three';
 import { t } from '../i18n/index.js';
@@ -208,7 +208,7 @@ export class PhysicsIntegratorMethods {
       const momentScale = 0.5 * Atmosphere.getConditions(this.position.y).density * airspeedSq * this.aero.wingArea;
       externalMomentBody = (this.combatMomentBody ??= new THREE.Vector3()).set(
         momentScale * this.aero.meanChord * effects.noseDown, 0,
-        momentScale * this.aero.wingspan * effects.rollBias,
+        momentScale * this.aero.wingspan * localizedRollMoment(effects, this._aeroResult?.cl),
       );
       if (towing?.moment) externalMomentBody.add(towing.moment);
     }

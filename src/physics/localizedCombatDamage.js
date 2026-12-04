@@ -4,8 +4,8 @@ import { addDamage } from './combatDamage.js';
 export function classifyLocalizedHit({ x, y, z }) {
   if (x < -1.2) return 'wingL';
   if (x > 1.2) return 'wingR';
-  if (z > 1.5) return 'engine';
-  if (z < -2) return 'tail';
+  if (z < -1.5) return 'engine';
+  if (z > 1.5) return 'tail';
   return y > 0.3 ? 'cockpit' : 'fuselage';
 }
 
@@ -51,8 +51,9 @@ export function localizedFireDamage(state, dt) {
 export function localizedFlightEffects(state) {
   const { wingL, wingR, engine, tail } = state.zones;
   const injury = state.cockpitHits > 0 ? 0.85 : 1;
+  const damageRollBias = (wingL - wingR) * (state.wingLossSeconds === null ? 0.14 : 0.65);
   return {
-    rollBias: (wingL - wingR) * (state.wingLossSeconds === null ? 0.14 : 0.65),
+    rollBias: damageRollBias,
     rollAuthority: state.wingLossSeconds === null ? injury * (1 - Math.max(wingL, wingR) * 0.65) : 0,
     pitchYawAuthority: injury * (tail >= 1 ? 0 : tail > 0 ? 0.5 : 1),
     noseDown: tail >= 1 ? -0.05 : 0,
@@ -60,6 +61,10 @@ export function localizedFlightEffects(state) {
     engineFailed: engine >= 1,
     gLoadScale: injury < 1 ? 1.2 : 1,
   };
+}
+
+export function localizedRollMoment(effects, cl) {
+  return effects.rollBias * (cl < 0 ? -1 : 1);
 }
 
 export function damageRoll(seed, hitIndex) {
