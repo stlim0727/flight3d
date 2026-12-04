@@ -299,6 +299,9 @@ export function createAddonScenarioDriver(sim, {
         const descriptor = vesselList.find(v => v.id === placement.vesselId || v.packId === placement.vesselId);
         if (descriptor) sim.addonVessels.spawnVessel(placement, descriptor, { origin });
       }
+      sim.missileCombat?.setAntiAirVessels?.(sim.addonVessels.vessels);
+    } else {
+      sim.missileCombat?.setAntiAirVessels?.([]);
     }
     const trapObjective = Array.isArray(scenarioDescriptor?.objectives)
       ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;

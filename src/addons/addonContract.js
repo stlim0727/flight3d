@@ -707,6 +707,49 @@ function validateVesselDeclaration(vessel, errors) {
     }
   }
   validResource(vessel.model, errors, 'vessel.model');
+  if (vessel.antiAir !== undefined) {
+    const antiAir = vessel.antiAir;
+    if (!antiAir || typeof antiAir !== 'object' || Array.isArray(antiAir)) {
+      errors.push('vessel.antiAir must be an object');
+    } else {
+      const mounts = antiAir.mounts ?? [antiAir];
+      if (!Array.isArray(mounts) || mounts.length === 0 || mounts.length > 8) {
+        errors.push('vessel.antiAir.mounts must have 1-8 mounts');
+      } else {
+        mounts.forEach((mount, index) => {
+          const where = `vessel.antiAir.mounts[${index}]`;
+          const offset = mount?.offset ?? [mount?.x, mount?.y, mount?.z];
+          if (!Array.isArray(offset) || offset.length !== 3 || !offset.every(value => Number.isFinite(value) && Math.abs(value) <= 5000)) {
+            errors.push(`${where} needs a bounded XYZ mount offset`);
+          }
+          if (antiAir.faction !== undefined && !['friendly', 'hostile', 'neutral'].includes(antiAir.faction)) {
+            errors.push('vessel.antiAir.faction must be friendly, hostile or neutral');
+          }
+          const bounds = {
+            rangeM: [100, 20000],
+            burstIntervalSec: [0.05, 60],
+            roundsPerBurst: [1, 32],
+            hitChance: [0, 1],
+            damagePerHit: [0.0001, 1],
+            minimumAltitudeM: [0, 5000],
+            maximumAltitudeM: [1, 20000],
+          };
+          for (const [field, [min, max]] of Object.entries(bounds)) {
+            const value = mount?.[field] ?? antiAir[field];
+            if (value !== undefined && (!Number.isFinite(value) || value < min || value > max)) {
+              errors.push(`${where}.${field} must be in [${min}, ${max}]`);
+            }
+          }
+          if (Number.isFinite(mount?.minimumAltitudeM ?? antiAir.minimumAltitudeM)
+            && Number.isFinite(mount?.maximumAltitudeM ?? antiAir.maximumAltitudeM)
+            && (mount?.minimumAltitudeM ?? antiAir.minimumAltitudeM) >= (mount?.maximumAltitudeM ?? antiAir.maximumAltitudeM)) {
+            errors.push(`${where} needs minimumAltitudeM < maximumAltitudeM`);
+          }
+          if (mount?.seed !== undefined && !Number.isSafeInteger(mount.seed)) errors.push(`${where}.seed must be a safe integer`);
+        });
+      }
+    }
+  }
   if (vessel.collisionBoxes !== undefined) {
     const boxes = vessel.collisionBoxes;
     if (!Array.isArray(boxes)) {
