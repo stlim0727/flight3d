@@ -101,6 +101,13 @@ export class SquadronBomberPilot {
   }
 
   /** Resolve the declared strike reference from world state. */
+  observe() {
+    // Strike pilots intentionally do not track fighter contacts.
+    this.contact = null;
+    this.fresh = false;
+    this.lastContact = null;
+  }
+
   setTarget(world = {}, sim = {}) {
     const strike = this.strike;
     if (!strike) {
@@ -171,9 +178,10 @@ export class SquadronBomberPilot {
     const speed = clamp(this.speed + 4, stall * dive.speedStallFactor[0], stall * dive.speedStallFactor[1]);
     if (range <= dive.startRangeM[0]) {
       this.mode = 'dive';
-      const drop = clamp((target.y - self.position.y) / Math.max(1, range),
-        -Math.tan(degToRad(dive.diveAngleDeg[1])), -Math.tan(degToRad(dive.diveAngleDeg[0])));
-      return { heading: headingOf(delta), altitude: Math.max(target.y + drop * range, target.y + dive.minimumAltitudeM[0]),
+      const releaseAltitude = (dive.releaseAltitudeM[0] + dive.releaseAltitudeM[1]) / 2;
+      const altitude = clamp(target.y + releaseAltitude, target.y + dive.minimumAltitudeM[0],
+        target.y + dive.releaseAltitudeM[1]);
+      return { heading: headingOf(delta), altitude,
         speed, bankLimit: Math.min(this.profile.control.bankLimitDeg, 35), aim: delta };
     }
     this.mode = 'ingress';
@@ -216,8 +224,14 @@ export class SquadronBomberPilot {
     if (self.position.y < target.y + dive.minimumAltitudeM[0]
       || self.position.y > target.y + dive.releaseAltitudeM[1]) return false;
     const forward = new Vector3(Math.sin(self.heading), 0, -Math.cos(self.heading));
-    const horizontal = new Vector3(delta.x, 0, delta.z).normalize();
-    if (forward.dot(horizontal) < Math.cos(degToRad(20))) {
+    const horizontal = delta.clone().setY(0).normalize();
+    const previousRange = this.releaseRangeM;
+    this.releaseRangeM = range;
+    if (Number.isFinite(previousRange) && range > previousRange + 25) {
+      this.releaseStatus = 'off-target';
+      return false;
+    }
+    if (forward.dot(horizontal) < Math.cos(degToRad(120))) {
       this.releaseStatus = 'off-target';
       return false;
     }

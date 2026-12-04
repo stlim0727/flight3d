@@ -728,7 +728,7 @@ export class AirToAirMissileSystem {
         const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
         target.bomber = new SquadronBomberPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position), formation.strikeTarget ?? null);
-        target.bomber.setTarget({ raidVessel: this.raidVessel, vessels: this.vessels }, this);
+        target.bomber.setTarget({ raidVessel: this.raidVessel, vessels: this.world?.vessels ?? this.vessels }, this);
         target.dogfight = target.bomber;
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
       } else if (pilotProfile?.aircraftId === targetAircraftId) {
@@ -983,9 +983,11 @@ export class AirToAirMissileSystem {
           }
         }
       }
-      const visibleLeader = leader.position.distanceTo(self.position) <= pilot.profile.perception.opticalRangeM
+      const opticalRangeM = pilot.profile?.perception?.opticalRangeM;
+      const visibleLeader = leader && Number.isFinite(opticalRangeM)
+        && leader.position.distanceTo(self.position) <= opticalRangeM
         ? leader : null;
-      const separation = separationGuidance(self, traffic, pilot.separationTurn);
+      const separation = pilot.bomber ? null : separationGuidance(self, traffic, pilot.separationTurn);
       pilot.separationTurn = separation
         && { otherKey: separation.otherKey, direction: separation.direction, vertical: separation.vertical };
       const regroup = !separation && !pilot.bomber && this.raid && pilot.raidRegroup(self, visibleLeader, time);
