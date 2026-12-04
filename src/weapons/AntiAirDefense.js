@@ -1,11 +1,9 @@
+import { applyLocalizedHit } from '../physics/localizedCombatDamage.js';
 import * as THREE from 'three';
 import {
   addDamage,
   applyZoneDamage,
-  classifyHitZone,
   combatDamageState,
-  createDamageZones,
-  toBodyOffset,
 } from '../physics/combatDamage.js';
 
 const DEFAULTS = Object.freeze({
@@ -62,6 +60,13 @@ function mountWorldPosition(battery, vessel) {
   );
 }
 
+export function shrapnelHitZone(roll) {
+  if (roll < 0.5) return 'fuselage';
+  if (roll < 0.65) return 'wingL';
+  if (roll < 0.8) return 'wingR';
+  return 'tail';
+}
+
 export function stepAntiAirDefense(vessels, targets, { elapsed, seed = 0, events }) {
   for (const vessel of vessels ?? []) {
     for (const battery of vessel.antiAir ?? []) {
@@ -78,7 +83,7 @@ export function stepAntiAirDefense(vessels, targets, { elapsed, seed = 0, events
         if (distance > battery.rangeM) continue;
         if (distance < 0.05 || distance > nearest) continue;
         target = candidate;
-        nearest = Math.hypot(candidate.position.x - muzzle.x, candidate.position.z - muzzle.z);
+        nearest = distance;
       }
       if (!target) continue;
 
@@ -91,29 +96,34 @@ export function stepAntiAirDefense(vessels, targets, { elapsed, seed = 0, events
         rounds: battery.roundsPerBurst, timeSec: elapsed,
       });
 
-      let hits = 0;
+      let fatal = false;
+      let hitZone = null;
       let amount = 0;
-      const baseSeed = Number.isSafeInteger(seed) ? seed : 0;
+      const baseSeed = (Number.isSafeInteger(seed) ? seed : 0) ^ mixHash(battery.id);
       for (let round = 0; round < battery.roundsPerBurst; round++) {
-        const value = mix(baseSeed ^ mixHash(battery.id), burst * 1024 + round);
+        const value = mix(baseSeed, burst * 1024 + round);
         if (value >= battery.hitChance) {
           events.push({ type: 'aaMiss', source: battery.id, target, timeSec: elapsed });
           continue;
         }
-        hits++;
-        amount += battery.damagePerHit;
+        const shotIndex = burst * 1024 + round;
+        hitZone = shrapnelHitZone(mix(baseSeed ^ 0x4bb581ef, shotIndex));
+        const localized = target.localizedDamage;
+        const result = localized
+          ? applyLocalizedHit(localized, hitZone, battery.damagePerHit, mix(baseSeed ^ 0x42fb91a2, shotIndex))
+          : { damage: battery.damagePerHit, fatal: false };
+        if (!localized && target.damageZones) applyZoneDamage(target.damageZones, hitZone, result.damage * 1.35);
+        fatal ||= result.fatal;
+        amount += result.damage;
         events.push({
-          type: 'aaHit', source: battery.id, target, amount: battery.damagePerHit,
+          type: 'aaHit', source: battery.id, target, amount: result.damage, hitZone,
           position: target.position.clone(), timeSec: elapsed,
         });
       }
       if (!target.alive || amount <= 0) continue;
 
-      const localOffset = toBodyOffset(target.position, target.position, target.quaternion, target.velocity);
-      const hitZone = classifyHitZone(localOffset);
-      if (target.damageZones) applyZoneDamage(target.damageZones, hitZone, amount * 1.35);
       target.lastHitZone = hitZone;
-      target.damage = addDamage(target.damage, amount);
+      target.damage = fatal ? 1 : addDamage(target.damage, amount);
       target.damageState = combatDamageState(target.damage);
       if (target.damage < 1) {
         events.push({

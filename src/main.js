@@ -1,3 +1,4 @@
+import { applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage, damageRoll } from './physics/localizedCombatDamage.js';
 import { regionalCruise } from './config/regionalCruises.js';
 import { ExternalAirportStreamer } from './world/ExternalAirportStreamer.js';
 import { UnifiedWorld } from './world/UnifiedWorld.js';
@@ -1608,6 +1609,7 @@ class FlightSimulator {
       this.demoDirector.stop(() => t('manual.control.engaged'));
     }
 
+    if (this.currentAircraftId !== aircraftId) this.playerLocalizedDamage = null;
     this.currentAircraftId = aircraftId;
     if (!transient) {
       if (this.lobby) {
@@ -1957,6 +1959,8 @@ class FlightSimulator {
     const combatEvents = this.missileCombat.update(combatDt, this.combatWorld());
     this.telemetry.rwrLevel = this.missileCombat.rwr.level;
     this.missileCombatView.sync(combatDt);
+    this.missileCombatView.syncPlayerDamage?.(combatDt, this.isCrashed ? null : this.playerLocalizedDamage,
+      this.position, this.quaternion);
     this.cannonCombatView.sync(combatDt);
     this.syncGunAudio();
     if (!this.replayDirector?.active) {
@@ -2099,7 +2103,7 @@ class FlightSimulator {
     this.landmarkPins.update(this, this.gameFlow.state === FLOW.FLIGHT && !this.startingFlight && !this.isCrashed && !this.pilotageFlight);
     this.touchControls.updateUI();
     this.diagnostics.update(frameDelta, this.telemetry);
-    this.pilotPhysiologyFx?.update(this.cameraSystem?.mode, this.telemetry?.pilot);
+    this.pilotPhysiologyFx?.update(this.cameraSystem?.mode, this.telemetry?.pilot, this.playerLocalizedDamage?.cockpitHits === 1);
     this.loadingPanel.update();
 
     this.foliage?.update(this.world?.coastalLocalCamera(this.camera.position) ?? this.camera.position);
@@ -2179,12 +2183,24 @@ class FlightSimulator {
 
   applyPlayerCombatDamage(event) {
     if (!event || this.isCrashed) return false;
-    const delta = Number.isFinite(event.normalizedDamage)
+    let delta = Number.isFinite(event.normalizedDamage)
       ? event.normalizedDamage
       : (Number.isFinite(event.damage) ? event.damage / (event.integrity || 1) : 0);
     if (delta <= 0) return false;
-    this.playerDamage = Math.min(1, Math.max(0, (this.playerDamage ?? 0) + delta));
-    this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
+    let cockpitBuffered = false;
+    if (event.source === 'gun' && event.localOffset) {
+      this.playerLocalizedDamage ??= createLocalizedDamage(resolveAircraftConfig(this.currentAircraftId));
+      const state = this.playerLocalizedDamage;
+      if (state) {
+        const zone = classifyLocalizedHit(event.localOffset);
+        const result = applyLocalizedHit(state, zone, delta,
+          damageRoll(this.missileCombat?.pilotSeed ?? 0, state.hitCount + 1), { player: true });
+        delta = result.fatal ? 1 : result.damage;
+        cockpitBuffered = zone === 'cockpit' && result.injured;
+      }
+    }
+    this.playerDamage = Math.min(cockpitBuffered ? 0.999 : 1, (this.playerDamage ?? 0) + delta);
+    if (event.source !== 'fuelFire') this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
     if (this.playerDamage >= 1) {
       const collision = event.type === 'aircraftContact';
       const contactName = collision && t(this.telemetry?.onGround ? 'aircraft.collision' : 'midair.collision');
@@ -2192,7 +2208,7 @@ class FlightSimulator {
         collided: true,
         type: collision ? 'AIRCRAFT' : 'AIR',
         name: collision ? contactName : 'Shot Down',
-        description: collision ? contactName : 'Aircraft destroyed by enemy gunfire',
+        description: collision ? contactName : event.source === 'fuelFire' ? 'Aircraft destroyed by fuel fire' : 'Aircraft destroyed by enemy gunfire',
         point: event.position?.clone?.() ?? this.position?.clone?.() ?? null,
         speedKnots: this.telemetry?.iasKnots ?? 0,
       }, this.linearVelocity);
@@ -2230,6 +2246,10 @@ class FlightSimulator {
 
     if (this.currentAircraftId !== aircraftId) {
       this.setAircraft?.(aircraftId, false, { transient: true, silent: true });
+    }
+    this.playerLocalizedDamage = target.localizedDamage ? structuredClone(target.localizedDamage) : null;
+    if (this.playerLocalizedDamage) {
+      this.playerLocalizedDamage.cockpitHits = Math.min(1, this.playerLocalizedDamage.cockpitHits);
     }
     if (savedAmmoState) {
       this.missileCombat?.cannon?.applyAmmoState?.(savedAmmoState);

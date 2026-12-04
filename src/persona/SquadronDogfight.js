@@ -33,7 +33,8 @@ function gunnery(profile) {
 }
 
 export function canFightDogfight(target) {
-  return target.alive && target.damage < WITHDRAW_DAMAGE && target.dogfightCannon?.rounds > 0;
+  return target.alive && target.damage < WITHDRAW_DAMAGE
+    && target.localizedDamage?.wingLossSeconds == null && target.dogfightCannon?.rounds > 0;
 }
 
 function noise(seed, sample, slot) {
