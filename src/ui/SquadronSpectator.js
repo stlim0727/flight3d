@@ -1,6 +1,16 @@
 import { Object3D } from 'three';
-import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
+import { CameraSystem } from '../cameras/CameraSystem.js';
+import { bindText, getLanguage, inLanguage, onLanguageChange, t } from '../i18n/index.js';
 import { canFightDogfight } from '../persona/SquadronDogfight.js';
+
+const SPECTATOR_CAMERA_MODES = [
+  [CameraSystem.MODES.CHASE, 'chase'],
+  [CameraSystem.MODES.TOWER, 'tower'],
+  [CameraSystem.MODES.HUD, 'hud'],
+  [CameraSystem.MODES.DRONE, 'drone'],
+  [CameraSystem.MODES.FLYBY, 'flyby'],
+  [CameraSystem.MODES.DIRECTOR, 'director'],
+];
 
 function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
@@ -23,6 +33,7 @@ export class SquadronSpectator {
       ?? sim.missileCombat?.targets?.[0]
       ?? null;
     this.finished = false;
+    this.cameraMode = null;
     this._snapshot = {
       friendlyCount: 0,
       hostileCount: 0,
@@ -37,6 +48,8 @@ export class SquadronSpectator {
     this.followLabel = null;
     this.takeControlBtn = null;
     this.next = null;
+    this.audioBtn = null;
+    this.cameraSelect = null;
     this.radio = null;
     this.radioCalls = [];
     this.folded = false;
@@ -91,6 +104,23 @@ export class SquadronSpectator {
         }, 'aria-label'));
         unbinds.push(bindText(pick, () => t('spectator.targetList'), 'title'));
 
+        const cameraPick = doc.createElement('select');
+        cameraPick.className = 'spectator-target-select';
+        cameraPick.addEventListener('change', () => {
+          const mode = Number(cameraPick.value);
+          if (!Number.isFinite(mode)) return;
+          this.setCameraMode(mode);
+          this.sim.controls?.onSelectCamera?.(mode);
+        });
+        unbinds.push(bindText(cameraPick, () => t('spectator.cameraView'), 'aria-label'));
+        unbinds.push(bindText(cameraPick, () => t('spectator.cameraView'), 'title'));
+        for (const [mode, name] of SPECTATOR_CAMERA_MODES) {
+          const option = doc.createElement('option');
+          option.value = String(mode);
+          bindText(option, () => t(`ui.camera.${name}`).replace(/ · [0-9]$/, ''));
+          cameraPick.append(option);
+        }
+
         const actions = doc.createElement('div');
         actions.className = 'spectator-actions';
         const button = (labelKey, action) => {
@@ -113,22 +143,34 @@ export class SquadronSpectator {
         }
         const nextLabel = this.descriptor?.spectatorViews?.length ? 'spectator.action.nextView' : 'spectator.action.next';
         const nextBtn = button(nextLabel, () => this.cycleFollowed());
+        const audioBtn = button('spectator.action.mute', () => this.toggleAudio());
+        const updateAudioLabel = () => {
+          const muted = Boolean(this.sim.audio?.isMuted);
+          audioBtn.textContent = muted ? t('spectator.action.unmute') : t('spectator.action.mute');
+          audioBtn.setAttribute('aria-pressed', String(muted));
+        };
+        unbinds.push(onLanguageChange(updateAudioLabel));
+        updateAudioLabel();
         button('spectator.action.restart', () => this.sim.fly());
         button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
 
         const initialLiveCount = this.getFollowableTargets().length;
         nextBtn.disabled = initialLiveCount < 2;
 
-        details.append(status, followLabel, pick, actions);
+        details.append(status, followLabel, pick, cameraPick, actions);
         root.append(header, details);
         container.append(root);
         this.status = status;
         this.followLabel = followLabel;
         this.targetSelect = pick;
+        this.cameraSelect = cameraPick;
         this._targetKey = null;
         this._syncTargetList();
+        this._syncCameraSelect();
         this.takeControlBtn = takeControlBtn;
         this.next = nextBtn;
+        this.audioBtn = audioBtn;
+        this._updateAudioLabel = updateAudioLabel;
         this.fold = fold;
         this.foldGlyph = foldGlyph;
         this.details = details;
@@ -140,8 +182,11 @@ export class SquadronSpectator {
           this.status = null;
           this.followLabel = null;
           this.targetSelect = null;
+          this.cameraSelect = null;
           this.takeControlBtn = null;
           this.next = null;
+          this.audioBtn = null;
+          this._updateAudioLabel = null;
           this.fold = null;
           this.foldGlyph = null;
           this.details = null;
@@ -237,8 +282,10 @@ export class SquadronSpectator {
     if (target && !targets.includes(target)) return this.followed;
     this.followed = target ?? null;
     this._snapshot.callsign = this.followed?.callsign ?? '';
+    this.cameraMode = null;
     this._syncText();
     this._syncTargetList(targets);
+    this._syncCameraSelect();
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     return this.followed;
   }
@@ -251,10 +298,41 @@ export class SquadronSpectator {
       this.followed = live[(live.indexOf(this.followed) + 1) % live.length] ?? live[0];
     }
     this._snapshot.callsign = this.followed?.callsign ?? '';
+    this.cameraMode = null;
     this._syncText();
     this._syncTargetList(live);
+    this._syncCameraSelect();
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     return this.followed;
+  }
+
+  setCameraMode(mode) {
+    if (!SPECTATOR_CAMERA_MODES.some(([candidate]) => candidate === mode)) return null;
+    this.cameraMode = mode;
+    this._syncCameraSelect();
+    return mode;
+  }
+
+  toggleAudio() {
+    const audio = this.sim.audio;
+    if (!audio?.setMuted) return null;
+    const muted = !audio.isMuted;
+    audio.setMuted(muted);
+    this.sim.saveSimulatorPreferences?.({ audioMuted: muted });
+    if (!muted) {
+      audio.init();
+      audio.ensureContextRunning?.();
+    }
+    this._updateAudioLabel?.();
+    return muted;
+  }
+
+  _syncCameraSelect() {
+    const select = this.cameraSelect;
+    if (!select) return;
+    const mode = this.cameraMode ?? (this.followed?.fixedView
+      ? CameraSystem.MODES.TOWER : CameraSystem.MODES.CHASE);
+    select.value = String(mode);
   }
 
   setRadioFolded(folded) {
