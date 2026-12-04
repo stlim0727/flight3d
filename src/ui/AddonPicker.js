@@ -8,6 +8,7 @@ import {
 } from '../addons/savedAddonProfile.js';
 import { DEFAULT_EXCLUSIVE_PACKS, findRegisteredPack, resolvePackTarget } from '../addons/packRegistry.js';
 import { serializeProfile } from '../addons/addonContract.js';
+import { catalogGitInfo } from '../addons/catalogGitInfo.js';
 
 const LABELS = {
   title: '추가 콘텐츠',
@@ -105,21 +106,6 @@ function restoreSavedProfile(saved, storage) {
 function addonKindLabel(labels, id) {
   const kind = String(id ?? '').split('/')[1];
   return labels[kind] ?? labels.region ?? '콘텐츠';
-}
-
-function catalogGitInfo(catalog) {
-  const info = catalog?.git;
-  if (!info || typeof info !== 'object') return null;
-  const commit = typeof info.commit === 'string' && /^[a-f0-9]{40}$/i.test(info.commit)
-    ? info.commit
-    : null;
-  return {
-    ref: typeof info.ref === 'string' && info.ref ? info.ref : null,
-    revision: commit ? commit.slice(0, 7) : (typeof info.revision === 'string' && info.revision ? info.revision : null),
-    href: commit && typeof info.repository === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(info.repository)
-      ? `${info.repository}/commit/${commit}`
-      : null,
-  };
 }
 
 function addonSourceInfo(url) {

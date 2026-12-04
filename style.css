@@ -297,6 +297,12 @@ body.compact-ui[data-lobby-mode="theater"] .lobby-actions {
   color: #e2e8f0;
   opacity: 0.9;
 }
+.theater-git-info {
+  margin: 0;
+  font: 11px/1.5 ui-monospace, monospace;
+  color: #64748b;
+}
+.theater-git-info a { color: #bae6fd; text-decoration: underline; text-underline-offset: 2px; }
 .theater-section { display: flex; flex-direction: column; gap: 6px; }
 .theater-scenario-list,
 .theater-aircraft-list {
