@@ -4,6 +4,7 @@ import { Quaternion, Vector3 } from 'three';
 import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { SquadronSpectator } from '../src/ui/SquadronSpectator.js';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
+import { SIMULATOR_PREFERENCES_KEY, loadSimulatorPreferences } from '../src/config/simulatorPreferences.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
@@ -500,7 +501,12 @@ test('spectator panel exposes camera view and sound controls', () => {
   withSpectatorEnv(({ doc, host }) => {
     const planner = new FlightUiPlanner(host);
     const combat = { targets: [makeStubTarget('HELLCAT 1', 'friendly')], dogfightSightings: new Set(), dogfightRadio: [] };
-    const calls = { camera: [], preferences: [], init: 0, resume: 0 };
+    const calls = { camera: [], init: 0, resume: 0 };
+    const preferences = new Map();
+    const storage = {
+      getItem: key => preferences.get(key) ?? null,
+      setItem: (key, value) => preferences.set(key, value),
+    };
     const audio = {
       isMuted: false,
       setMuted(muted) { this.isMuted = muted; },
@@ -512,16 +518,18 @@ test('spectator panel exposes camera view and sound controls', () => {
       missileCombat: combat,
       audio,
       controls: { onSelectCamera: mode => calls.camera.push(mode) },
-      saveSimulatorPreferences: prefs => calls.preferences.push(prefs),
       gameFlow: { returnToLobby() {} },
       fly() {},
     };
     const spectator = new SquadronSpectator(sim, {});
+    const previousStorage = globalThis.localStorage;
+    globalThis.localStorage = storage;
     const muteBtn = spectator.audioBtn;
     assert.ok(muteBtn, 'sound toggle is available');
     muteBtn.listeners.get('click')[0]();
     assert.equal(audio.isMuted, true, 'sound toggle mutes audio');
-    assert.deepEqual(calls.preferences, [{ audioMuted: true }]);
+    assert.equal(loadSimulatorPreferences(storage).audioMuted, true, 'sound toggle persists the mute preference');
+    assert.ok(JSON.parse(preferences.get(SIMULATOR_PREFERENCES_KEY)).audioMuted);
     muteBtn.listeners.get('click')[0]();
     assert.equal(audio.isMuted, false, 'sound toggle can unmute');
     assert.equal(calls.init, 1, 'unmute initializes audio');
@@ -536,5 +544,6 @@ test('spectator panel exposes camera view and sound controls', () => {
     assert.deepEqual(calls.camera, [CameraSystem.MODES.HUD], 'camera choice reaches the simulator');
 
     spectator.dispose();
+    globalThis.localStorage = previousStorage;
   });
 });
