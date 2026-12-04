@@ -58,6 +58,42 @@ These are particle effects, not fluid simulation or structural deformation.
 Damage detection and audio remain separate from particle emission. Aircraft
 breakup and its camera are described below.
 
+## Collision audio (#1296)
+
+`src/audio/impactSoundState.js` maps the contact data the visuals use to sound
+cues; `src/audio/nodes/ImpactSoundEffects.js` synthesizes them in the existing
+Web Audio graph (voices after Rolandjg/fableflight `audio.rs`).
+
+- **Scrape.** Every physics substep, `bodyScrapeState` reads the solver's body
+  contacts (the slide-dust source) into `telemetry.bodyScrape`. Loudness follows
+  the fastest sliding patch and the total patch load; below 0.3 m/s it is silent.
+  Ground roughness lowers the metal bands and raises a low grind. The scrape gain
+  attacks in 25 ms and releases in 60 ms, so it lasts as long as contact slides
+  and stops when the patch separates or comes to rest. It passes through the
+  cockpit filter and exterior distance stage like the touchdown sounds.
+- **Knock and snap.** A new body contact (`bodyContact`) knocks, scaled by its
+  closing speed. Gear (`gearDamage`) and body (`bodyDamage`) state changes snap,
+  scaled by the new state. Cues within 0.12 s merge, so legs failing together
+  sound as one break.
+- **Crash.** `triggerCrash` passes `crashImpactCue(crashResult, impactVelocity)`
+  to `playExplosion`: severity is the effect's impact speed over 65 m/s
+  (0.15–2). Trees add a splintering crunch, structures a snap and terrain a
+  lighter snap over the detonation. Water replaces the detonation with the
+  layered water impact. Calls without a cue (remote and replay) are unchanged.
+- **Water.** A slap (low thump and torn water), the spray sheet breaking up, and
+  a delayed settling hiss with droplet patter. Ditching uses the entry velocity
+  (a sink counts 2.5 times its horizontal speed) and still ducks engine and wind.
+- Runway touchdown screech/thump, mute, pause and reset are unchanged. A water
+  touchdown (`onWater`) no longer plays the tyre screech; the water impact covers
+  it. Crash, crash reset, preset changes and aircraft changes release the scrape,
+  so a frozen lobby or debrief does not replay the last slide; muted or paused
+  cues are not started.
+
+`node --test tests/impactSoundState.test.js` runs the production C172 contact
+solver for a wingtip graze, belly slide, hard touchdown and ditching, and checks
+the scrape duration, separation and cue calls. `tests/flightAudio.test.js`
+covers the audio graph. Listening needs a browser; Node tests do not judge timbre.
+
 ## Verification
 
 Run `node --test tests/effectFlipbook.test.js` for water/solid separation,

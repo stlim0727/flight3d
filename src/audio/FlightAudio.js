@@ -11,6 +11,7 @@ import { AirflowSynthesizer } from './nodes/AirflowSynthesizer.js';
 import { AirframeSoundEffects } from './nodes/AirframeSoundEffects.js';
 import { WarningSynthesizer } from './nodes/WarningSynthesizer.js';
 import { CombatSoundEffects } from './nodes/CombatSoundEffects.js';
+import { ImpactSoundEffects } from './nodes/ImpactSoundEffects.js';
 import { GpwsCalloutSystem } from './nodes/GpwsCalloutSystem.js';
 import { PAPER_SHEET, playPaperSheet } from './paperMapSound.js';
 
@@ -18,6 +19,8 @@ import { PAPER_SHEET, playPaperSheet } from './paperMapSound.js';
 // implausible per-frame displacement instead of a low speed clamp.
 const MAX_LISTENER_SPEED_MPS = 1200;
 const TELEPORT_STEP_MULTIPLIER = 2;
+// Several legs or patches failing in one impact are heard as one break.
+const IMPACT_CUE_COALESCE_S = 0.12;
 
 export class FlightAudio {
   constructor() {
@@ -25,6 +28,7 @@ export class FlightAudio {
     this.isMuted = this.isPaused = this.isInitialized = this.crashed = this.touchdownActive = this.isReplayPaused = false;
     this.volume = this.engineVolume = 1.0;
     this.lastTouchdownTime = -Infinity;
+    this._lastImpactCue = { snap: -Infinity, knock: -Infinity };
     this._alertId = null;
     this._threatLevel = 0;
     this.remoteEngines = null;
@@ -61,7 +65,9 @@ export class FlightAudio {
 
   reset() {
     this.combat?.reset(); this.crashed = this.touchdownActive = false; this.lastTouchdownTime = -Infinity;
+    this._lastImpactCue.snap = this._lastImpactCue.knock = -Infinity;
     this.remoteEngines?.stopAll();
+    this.impacts?.silence(this.ctx?.currentTime ?? 0);
     this._listenerPosition = null;
     this._listenerVelocity.x = this._listenerVelocity.y = this._listenerVelocity.z = 0;
     this.alertId = null; this.threatLevel = 0;
@@ -72,7 +78,7 @@ export class FlightAudio {
   silenceEngines() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.turbofan?.silence(now); this.piston?.silence(now); this.warnings?.silence(now);
+    this.turbofan?.silence(now); this.piston?.silence(now); this.warnings?.silence(now); this.impacts?.silence(now);
   }
 
   loadAircraftConfig(config = {}) {
@@ -103,6 +109,7 @@ export class FlightAudio {
       this.turbofan = new TurbofanSynthesizer(this.ctx, this.engineBus);
       this.piston = new PistonSynthesizer(this.ctx, this.engineBus, this.turbofan.engineNoiseBuffer);
       this.airframe = new AirframeSoundEffects(this.ctx, this.cockpitFilter);
+      this.impacts = new ImpactSoundEffects(this.ctx, this.cockpitFilter);
       this.warnings = new WarningSynthesizer(this.ctx, this.masterGain, this.cockpitFilter);
       this.combat = new CombatSoundEffects(this.ctx, this.masterGain, this.ambientBus, () => this.silenceOnCrash(), () => this.isReplayPaused);
       this.remoteEngines = new RemoteEngineAudio(this.ctx, this.masterGain, this.turbofan.engineNoiseBuffer);
@@ -217,8 +224,10 @@ export class FlightAudio {
     else this.turbofan?.update(state, now, doppler);
     this.airflow?.update(state, now);
     this.airframe?.update(state, now);
+    this.impacts?.updateScrape(state.bodyScrape, now);
 
-    if (state.touchdown && !this.touchdownActive && now - this.lastTouchdownTime >= 0.25) {
+    // A water touchdown is heard as the water impact, not as tyres on pavement.
+    if (state.touchdown && !this.touchdownActive && !state.onWater && now - this.lastTouchdownTime >= 0.25) {
       this.lastTouchdownTime = now;
       this.playTouchdownScreech(state.groundSpeedKnots ?? state.iasKnots ?? 0);
       this.playTouchdownThump(state.touchdownSinkRate ?? Math.abs(state.vsiFpm ?? 0) / 196.85);
@@ -319,13 +328,46 @@ export class FlightAudio {
     this.remoteEngines?.stopAll();
     this.combat?.cancelPendingExplosions();
     if (this.ctx) {
+      this.impacts?.silence(this.ctx.currentTime, 0.02);
       for (const n of ['engineGain', 'turbineGain', 'turbineGain2', 'pistonGain', 'propGain', 'propModGain', 'windGain', 'rumbleGain', 'packGain', 'warningGain', 'gStrainGain']) this[n]?.gain.setValueAtTime(0, this.ctx.currentTime);
     }
   }
 
-  playExplosion(w = false) {
+  /**
+   * Own-aircraft crash. `impact` ({ surface, severity } from `crashImpactCue`)
+   * layers the struck surface over the detonation; water takes the layered
+   * water impact instead, since nothing burns there.
+   */
+  playExplosion(w = false, impact = null) {
     this.silenceOnCrash();
+    const layered = Boolean(impact && this.impacts && this.effectiveVolume !== 0);
+    if (impact?.surface === 'water') {
+      if (layered) this.impacts.playWaterImpact(impact.severity, this.masterGain);
+      return;
+    }
     this.combat?.playExplosion(w, this.isMuted);
+    if (!layered) return;
+    if (impact.surface === 'tree') this.impacts.playCrunch(impact.severity, this.masterGain);
+    else if (impact.surface === 'structure') this.impacts.playSnap(impact.severity, this.masterGain);
+    else if (impact.surface === 'ground') this.impacts.playSnap(0.7 * impact.severity, this.masterGain);
+  }
+
+  /** Gear or body part failing without a crash; heard through aircraft acoustics. */
+  playStructuralSnap(severity = 1) {
+    if (this._impactCueReady('snap', severity)) this.impacts.playSnap(severity);
+  }
+
+  /** A body patch first touching the ground, e.g. a wingtip or tail strike. */
+  playBodyContactKnock(severity = 1) {
+    if (this._impactCueReady('knock', severity)) this.impacts.playKnock(severity);
+  }
+
+  _impactCueReady(kind, severity) {
+    if (!this.ctx || !this.impacts || this.effectiveVolume === 0 || this.crashed || !(severity > 0)) return false;
+    const now = this.ctx.currentTime;
+    if (now - this._lastImpactCue[kind] < IMPACT_CUE_COALESCE_S) return false;
+    this._lastImpactCue[kind] = now;
+    return true;
   }
 
   playRwrTone(lvl) { this.warnings?.playRwrTone(lvl); }
@@ -339,12 +381,12 @@ export class FlightAudio {
   syncMissileFlight(m, c = null) { this.combat?.syncMissileFlight(m, c, this.isMuted, this.volume); }
   stopMissileFlight() { this.combat?.stopMissileFlight(); }
   playRemoteExplosion(d = 0, w = false) { this.combat?.playRemoteExplosion(d, w, this.isMuted); }
-  playWaterSplash() {
+  /** Ditching: the layered water impact, with the engine and wind smothered. */
+  playWaterSplash(severity = 1) {
     this.cancelSpeech();
-    this.combat?.playWaterSplash(this.isMuted, () => {
-      this.engineGain?.gain.setTargetAtTime(0, this.ctx?.currentTime ?? 0, 0.4);
-      this.windGain?.gain.setTargetAtTime(0.05, this.ctx?.currentTime ?? 0, 0.8);
-    });
+    this.engineGain?.gain.setTargetAtTime(0, this.ctx?.currentTime ?? 0, 0.4);
+    this.windGain?.gain.setTargetAtTime(0.05, this.ctx?.currentTime ?? 0, 0.8);
+    if (this.ctx && !this.isMuted) this.impacts?.playWaterImpact(severity, this.masterGain);
   }
   duckAmbient(d = 0.3, h = 0.4) { this.combat?.duckAmbient(d, h); }
 }
