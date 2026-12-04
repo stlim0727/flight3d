@@ -1,5 +1,6 @@
 import { Object3D } from 'three';
 import { CameraSystem } from '../cameras/CameraSystem.js';
+import { saveSimulatorPreferences } from '../config/simulatorPreferences.js';
 import { bindText, getLanguage, inLanguage, onLanguageChange, t } from '../i18n/index.js';
 import { canFightDogfight } from '../persona/SquadronDogfight.js';
 
@@ -318,7 +319,7 @@ export class SquadronSpectator {
     if (!audio?.setMuted) return null;
     const muted = !audio.isMuted;
     audio.setMuted(muted);
-    this.sim.saveSimulatorPreferences?.({ audioMuted: muted });
+    saveSimulatorPreferences({ audioMuted: muted });
     if (!muted) {
       audio.init();
       audio.ensureContextRunning?.();
