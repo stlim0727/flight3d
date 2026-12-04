@@ -67,3 +67,19 @@ test('a pilot release emits an event and feeds a matching raid attacker', () => 
   combat._stepBomberRelease(events);
   assert.equal(events.length, 1);
 });
+
+test('a mixed fighter and bomber formation updates without dogfight tracking the bomber', () => {
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  const bomberProfile = legacyFormationPilotProfile(formation);
+  const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: bomberProfile });
+  const [fighter] = combat.spawnFormation({
+    id: 'fighter', faction: 'friendly', aircraftId: 'F16', count: 1, pattern: 'finger-four',
+    start: { latitude: 28, longitude: -177, altitudeM: 1800, headingDeg: 0, speedKnots: 140 },
+  });
+  const world = { active: false, spectator: true, formationsActive: true, terrainHeight: () => 0 };
+  combat.update(1 / 120, world);
+  assert.equal(bomber.bomber.mode, 'ingress');
+  assert.equal(bomber.bomber.contact, null);
+  assert.equal(bomber.bomber.fresh, false);
+  assert.ok(fighter.alive);
+});
