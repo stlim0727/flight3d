@@ -34,6 +34,7 @@ export class AddonScenarioRunner {
     this.objectiveElapsedSec = 0;
     this.objectiveIndex = 0;
     this.completedIds = new Set();
+    this.eventHistory = [];
     this.briefing = null;
     this.holdSec = 0;
     this.firedEventIndices = new Set();
@@ -48,6 +49,7 @@ export class AddonScenarioRunner {
     this.objectiveElapsedSec = 0;
     this.objectiveIndex = 0;
     this.completedIds = new Set();
+    this.eventHistory = [];
     this.briefing = null;
     this.holdSec = 0;
     this.firedEventIndices = new Set();
@@ -212,6 +214,12 @@ export class AddonScenarioRunner {
 
   update(dt, telemetry = {}) {
     if (!this.active) return [];
+    const events = this._advance(dt, telemetry);
+    for (const event of events) this.eventHistory.push({ ...event, timeSec: this.elapsedSec });
+    return events;
+  }
+
+  _advance(dt, telemetry) {
     const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.elapsedSec += stepDt;
     this.objectiveElapsedSec += stepDt;

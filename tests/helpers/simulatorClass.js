@@ -2,7 +2,8 @@ import { createSimulatorScenarioStart } from '../../src/core/simulatorScenarioSt
 import { createSimulatorFlightStart } from '../../src/core/simulatorFlightStart.js';
 import { readFileSync } from 'node:fs';
 import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, saveSimulatorPreferences } from '../../src/config/simulatorPreferences.js';
-import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from '../../src/addons/scenarioPackBinding.js';
+import { scenarioEncounterSnapshot } from '../../src/addons/scenarioEncounter.js';
+import { addonScenarioBookmarks, declaredScenarioTimeOfDay, publishedScenarioById } from '../../src/addons/scenarioPackBinding.js';
 import { isScenarioAvailable } from '../../src/config/scenarioRegistry.js';
 import { FLOW } from '../../src/ui/GameFlowController.js';
 import { clearVesselDeckSurface, installVesselDeckSurface } from '../../src/arena/missionAdapterApi.js';
@@ -29,6 +30,8 @@ export const SimulatorClass = new Function(
   'forgetSimulatorPreference',
   'declaredScenarioTimeOfDay',
   'addonScenarioBookmarks',
+  'publishedScenarioById',
+  'scenarioEncounterSnapshot',
   'isScenarioAvailable',
   'collapseMapAttribution',
   'registerAddonAircraft',
@@ -52,6 +55,8 @@ export const SimulatorClass = new Function(
   forgetSimulatorPreference,
   declaredScenarioTimeOfDay,
   addonScenarioBookmarks,
+  publishedScenarioById,
+  scenarioEncounterSnapshot,
   isScenarioAvailable,
   collapseMapAttribution,
   registerAddonAircraft,

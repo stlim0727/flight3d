@@ -129,6 +129,15 @@ export function pinnedAddonScenarioForPoint(pack, pointId) {
   return pinnedAddonScenarioList(pack).find(item => item.packId === id || item.id === id) ?? null;
 }
 
+/** Resolve a published catalog ID or its short scenario ID. */
+export function publishedScenarioById(packState, id) {
+  if (!id) return null;
+  const scenarios = packState?.scenarios ?? [];
+  return scenarios.find(scenario => scenario.packId === id)
+    ?? scenarios.find(scenario => scenario.id === id)
+    ?? null;
+}
+
 /** Explicit pack hour for a sortie: selected scenario, then pack default, then pack-level. */
 export function declaredScenarioTimeOfDay(packState, scenarioPackId = null) {
   const selected = scenarioPackId

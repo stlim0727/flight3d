@@ -7,7 +7,7 @@ import { installPresetSpawner } from '../src/core/PresetSpawner.js';
 import { createSimulatorScenarioStart } from '../src/core/simulatorScenarioStart.js';
 import { SimulatorClass } from './helpers/simulatorClass.js';
 import { GameFlowController } from '../src/ui/GameFlowController.js';
-import { declaredScenarioTimeOfDay } from '../src/addons/scenarioPackBinding.js';
+import { declaredScenarioTimeOfDay, publishedScenarioById } from '../src/addons/scenarioPackBinding.js';
 import { SkyAtmosphere } from '../src/environment/SkyAtmosphere.js';
 import { WaterOcean } from '../src/environment/WaterOcean.js';
 
@@ -28,6 +28,15 @@ test('declared sortie hour prefers the selected scenario over pack defaults', ()
   assert.equal(declaredScenarioTimeOfDay(packState({ pack: 14 }), 'missing'), 14);
   assert.equal(declaredScenarioTimeOfDay(packState(), 'missing'), null);
   assert.equal(declaredScenarioTimeOfDay(packState({ scenario: 24 }), 'pacific/scenario/cv6-carrier-landing'), null);
+});
+
+test('published scenario links resolve exact catalog IDs and short IDs', () => {
+  const scenario = { id: 'long-final', packId: 'pacific/scenario/cv6-long-final' };
+  const state = { scenarios: [scenario], defaultScenario: scenario };
+  assert.equal(publishedScenarioById(state, scenario.packId), scenario);
+  assert.equal(publishedScenarioById(state, scenario.id), scenario);
+  assert.equal(publishedScenarioById(state, 'misspelled'), null);
+  assert.equal(publishedScenarioById(null, scenario.packId), null);
 });
 
 test('an exclusive pack keeps its region origin through the CV-6 scenario handoff', async () => {
