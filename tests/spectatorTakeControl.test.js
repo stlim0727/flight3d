@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { SquadronSpectator } from '../src/ui/SquadronSpectator.js';
+import { CameraSystem } from '../src/cameras/CameraSystem.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
@@ -493,4 +494,47 @@ test('non-dogfight scenario UI controller receives advancing ticks even when dog
   assert.equal(seenTicks[0], 0);
   assert.ok(seenTicks.some(tick => tick >= 60));
   assert.ok(seenTicks.some(tick => tick >= 120));
+});
+
+test('spectator panel exposes camera view and sound controls', () => {
+  withSpectatorEnv(({ doc, host }) => {
+    const planner = new FlightUiPlanner(host);
+    const combat = { targets: [makeStubTarget('HELLCAT 1', 'friendly')], dogfightSightings: new Set(), dogfightRadio: [] };
+    const calls = { camera: [], preferences: [], init: 0, resume: 0 };
+    const audio = {
+      isMuted: false,
+      setMuted(muted) { this.isMuted = muted; },
+      init() { calls.init++; },
+      ensureContextRunning() { calls.resume++; },
+    };
+    const sim = {
+      flightUi: planner,
+      missileCombat: combat,
+      audio,
+      controls: { onSelectCamera: mode => calls.camera.push(mode) },
+      saveSimulatorPreferences: prefs => calls.preferences.push(prefs),
+      gameFlow: { returnToLobby() {} },
+      fly() {},
+    };
+    const spectator = new SquadronSpectator(sim, {});
+    const muteBtn = spectator.audioBtn;
+    assert.ok(muteBtn, 'sound toggle is available');
+    muteBtn.listeners.get('click')[0]();
+    assert.equal(audio.isMuted, true, 'sound toggle mutes audio');
+    assert.deepEqual(calls.preferences, [{ audioMuted: true }]);
+    muteBtn.listeners.get('click')[0]();
+    assert.equal(audio.isMuted, false, 'sound toggle can unmute');
+    assert.equal(calls.init, 1, 'unmute initializes audio');
+    assert.equal(calls.resume, 1, 'unmute resumes the audio context');
+
+    const cameraSelect = spectator.cameraSelect;
+    assert.ok(cameraSelect, 'camera view selector is available');
+    assert.equal(cameraSelect.value, String(CameraSystem.MODES.CHASE));
+    cameraSelect.value = String(CameraSystem.MODES.HUD);
+    cameraSelect.listeners.get('change')[0]();
+    assert.equal(spectator.cameraMode, CameraSystem.MODES.HUD, 'camera choice is retained');
+    assert.deepEqual(calls.camera, [CameraSystem.MODES.HUD], 'camera choice reaches the simulator');
+
+    spectator.dispose();
+  });
 });

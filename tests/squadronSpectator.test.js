@@ -344,7 +344,7 @@ test('SquadronSpectator refresh cycles targets, auto-switches on loss, preserves
     const initialNextBtn = spectator.next;
     const initialCard = planner.row.children[0];
     const buttons = initialNextBtn.parentNode.children;
-    assert.equal(buttons.length, 3);
+    assert.equal(buttons.length, 4);
     assert.equal(initialNextBtn.disabled, false);
 
     spectator.refresh(combat);
@@ -374,8 +374,8 @@ test('SquadronSpectator refresh cycles targets, auto-switches on loss, preserves
     assert.equal(spectator.finished, true);
     assert.equal(spectator.status.textContent, 'Hellcat still airborne');
 
-    buttons[1].click();
     buttons[2].click();
+    buttons[3].click();
     assert.equal(flown, 1);
     assert.equal(lobbyResumable, false);
 
@@ -411,12 +411,12 @@ test('SquadronSpectator updates localization live and unbinds all callbacks on d
     const statusEl = spectator.status;
     const followEl = spectator.followLabel;
     const buttons = spectator.next.parentNode.children;
-    assert.deepEqual(buttons.map(btn => btn.textContent), ['Next aircraft', 'Restart', 'Lobby']);
+    assert.deepEqual(buttons.map(btn => btn.textContent), ['Next aircraft', '🔇 Mute', 'Restart', 'Lobby']);
 
     setLanguage('ko', storage);
     assert.equal(statusEl.textContent, 'Hellcat 1 · 포착 | Zero 1 · 탐색 중');
     assert.equal(followEl.textContent, '추적 중: HELLCAT 1');
-    assert.deepEqual(buttons.map(btn => btn.textContent), ['다음 기체', '재시작', '로비']);
+    assert.deepEqual(buttons.map(btn => btn.textContent), ['다음 기체', '🔇 음소거', '재시작', '로비']);
 
     spectator.dispose();
     assert.equal(doc.body.classList.contains('squadron-spectating'), false);
@@ -428,7 +428,7 @@ test('SquadronSpectator updates localization live and unbinds all callbacks on d
     setLanguage('en', storage);
     assert.equal(statusEl.textContent, 'Hellcat 1 · 포착 | Zero 1 · 탐색 중');
     assert.equal(followEl.textContent, '추적 중: HELLCAT 1');
-    assert.deepEqual(buttons.map(btn => btn.textContent), ['다음 기체', '재시작', '로비']);
+    assert.deepEqual(buttons.map(btn => btn.textContent), ['다음 기체', '🔇 음소거', '재시작', '로비']);
   });
 });
 

@@ -1959,9 +1959,9 @@ class FlightSimulator {
     const spectating = this.squadronSpectator;
     const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
     this.addonScenarioDriver?.syncUi?.();
-    const fixedSpectatorView = spectating?.followed?.fixedView;
     if (spectating) {
-      const spectatorMode = fixedSpectatorView ? CameraSystem.MODES.TOWER : CameraSystem.MODES.CHASE;
+      const spectatorMode = spectating.cameraMode ?? (spectating.followed?.fixedView
+        ? CameraSystem.MODES.TOWER : CameraSystem.MODES.CHASE);
       if (this.cameraSystem.mode !== spectatorMode) this.cameraSystem.setMode(spectatorMode, true);
     }
 
@@ -2076,7 +2076,7 @@ class FlightSimulator {
     this.cameraSystem.applyBaseFov(targetFov);
     this.mobileHeadTracking?.update(performance.now());
     this.cameraSystem.update(frameDelta, cameraAnchor, spectating ? {} : this.telemetry,
-      (x, z) => this.currentTerrain.getHeight(x, z), fixedSpectatorView);
+      (x, z) => this.currentTerrain.getHeight(x, z), spectating?.followed?.fixedView);
     // Audio samples the camera after its motion for this frame, so the
     // listener displacement and frameDelta share one time base.
     const cameraToAircraftMeters = this.camera.position.distanceTo(this.aircraft.group.position);
