@@ -201,7 +201,7 @@ export class VulcanCannon {
    *   active:boolean, onGround:boolean, terrainHeight?:Function}} world
    * @param {Array<object>} targets live bandits
    */
-  update(dt, world, targets = [], { includeFriendly = false } = {}) {
+  update(dt, world, targets = [], { includeFriendly = false, burst = null } = {}) {
     const events = [];
     const active = Boolean(world?.active);
     const canFire = Boolean(this.trigger && active && !world?.onGround);
@@ -222,7 +222,7 @@ export class VulcanCannon {
         const interval = 1 / mount.spec.roundsPerSecond;
         mount.fireAccumulator += dt;
         while (mount.fireAccumulator >= interval && mount.rounds > 0) {
-          this._spawnBullet(world, mount);
+          this._spawnBullet(world, mount, burst);
           mount.rounds--;
           mount.fireAccumulator -= interval;
         }
@@ -277,6 +277,7 @@ export class VulcanCannon {
               - (missDistanceM - bSpec.targetRadiusM) / (damageRangeM - bSpec.targetRadiusM));
           events.push({
             type: 'bulletHit',
+            ...(bullet.burst && { burst: bullet.burst }),
             target,
             damage,
             position: this._closest.clone(),
@@ -304,7 +305,7 @@ export class VulcanCannon {
     return events;
   }
 
-  _spawnBullet(world, mount = null) {
+  _spawnBullet(world, mount = null, burst = null) {
     const mSpec = mount?.spec ?? this.spec;
     const bullet = this._pool.pop() ?? {
       position: new THREE.Vector3(),
@@ -329,6 +330,7 @@ export class VulcanCannon {
     bullet.age = 0;
     bullet.alive = true;
     bullet.spec = mSpec;
+    bullet.burst = burst;
     this.bullets.push(bullet);
     this.muzzlePosition.copy(this._muzzle);
     this.muzzleDirection.copy(this._forward);

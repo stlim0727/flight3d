@@ -947,18 +947,21 @@ export class AirToAirMissileSystem {
       const gun = target.dogfightCannon;
       if (!gun) continue;
       const pilot = target.dogfight;
-      pilot.recordBurstOutcome(this.dogfightTick * dt);
+      const time = this.dogfightTick * dt;
       gun.setTrigger(canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
-        && (this.dogfightTick * dt) < target.dogfight.shotUntil);
+        && time < pilot.shotUntil);
       const gunWorld = {
         active: true, position: target.position, velocity: target.velocity,
         quaternion: target.quaternion, terrainHeight: world.terrainHeight,
       };
-      if (!gun.trigger && !gun.firing && gun.bullets.length === 0) continue;
+      if (!gun.trigger && !gun.firing && gun.bullets.length === 0) {
+        pilot.resolveBursts(time, gun.bullets);
+        continue;
+      }
       const opponents = this.targets.filter(other => other.alive && other.faction !== target.faction);
       if (playerProxy && target.faction !== playerFaction) opponents.push(playerProxy);
       const rounds = gun.rounds;
-      const hits = gun.update(dt, gunWorld, opponents, { includeFriendly: true });
+      const hits = gun.update(dt, gunWorld, opponents, { includeFriendly: true, burst: pilot.burst });
       const decision = this.dogfightDiagnostics.get(target.dogfightKey)?.decisions.at(-1);
       const roundsFired = rounds - gun.rounds;
       if (pilot.burst) pilot.burst.rounds += roundsFired;
@@ -967,8 +970,9 @@ export class AirToAirMissileSystem {
         if (hit.type !== 'bulletHit') continue;
         if (decision) decision.hits++;
         const key = hit.target.isPlayer ? -1 : hit.target.dogfightKey;
-        if (pilot.burst && pilot.burst.key === key) pilot.burst.hits++;
+        if (hit.burst && hit.burst.key === key) hit.burst.hits++;
       }
+      pilot.resolveBursts(time, gun.bullets);
       this._applyGunHits(hits, events, true);
     }
   }

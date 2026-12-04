@@ -216,13 +216,38 @@ test('burst feedback credits the original contact even after switching targets',
     pilot.burst.rounds = 1;
     pilot.burst.hits = time === 3 ? 1 : 0;
     pilot.contact = { key: 3 };
-    pilot.recordBurstOutcome(time + 0.3);
+    pilot.resolveBursts(time + 0.3, []);
     assert.ok(pilot.burst);
-    pilot.recordBurstOutcome(time + 0.96);
+    pilot.resolveBursts(time + 0.96, []);
     assert.equal(pilot.burst, null);
     if (time === 2) assert.ok(pilot.unproductiveUntil.has(2));
   }
   assert.equal(pilot.missStreaks.get(2), 0);
   assert.equal(pilot.unproductiveUntil.has(2), false);
   assert.equal(pilot.missStreaks.has(3), false);
+});
+
+test('overlapping bursts wait for the original rounds and score in firing order', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const aim = new Vector3(0, 0, -400);
+  pilot.fresh = true;
+  pilot.contact = { key: 2 };
+  pilot.missStreaks.set(2, 1);
+  assert.equal(pilot.trigger(self, [self], aim, 1), true);
+  const first = pilot.burst;
+  first.rounds = 1;
+
+  assert.equal(pilot.trigger(self, [self], aim, 2), true);
+  const second = pilot.burst;
+  second.rounds = 1;
+  pilot.resolveBursts(3, [{ burst: first }]);
+  assert.deepEqual(pilot.pendingBursts, [first, second]);
+  assert.equal(pilot.missStreaks.get(2), 1);
+
+  first.hits = 1;
+  pilot.resolveBursts(3.2, []);
+  assert.equal(pilot.pendingBursts.length, 0);
+  assert.equal(pilot.missStreaks.get(2), 1);
+  assert.equal(pilot.unproductiveUntil.has(2), false);
 });

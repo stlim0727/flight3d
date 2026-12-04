@@ -72,6 +72,7 @@ export class SquadronDogfightPilot {
     this.sightSince = -Infinity;
     this.solutionSince = -Infinity;
     this.burst = null;
+    this.pendingBursts = [];
     this.leadBiasDeg = 0;
     this.missStreaks = new Map();
     this.unproductiveUntil = new Map();
@@ -109,11 +110,18 @@ export class SquadronDogfightPilot {
     return this.sightError;
   }
 
-  recordBurstOutcome(time) {
-    const burst = this.burst;
-    if (!burst || time < this.nextBurst) return;
-    this.burst = null;
-    if (!burst.rounds) return;
+  resolveBursts(time, bullets) {
+    // Apply miss streaks in firing order, even if a newer burst lands first.
+    while (this.pendingBursts.length) {
+      const burst = this.pendingBursts[0];
+      if (time < burst.readyAt || bullets.some(bullet => bullet.burst === burst)) return;
+      this.pendingBursts.shift();
+      if (this.burst === burst) this.burst = null;
+      if (burst.rounds) this.recordBurstOutcome(time, burst);
+    }
+  }
+
+  recordBurstOutcome(time, burst) {
     const settings = gunnery(this.profile);
     const { key, hits, startError } = burst;
     if (hits === 0) {
@@ -399,7 +407,11 @@ export class SquadronDogfightPilot {
     if (time >= this.nextBurst) {
       this.shotUntil = time + 0.24;
       this.nextBurst = time + 0.95;
-      this.burst = { key: this.contact?.key, rounds: 0, hits: 0, startError: this.sightMissM ?? 0 };
+      this.burst = {
+        key: this.contact?.key, readyAt: this.nextBurst,
+        rounds: 0, hits: 0, startError: this.sightMissM ?? 0,
+      };
+      this.pendingBursts.push(this.burst);
       this.fireDecision = 'burst-started';
       return true;
     }
