@@ -13,6 +13,7 @@ import { PilotPhysiology } from '../physics/PilotPhysiology.js';
 import { WaterDitching } from '../physics/WaterDitching.js';
 import { bodyScrapeState, crashImpactCue, bodyContactKnockSeverity, structuralSnapSeverity, waterImpactSeverity } from '../audio/impactSoundState.js';
 import { createGroundSurfaceQueries, validateTerrainProviderOverride } from '../environment/TerrainProvider.js';
+import { ObstacleContactState } from '../physics/obstacleContact.js';
 
 const GEAR_LABELS = {
   nose: 'nose.gear',
@@ -367,6 +368,24 @@ export class PhysicsIntegratorMethods {
       if (this.collisionDetector.setTerrainOverrideProvider && !this.collisionDetector.terrainOverrideProvider) {
         this.collisionDetector.setTerrainOverrideProvider(() => this.terrainProviderOverride);
       }
+      this.checkObstacleCollisions(result, gearResult, dt);
+    }
+  }
+
+  /**
+   * A building or tree contact the airframe survives continues the flight with
+   * damage (#1297); the next check then looks past it, so a graze cannot hide a
+   * terrain or water impact in the same step. Anything else still crashes.
+   */
+  checkObstacleCollisions(result, gearResult, dt = this.physicsDt) {
+    // Substep clock: the frame clock does not advance between substeps.
+    this.obstacleContactClock = (this.obstacleContactClock ?? 0) + dt;
+    this.obstacleContactDt = dt;
+    const resolved = this._resolvedObstacleContacts ??= new Map();
+    resolved.clear();
+    this._obstacleSkip ??= { skip: (obstacle, probeId) => resolved.get(obstacle)?.has(probeId) ?? false };
+    const probeCount = this.collisionDetector.probePoints?.length ?? 8;
+    for (let pass = 0; pass <= probeCount; pass++) {
       const crash = this.collisionDetector.checkCollision(
         result.collisionPosition,
         this.quaternion,
@@ -374,13 +393,70 @@ export class PhysicsIntegratorMethods {
         gearResult.gearState,
         result.pitchDeg,
         result.rollDeg,
-        gearResult
+        gearResult,
+        this._obstacleSkip,
       );
-
-      if (crash) {
+      if (!crash) return;
+      const outcome = crash.contact ? this.resolveObstacleContact(crash) : null;
+      if (!outcome || outcome.fatal) {
         this.triggerCrash(crash, result.collisionVelocity);
+        return;
       }
+      const { obstacle, probeId } = crash.contact;
+      if (!resolved.has(obstacle)) resolved.set(obstacle, new Set());
+      resolved.get(obstacle).add(probeId);
     }
+  }
+
+  /** Bend the drawn airframe to the dents the collision probes already follow. */
+  flushAircraftDents() {
+    if (!this.aircraftDentsPending) return;
+    this.aircraftDentsPending = false;
+    const state = this.obstacleContact;
+    if (state) this.aircraftDents?.apply(this.aircraft?.group, (point, out) => state.offsetAt(point, out), state.dents);
+  }
+
+  /** Bounded contact impulse, zone damage and lasting dent; presentation cues when it is new. */
+  resolveObstacleContact(crash) {
+    const state = this.obstacleContact ??= new ObstacleContactState();
+    const detector = this.collisionDetector;
+    const outcome = state.resolve(crash.contact, {
+      position: this.position,
+      quaternion: this.quaternion,
+      linearVelocity: this.linearVelocity,
+      angularVelocity: this.angularVelocity,
+      mass: this.aero.mass,
+      inverseInertia: { x: this.aero.invIyy, y: this.aero.invIzz, z: this.aero.invIxx },
+      cg: this.aero.cg,
+      damage: this.gear.bodyDamage,
+      dt: this.obstacleContactDt ?? this.physicsDt,
+      time: this.obstacleContactClock ?? 0,
+      scale: detector.airframeScale ?? 1,
+    });
+    if (outcome.fatal || outcome.quiet) return outcome;
+    if (outcome.dented) {
+      detector.applyProbeDeformation?.((point, out) => state.offsetAt(point, out));
+      // The drawn model follows once per frame, however many substeps dented it.
+      this.aircraftDentsPending = true;
+    }
+    if (this.telemetry) {
+      this.telemetry.obstacleContact = {
+        type: crash.type, part: crash.contact.probeId, zone: outcome.zone, fresh: outcome.fresh,
+        damage: outcome.damage, closing: outcome.closing, impulse: outcome.impulse,
+      };
+    }
+    if (outcome.stateChanged) this.audio?.playStructuralSnap?.(structuralSnapSeverity({ type: 'bodyDamage', state: outcome.state }));
+    // A scrape that carries on from the last step is the same strike: cue it once.
+    if (!outcome.fresh) return outcome;
+    if (this.demoDirector?.isActive) this.demoDirector.stop();
+    this.showToast?.(() => t('notice.obstacleGraze', {
+      part: t(`body.part.${outcome.zone}`),
+      obstacle: t(crash.type === 'TREE' ? 'notice.obstacle.tree' : 'notice.obstacle.building'),
+    }));
+    this.audio?.playBodyContactKnock?.(bodyContactKnockSeverity([{ sinkRate: Math.max(outcome.closing ?? 0, (outcome.speed ?? 0) * 0.1) }]));
+    this.explosionSystem?.spawnGrazeContact?.(crash, this.linearVelocity, outcome);
+    this.cameraSystem?.addTrauma?.(Math.min(0.6, 0.15 + (outcome.impulse ?? 0) / (this.aero.mass * 4)));
+    return outcome;
   }
 
   resolveBodyPenetration() {
@@ -442,6 +518,11 @@ export class PhysicsIntegratorMethods {
     this.isCrashed = false;
     this.crashResult = null;
     this.playerDamage = 0;
+    this.obstacleContact?.reset();
+    this.collisionDetector?.resetProbeDeformation?.();
+    this.aircraftDents?.reset();
+    this.aircraftDentsPending = false;
+    if (this.telemetry) this.telemetry.obstacleContact = null;
     this.explosionSystem?.clear?.({ preservePersistent: true });
     this.aircraftBreakup?.aircraft?.resetCrashVisuals?.();
     this.aircraftBreakup?.clear?.({ persist: true, duration: 30 });
@@ -518,6 +599,7 @@ export class PhysicsIntegratorMethods {
       }
     }
     this.aircraft.update(this.physicsDt, this.telemetry);
+    this.flushAircraftDents();
     this.aircraft.group.position.copy(this.position);
     this.aircraft.group.quaternion.copy(this.quaternion);
     this.aircraft.group.updateMatrixWorld(true);

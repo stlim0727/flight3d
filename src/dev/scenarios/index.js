@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANDING_CASES, setupLanding } from './landingScenarios.js';
 import { setupCrash } from './crashScenarios.js';
+import { GRAZE_SCENARIOS } from './grazeScenarios.js';
 import { turbulenceScenario, moderateTurbulenceScenario, strongTurbulenceScenario } from './turbulenceScenario.js';
 
 export const DEV_SCENARIOS = {
@@ -24,6 +25,7 @@ export const DEV_SCENARIOS = {
     duration: 3, labelKey: `dev.scenario.${type.toLowerCase()}`, descriptionKey: 'dev.expect.collision',
     setup: sim => setupCrash(sim, type),
   }])),
+  ...GRAZE_SCENARIOS,
   'water-ditching': {
     airports: ['coastal'], aircraft: ['B738'], kind: 'physical',
     initial: [0, 3.2, 1.5, 0, [], 65, 0.04],
