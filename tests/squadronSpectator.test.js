@@ -448,6 +448,14 @@ test('spectator CSS scopes hiding away from #hud-overlay and configures #flight-
     'spectator mode reuses the existing camera toolbar and mute control');
 });
 
+test('spectator mode keeps the flight toolbar registered with the viewport planner', async () => {
+  const source = await readFile(new URL('../src/ui/FlightPanels.js', import.meta.url), 'utf8');
+  const match = source.match(/id: 'flight-toolbar',[\s\S]*?isVisible: (el => [^,]+),\n/);
+  assert.ok(match, 'flight toolbar is registered with the viewport planner');
+  assert.doesNotMatch(match[0], /squadron-spectating/,
+    'planner keeps the toolbar visible in spectator mode so it reserves layout space');
+});
+
 test('radio captions occupy the planner bottom overlay and retain only the last two calls', () => {
   withSpectatorEnv(({ host, storage }) => {
     const planner = new FlightUiPlanner(host);
