@@ -1120,6 +1120,8 @@ export class AirToAirMissileSystem {
         fireDecision: separation ? 'separation' : pilot.fireDecision,
         pipperMissM: pilot.sightError ? Math.round(Math.hypot(pilot.sightError.rightM, pilot.sightError.upM) * 10) / 10 : null,
         leadBiasDeg: pilot.leadBiasDeg ?? 0,
+        closureMps: pilot.closureMps === null ? null : Math.round(pilot.closureMps),
+        targetSwitchReason: pilot.targetSwitchReason ?? null,
         roundsRemaining: target.dogfightCannon?.rounds ?? null, roundsFired: 0, hits: 0,
       });
       // Keep 20 seconds of decisions per pilot at the normal decision rate.
@@ -1133,9 +1135,14 @@ export class AirToAirMissileSystem {
     if (!gun || !contact) return null;
     const other = this.targets.find(item => item.dogfightKey === contact.key && item.alive);
     if (!other || other.faction === target.faction) return null;
+    const perceived = {
+      alive: true,
+      position: contact.position,
+      velocity: contact.velocity,
+    };
     return gun.sightSolution({
       position: target.position, velocity: target.velocity, quaternion: target.quaternion,
-    }, other, contact.key);
+    }, perceived, contact.key);
   }
 
   /** Map of groupId -> { total, alive, faction } for active scenario formations. */

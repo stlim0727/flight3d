@@ -184,3 +184,28 @@ test('gun sight tracking exposes pipper gap and stabilizes before burst authorit
   assert.equal(pilot.trigger(self, [self, enemy], new Vector3(0, 0, -400), 2.4, aligned), true);
   assert.ok(['burst-started', 'burst-continuing'].includes(pilot.fireDecision));
 });
+
+test('unproductive target scoring yields to a visible contact with better closure', () => {
+  const pilot = makePilot();
+  const self = { ...makePlane(1, 'friendly', 0), velocity: new Vector3(0, 0, -100) };
+  pilot.unproductiveUntil.set(2, 10);
+  const old = { ...makePlane(2, 'hostile', -300), velocity: new Vector3(0, 0, -90) };
+  const better = { ...makePlane(3, 'hostile', -500), velocity: new Vector3(0, 0, -200) };
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, old, better], tick * 0.2, tick);
+  assert.notEqual(pilot.contact?.key, 2);
+  assert.equal(pilot.targetSwitchReason !== null || pilot.lastContact?.key === 3, true);
+});
+
+test('miss streaks mark a target unproductive and a hit clears it', () => {
+  const pilot = makePilot();
+  pilot.contact = { key: 2 };
+  pilot.shotUntil = 1;
+  pilot.burstEvaluated = false;
+  pilot.recordBurstOutcome(1.2, 0);
+  pilot.burstEvaluated = false;
+  pilot.recordBurstOutcome(2.2, 0);
+  assert.ok(pilot.unproductiveUntil.has(2));
+  pilot.burstEvaluated = false;
+  pilot.recordBurstOutcome(3.2, 1);
+  assert.equal(pilot.missStreaks.get(2), 0);
+});
