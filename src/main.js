@@ -1720,6 +1720,7 @@ class FlightSimulator {
       active: this.combatActive(),
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
+      vessels: this.addonVessels?.vessels,
       raidVessel: this.missileCombat?.raid && this.addonVessels?.vessels?.find(v => v.id === this.missileCombat.raid.rules.vesselId),
       playerAircraftId: this.currentAircraftId,
       playerFaction: this.playerFaction ?? 'friendly',

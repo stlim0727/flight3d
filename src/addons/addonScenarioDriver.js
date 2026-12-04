@@ -15,6 +15,7 @@ import { createScenarioAudio } from './scenarioAudio.js';
 import { createScenarioEntities } from './scenarioEntities.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
 import { CarrierRaid } from './CarrierRaid.js';
+import { prepareFormationPilotPrograms } from './runtime/formationPilotProgram.js';
 import { createAddonBehaviorWorkerPool } from './runtime/addonBehaviorWorker.js';
 import {
   SCRIPT_STEP_HZ,
@@ -28,8 +29,10 @@ export function createAddonScenarioDriver(sim, {
   loadUiController = loadScenarioFlightUiController,
   loadScript = loadScenarioScript,
   createEntities = createScenarioEntities,
+  preparePilots = prepareFormationPilotPrograms,
 } = {}) {
   sim.addonScenarioRunner = new AddonScenarioRunner();
+  let pilotLoad = null;
   let uiController = null;
   let uiControllerSeq = 0;
   let uiControllerAbort = null;
@@ -239,6 +242,23 @@ export function createAddonScenarioDriver(sim, {
   }
 
   function start(_session, scenarioDescriptor) {
+    const formations = scenarioDescriptor.formations ?? [];
+    if (!formations.some(formation => formation.pilotProgram)) return startReady(scenarioDescriptor);
+    const controller = new AbortController();
+    pilotLoad = controller;
+    return preparePilots(formations, controller.signal).then(programs => {
+      if (!controller.signal.aborted) return startReady(scenarioDescriptor, programs);
+    }, error => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+        throw error;
+      }
+    }).finally(() => {
+      if (pilotLoad === controller) pilotLoad = null;
+    });
+  }
+
+  function startReady(scenarioDescriptor, programs) {
     const uiSeq = resetUi();
     scenarioElapsedSec = 0;
     uiStartSimTime = Number.isFinite(sim.totalSimTime) ? sim.totalSimTime : 0;
@@ -255,12 +275,16 @@ export function createAddonScenarioDriver(sim, {
     const raidObjective = scenarioDescriptor.objectives?.find(o => o.type === 'defend-vessel');
     if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && sim.missileCombat) {
       sim.missileCombat.reset?.();
+      if (programs) sim.missileCombat.formationPilotPrograms = programs;
       // One objective seed reproduces the whole encounter, pilots included.
       const seed = scenarioDescriptor.objectives?.find(o => Number.isSafeInteger(o?.seed))?.seed;
       sim.missileCombat.pilotSeed = seed ?? null;
       if (raidObjective) {
         const defenders = scenarioDescriptor.formations.find(group => group.id === raidObjective.defenderGroupId);
-        sim.missileCombat.raid = new CarrierRaid(raidObjective, defenders.count);
+        const physicalStrike = scenarioDescriptor.formations.some(group => group.pilotProgram
+          && (group.pilotKind === 'bomber' || group.task === 'strike')
+          && group.strikeTarget?.kind === 'vessel' && group.strikeTarget.id === raidObjective.vesselId);
+        sim.missileCombat.raid = new CarrierRaid(raidObjective, defenders.count, { launchOnly: physicalStrike });
         sim.missileCombat.raid.defenderFormation = defenders;
       }
       for (const formation of scenarioDescriptor.formations) {
@@ -396,6 +420,8 @@ export function createAddonScenarioDriver(sim, {
   }
 
   function stop() {
+    pilotLoad?.abort();
+    pilotLoad = null;
     resetUi();
     resetScripts();
     scenarioElapsedSec = 0;

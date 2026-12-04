@@ -6,14 +6,23 @@ const getQuickJS = memoizePromiseFactory(() => newQuickJSWASMModuleFromVariant(r
 const GUEST_DEADLINE_MS = 25;
 const encoder = new TextEncoder();
 
-export async function createAddonBehaviorVm(source, descriptor, seed, {
+export async function createAddonBehaviorVm(source, descriptor, seed, options) {
+  const instantiate = await prepareAddonBehaviorVm(source, options);
+  return instantiate(descriptor, seed);
+}
+
+export async function prepareAddonBehaviorVm(source, options) {
+  const QuickJS = await getQuickJS();
+  return (descriptor, seed) => instantiateAddonBehaviorVm(QuickJS, source, descriptor, seed, options);
+}
+
+function instantiateAddonBehaviorVm(QuickJS, source, descriptor, seed, {
   maxSourceBytes = MAX_BEHAVIOR_SOURCE_BYTES,
   maxMessageBytes = MAX_BEHAVIOR_MESSAGE_BYTES,
 } = {}) {
   if (typeof source !== 'string' || encoder.encode(source).length > maxSourceBytes) {
     throw new Error('behavior-source-size');
   }
-  const QuickJS = await getQuickJS();
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(4 * 1024 * 1024);
   runtime.setMaxStackSize(256 * 1024);

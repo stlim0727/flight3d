@@ -5,8 +5,9 @@ const ROLL_TURNS = 2;
 const finalPhases = new Set(['intercepted', 'withdrawn', 'returned']);
 
 export class CarrierRaid {
-  constructor(rules, defenderCount) {
+  constructor(rules, defenderCount, { launchOnly = false } = {}) {
     this.rules = rules;
+    this.launchOnly = launchOnly;
     this.turn = 0;
     this.fraction = 0;
     this.randomState = rules.seed;
@@ -22,7 +23,7 @@ export class CarrierRaid {
     this.defenders = this.launched;
     this.escorts = 0;
     this.log = [];
-    this.attackers = Array.from({ length: rules.attackers }, (_, i) => ({
+    this.attackers = Array.from({ length: launchOnly ? 0 : rules.attackers }, (_, i) => ({
       id: 'd3a-' + (i + 1), index: i,
       entry: rules.approachTurns ? rules.approachTurns + Math.floor(i / 4) : 1 + i * 3,
       phase: 'waiting', payload: true,
@@ -39,7 +40,7 @@ export class CarrierRaid {
   }
 
   orderCover() {
-    if (this.status !== 'active' || this.coverOrdered || !this.cover) return false;
+    if (this.launchOnly || this.status !== 'active' || this.coverOrdered || !this.cover) return false;
     this.coverOrdered = true;
     return true;
   }
@@ -81,7 +82,7 @@ export class CarrierRaid {
         if (!token.result && this.turn >= token.due) this.resolveToken(token);
       }
       if (!this.integrity) this.status = 'failed';
-      else if (this.attackers.every(a => finalPhases.has(a.phase)) && this.tokens.every(t => t.result)) {
+      else if (!this.launchOnly && this.attackers.every(a => finalPhases.has(a.phase)) && this.tokens.every(t => t.result)) {
         this.status = 'completed';
       }
     }
@@ -177,6 +178,7 @@ export class CarrierRaid {
   }
 
   report() {
+    if (this.launchOnly) return this.launched + ' launched · ' + this.defenders + ' defenders · ' + this.escorts + ' escorts';
     const count = cause => this.log.filter(e => e.cause === cause).length;
     return 'Hull ' + this.integrity + '/' + this.rules.integrity + ' · ' + count('intercepted') +
       ' intercepted · ' + count('turned-back') + ' withdrew · ' + count('deck-hit') +

@@ -209,3 +209,29 @@ lobby and flight. `flight-persona` reported no anomalies on a four-tick
 C172/Neon sortie; that sortie does not exercise region-specific terrain.
 
 An aircraft with a separate cockpit GLB can set `aircraft.cockpit.showExterior` to `true` to draw its exterior GLB alongside the interior in cockpit view. This is intended for cockpit assets that rely on the exterior model for the fuselage, canopy, or wings.
+
+## Formation pilot programs
+
+A scenario formation can declare a `pilotProgram` of kind `formation-pilot`,
+ABI version 1, with an HTTPS source URL and SHA-256 pin. Its only capabilities
+are `pilot.observation.read` and `pilot.controls.propose`. The pin must appear
+in a host-configured behavior approval list. A formation without a program
+uses its declared built-in pilot as before.
+
+The existing QuickJS behavior ABI provides one guest instance per aircraft.
+The guest exports `create(descriptor, seed)`, `step(state, tick, observation)`,
+`event`, `snapshot`, `restore`, and `dispose`. The descriptor provides the
+aircraft ID, role, zero-based slot, formation count, initial course in radians,
+altitude in metres, and speed in metres per second. The host samples at 5 Hz.
+Each observation contains simulation time, phase, payload availability, own
+position, velocity, quaternion, attitude, body angular velocity, angle of
+attack, sideslip and terrain clearance, plus an optional resolved strike
+reference and the nearest traffic within 8 km. Positions and velocities use
+world axes, with east on +X and north on −Z. Angles are in radians.
+
+The guest returns `elevator`, `aileron`, and `rudder` in [-1, 1], plus
+`throttle` and `brakes` in [0, 1]. It can include a `phase` of `formation`,
+`engage`, `search`, `ingress`, `dive`, or `egress`, and a boolean `release`.
+Only a live, conscious bomber above its resolved strike reference can release.
+The host emits one release event per aircraft and reports egress after release.
+A guest fault retires the instance and hands its aircraft back to host guidance.

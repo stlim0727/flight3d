@@ -441,7 +441,7 @@ export function installPilotArena(sim) {
         if (sim.addonScenarioRunner?.scenario?.packId !== addonRequest.scenarioDescriptor.packId
           || !sim.addonScenarioRunner?.active
           || !sim.addonVessels?.vessels?.some(vessel => vessel.id === placementId)) {
-          sim.startAddonScenario?.(addonRequest.scenarioDescriptor);
+          await sim.startAddonScenario?.(addonRequest.scenarioDescriptor);
         }
       }
       find('mission').value = request.missionId;
