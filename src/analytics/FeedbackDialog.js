@@ -184,6 +184,7 @@ function renderAttachmentOptions(overlay, fullReport, screenshot) {
     fullReportSummary.dataset.empty = 'false';
     const bytes = new TextEncoder().encode(JSON.stringify(fullReport)).length;
     const parts = [formatBytes(bytes)];
+    if (fullReport.squadronDiagnostics) parts.push('편대 전투 진단 포함');
     if (fullReport.track) parts.push('3D 리플레이 트랙 포함');
     else if (fullReport.trackOmittedForBudget) parts.push('트랙 제외(전송 한도)');
     fullReportSummary.textContent = `전체 리포트 (${fullReport.kind}): ${parts.join(' · ')}`;

@@ -244,7 +244,9 @@ export class SquadronDogfightPilot {
   }
 
   trigger(self, aircraft, aim, time) {
+    this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
     if (!this.fresh || !aim || aim.length() > 500) return false;
+    this.fireDecision = 'off-boresight';
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
     if (forward.angleTo(aim) > degToRad(4)) return false;
     const blocked = aircraft.some(other => {
@@ -253,13 +255,21 @@ export class SquadronDogfightPilot {
       const along = delta.dot(forward);
       return along > 0 && along < aim.length() + 80 && delta.angleTo(forward) < degToRad(9);
     });
-    if (blocked) return false;
-    if (time < this.shotUntil) return true;
+    if (blocked) {
+      this.fireDecision = 'friendly-in-line';
+      return false;
+    }
+    if (time < this.shotUntil) {
+      this.fireDecision = 'burst-continuing';
+      return true;
+    }
     if (time >= this.nextBurst) {
       this.shotUntil = time + 0.24;
       this.nextBurst = time + 0.95;
+      this.fireDecision = 'burst-started';
       return true;
     }
+    this.fireDecision = 'burst-cooldown';
     return false;
   }
 }

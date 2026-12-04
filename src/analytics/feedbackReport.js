@@ -249,25 +249,42 @@ export function gatherFeedbackFullReport(sim, { budgetBytes = FULL_REPORT_BUDGET
   if (!sim) return null;
   const recorder = sim.flightRecorder;
   const held = !recorder?.active ? sim.debriefReport : null;
-  if (!held && !recorder) return null;
+  const combat = sim.missileCombat;
+  const pilots = [...(combat?.dogfightDiagnostics?.values() ?? [])];
+  const raid = combat?.raid;
+  if (!held && !recorder && !pilots.length && !raid) return null;
   const rawReport = held ?? {
     version: 1,
     source: 'live-sortie',
-    metadata: { ...(recorder.metadata ?? {}) },
-    durationSec: finite(recorder.elapsed),
-    peaks: recorder.peaks ?? {},
-    touchdowns: Array.isArray(recorder.touchdowns) ? [...recorder.touchdowns] : [],
-    glocIncidents: finite(recorder.glocIncidents) ?? 0,
+    metadata: { ...(recorder?.metadata ?? {}) },
+    durationSec: finite(recorder?.elapsed),
+    peaks: recorder?.peaks ?? {},
+    touchdowns: Array.isArray(recorder?.touchdowns) ? [...recorder.touchdowns] : [],
+    glocIncidents: finite(recorder?.glocIncidents) ?? 0,
     crash: sim.isCrashed && sim.crashResult ? {
       type: sim.crashResult.type ?? null,
       name: sim.crashResult.name ?? null,
       description: sim.crashResult.description ?? null,
     } : null,
-    samples: Array.isArray(recorder.samples) ? [...recorder.samples] : [],
+    samples: Array.isArray(recorder?.samples) ? [...recorder.samples] : [],
   };
   let sortie = JSON.parse(JSON.stringify(createSortie(rawReport, held ? (sim.debriefReplay ?? null) : null)));
-  if (Number.isFinite(budgetBytes) && budgetBytes > 0) {
-    sortie = boundFullReport(sortie, budgetBytes);
+  const hasBudget = Number.isFinite(budgetBytes) && budgetBytes > 0;
+  if (hasBudget) sortie = boundFullReport(sortie, budgetBytes);
+  if (pilots.length || raid) {
+    const squadronDiagnostics = JSON.parse(JSON.stringify({
+      seed: combat.pilotSeed,
+      pilots,
+      ...(raid ? { raid: {
+        status: raid.status, turn: raid.turn, integrity: raid.integrity,
+        attackers: raid.attackers.map(({ id, phase, entry, displayAge }) => ({ id, phase, entry, displayAge })),
+        events: raid.log,
+      } } : {}),
+    }));
+    const withDiagnostics = { ...sortie, squadronDiagnostics };
+    if (!hasBudget || byteLength(JSON.stringify(withDiagnostics)) <= budgetBytes) return withDiagnostics;
+    const withOmission = { ...sortie, squadronDiagnosticsOmittedForBudget: true };
+    if (byteLength(JSON.stringify(withOmission)) <= budgetBytes) return withOmission;
   }
   return sortie;
 }

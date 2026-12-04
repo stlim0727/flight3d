@@ -323,6 +323,55 @@ test('gatherFeedbackFullReport builds flight3d.sortie.v1 from held debrief and l
   assert.equal(bounded.report.samples.at(-1).timeSec, largeSamples.at(-1).timeSec, 'final sample kept');
 });
 
+test('spectator reports capture AI decisions and raid events without a flight recorder', () => {
+  const pilot = {
+    key: 1, aircraftId: 'f6f-hellcat', callsign: 'BLUE 1',
+    decisions: [{ timeSec: 40.2, fireDecision: 'burst-started', roundsFired: 4, hits: 1 }],
+    transitions: [{ timeSec: 35, mode: 'rejoin', reason: 'raid-regroup', contactKey: 2 }],
+  };
+  const event = { turn: 12, cause: 'released', source: 'd3a-1' };
+  const sim = { missileCombat: {
+    pilotSeed: 72,
+    dogfightDiagnostics: new Map([[pilot.key, pilot]]),
+    raid: { status: 'active', turn: 12, integrity: 3, attackers: [], log: [event] },
+  } };
+
+  const snapshot = gatherFeedbackFullReport(sim);
+  assert.equal(snapshot.kind, 'flight3d.sortie.v1');
+  assert.deepEqual(snapshot.squadronDiagnostics.pilots, [pilot]);
+  assert.deepEqual(snapshot.squadronDiagnostics.raid.events, [event]);
+  pilot.decisions[0].roundsFired++;
+  event.turn++;
+  assert.equal(snapshot.squadronDiagnostics.pilots[0].decisions[0].roundsFired, 4);
+  assert.equal(snapshot.squadronDiagnostics.raid.events[0].turn, 12);
+
+  const bounded = gatherFeedbackFullReport(sim, { budgetBytes: 400 });
+  assert.ok(new TextEncoder().encode(JSON.stringify(bounded)).length <= 400);
+  assert.equal(bounded.squadronDiagnosticsOmittedForBudget, true);
+});
+
+test('oversized squadron diagnostics preserve the entire flight report', () => {
+  const sim = {
+    debriefReport: {
+      reason: 'crash', durationSec: 30,
+      peaks: { gForce: { timeSec: 15, gForce: 4 } },
+      touchdowns: [{ timeSec: 28, sinkRateFpm: -200 }],
+      samples: [{ timeSec: 0, altitudeFt: 500 }, { timeSec: 30, altitudeFt: 0 }],
+      crash: { type: 'terrain', name: 'Terrain impact' },
+    },
+  };
+  const budgetBytes = 1000;
+  const original = gatherFeedbackFullReport(sim, { budgetBytes });
+  const pilot = { key: 1, decisions: Array.from({ length: 100 }, (_, timeSec) => ({
+    timeSec, mode: 'rejoin', contactKey: 2, fireDecision: 'no-aim', roundsRemaining: 500,
+  })) };
+  sim.missileCombat = { dogfightDiagnostics: new Map([[pilot.key, pilot]]) };
+
+  const bounded = gatherFeedbackFullReport(sim, { budgetBytes });
+  assert.deepEqual(bounded, { ...original, squadronDiagnosticsOmittedForBudget: true });
+  assert.ok(new TextEncoder().encode(JSON.stringify(bounded)).length <= budgetBytes);
+});
+
 test('createFeedbackReport attaches fullReport and screenshot only when provided', () => {
   const fullReport = { kind: 'flight3d.sortie.v1', report: { reason: 'landed' }, track: null };
   const screenshot = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';

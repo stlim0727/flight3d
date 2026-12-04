@@ -321,6 +321,7 @@ export class AirToAirMissileSystem {
     this.dogfightTick = 0;
     this.dogfightSightings = new Set();
     this.dogfightRadio = [];
+    this.dogfightDiagnostics = new Map();
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._up = new THREE.Vector3();
@@ -357,6 +358,7 @@ export class AirToAirMissileSystem {
     this.dogfightTick = 0;
     this.dogfightSightings = new Set();
     this.dogfightRadio = [];
+    this.dogfightDiagnostics = new Map();
     this.rwr.reset();
     this._events.length = 0;
   }
@@ -858,7 +860,14 @@ export class AirToAirMissileSystem {
       if (!gun.trigger && !gun.firing && gun.bullets.length === 0) continue;
       const opponents = this.targets.filter(other => other.faction !== target.faction);
       if (playerProxy && target.faction !== playerFaction) opponents.push(playerProxy);
-      this._applyGunHits(gun.update(dt, gunWorld, opponents, { includeFriendly: true }), events, true);
+      const rounds = gun.rounds;
+      const hits = gun.update(dt, gunWorld, opponents, { includeFriendly: true });
+      const decision = this.dogfightDiagnostics.get(target.dogfightKey)?.decisions.at(-1);
+      if (decision) {
+        decision.roundsFired += rounds - gun.rounds;
+        for (const hit of hits) if (hit.type === 'bulletHit') decision.hits++;
+      }
+      this._applyGunHits(hits, events, true);
     }
   }
 
@@ -965,7 +974,47 @@ export class AirToAirMissileSystem {
           + vibration, axis === 'throttle' ? 0 : -1, 1);
       }
       target.dogfightCommand = { controls: command, equipment: null };
-      if (separation || !pilot.trigger(self, aircraft, aim, time)) pilot.shotUntil = time;
+      const trigger = !separation && pilot.trigger(self, aircraft, aim, time);
+      if (!trigger) pilot.shotUntil = time;
+      let trace = this.dogfightDiagnostics.get(self.key);
+      if (!trace) {
+        trace = { key: self.key, aircraftId: target.aircraftId, callsign: target.callsign,
+          faction: self.faction, decisions: [], transitions: [] };
+        this.dogfightDiagnostics.set(self.key, trace);
+      }
+      const aimError = aim && this._forward.set(0, 0, -1).applyQuaternion(self.quaternion).angleTo(aim);
+      const timeSec = Number(time.toFixed(1));
+      const contact = pilot.contact;
+      const contactKey = contact?.key ?? null;
+      const previous = trace.decisions.at(-1);
+      if (previous?.mode !== pilot.mode || previous?.contactKey !== contactKey) {
+        const relativeBearing = contact ? contact.bearing - self.heading : null;
+        const aspect = contact && contact.velocity.length() > 10
+          ? contact.bearing - Math.atan2(contact.velocity.x, -contact.velocity.z) : null;
+        trace.transitions.push({
+          timeSec, mode: pilot.mode, contactKey,
+          reason: separation ? 'separation' : regroup ? 'raid-regroup'
+            : previous && previous.contactKey !== contactKey ? 'contact-change' : 'guidance',
+          rangeM: contact ? Math.round(contact.range) : null,
+          bearingDeg: relativeBearing === null ? null
+            : Math.round(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(relativeBearing), Math.cos(relativeBearing)))),
+          aspectDeg: aspect === null ? null
+            : Math.round(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(aspect), Math.cos(aspect)))),
+          altitudeDeltaM: contact ? Math.round(contact.position.y - self.position.y) : null,
+          aimErrorDeg: aim ? Number(THREE.MathUtils.radToDeg(aimError).toFixed(1)) : null,
+        });
+        if (trace.transitions.length > 20) trace.transitions.shift();
+      }
+      trace.decisions.push({
+        timeSec, mode: pilot.mode, contactKey,
+        fresh: Boolean(pilot.fresh), separationKey: separation?.otherKey ?? null,
+        aimRangeM: aim ? Math.round(aim.length()) : null,
+        aimErrorDeg: aim ? Number(THREE.MathUtils.radToDeg(aimError).toFixed(1)) : null,
+        fireDecision: separation ? 'separation' : pilot.fireDecision,
+        roundsRemaining: target.dogfightCannon?.rounds ?? null, roundsFired: 0, hits: 0,
+      });
+      // Keep 20 seconds of decisions per pilot at the normal decision rate.
+      if (trace.decisions.length > 20 / DOGFIGHT_SAMPLE_SEC) trace.decisions.shift();
     }
   }
 
