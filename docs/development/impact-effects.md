@@ -16,6 +16,35 @@ bounded particle counts; emitted dust and fragments inherit world momentum.
 - Reset disposes particle materials/ring geometry and clears lights. Shared
   atlases are retained until system disposal. Particle counts remain bounded.
 
+## Surface contact (#1295)
+
+City-building strikes (coastal city and Neon Metropolis towers, including
+oriented boxes) report the contact on the struck surface: `CollisionDetector`
+projects the overlapping probe onto the least-penetrated face the aircraft is
+moving into, and returns that point with the face's outward `normal`. A level
+strike near a roof edge therefore stays on the façade; a descent onto it hits
+the roof. Other obstacles still report the probe centre and no normal.
+
+With a `normal`, `spawnExplosion` anchors the solid-impact effects to the surface:
+
+- Emission starts 1.2 m off the surface; sprites are depth-clipped by the wall.
+- A bounded contact flare (≤ 0.22 s, ≤ 14 m sprite) and a flash light that is
+  off the surface with a 40–110 m range fire even below the fuel-fire threshold,
+  so a C172 strike flashes.
+- Dust spreads across the face and drifts outward; fragments, fire and comets
+  are emitted in a cone about the normal. Incoming momentum keeps only its
+  component along the surface, so nothing is thrown into the building.
+- A decal (3–10 m, polygon-offset, unlit) glows ember-orange for 1 s, cools to
+  soot by 5 s, and fades out between 8 and 12 s. Soot alone is invisible on the
+  dark Neon façades; the glow is what marks the strike there. At most four marks
+  exist; `clear()` removes them. Its program is linked in the startup explosion
+  warmup, so the first mark does not compile a shader.
+- The contact flare draws after the dust it lights (`renderOrder` 1).
+
+The replay crash marker stores `point` (cm) and `normal` (1e-3); playback stages
+the impact there. Tracks recorded before this keep the aircraft origin.
+Local building damage is a follow-up and is not modelled.
+
 These are particle effects, not fluid simulation or structural deformation.
 Damage detection and audio remain separate from particle emission. Aircraft
 breakup and its camera are described below.
@@ -23,7 +52,9 @@ breakup and its camera are described below.
 ## Verification
 
 Run `node --test tests/effectFlipbook.test.js` for water/solid separation,
-ballistic settling, speed scaling, lifetimes, budgets and reset sequences.
+ballistic settling, speed scaling, lifetimes, budgets and reset sequences, and
+`node --test tests/impactContact.test.js` for surface contact, normal-oriented
+emission, mark lifetime and warmup coverage.
 
 Start Vite, then use the project browser lease:
 

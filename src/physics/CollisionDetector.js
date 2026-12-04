@@ -184,6 +184,45 @@ function pointSegmentDistanceSq(pt, p, q) {
   return { distSq: rx * rx + ry * ry + rz * rz, c: { x: cx, y: cy, z: cz }, t };
 }
 
+const BOX_FACES = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
+
+/**
+ * Contact on a building box for a probe that overlaps it: the point on the struck
+ * face and that face's outward normal, in world space. The struck face is the
+ * least-penetrated face the aircraft is moving into, so a probe that has already
+ * crossed a façade during the step is not reported on the roof or a side wall.
+ * The underside is never struck from inside the city grid.
+ */
+export function buildingSurfaceContact(probePos, b, velocity = null) {
+  const oriented = b.localWidth !== undefined && b.localDepth !== undefined;
+  const rot = oriented ? (b.rotationY || 0) : 0;
+  const cos = Math.cos(rot), sin = Math.sin(rot);
+  const hx = (oriented ? b.localWidth : b.width) * 0.5;
+  const hz = (oriented ? b.localDepth : b.depth) * 0.5;
+  const minY = b.y, maxY = b.y + b.height;
+  const dx = probePos.x - b.x, dz = probePos.z - b.z;
+  const local = [cos * dx - sin * dz, probePos.y, sin * dx + cos * dz];
+  const v = velocity
+    ? [cos * velocity.x - sin * velocity.z, velocity.y, sin * velocity.x + cos * velocity.z]
+    : [0, 0, 0];
+  const depthTo = ([nx, ny, nz]) => (nx ? hx - nx * local[0] : nz ? hz - nz * local[2] : maxY - local[1]);
+  const approaching = n => n[0] * v[0] + n[1] * v[1] + n[2] * v[2] < 0;
+  let face = null;
+  for (const candidates of [BOX_FACES.filter(approaching), BOX_FACES]) {
+    for (const n of candidates) {
+      if (!face || depthTo(n) < depthTo(face)) face = n;
+    }
+    if (face) break;
+  }
+  const lx = face[0] ? face[0] * hx : THREE.MathUtils.clamp(local[0], -hx, hx);
+  const lz = face[2] ? face[2] * hz : THREE.MathUtils.clamp(local[2], -hz, hz);
+  const ly = face[1] ? maxY : THREE.MathUtils.clamp(local[1], minY, maxY);
+  return {
+    point: new THREE.Vector3(b.x + cos * lx + sin * lz, ly, b.z - sin * lx + cos * lz),
+    normal: new THREE.Vector3(cos * face[0] + sin * face[2], face[1], -sin * face[0] + cos * face[2]),
+  };
+}
+
 function getAircraftSegmentPartDesc(segmentId, s) {
   if (segmentId === 'fuselage') {
     if (s <= 0.25) return t('nose.radome');
@@ -390,7 +429,7 @@ export class CollisionDetector {
     }
 
     // 3. City Skyscraper / Buildings Check (Broadphase via spatial grid)
-    const cityBldgResult = this.checkCityBuildings(position, worldProbes)
+    const cityBldgResult = this.checkCityBuildings(position, worldProbes, linearVelocity)
       ?? this.terrain?.geographicBuildingLayer?.checkCollision(worldProbes)
       ?? this.terrain?.geographicRoadLayer?.checkBridgeCollision?.(worldProbes)
       ?? this.terrain?.parisShowcase?.checkCollision(worldProbes);
@@ -400,6 +439,7 @@ export class CollisionDetector {
         type: 'BUILDING',
         get name() { return t('skyscraper.collision'); },
         point: cityBldgResult.point,
+        normal: cityBldgResult.normal ?? null,
         speedKnots,
         get description() { return t('the.value.struck.a.city.high.rise', { value: cityBldgResult.part }); }
       };
@@ -761,7 +801,7 @@ export class CollisionDetector {
     return null;
   }
 
-  checkCityBuildings(aircraftPos, worldProbes) {
+  checkCityBuildings(aircraftPos, worldProbes, velocity = null) {
     if (!this.foliage || !this.foliage.buildingData) return null;
 
     // Spatial hash query of 3x3 surrounding cells
@@ -800,7 +840,8 @@ export class CollisionDetector {
               probe.pos.z >= minZ - probe.radius && probe.pos.z <= maxZ + probe.radius &&
               probe.pos.y >= minY && probe.pos.y <= maxY
             ) {
-              return { point: probe.pos.clone(), get part() { return probe.desc; } };
+              const { point, normal } = buildingSurfaceContact(probe.pos, b, velocity);
+              return { point, normal, get part() { return probe.desc; } };
             }
           }
         }

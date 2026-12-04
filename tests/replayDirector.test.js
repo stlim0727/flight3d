@@ -570,6 +570,24 @@ test('a crashed sortie stages its impact at the marker and undoes it on a seek b
     'leaving playback never strands replay wreckage in the scene');
 });
 
+test('a recorded surface contact anchors the replayed impact effects (#1295)', async () => {
+  const sim = fakeSim();
+  crashStage(sim);
+  const staged = [];
+  sim.explosionSystem.spawnExplosion = result => staged.push(result);
+  const director = new ReplayDirector(sim);
+  const source = track();
+  const end = trackDuration(source);
+  source.metadata.crash = { type: 'BUILDING', timeSec: end, speedKnots: 110,
+    point: [12.5, 40, -7.25], normal: [-1, 0, 0] };
+  await director.load(source);
+  director.seek(end);
+  assert.equal(staged.length, 1);
+  assert.deepEqual(staged[0].point.toArray(), [12.5, 40, -7.25], 'effects start at the contact, not the airframe origin');
+  assert.deepEqual(staged[0].normal.toArray(), [-1, 0, 0]);
+  director.stop();
+});
+
 test('the final crash impact is staged after the playback parks, so its burst is audible', async () => {
   const sim = fakeSim();
   const log = crashStage(sim);

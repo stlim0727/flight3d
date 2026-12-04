@@ -11,6 +11,12 @@ import { CARRIER_EFFECTS_KIND } from '../arena/carrierBehaviorProtocol.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { FLOW } from '../ui/GameFlowController.js';
 
+/** A recorded [x, y, z] as a vector of the template's type, or null when absent or malformed. */
+function recordedVector(value, template) {
+  return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
+    ? template.clone().fromArray(value) : null;
+}
+
 /**
  * Plays a recorded pose track. Physics stands down while this is the active pose driver:
  * every displayed state comes from the track, interpolated in simulation seconds, so a seek
@@ -569,7 +575,10 @@ export class ReplayDirector {
     sim.aircraft.group.position.copy(sim.position);
     sim.aircraft.group.quaternion.copy(sim.quaternion);
     sim.aircraft.group.updateMatrixWorld(true);
-    sim.explosionSystem?.spawnExplosion({ type: crash.type, point: sim.position.clone(),
+    // Tracks recorded before #1295 carry no contact; they keep the aircraft origin.
+    const point = recordedVector(crash.point, sim.position) ?? sim.position.clone();
+    const normal = crash.point ? recordedVector(crash.normal, sim.position) : null;
+    sim.explosionSystem?.spawnExplosion({ type: crash.type, point, normal,
       speedKnots: crash.speedKnots ?? 0 }, velocity);
     // Distance-scaled like a live impact; playExplosion() would latch the audio
     // into its crashed state and mute the replay's own engine mix.
