@@ -8,6 +8,22 @@ const LOOKOUT_HALF_ANGLE = degToRad(115);
 const CONTACT_PREDICTION_SEC = 3;
 export const WITHDRAW_DAMAGE = 0.8;
 const SEARCH_SWEEP_RAD = degToRad(55);
+const GUNNERY = {
+  trackRangeM: 650,
+  acceptanceM: 8,
+  acceptanceDeg: 4,
+  stableSec: 0.4,
+  headingGain: 0.0016,
+  altitudeGain: 0.35,
+  closureMaxMps: 120,
+  closureGain: 0.35,
+  maxLeadBiasDeg: 2.5,
+  burstFeedbackSec: 1.5,
+};
+
+function gunnery(profile) {
+  return { ...GUNNERY, ...(profile?.gunnery ?? {}) };
+}
 
 export function canFightDogfight(target) {
   return target.alive && target.damage < WITHDRAW_DAMAGE && target.dogfightCannon?.rounds > 0;
@@ -45,6 +61,48 @@ export class SquadronDogfightPilot {
     this.shotUntil = 0;
     this.nextBurst = 0;
     this.extendUntil = 0;
+    this.sightError = null;
+    this.sightSince = -Infinity;
+    this.solutionSince = -Infinity;
+    this.burstEvaluated = false;
+    this.burstStartError = null;
+    this.leadBiasDeg = 0;
+  }
+
+  updateSight(self, sight, time) {
+    const settings = gunnery(this.profile);
+    if (!sight || !sight.inRange) {
+      this.sightError = null;
+      this.sightSince = -Infinity;
+      this.solutionSince = -Infinity;
+      return null;
+    }
+    if (this.sightKey !== sight.key || time - this.sightSince > 0.6) {
+      this.sightKey = sight.key;
+      this.sightSince = time;
+      this.solutionSince = time;
+    }
+    const smoothing = 1 - Math.exp(-DOGFIGHT_SAMPLE_SEC / 0.25);
+    this.sightError = this.sightError
+      ? {
+        rightM: MathUtils.lerp(this.sightError.rightM, sight.rightM, smoothing),
+        upM: MathUtils.lerp(this.sightError.upM, sight.upM, smoothing),
+      }
+      : { rightM: sight.rightM, upM: sight.upM };
+    if (sight.missM > settings.acceptanceM * 1.5) this.solutionSince = time;
+    return this.sightError;
+  }
+
+  recordBurstOutcome(time, hits) {
+    const settings = gunnery(this.profile);
+    if (!this.burstEvaluated && time >= this.shotUntil) {
+      this.burstEvaluated = true;
+      if (hits === 0 && this.burstStartError) {
+        this.leadBiasDeg = clamp(this.leadBiasDeg + this.burstStartError.rightM * 0.01,
+          -settings.maxLeadBiasDeg, settings.maxLeadBiasDeg);
+      } else if (hits > 0) this.leadBiasDeg *= 0.5;
+    }
+    if (time - this.sightSince > settings.burstFeedbackSec) this.leadBiasDeg *= 0.9;
   }
 
   observe(self, aircraft, time, sample) {
@@ -134,7 +192,7 @@ export class SquadronDogfightPilot {
     return this.formationGuidance(self, leader);
   }
 
-  guidance(self, leader, time) {
+  guidance(self, leader, time, sight = null) {
     this.updateCalls(time);
     const contact = this.fresh ? this.contact : null;
     const { guidance, stallSpeedKnots, control } = this.profile;
@@ -160,12 +218,37 @@ export class SquadronDogfightPilot {
       return { heading: this.extendHeading, altitude: Math.max(this.altitude, self.position.y), speed: this.speed + extension.speedOffsetMps, bankLimit: extension.bankLimitDeg };
     }
     if (contact) {
-      this.mode = 'engage';
+      const settings = gunnery(this.profile);
+      const perceivedTarget = contact.position.clone().addScaledVector(contact.velocity, 0.2);
+      const perceivedSight = sight && {
+        ...sight,
+        inRange: true,
+        rangeM: contact.range,
+        point: perceivedTarget,
+        missM: 0,
+        rightM: 0,
+        upM: 0,
+      };
+      const error = this.updateSight(self, perceivedSight, time);
+      if (error && sight.rangeM <= settings.trackRangeM) this.mode = 'gun-track';
+      else this.mode = 'engage';
       const relative = contact.position.clone().sub(self.position);
       const relativeVelocity = contact.velocity.clone().sub(self.velocity);
       const flightTime = Math.min(contact.range / 700, 0.8);
       const aim = relative.addScaledVector(relativeVelocity, flightTime);
       aim.y += 4.9 * flightTime ** 2;
+      if (this.mode === 'gun-track') {
+        const lineOfSight = perceivedTarget.clone().sub(self.position).normalize();
+        const targetVelocity = contact.velocity;
+        const closure = -targetVelocity.clone().sub(self.velocity).dot(lineOfSight);
+        const speedDemand = closure > settings.closureMaxMps
+          ? Math.max(stall * 1.2, self.velocity.length() - (closure - settings.closureMaxMps) * settings.closureGain)
+          : this.speed + guidance.pursuitSpeedOffsetMps;
+        const heading = headingOf(aim);
+        const altitude = self.position.y + clamp(aim.y, -250, 250);
+        if (this.sightMissM === undefined) this.sightMissM = null;
+        return { heading, altitude, speed: speedDemand, bankLimit, aim };
+      }
       const horizontalRange = Math.hypot(aim.x, aim.z);
       const elevation = Math.atan2(aim.y, horizontalRange);
       const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
@@ -243,12 +326,30 @@ export class SquadronDogfightPilot {
     };
   }
 
-  trigger(self, aircraft, aim, time) {
+  trigger(self, aircraft, aim, time, sight = null) {
+    const settings = gunnery(this.profile);
     this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
     if (!this.fresh || !aim || aim.length() > 500) return false;
-    this.fireDecision = 'off-boresight';
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
-    if (forward.angleTo(aim) > degToRad(4)) return false;
+    if (!sight || !sight.inRange) {
+      if (forward.angleTo(aim) > degToRad(4)) {
+        this.fireDecision = 'off-boresight';
+        return false;
+      }
+    } else {
+      this.sightMissM = sight.missM;
+      const stable = time - this.solutionSince >= settings.stableSec;
+      const pipperErrorDeg = sight.point
+        ? radToDeg(forward.angleTo(sight.point.clone().sub(self.position))) : Infinity;
+      if (sight.missM > settings.acceptanceM || pipperErrorDeg > settings.acceptanceDeg || !stable) {
+        this.fireDecision = 'off-pipper';
+        return false;
+      }
+    }
+    if (forward.angleTo(aim) > degToRad(8)) {
+      this.fireDecision = 'off-boresight';
+      return false;
+    }
     const blocked = aircraft.some(other => {
       if (!other.alive || other.key === self.key || other.faction !== self.faction) return false;
       const delta = other.position.clone().sub(self.position);
@@ -266,6 +367,8 @@ export class SquadronDogfightPilot {
     if (time >= this.nextBurst) {
       this.shotUntil = time + 0.24;
       this.nextBurst = time + 0.95;
+      this.burstEvaluated = false;
+      this.burstStartError = { rightM: this.sightMissM ?? 0 };
       this.fireDecision = 'burst-started';
       return true;
     }

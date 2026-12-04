@@ -386,4 +386,20 @@ export class VulcanCannon {
     this._aimPoint.y += 0.5 * GRAVITY * timeOfFlight * timeOfFlight;
     return { point: this._aimPoint, rangeM, timeOfFlight, inRange: true };
   }
+
+  /** Perceived sight error for AI pilots: signed offset of the pipper from the observed target. */
+  sightSolution(world, target, key = null) {
+    const aim = this.aimPoint(world, target);
+    if (!aim) return null;
+    this._forward.copy(FORWARD).applyQuaternion(world.quaternion);
+    const offset = aim.point.clone().sub(target.position);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(world.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(world.quaternion);
+    return {
+      key, point: aim.point, rangeM: aim.rangeM, timeOfFlight: aim.timeOfFlight,
+      inRange: true, missM: Math.hypot(offset.dot(right), offset.dot(up)),
+      rightM: offset.dot(right), upM: offset.dot(up),
+      boresightErrorRad: this._forward.angleTo(offset.clone().add(target.position).sub(world.position)),
+    };
+  }
 }

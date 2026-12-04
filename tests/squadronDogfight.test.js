@@ -164,3 +164,23 @@ test('rounds and working aircraft are both required to keep fighting', () => {
   assert.equal(canFightDogfight({ ...target, alive: false }), false);
   assert.equal(canFightDogfight({ ...target, dogfightCannon: { rounds: 0 } }), false);
 });
+
+test('gun sight tracking exposes pipper gap and stabilizes before burst authority', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  const sight = {
+    key: 2, inRange: true, rangeM: 400, point: new Vector3(0, 1800, -400),
+    missM: 9, rightM: 9, upM: 0, boresightErrorRad: 0,
+  };
+  const guided = pilot.guidance(self, null, 1.6, sight);
+  assert.equal(pilot.mode, 'gun-track');
+  assert.ok(guided.aim);
+  assert.ok(Array.isArray([guided.heading, guided.altitude, guided.speed]));
+  assert.equal(pilot.trigger(self, [self, enemy], new Vector3(0, 0, -400), 1.6, sight), false);
+  assert.equal(pilot.fireDecision, 'off-pipper');
+  const aligned = { ...sight, missM: 2, rightM: 2 };
+  assert.equal(pilot.trigger(self, [self, enemy], new Vector3(0, 0, -400), 2.4, aligned), true);
+  assert.ok(['burst-started', 'burst-continuing'].includes(pilot.fireDecision));
+});
