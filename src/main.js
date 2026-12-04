@@ -13,6 +13,7 @@ import { createSimulatorFlightStart, recoverSimulatorFlightStart } from './core/
 import { MultiplayerController } from './multiplayer/MultiplayerController.js';
 import { FlightWarnings } from './systems/FlightWarnings.js';
 import { AircraftBreakup } from './effects/AircraftBreakup.js';
+import { AirframeDents } from './aircraft/airframeDents.js';
 import { t, bindText, initLocalization } from './i18n/index.js';
 import * as THREE from 'three';
 import { cockpitCasterState } from './aircraft/CockpitLighting.js';
@@ -471,6 +472,7 @@ class FlightSimulator {
     this.collisionDetector.setTerrainOverrideProvider(() => this.terrainProviderOverride);
     this.explosionSystem = new ExplosionSystem(this.scene, this.currentTerrain, { deferTextures: true });
     this.aircraftBreakup = new AircraftBreakup(this.scene);
+    this.aircraftDents = new AirframeDents();
     this.missileCombat = new AirToAirMissileSystem();
     this.missileCombatView = new MissileCombatView(this.scene, this.missileCombat, {
       terrainHeight: (x, z) => this.currentTerrain?.getHeight(x, z) ?? 0,
@@ -1936,6 +1938,7 @@ class FlightSimulator {
     // A parked replay still draws its frozen pose; spinning fans, propellers and
     // strobes over that pose would be motion the recorded clock no longer has.
     this.aircraft.update(this.replayDirector?.playbackHeld ? 0 : frameDelta, this.telemetry);
+    this.flushAircraftDents();
     this.renderPose.apply(this.aircraft.group, this.position, this.quaternion,
       this.physicsAccumulator / this.physicsDt);
 

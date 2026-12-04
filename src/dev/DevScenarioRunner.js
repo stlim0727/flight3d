@@ -104,6 +104,8 @@ export class DevScenarioRunner {
     sim.controls.throttle = 0;
     sim.controls.virtualElevator = sim.controls.virtualAileron = sim.controls.virtualRudder = 0;
     sim.controls.aircraftControlsDisabled = true;
+    // A scripted pilot flies the fixture through the same control inputs.
+    this.active.definition.control?.(sim, this.observation);
   }
 
   afterPhysics(dt) {

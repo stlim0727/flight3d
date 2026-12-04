@@ -364,6 +364,48 @@ export class ExplosionSystem {
     }
   }
 
+  /**
+   * A survivable obstacle contact (#1297): no fire, smoke column or wreck.
+   * A façade strike throws a few sparks off the surface and, when it closes
+   * hard enough, flares and marks it; foliage sheds leaves and twigs. Debris
+   * keeps the aircraft's motion along the surface, as in `spawnExplosion`.
+   */
+  spawnGrazeContact(crashResult, velocity = new THREE.Vector3(), outcome = {}) {
+    this.ensureTextures();
+    const pos = (crashResult.point || new THREE.Vector3()).clone();
+    const normal = (crashResult.contact?.normal ?? crashResult.normal ?? UP).clone().normalize();
+    const frame = new THREE.Quaternion().setFromUnitVectors(UP, normal);
+    const carried = velocity.clone();
+    const into = carried.dot(normal);
+    if (into < 0) carried.addScaledVector(normal, -into);
+    const closing = Math.max(0, outcome.closing ?? 0);
+    const tree = crashResult.type === 'TREE';
+    const strength = THREE.MathUtils.clamp(tree ? (outcome.speed ?? 0) / 45 : closing / 4, 0.2, 1.5);
+    const debrisStart = this.debrisParticles.length;
+    const smokeStart = this.smokePuffs.length;
+    this.spawnShrapnel(pos, Math.ceil(4 + 8 * strength), false);
+    if (tree) this.spawnSmokePlume(pos, Math.ceil(2 + 3 * strength), 'TREE');
+    for (const p of this.debrisParticles.slice(debrisStart)) {
+      p.vel.applyQuaternion(frame).multiplyScalar(0.18 + 0.12 * strength).addScaledVector(carried, tree ? 0.6 : 0.85);
+      p.maxLife = Math.min(p.maxLife, 1.2);
+      if (tree) p.sprite.material.color.set(0x5b4630);
+    }
+    for (const p of this.smokePuffs.slice(smokeStart)) {
+      // Torn leaves: a small green puff carried off with the aircraft, not a dust plume.
+      p.sprite.position.sub(pos).multiplyScalar(0.25).add(pos);
+      p.vel.multiplyScalar(0.3).addScaledVector(carried, 0.5);
+      p.scale *= 0.3;
+      p.growth *= 0.4;
+      p.maxLife = Math.min(p.maxLife, 1.6);
+      p.sprite.scale.set(p.scale, p.scale, 1);
+      p.sprite.material.color.set(0x56703a);
+    }
+    if (!tree && closing > 0.5) {
+      this.spawnContactFlash(pos, normal, THREE.MathUtils.clamp(closing / 8, 0.1, 0.6));
+      if (closing > 1.5) this.spawnImpactMark(pos, normal, THREE.MathUtils.clamp(1 + 0.5 * closing, 1.2, 3));
+    }
+  }
+
   /** Brief, bounded contact flare; its sprite is depth-clipped by the struck surface. */
   spawnContactFlash(point, normal, power) {
     if (this.contactFlashes.length >= MAX_CONTACT_FLASHES) {

@@ -58,6 +58,83 @@ These are particle effects, not fluid simulation or structural deformation.
 Damage detection and audio remain separate from particle emission. Aircraft
 breakup and its camera are described below.
 
+## Survivable glancing contact (#1297)
+
+A building or tree contact no longer always ends the flight. `CollisionDetector`
+reports which probe touched which obstacle (`crash.contact`), and
+`PhysicsIntegrator.checkObstacleCollisions` hands it to `ObstacleContactState`
+(`src/physics/obstacleContact.js`) before deciding on a crash. Calibration
+follows Rolandjg/fableflight `plane.rs` (`trees`, `dent`, `crumple_offset`);
+the numbers are gameplay values, not crash-test data.
+
+- **Damage zone.** Each probe maps to a `gear.bodyDamage` zone (fin → tail).
+  That state already drives the flight model (`computeAeroDamageEffects`:
+  lift, drag, roll/yaw asymmetry, aileron/elevator/rudder authority; engine
+  contact damage), so handling after a graze changes without new aerodynamics.
+- **Rigid façades.** The contact normal comes from the probe sphere against the
+  box (`buildingProbeContact`): the closest face point while the probe centre
+  is outside, the struck face once inside. An inflated-box corner the sphere
+  does not reach is no contact. Damage is the ground-contact scale on the
+  closing speed (wing 2 → 8 m/s, as `bodyDamage.js`) plus friction work over
+  250 kJ. The impulse at the contact point cancels the closing speed, bounded
+  to 3 m/s of CG velocity change, with friction 0.15 against the slip; the
+  airframe is pushed out of the box by at most 0.6 m per step.
+- **Trees.** The crown is penetrable. A part's first entry into the foliage
+  costs `0.14 × (v / 45)²` damage and an impulse against the contact point's
+  motion (8 % of the speed for 1100 kg, at most 10 % of the contact point's
+  own momentum), so the aircraft slows and yaws toward the struck side. Inside
+  0.45 of the crown radius the part meets the trunk and fails. Staying in the
+  same crown costs nothing more; a tree is forgotten 1 s after the last overlap.
+- **Escalation.** A zone reaching 1, or a probe without a zone, calls the
+  existing `triggerCrash` with the original crash result: explosion, breakup,
+  camera and audio are unchanged. Direct impacts arrive far past the fatal
+  closing speed, so a nose into a tower or a wing into a trunk still crashes.
+- **Dents.** A contact crumples the part by `v² · L / (2 a₀)` with `a₀` 12 g for
+  wings and tail, 30 g elsewhere (`L` = half-span / 5.5 m), over a radius of
+  `(0.35 + 0.04 v) · L` and never deeper than a quarter of it; nearby strikes
+  deepen one dent and at most four are kept. Foliage counts 12 % of the
+  contact speed. The same displacement moves the collision probes
+  (`applyProbeDeformation`) and, once per frame, the drawn model
+  (`AirframeDents`, a private copy of each mesh it reaches; flexible struts,
+  skinned/instanced/batched meshes are left alone).
+- **Looking past a graze.** A resolved contact is skipped for the rest of the
+  step and the detector runs again, so a wingtip in foliage cannot hide a trunk,
+  terrain or water impact in the same step. Trees report the deepest probe.
+- **Cues.** A new contact (not the same scrape continuing from the previous
+  substep, on a per-substep clock) shows a toast, knocks by closing speed, adds
+  camera trauma and `spawnGrazeContact`: sparks and, above 0.5 m/s closing, a
+  small flare and (above 1.5 m/s) a mark on a façade; twigs and a leaf puff in
+  a tree. A damage state change snaps. `telemetry.obstacleContact` records the
+  last contact.
+- **Reset.** `clearCrashState` (preset reset, crash reset) clears dents, tree
+  memory, probe offsets and model copies; `gear.resetDamage` clears the zones.
+
+Not modelled: obstacle damage (towers keep no mark beyond the decal, trees stay
+standing), shedding part of a wing and flying on, and dents in replays or on
+remote aircraft (zones are recorded as before).
+
+Developer scenarios compare the two outcomes with a C172: **Neon tower wingtip
+graze** (1.5° into a façade, a scripted pilot banks 15° away for 1.5 s) against
+**Neon tower direct impact**, and **Tree crown wingtip graze** (0.6 m into a
+crown edge) against **Wing into tree trunk** on the coastal map. Neon has no
+trees; the crown cases use the coastal forest.
+
+Measured with the production integrator (`node --test tests/obstacleGraze.test.js`),
+C172 at 50 m/s:
+
+| Case | Outcome |
+| --- | --- |
+| Façade, 1–2° | First strike: 0.9–1.7 m/s closing, wing damage 0.016–0.032; the push on the high wing rolls it away, friction yaws it toward the tower |
+| Façade, 1.5°, no pilot | The damaged wing rolls the aircraft back into the tower: crash |
+| Façade, 1.5°, scripted pilot | Banks away, 10 s later still flying above 35 m/s |
+| Façade, 3–6° (no pilot) | Survives the first strike, then the nose or the failing wing meets the tower within 0.5 s |
+| Façade, ≥ 9° or nose-on | Fatal on first contact |
+| Crown edge | Wing damage ≈ 0.16, a 14 cm dent, one cue, flight continues |
+| Wing or nose into trunk | Crash (TREE) |
+
+In the browser (hardware Chrome, Arc 140V D3D11) both graze scenarios passed
+and both direct scenarios crashed on the expected obstacle.
+
 ## Collision audio (#1296)
 
 `src/audio/impactSoundState.js` maps the contact data the visuals use to sound

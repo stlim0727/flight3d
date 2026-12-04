@@ -223,6 +223,38 @@ export function buildingSurfaceContact(probePos, b, velocity = null) {
   };
 }
 
+/**
+ * Sphere contact on a building box for the survivable-contact model (#1297):
+ * from the closest point on the box while the probe centre is outside it, so a
+ * wingtip brushing a façade is pushed straight out of that façade; from the
+ * struck face (`buildingSurfaceContact`) once the centre is inside.
+ * `penetration` is how far the sphere overlaps the box; ≤ 0 means no contact.
+ */
+export function buildingProbeContact(probePos, radius, b, velocity = null) {
+  const oriented = b.localWidth !== undefined && b.localDepth !== undefined;
+  const rot = oriented ? (b.rotationY || 0) : 0;
+  const cos = Math.cos(rot), sin = Math.sin(rot);
+  const hx = (oriented ? b.localWidth : b.width) * 0.5;
+  const hz = (oriented ? b.localDepth : b.depth) * 0.5;
+  const dx = probePos.x - b.x, dz = probePos.z - b.z;
+  const lx = cos * dx - sin * dz, lz = sin * dx + cos * dz;
+  const ly = probePos.y;
+  const cx = THREE.MathUtils.clamp(lx, -hx, hx);
+  const cy = THREE.MathUtils.clamp(ly, b.y, b.y + b.height);
+  const cz = THREE.MathUtils.clamp(lz, -hz, hz);
+  const ox = lx - cx, oy = ly - cy, oz = lz - cz;
+  const dist = Math.hypot(ox, oy, oz);
+  if (dist > 1e-6) {
+    return {
+      point: new THREE.Vector3(b.x + cos * cx + sin * cz, cy, b.z - sin * cx + cos * cz),
+      normal: new THREE.Vector3((cos * ox + sin * oz) / dist, oy / dist, (-sin * ox + cos * oz) / dist),
+      penetration: radius - dist,
+    };
+  }
+  const { point, normal } = buildingSurfaceContact(probePos, b, velocity);
+  return { point, normal, penetration: radius - _probeOffset.copy(probePos).sub(point).dot(normal) };
+}
+
 function getAircraftSegmentPartDesc(segmentId, s) {
   if (segmentId === 'fuselage') {
     if (s <= 0.25) return t('nose.radome');
@@ -251,6 +283,16 @@ const _acEngPos = new THREE.Vector3();
 const _acTargetPos = new THREE.Vector3();
 const _acTargetQuat = new THREE.Quaternion();
 const _shipWorldPos = new THREE.Vector3();
+const _probeOffset = new THREE.Vector3();
+
+/** What the survivable-contact model needs about one probe's contact with an obstacle. */
+function probeContact(type, obstacle, probe, normal, penetration, depthFraction) {
+  if (!probe.local || !probe.base) return null;
+  return {
+    type, obstacle, normal, penetration, depthFraction,
+    probeId: probe.id, probeLocal: probe.local.clone(), probeBase: probe.base.clone(), probeRadius: probe.radius,
+  };
+}
 
 /**
  * High-Performance Aircraft Collision & Obstacle Detector
@@ -313,10 +355,26 @@ export class CollisionDetector {
         : B738_COLLISION_PROBES;
     this.probePoints = probes.map(p => ({
       id: p.id,
+      // `base` is the intact airframe; `pos` follows lasting obstacle dents (#1297).
+      base: new THREE.Vector3(...p.pos),
       pos: new THREE.Vector3(...p.pos),
       radius: p.radius,
       get desc() { return t(p.descKey); }
     }));
+  }
+
+  /** Half-span over a light single's (5.5 m), for sizing dents by the square-cube law. */
+  get airframeScale() {
+    return Math.max(0.3, Math.max(...this.probePoints.map(p => Math.abs(p.base.x))) / 5.5);
+  }
+
+  /** Move each probe by the airframe's dent displacement at its intact position. */
+  applyProbeDeformation(offsetAt) {
+    for (const p of this.probePoints) p.pos.copy(p.base).add(offsetAt(p.base, _probeOffset));
+  }
+
+  resetProbeDeformation() {
+    for (const p of this.probePoints) p.pos.copy(p.base);
   }
 
   getGridKey(x, z) {
@@ -383,7 +441,9 @@ export class CollisionDetector {
    * Main collision evaluation called every physics step
    * Returns null if no collision, or a collision result object
    */
-  checkCollision(position, quaternion, linearVelocity, gearState, pitchDeg, rollDeg, groundContact = null) {
+  checkCollision(position, quaternion, linearVelocity, gearState, pitchDeg, rollDeg, groundContact = null, options = null) {
+    // `options.skip(obstacle, probeId)` passes over contacts already resolved as survivable this step.
+    const skip = options?.skip ?? null;
     const speedMs = linearVelocity.length();
     const speedKnots = speedMs * 1.94384;
     const vsiMs = linearVelocity.y;
@@ -394,6 +454,8 @@ export class CollisionDetector {
       return {
         id: p.id,
         pos: worldPos,
+        local: p.pos,
+        base: p.base,
         radius: p.radius,
         get desc() { return p.desc; }
       };
@@ -429,7 +491,7 @@ export class CollisionDetector {
     }
 
     // 3. City Skyscraper / Buildings Check (Broadphase via spatial grid)
-    const cityBldgResult = this.checkCityBuildings(position, worldProbes, linearVelocity)
+    const cityBldgResult = this.checkCityBuildings(position, worldProbes, linearVelocity, skip)
       ?? this.terrain?.geographicBuildingLayer?.checkCollision(worldProbes)
       ?? this.terrain?.geographicRoadLayer?.checkBridgeCollision?.(worldProbes)
       ?? this.terrain?.parisShowcase?.checkCollision(worldProbes);
@@ -440,19 +502,21 @@ export class CollisionDetector {
         get name() { return t('skyscraper.collision'); },
         point: cityBldgResult.point,
         normal: cityBldgResult.normal ?? null,
+        contact: cityBldgResult.contact ?? null,
         speedKnots,
         get description() { return t('the.value.struck.a.city.high.rise', { value: cityBldgResult.part }); }
       };
     }
 
     // 4. Tree / Foliage Collision Check (Broadphase via spatial grid)
-    const treeResult = this.checkTrees(position, worldProbes);
+    const treeResult = this.checkTrees(position, worldProbes, skip);
     if (treeResult) {
       return {
         collided: true,
         type: 'TREE',
         get name() { return t('tree.collision'); },
         point: treeResult.point,
+        contact: treeResult.contact,
         speedKnots,
         get description() { return t('the.value.struck.dense.trees', { value: treeResult.part }); }
       };
@@ -801,7 +865,7 @@ export class CollisionDetector {
     return null;
   }
 
-  checkCityBuildings(aircraftPos, worldProbes, velocity = null) {
+  checkCityBuildings(aircraftPos, worldProbes, velocity = null, skip = null) {
     if (!this.foliage || !this.foliage.buildingData) return null;
 
     // Spatial hash query of 3x3 surrounding cells
@@ -840,8 +904,15 @@ export class CollisionDetector {
               probe.pos.z >= minZ - probe.radius && probe.pos.z <= maxZ + probe.radius &&
               probe.pos.y >= minY && probe.pos.y <= maxY
             ) {
+              if (skip?.(b, probe.id)) continue;
+              const sphere = buildingProbeContact(probe.pos, probe.radius, b, velocity);
+              // The inflated box's corners reach past the sphere itself.
+              if (sphere.penetration <= 0) continue;
               const { point, normal } = buildingSurfaceContact(probe.pos, b, velocity);
-              return { point, normal, get part() { return probe.desc; } };
+              return {
+                point, normal, get part() { return probe.desc; },
+                contact: probeContact('BUILDING', b, probe, sphere.normal, sphere.penetration, 0),
+              };
             }
           }
         }
@@ -850,11 +921,16 @@ export class CollisionDetector {
     return null;
   }
 
-  checkTrees(aircraftPos, worldProbes) {
+  /**
+   * The deepest probe inside a tree crown: a part brushing the edge of one tree
+   * must not hide another part that has reached the next tree's trunk.
+   */
+  checkTrees(aircraftPos, worldProbes, skip = null) {
     if (!this.foliage || !this.foliage.treeData) return null;
 
     const curGx = Math.floor(aircraftPos.x / this.gridCellSize);
     const curGz = Math.floor(aircraftPos.z / this.gridCellSize);
+    let hit = null;
 
     for (let gx = curGx - 1; gx <= curGx + 1; gx++) {
       for (let gz = curGz - 1; gz <= curGz + 1; gz++) {
@@ -872,16 +948,24 @@ export class CollisionDetector {
             const distSq = dx * dx + dz * dz;
             const maxR = t.radius + probe.radius;
 
-            if (distSq < maxR * maxR) {
-              if (probe.pos.y >= t.y && probe.pos.y <= t.y + t.height) {
-                return { point: probe.pos.clone(), get part() { return probe.desc; } };
-              }
+            if (distSq < maxR * maxR && probe.pos.y >= t.y && probe.pos.y <= t.y + t.height) {
+              const fraction = Math.sqrt(distSq) / maxR;
+              if ((!hit || fraction < hit.fraction) && !skip?.(t, probe.id)) hit = { tree: t, probe, dx, dz, fraction, maxR };
             }
           }
         }
       }
     }
-    return null;
+    if (!hit) return null;
+    const { tree, probe, dx, dz, fraction, maxR } = hit;
+    const dist = fraction * maxR;
+    // Out of the crown, horizontally away from the trunk.
+    const normal = dist > 1e-6 ? new THREE.Vector3(dx / dist, 0, dz / dist) : new THREE.Vector3(1, 0, 0);
+    return {
+      point: probe.pos.clone(),
+      get part() { return probe.desc; },
+      contact: probeContact('TREE', tree, probe, normal, maxR - dist, fraction),
+    };
   }
 
   checkShips(aircraftPos, worldProbes) {
