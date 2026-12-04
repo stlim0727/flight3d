@@ -8,6 +8,7 @@ import {
   loadBaseAddonPrCatalog,
   resolveCatalogAddons,
 } from './baseAddonRegistry.js';
+import { resolvePackGitHead } from './packGitHead.js';
 
 export { pinnedAddonScenarioList, pinnedAddonVesselList };
 
@@ -223,6 +224,7 @@ export async function resolveExclusivePackCatalog(catalog, {
   if (catalog.pack?.mode !== 'exclusive') {
     throw new Error('catalog does not declare an exclusive pack');
   }
+  const liveGitHead = await resolvePackGitHead(catalog, { fetchImpl, catalogUrl });
   const addonPack = await resolveCatalogAddons(catalog, {
     coreVersion,
     fetchImpl,
@@ -284,6 +286,7 @@ export async function resolveExclusivePackCatalog(catalog, {
     mode: 'exclusive',
     catalogUrl: catalogUrl || '',
     catalog,
+    liveGitHead,
     pack: Object.freeze({
       ...catalog.pack,
       lobby: Object.freeze({ ...catalog.pack.lobby }),
