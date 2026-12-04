@@ -11,6 +11,7 @@ import { FLOW } from '../ui/GameFlowController.js';
 import { trackFlightCrash } from '../analytics/posthog.js';
 import { PilotPhysiology } from '../physics/PilotPhysiology.js';
 import { WaterDitching } from '../physics/WaterDitching.js';
+import { bodyScrapeState, crashImpactCue, bodyContactKnockSeverity, structuralSnapSeverity, waterImpactSeverity } from '../audio/impactSoundState.js';
 import { createGroundSurfaceQueries, validateTerrainProviderOverride } from '../environment/TerrainProvider.js';
 
 const GEAR_LABELS = {
@@ -274,6 +275,9 @@ export class PhysicsIntegratorMethods {
     }
 
     const groundRoughness = gearResult.groundRoughness || 0;
+    // The scrape follows the same body contacts as the slide dust, every substep,
+    // so it continues while a patch slides and stops when it separates.
+    this.telemetry.bodyScrape = bodyScrapeState(gearResult.bodyContacts, groundRoughness, this._bodyScrape ??= {});
     if (groundRoughness > 0.3 && groundSpeed > 5 && gearResult.bodyContacts.length > 0 && this.tireSmokeSystem) {
       this.slideEmitClock = (this.slideEmitClock || 0) + dt;
       if (this.slideEmitClock >= 0.1) {
@@ -298,7 +302,7 @@ export class PhysicsIntegratorMethods {
           this.autopilot.disengage();
           this.engines.setThrottle(0.0);
           this.controls.throttle = 0.0;
-          this.audio?.playWaterSplash?.();
+          this.audio?.playWaterSplash?.(waterImpactSeverity(this.linearVelocity));
           this.showToast(() => t('notice.waterDitching'));
           break;
         case 'waterSinking':
@@ -313,18 +317,21 @@ export class PhysicsIntegratorMethods {
             value1: t(GEAR_LABELS[event.id] ?? event.id),
             value2: event.state === 'collapsed' ? t('gear.collapsed') : t('gear.damaged'),
           }));
+          this.audio?.playStructuralSnap?.(structuralSnapSeverity(event));
           break;
         case 'bodyContact':
           if (this.demoDirector?.isActive) this.demoDirector.stop();
           this.showToast(() => t('notice.bodyContact', {
             parts: event.contacts.map(c => t(`body.part.${c.id}`)).join(', '),
           }));
+          this.audio?.playBodyContactKnock?.(bodyContactKnockSeverity(event.contacts));
           break;
         case 'bodyDamage':
           this.showToast(() => t('notice.bodyDamage', {
             part: t(`body.part.${event.id}`),
             state: t(`body.state.${event.state}`),
           }));
+          this.audio?.playStructuralSnap?.(structuralSnapSeverity(event));
           break;
         case 'excursion':
           this.showToast(() => t('notice.excursion'));
@@ -382,9 +389,15 @@ export class PhysicsIntegratorMethods {
     core.resolveBodyPenetration(getGroundHeight, getGroundNormal);
   }
 
+  /** Physics stops writing body contacts after a crash or teleport; do not let the last slide play on. */
+  releaseBodyScrape() {
+    if (this._bodyScrape) this._bodyScrape.level = 0;
+  }
+
   triggerCrash(crashResult, impactVelocity = this.linearVelocity) {
     if (this.isCrashed) return;
     this.isCrashed = true;
+    this.releaseBodyScrape();
     this.flightWarnings.reset();
     this.telemetry.warnings = [];
     this.crashResult = crashResult;
@@ -399,9 +412,9 @@ export class PhysicsIntegratorMethods {
     // 1. Spawn Visual Explosion Particles, Fireball, Smoke & Dynamic Light Flash
     this.explosionSystem.spawnExplosion(crashResult, impactVelocity);
 
-    // 2. Procedural Audio Detonation & Metal Crunch Sound
-    // The flag selects the water timbre; both branches start the detonation.
-    this.audio.playExplosion(crashResult.type === 'WATER');
+    // 2. Procedural Audio: detonation plus the struck surface (tree crunch,
+    // structural snap, water slap/spray/hiss), scaled by the same impact speed.
+    this.audio.playExplosion(crashResult.type === 'WATER', crashImpactCue(crashResult, impactVelocity));
 
     // 3. Aircraft Structural Damage Visuals
     this.aircraft.triggerCrashVisuals(crashResult.type);
@@ -425,6 +438,7 @@ export class PhysicsIntegratorMethods {
 
   clearCrashState() {
     this.crashDebriefRemaining = null;
+    this.releaseBodyScrape();
     this.isCrashed = false;
     this.crashResult = null;
     this.playerDamage = 0;

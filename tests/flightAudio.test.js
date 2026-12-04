@@ -1047,3 +1047,114 @@ describe('Delayed explosion lifecycle (#862 review)', () => {
     }
   });
 });
+
+describe('Surface collision and scrape audio (#1296)', () => {
+  const sliding = (level, extra = {}) => pistonState(60, { bodyScrape: { contacts: 1, speed: 20, soil: 0, level }, ...extra });
+
+  it('follows a continuing scrape through aircraft acoustics and stops it on separation', () => withPiston(audio => {
+    assert.ok(audio.impacts.scrapeGain.connectedTo.includes(audio.cockpitFilter));
+    audio.update(1 / 60, pistonState(60), false);
+    assert.equal(audio.impacts.scrapeGain.gain.value, 0, 'no body contact, no scrape');
+    audio.update(1 / 60, sliding(1), false);
+    const loud = audio.impacts.scrapeGain.gain.value;
+    assert.ok(loud > 0);
+    audio.update(1 / 60, sliding(0.4), false);
+    assert.ok(audio.impacts.scrapeGain.gain.value < loud);
+    audio.update(1 / 60, sliding(0), false);
+    assert.equal(audio.impacts.scrapeGain.gain.value, 0, 'separation releases the scrape');
+  }));
+
+  it('dulls the scrape on soil', () => withPiston(audio => {
+    audio.update(1 / 60, sliding(1), false);
+    const paved = audio.impacts.scrapeHigh.frequency.value;
+    audio.update(1 / 60, sliding(1, { bodyScrape: { contacts: 1, speed: 20, soil: 1, level: 1 } }), false);
+    assert.ok(audio.impacts.scrapeHigh.frequency.value < paved);
+    assert.ok(audio.impacts.scrapeGrindGain.gain.value > audio.impacts.scrapeHighGain.gain.value);
+  }));
+
+  it('silences the scrape on crash, reset and aircraft change, and does not revive it while crashed', () => withPiston(audio => {
+    audio.update(1 / 60, sliding(1), false);
+    audio.playExplosion(false, { surface: 'ground', severity: 1 });
+    assert.equal(audio.impacts.scrapeGain.gain.value, 0);
+    audio.update(1 / 60, sliding(1), false);
+    assert.equal(audio.impacts.scrapeGain.gain.value, 0);
+    audio.reset(); audio.update(1 / 60, sliding(1), false);
+    assert.ok(audio.impacts.scrapeGain.gain.value > 0);
+    audio.loadAircraftConfig(CESSNA_172);
+    assert.equal(audio.impacts.scrapeGain.gain.value, 0);
+  }));
+
+  const countSources = audio => {
+    const counts = { buffers: 0, tones: 0 };
+    const buffer = audio.ctx.createBufferSource.bind(audio.ctx);
+    const osc = audio.ctx.createOscillator.bind(audio.ctx);
+    audio.ctx.createBufferSource = () => { counts.buffers++; return buffer(); };
+    audio.ctx.createOscillator = () => { counts.tones++; return osc(); };
+    return counts;
+  };
+
+  it('coalesces simultaneous snaps, scales them by severity and stays silent when muted', () => withPiston(audio => {
+    const counts = countSources(audio);
+    audio.playStructuralSnap(0.55); audio.playStructuralSnap(0.55); audio.playStructuralSnap(1);
+    const one = counts.buffers;
+    assert.ok(one > 0 && counts.tones === 1, 'one snap for legs failing together');
+    audio.ctx.currentTime += 0.5;
+    audio.playStructuralSnap(1);
+    assert.equal(counts.buffers, 2 * one, 'a later failure is heard');
+    audio.ctx.currentTime += 0.5;
+    audio.playStructuralSnap(0);
+    audio.setMuted(true); audio.playStructuralSnap(1); audio.playBodyContactKnock(1);
+    audio.setMuted(false); audio.setPaused(true); audio.playStructuralSnap(1);
+    assert.equal(counts.buffers, 2 * one, 'zero severity, mute and pause stay silent');
+    audio.setPaused(false);
+    audio.playBodyContactKnock(1);
+    assert.ok(counts.buffers > 2 * one);
+  }));
+
+  it('layers the struck surface over the crash and keeps water free of the detonation', () => {
+    const run = impact => {
+      let counts;
+      withPiston(audio => {
+        counts = countSources(audio);
+        audio.playExplosion(impact?.surface === 'water', impact);
+        assert.equal(audio.crashed, true);
+      });
+      return counts;
+    };
+    const bare = run(null);
+    assert.deepEqual(bare, { buffers: 2, tones: 0 }, 'plain detonation is unchanged');
+    assert.ok(run({ surface: 'tree', severity: 1 }).buffers > bare.buffers + 2, 'tree crunch splinters');
+    assert.equal(run({ surface: 'structure', severity: 1 }).tones, 1, 'structural snap thud');
+    const water = run({ surface: 'water', severity: 1 });
+    assert.deepEqual(water, { buffers: 4, tones: 1 }, 'slap, spray and settling hiss without the boom');
+  });
+
+  it('hears a water touchdown as the water impact, not as tyres', () => withPiston(audio => {
+    const scrubs = [], thumps = [];
+    audio.playTouchdownScreech = speed => scrubs.push(speed);
+    audio.playTouchdownThump = sink => thumps.push(sink);
+    audio.update(1 / 60, pistonState(60, { touchdown: true, onWater: true, groundSpeedKnots: 55 }), false);
+    assert.deepEqual([scrubs, thumps], [[], []]);
+    audio.ctx.currentTime += 1;
+    audio.update(1 / 60, pistonState(60, { touchdown: false }), false);
+    audio.update(1 / 60, pistonState(60, { touchdown: true, groundSpeedKnots: 55, touchdownSinkRate: 1 }), false);
+    assert.deepEqual([scrubs, thumps], [[55], [1]], 'runway touchdown unchanged');
+  }));
+
+  it('plays a severity-scaled layered splash on ditching and smothers the engine', () => withPiston(audio => {
+    const gains = [];
+    const createGain = audio.ctx.createGain.bind(audio.ctx);
+    audio.ctx.createGain = () => { const gain = createGain(); gains.push(gain); return gain; };
+    audio.update(1 / 60, pistonState(100, { iasKnots: 60 }), false);
+    audio.playWaterSplash(0.3);
+    const gentle = Math.max(...gains.map(g => g.gain.value));
+    assert.equal(audio.windGain.gain.value, 0.05);
+    assert.ok(gains.every(g => g.connectedTo.includes(audio.masterGain)));
+    gains.length = 0;
+    audio.playWaterSplash(1.5);
+    assert.ok(Math.max(...gains.map(g => g.gain.value)) > gentle);
+    gains.length = 0;
+    audio.setMuted(true); audio.playWaterSplash(1);
+    assert.equal(gains.length, 0);
+  }));
+});
