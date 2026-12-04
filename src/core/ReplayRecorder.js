@@ -11,6 +11,12 @@ const SCALAR_FIELDS = ['elevator', 'aileron', 'rudder', 'pitchTrim', 'throttle',
 const FLAG_FIELDS = ['onGround', 'isTransit', 'touchdown', 'isStalled', 'isPreStall', 'isStallWarning',
   'reverserActive', 'apEngaged', 'parkBrake'];
 
+/** [x, y, z] rounded to 1/scale, or null for a missing or non-finite vector. */
+function finiteVector(v, scale) {
+  const values = [v?.x, v?.y, v?.z];
+  return values.every(Number.isFinite) ? values.map(n => Math.round(n * scale) / scale) : null;
+}
+
 export class ReplayRecorder {
   constructor({ maxTrackBytes, maxBase64Bytes } = {}) {
     this.maxTrackBytes = Number.isFinite(maxTrackBytes)
@@ -404,6 +410,11 @@ export class ReplayRecorder {
     const timeSec = Math.min(this.elapsed, Math.round(this.elapsed * 1000) / 1000);
     this.metadata.crash = { type: crashResult.type ?? null, timeSec,
       speedKnots: Number.isFinite(speedKnots) ? Math.round(speedKnots) : null };
+    // Playback stages the impact where it touched, not at the aircraft origin (#1295).
+    const point = finiteVector(crashResult.point, 100);
+    const normal = finiteVector(crashResult.normal, 1000);
+    if (point) this.metadata.crash.point = point;
+    if (point && normal) this.metadata.crash.normal = normal;
     this._measureMetadata();
   }
 

@@ -1,10 +1,76 @@
 import * as THREE from 'three';
 import { createEffectAtlas, createFlipbookMaterial, effectAtlasFromData, updateFlipbook } from './EffectFlipbook.js';
+import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 
 // Idle flash lights stay visible at zero intensity. Three includes the visible
 // point-light count in every material program key, so hiding them on impact
 // would recompile every lit scene material mid-frame.
 const FLASH_LIGHT_POOL_SIZE = 1;
+
+// Surface contacts (a struck façade or roof with a known outward normal).
+// Emission starts this far off the surface so camera-facing sprites are not
+// half-buried; the depth test then clips their flash against the struck wall.
+const SURFACE_STANDOFF = 1.2;
+// Even a slow light-aircraft strike flashes on contact, unlike a fuel fire.
+const CONTACT_FLASH_MIN = 0.4;
+const CONTACT_FLASH_LIFE = 0.22;
+// The flare swells threefold over its life, from 10 m at a light single's
+// strike (power 1); see Rolandjg/fableflight crash.rs. Bounded for heavy hits.
+const CONTACT_FLASH_STANDOFF = 2;
+const CONTACT_FLASH_SIZE = 10;
+const CONTACT_FLASH_GROWTH = 3;
+const CONTACT_FLASH_MAX = 45;
+const MAX_CONTACT_FLASHES = 4;
+const MAX_IMPACT_MARKS = 4;
+const IMPACT_MARK_LIFE = 12;
+const IMPACT_MARK_FADE = 4;
+// The mark glows like hot metal, then cools to soot. Unlit soot alone vanishes
+// on the dark Neon façades, so the glow is what shows the strike there.
+const IMPACT_MARK_HOT = 1;
+const IMPACT_MARK_COOL = 5;
+// A strike up a building's side scorches the street below, where the burning
+// wreck lands. Fuel state is not known here, so half tanks are assumed.
+const SCORCH_MIN_LIFT = 6;
+const SCORCH_RADIUS = 12;
+const SCORCH_FUEL_SHARE = 0.35 + 0.65 * 0.5;
+const SCORCH_GROW = 1.2;
+const SCORCH_LIFE = 30;
+const MARK_EMBER = new THREE.Color(0xff6a1f);
+const MARK_SOOT = new THREE.Color(0x1c1916);
+const MARK_TEXTURE_SIZE = 64;
+const UP = new THREE.Vector3(0, 1, 0);
+const PLANE_FACING = new THREE.Vector3(0, 0, 1);
+
+/** Impact strength as a light single's strike at 65 m/s, as in the reference crash model. */
+function impactPower(speed) {
+  return THREE.MathUtils.clamp(speed / 65, 0.7, 2.2);
+}
+
+/** Mark shape: bright centre, ragged radial falloff; tinted by the material. Pure data so tests need no canvas. */
+function createImpactMarkTexture() {
+  const size = MARK_TEXTURE_SIZE;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5) / size * 2 - 1, dy = (y + 0.5) / size * 2 - 1;
+      const angle = Math.atan2(dy, dx);
+      const edge = 0.78 + 0.12 * Math.sin(angle * 5 + 0.7) + 0.07 * Math.sin(angle * 11 + 2.1);
+      const r = Math.hypot(dx, dy) / edge;
+      const alpha = r >= 1 ? 0 : Math.pow(1 - r, 0.65);
+      const i = (y * size + x) * 4;
+      const shade = Math.round(255 * (0.55 + 0.45 * Math.max(0, 1 - r)));
+      data[i] = shade; data[i + 1] = shade; data[i + 2] = shade;
+      data[i + 3] = Math.round(255 * Math.min(1, alpha * 1.15));
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.name = 'impact-mark';
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 // Bounded impact particles: ballistic spray, surface foam, dust and short-lived heat.
 export class ExplosionSystem {
@@ -23,6 +89,8 @@ export class ExplosionSystem {
     this.cometTailParticles = [];
     this.waterPlumes = [];
     this.shockwaves = [];
+    this.contactFlashes = [];
+    this.impactMarks = [];
     this.persistentWreckage = null;
     this.persistentWreckages = [];
     this.persistentWaterWreckages = [];
@@ -36,6 +104,8 @@ export class ExplosionSystem {
     this.waterTexture = null;
     this.dustTexture = null;
     this.sparkTexture = null;
+    this.markTexture = null;
+    this.markGeometry = null;
     if (!options.deferTextures) {
       this.ensureTextures();
     }
@@ -47,6 +117,7 @@ export class ExplosionSystem {
     this.waterTexture ??= createEffectAtlas('water');
     this.dustTexture ??= createEffectAtlas('tire');
     this.sparkTexture ??= this.createSparkTexture();
+    this.markTexture ??= createImpactMarkTexture();
   }
 
   applyAtlasBuffers(buffers = {}) {
@@ -55,6 +126,7 @@ export class ExplosionSystem {
     if (!this.waterTexture && buffers.water) this.waterTexture = effectAtlasFromData('water', buffers.water);
     if (!this.dustTexture && buffers.tire) this.dustTexture = effectAtlasFromData('tire', buffers.tire);
     this.sparkTexture ??= this.createSparkTexture();
+    this.markTexture ??= createImpactMarkTexture();
   }
 
   createSparkTexture() {
@@ -137,6 +209,7 @@ export class ExplosionSystem {
       geometry.rotateX(-Math.PI * 0.5);
       root.add(new THREE.Mesh(geometry, this.createShockwaveMaterial(isWater)));
     }
+    root.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.createImpactMarkMaterial()));
     this.shaderWarmupRoot = root;
     return root;
   }
@@ -163,7 +236,25 @@ export class ExplosionSystem {
   }
 
   /**
-   * Spawns an explosion at the given collision result
+   * Unlit decal. The scene writes logarithmic depth, where hardware polygon
+   * offset alone does not separate it from the façade; the shared log-depth
+   * bias does.
+   */
+  createImpactMarkMaterial() {
+    return applyLogDepthOffset(new THREE.MeshBasicMaterial({
+      map: this.markTexture,
+      color: MARK_EMBER,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }), 2);
+  }
+
+  /**
+   * Spawns an explosion at the given collision result. A result with a surface
+   * `normal` (a struck façade or roof) anchors its flash, dust, fragments and
+   * mark to that surface: emission leaves along the normal, and incoming
+   * momentum keeps only its component along the surface.
    */
   spawnExplosion(crashResult, velocity = new THREE.Vector3(), options = {}) {
     this.ensureTextures();
@@ -190,25 +281,43 @@ export class ExplosionSystem {
     }
 
     const isAir = crashResult.type === 'AIR';
+    const normal = !isAir && crashResult.normal?.lengthSq?.() > 1e-6
+      ? crashResult.normal.clone().normalize() : null;
+    // Effects are generated about +Y, then turned onto the struck surface.
+    const frame = normal ? new THREE.Quaternion().setFromUnitVectors(UP, normal) : null;
+    const origin = normal ? pos.clone().addScaledVector(normal, SURFACE_STANDOFF) : pos;
+    // The contact stops motion into the surface; motion along it carries on.
+    const carried = velocity.clone();
+    if (normal) {
+      const into = carried.dot(normal);
+      if (into < 0) carried.addScaledVector(normal, -into);
+    }
     const fireStart = this.fireballs.length;
     const smokeStart = this.smokePuffs.length;
     const debrisStart = this.debrisParticles.length;
+    const cometStart = this.cometDebris.length;
     const baseHeat = THREE.MathUtils.smoothstep(speed, 55, 120);
     const heat = baseHeat > 0 ? Math.min(1.6, baseHeat * intensity) : 0;
-    if (heat > 0) {
+    const flashHeat = normal ? Math.max(heat, CONTACT_FLASH_MIN * spread) : heat;
+    if (flashHeat > 0) {
       const flash = this.getAvailableLight();
-      flash.light.position.copy(pos);
+      flash.light.position.copy(origin);
       flash.light.color.set(0xffaa66);
-      flash.light.intensity = 16 * heat;
-      flash.light.distance = 110;
+      flash.light.intensity = 16 * flashHeat;
+      // A surface flash lights the struck face and its surroundings, not the block.
+      flash.light.distance = normal ? THREE.MathUtils.lerp(40, 110, Math.min(1, heat)) : 110;
       flash.light.visible = true;
       flash.life = 0;
       flash.maxLife = 0.32;
+      if (normal) this.spawnContactFlash(pos, normal, impactPower(speed));
+    }
+    if (heat > 0) {
       if (isAir) {
         this.spawnShockwave(pos, false, spread * intensity, velocity);
       }
-      this.spawnFireballCore(pos, Math.ceil(14 * heat), false, isAir);
+      this.spawnFireballCore(origin, Math.ceil(14 * heat), false, isAir);
       for (const f of this.fireballs.slice(fireStart)) {
+        if (frame) f.vel.applyQuaternion(frame);
         f.vel.multiplyScalar(isAir ? 0.35 : 0.32);
         if (isAir) f.vel.addScaledVector(velocity, 0.14);
         f.scale *= (isAir ? 0.95 : 0.55) * Math.min(1.35, intensity);
@@ -217,20 +326,34 @@ export class ExplosionSystem {
         f.maxLife = Math.min(f.maxLife, isAir ? 1.25 : 0.78);
       }
       const cometCount = Math.min(12, Math.ceil((isAir ? 8 : 6) * heat));
-      this.spawnCometDebris(pos, cometCount, velocity, spread, isAir, intensity);
+      // Comets add inherited momentum in their +Y emission frame.
+      const cometVelocity = frame ? carried.clone().applyQuaternion(frame.clone().invert()) : velocity;
+      this.spawnCometDebris(origin, cometCount, cometVelocity, spread, isAir, intensity);
+      if (frame) for (const c of this.cometDebris.slice(cometStart)) c.vel.applyQuaternion(frame);
     }
-    this.spawnSmokePlume(pos, Math.ceil(20 + 30 * spread), crashResult.type);
-    this.spawnShrapnel(pos, Math.ceil(15 + 25 * spread), false);
+    this.spawnSmokePlume(origin, Math.ceil(20 + 30 * spread), crashResult.type);
+    this.spawnShrapnel(origin, Math.ceil(15 + 25 * spread), false);
     // Material ejection inherits momentum instead of a symmetric explosion.
     for (const p of [...this.smokePuffs.slice(smokeStart), ...this.debrisParticles.slice(debrisStart)]) {
-      p.vel.multiplyScalar(spread * 0.45).addScaledVector(velocity, 0.12);
-      p.vel.y = Math.max(1, p.vel.y);
+      if (frame) {
+        // Spread dust across the struck face and eject fragments along its normal.
+        p.sprite.position.sub(origin).applyQuaternion(frame).add(origin);
+        p.vel.applyQuaternion(frame).multiplyScalar(spread * 0.45).addScaledVector(carried, 0.12);
+        if (p.isDust) p.vel.y = Math.max(0.5, p.vel.y);
+      } else {
+        p.vel.multiplyScalar(spread * 0.45).addScaledVector(velocity, 0.12);
+        p.vel.y = Math.max(1, p.vel.y);
+      }
+    }
+    if (normal) {
+      this.spawnImpactMark(pos, normal, THREE.MathUtils.clamp(3 + 6 * spread, 3, 10));
+      this.spawnStreetScorch(pos, normal, impactPower(speed));
     }
     // Mid-air detonations leave no ground wreck; a persistent smoke column
     // suspended in the sky would outlive the fireball at the wrong position.
     if (crashResult.type !== 'AIR') {
       const groundWreckage = {
-        pos: pos.clone(),
+        pos: origin.clone(),
         timer: 0,
         duration: 30.0,
         smokeInterval: 0.25,
@@ -239,6 +362,81 @@ export class ExplosionSystem {
       this.persistentWreckages.push(groundWreckage);
       this.persistentWreckage = groundWreckage;
     }
+  }
+
+  /** Brief, bounded contact flare; its sprite is depth-clipped by the struck surface. */
+  spawnContactFlash(point, normal, power) {
+    if (this.contactFlashes.length >= MAX_CONTACT_FLASHES) {
+      const oldest = this.contactFlashes.shift();
+      this.group.remove(oldest.sprite);
+      oldest.sprite.material.dispose();
+    }
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.sparkTexture,
+      color: 0xffe8a3,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    const scale = Math.min(CONTACT_FLASH_SIZE * power, CONTACT_FLASH_MAX / CONTACT_FLASH_GROWTH);
+    sprite.position.copy(point).addScaledVector(normal, CONTACT_FLASH_STANDOFF);
+    sprite.scale.set(scale, scale, 1);
+    // Drawn after the dust it lights; the struck wall still depth-clips it.
+    sprite.renderOrder = 1;
+    this.group.add(sprite);
+    this.contactFlashes.push({ sprite, scale, life: 0, maxLife: CONTACT_FLASH_LIFE });
+  }
+
+  /**
+   * Burn mark on the street below a strike up a wall, a little out from its
+   * foot. Roof strikes and low wall strikes leave only the surface mark.
+   */
+  spawnStreetScorch(point, normal, power) {
+    const out = new THREE.Vector3(normal.x, 0, normal.z);
+    if (!this.terrain || out.lengthSq() < 0.25) return;
+    out.normalize();
+    const radius = SCORCH_RADIUS * power * SCORCH_FUEL_SHARE;
+    const at = point.clone().addScaledVector(out, radius * 0.5);
+    const ground = this.terrain.getHeight(at.x, at.z);
+    if (!Number.isFinite(ground) || point.y - ground < SCORCH_MIN_LIFT) return;
+    at.y = ground;
+    this.spawnImpactMark(at, UP, radius * 2, { scorch: true });
+  }
+
+  /** Short-lived decal on the struck surface: a glowing mark, or a street scorch. */
+  spawnImpactMark(point, normal, size, { scorch = false } = {}) {
+    if (this.impactMarks.length >= MAX_IMPACT_MARKS) this.removeImpactMark(0);
+    this.markGeometry ??= new THREE.PlaneGeometry(1, 1);
+    const mesh = new THREE.Mesh(this.markGeometry, this.createImpactMarkMaterial());
+    mesh.name = 'impact-mark';
+    mesh.position.copy(point).addScaledVector(normal, 0.05);
+    mesh.quaternion.setFromUnitVectors(PLANE_FACING, normal);
+    mesh.rotateZ(Math.random() * Math.PI * 2);
+    mesh.scale.set(size, size, 1);
+    if (scorch) mesh.material.color.copy(MARK_SOOT);
+    this.group.add(mesh);
+    this.impactMarks.push({ mesh, size, scorch, life: 0, maxLife: scorch ? SCORCH_LIFE : IMPACT_MARK_LIFE });
+    if (scorch) this.updateImpactMark(this.impactMarks.at(-1));
+  }
+
+  updateImpactMark(m) {
+    const fade = 0.9 * Math.min(1, (m.maxLife - m.life) / IMPACT_MARK_FADE);
+    if (m.scorch) {
+      // The scorch spreads with the burning spill, then holds.
+      const s = m.size * (0.3 + 0.7 * Math.min(1, m.life / SCORCH_GROW));
+      m.mesh.scale.set(s, s, 1);
+      m.mesh.material.opacity = fade;
+      return;
+    }
+    m.mesh.material.color.lerpColors(MARK_EMBER, MARK_SOOT, THREE.MathUtils.smoothstep(m.life, IMPACT_MARK_HOT, IMPACT_MARK_COOL));
+    m.mesh.material.opacity = fade;
+  }
+
+  removeImpactMark(index) {
+    const [mark] = this.impactMarks.splice(index, 1);
+    this.group.remove(mark.mesh);
+    mark.mesh.material.dispose();
   }
 
   spawnShockwave(pos, isWater, spread = 1, velocity = null) {
@@ -526,6 +724,30 @@ export class ExplosionSystem {
       }
     }
 
+    // 1b. Contact flares swell briefly and vanish.
+    for (let i = this.contactFlashes.length - 1; i >= 0; i--) {
+      const f = this.contactFlashes[i];
+      f.life += dt;
+      const t = f.life / f.maxLife;
+      if (t >= 1.0) {
+        this.group.remove(f.sprite);
+        f.sprite.material.dispose();
+        this.contactFlashes.splice(i, 1);
+      } else {
+        const s = f.scale * (1 + (CONTACT_FLASH_GROWTH - 1) * t);
+        f.sprite.scale.set(s, s, 1);
+        f.sprite.material.opacity = (1 - t) * (1 - t);
+      }
+    }
+
+    // 1c. Impact marks hold, then fade out.
+    for (let i = this.impactMarks.length - 1; i >= 0; i--) {
+      const m = this.impactMarks[i];
+      m.life += dt;
+      if (m.life >= m.maxLife) this.removeImpactMark(i);
+      else this.updateImpactMark(m);
+    }
+
     // 2. Update shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const s = this.shockwaves[i];
@@ -811,7 +1033,9 @@ export class ExplosionSystem {
   dispose() {
     this.clear();
     this.disposeShaderWarmup();
-    for (const texture of [this.fireTexture, this.smokeTexture, this.waterTexture, this.dustTexture, this.sparkTexture]) texture?.dispose?.();
+    for (const texture of [this.fireTexture, this.smokeTexture, this.waterTexture, this.dustTexture, this.sparkTexture, this.markTexture]) texture?.dispose?.();
+    this.markGeometry?.dispose();
+    this.markGeometry = null;
     this.scene.remove(this.group);
   }
 
@@ -872,6 +1096,13 @@ export class ExplosionSystem {
       sw.mesh.material.dispose();
     }
     this.shockwaves = [];
+
+    for (const f of this.contactFlashes) {
+      this.group.remove(f.sprite);
+      f.sprite.material.dispose();
+    }
+    this.contactFlashes = [];
+    while (this.impactMarks.length) this.removeImpactMark(0);
 
     for (const item of this.lightPool) {
       item.light.intensity = 0;

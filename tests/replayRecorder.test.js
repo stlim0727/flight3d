@@ -246,6 +246,24 @@ test('a crash is marked once at its simulation time, survives storage and never 
   assert.equal(recorder.finish().metadata.crash, undefined);
 });
 
+test('a crash keeps its surface contact so playback stages it where it struck (#1295)', () => {
+  const recorder = started();
+  record(6, recorder);
+  recorder.markCrash({ type: 'BUILDING', speedKnots: 117.2,
+    point: { x: 1.23456, y: 50.0049, z: -3.333 }, normal: { x: -0.70710678, y: 0, z: 0.70710678 } });
+  const track = recorder.finish();
+  assert.deepEqual(track.metadata.crash, { type: 'BUILDING', timeSec: 6, speedKnots: 117,
+    point: [1.23, 50, -3.33], normal: [-0.707, 0, 0.707] });
+  assert.deepEqual(decodeTrack(encodeTrack(track)).metadata.crash, track.metadata.crash);
+
+  const partial = started();
+  record(6, partial);
+  partial.markCrash({ type: 'TERRAIN', speedKnots: 90, point: { x: 1, y: Number.NaN, z: 2 },
+    normal: { x: 0, y: 1, z: 0 } });
+  assert.equal('point' in partial.metadata.crash || 'normal' in partial.metadata.crash, false,
+    'a malformed contact is dropped, never half-recorded');
+});
+
 test('carrier light events survive replay encoding and do not carry over to a new sortie', () => {
   const recorder = started();
   const events = [{ tick: 0, type: 'state', state: 'amber' }];
