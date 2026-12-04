@@ -8,6 +8,7 @@ export function catalogGitInfo(catalog) {
   return {
     ref: typeof info.ref === 'string' && info.ref ? info.ref : null,
     revision: commit ? commit.slice(0, 7) : (typeof info.revision === 'string' && info.revision ? info.revision : null),
+    commitDate: typeof info.commitDate === 'string' && info.commitDate ? info.commitDate : null,
     href: commit && typeof info.repository === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(info.repository)
       ? `${info.repository}/commit/${commit}`
       : null,

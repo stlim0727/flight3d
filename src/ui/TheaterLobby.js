@@ -1,5 +1,6 @@
 import { DEFAULT_EXCLUSIVE_PACKS } from '../addons/packRegistry.js';
 import { catalogGitInfo } from '../addons/catalogGitInfo.js';
+import { describeCommitAge } from './BuildInfo.js';
 
 const GIT_LABELS = {
   catalogRef: '카탈로그 브랜치',
@@ -268,7 +269,7 @@ export class TheaterLobbyView {
       </div>` : '';
 
     const git = catalogGitInfo(activePack.catalog);
-    const gitText = [git?.ref, git?.revision]
+    const gitText = [git?.ref, git?.revision, git?.commitDate ? describeCommitAge(git.commitDate) : null]
       .filter(Boolean)
       .map((value, index) => `${index === 0 ? GIT_LABELS.catalogRef : GIT_LABELS.catalogGit}: ${value}`)
       .join(' · ');

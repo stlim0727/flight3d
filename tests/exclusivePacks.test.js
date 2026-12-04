@@ -31,6 +31,7 @@ import {
   resolvePropellerRpm,
 } from '../src/ui/tacticalHud.js';
 import { TheaterLobbyView } from '../src/ui/TheaterLobby.js';
+import { setLanguage } from '../src/i18n/index.js';
 import { HudView } from '../src/ui/HudView.js';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
 import { registerAddonAircraft, resolveAircraftConfig, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
@@ -854,14 +855,17 @@ test('L01: theater lobby exposes only pack scenario and playable aircraft plus B
 });
 
 test('L01a: theater lobby shows the active catalog Git metadata with a commit link', async () => {
+  setLanguage('en', { setItem() {} });
   const pacific = buildPacificFixture();
   const commit = '32a6c3667ea17a9926436babd55e15d6458ef1df';
+  const commitDate = new Date(Date.now() - 23 * 60_000).toISOString();
   Object.assign(pacific.catalog, {
     git: {
       repository: 'https://github.com/stlim0727/flight3d-pacific-war',
       ref: 'codex/d3a-sbd3-aircraft',
       commit,
       revision: commit.slice(0, 7),
+      commitDate,
     },
   });
   const resolved = await resolveExclusivePackCatalog(pacific.catalog, {
@@ -885,6 +889,7 @@ test('L01a: theater lobby shows the active catalog Git metadata with a commit li
   assert.match(theaterRoot.innerHTML, /codex\/d3a-sbd3-aircraft/);
   assert.match(theaterRoot.innerHTML, /32a6c36/);
   assert.match(theaterRoot.innerHTML, /https:\/\/github\.com\/stlim0727\/flight3d-pacific-war\/commit\/32a6c3667ea17a9926436babd55e15d6458ef1df/);
+  assert.match(theaterRoot.innerHTML, /Merged 23 minutes ago/);
   view.dispose();
 });
 
