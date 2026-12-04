@@ -173,10 +173,11 @@ export class BanditTarget {
       this.pilotDecisionRemaining -= step;
       this.flight.step(step, this.damage, clearance, this.damageZones, this.localizedDamage);
       sampleEngineInfrared(this.flight.engines, this.infraredAfterburnerLevel, this.infraredSignature);
-      if (this.position.y <= terrainHeight(this.position.x, this.position.z) + 2) {
+      const surfaceY = terrainHeight(this.position.x, this.position.z);
+      if (this.position.y <= surfaceY + 2) {
         this.alive = false;
         this.respawnTimer = BANDIT_RESPAWN_SECONDS;
-        break;
+        return surfaceY;
       }
     }
   }
@@ -807,7 +808,13 @@ export class AirToAirMissileSystem {
       target.damageState = combatDamageState(target.damage);
       if (target.damage >= 1) this._finishDamageKill(target, events, { source: 'fuelFire' });
     }
-    target.update(dt, world.terrainHeight, this.missiles);
+    const surfaceY = target.update(dt, world.terrainHeight, this.missiles);
+    if (surfaceY !== undefined) {
+      events.push({
+        type: 'aircraftTerrainContact', source: 'terrain', target,
+        position: target.position.clone(), surfaceY,
+      });
+    }
   }
 
   _stepFormations(dt, world, events) {
