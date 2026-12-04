@@ -37,8 +37,9 @@ export class AddonFormationPilot {
     this.release = false;
     if (flight.pilotPhysiology.isGLOC) return null;
     if (!this.vm) return this.recoveryCommand(target);
-    this.reference = resolveFormationReference(this.strike, world.vessels, targets);
-    const vessel = this.strike?.kind === 'vessel' && world.vessels?.find(item => item.id === this.strike.id);
+    const vessels = world.formationPilotVessels ?? world.vessels;
+    this.reference = resolveFormationReference(this.strike, vessels, targets);
+    const vessel = this.strike?.kind === 'vessel' && vessels?.find(item => item.id === this.strike.id);
     let closest = null;
     let distanceSq = 8000 ** 2;
     const consider = (other, faction) => {
