@@ -654,7 +654,7 @@ export class AirToAirMissileSystem {
    * Spawn a declarative formation (friendly or hostile) using any registered
    * aircraft config. Returns the newly added BanditTarget instances.
    */
-  spawnFormation(formation, { origin = null, slotOffset = 0 } = {}) {
+  spawnFormation(formation, { origin = null, slotOffset = 0, spawnCount } = {}) {
     if (!formation?.start) return [];
     let centerX = formation.start.x ?? 0;
     let centerZ = formation.start.z ?? 0;
@@ -670,7 +670,7 @@ export class AirToAirMissileSystem {
       altitudeM: formation.start.altitudeM ?? 1200,
       headingDeg: formation.start.headingDeg ?? 0,
       speedMps,
-      count: formation.count ?? 4,
+      count: spawnCount ?? formation.count ?? 4,
       pattern: formation.pattern ?? 'finger-four',
     });
     const radius = Number.isFinite(formation.orbitRadiusM) && formation.orbitRadiusM > 100
@@ -905,7 +905,7 @@ export class AirToAirMissileSystem {
       if (!exit) return false;
       const formation = raid.defenderFormation;
       const start = { ...exit, altitudeM: exit.y + LAUNCH_EXIT_HEIGHT_M, speedKnots: LAUNCH_EXIT_KNOTS };
-      this.spawnFormation({ ...formation, count: 1, start }, { slotOffset });
+      this.spawnFormation({ ...formation, start }, { slotOffset, spawnCount: 1 });
       return true;
     });
   }

@@ -447,8 +447,8 @@ export class SquadronSpectator {
     const friendlyCanFight = live.some(target => target.faction === 'friendly' && canFightDogfight(target));
     const hostileCanFight = live.some(target => target.faction === 'hostile' && canFightDogfight(target));
     const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
-    const ongoingStrike = live.some(target => target.addonPilot?.strike && !target.addonPilot.error);
-    this.finished ||= !ongoingStrike && (combat.raid
+    const activeAddonPilot = live.some(target => target.addonPilot && !target.addonPilot.error);
+    this.finished ||= !activeAddonPilot && (combat.raid
       ? combat.raid.status !== 'active' : !roundsInFlight && (!friendlyCanFight || !hostileCanFight));
 
     const followable = this.getFollowableTargets(combat);
