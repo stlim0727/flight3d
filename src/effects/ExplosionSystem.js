@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createEffectAtlas, createFlipbookMaterial, effectAtlasFromData, updateFlipbook } from './EffectFlipbook.js';
+import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 
 // Idle flash lights stay visible at zero intensity. Three includes the visible
 // point-light count in every material program key, so hiding them on impact
@@ -216,18 +217,19 @@ export class ExplosionSystem {
     return mat;
   }
 
-  /** Unlit decal; polygon offset keeps it on the façade without z-fighting. */
+  /**
+   * Unlit decal. The scene writes logarithmic depth, where hardware polygon
+   * offset alone does not separate it from the façade; the shared log-depth
+   * bias does.
+   */
   createImpactMarkMaterial() {
-    return new THREE.MeshBasicMaterial({
+    return applyLogDepthOffset(new THREE.MeshBasicMaterial({
       map: this.markTexture,
       color: MARK_EMBER,
       transparent: true,
       opacity: 0.9,
       depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+    }), 2);
   }
 
   /**

@@ -34,7 +34,7 @@ With a `normal`, `spawnExplosion` anchors the solid-impact effects to the surfac
 - Dust spreads across the face and drifts outward; fragments, fire and comets
   are emitted in a cone about the normal. Incoming momentum keeps only its
   component along the surface, so nothing is thrown into the building.
-- A decal (3–10 m, polygon-offset, unlit) glows ember-orange for 1 s, cools to
+- A decal (3–10 m, unlit, with the shared `applyLogDepthOffset` depth bias) glows ember-orange for 1 s, cools to
   soot by 5 s, and fades out between 8 and 12 s. Soot alone is invisible on the
   dark Neon façades; the glow is what marks the strike there. At most four marks
   exist; `clear()` removes them. Its program is linked in the startup explosion
