@@ -494,3 +494,35 @@ test('non-dogfight scenario UI controller receives advancing ticks even when dog
   assert.ok(seenTicks.some(tick => tick >= 60));
   assert.ok(seenTicks.some(tick => tick >= 120));
 });
+
+test('spectator scenarios do not show a duplicate mission banner', () => {
+  const panels = [];
+  const sim = {
+    currentAircraftId: 'F16',
+    gameFlow: { state: FLOW.FLIGHT },
+    demoDirector: {},
+    totalSimTime: 10,
+    missileCombat: new AirToAirMissileSystem(),
+    flightUi: { setPanels: (owner, list) => panels.push([owner, list]) },
+    aircraft: { group: { visible: true } },
+    cameraSystem: { setMode() {} },
+    inputCoordinator: { updateInputBlocked() {} },
+  };
+  const driver = createAddonScenarioDriver(sim);
+  const scenario = {
+    id: 'carrier-defense',
+    title: 'USS Enterprise Carrier Defense',
+    spectator: true,
+    formations: [
+      { id: 'f6f', faction: 'friendly', aircraftId: 'f6f-hellcat' },
+      { id: 'a6m', faction: 'hostile', aircraftId: 'a6m2-zero' },
+    ],
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 60 }],
+    events: [{ type: 'complete', objectiveId: 'survive' }],
+  };
+  driver.start({}, scenario);
+  driver.update(0.5);
+  driver.stop();
+  assert.equal(panels.filter(([owner, list]) => owner === 'mission-banner' && list?.length).length, 0,
+    'spectator panel owns the mission status');
+});

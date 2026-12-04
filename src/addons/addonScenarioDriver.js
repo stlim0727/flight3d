@@ -498,6 +498,7 @@ export function createAddonScenarioDriver(sim, {
     });
     for (const event of events) {
       const title = () => sim.addonScenarioRunner.scenario?.title ?? event.scenarioId ?? '';
+      if (sim.squadronSpectator) continue;
       if (event.type === 'briefing') {
         const message = event.text ?? (event.textKey ? t(event.textKey) : null);
         if (message) {
