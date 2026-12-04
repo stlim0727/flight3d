@@ -35,12 +35,22 @@ of Jeju; destination guidance therefore uses the real WGS84 threshold.
 Both assets are reprojected to a WGS84 azimuthal equidistant grid centered there.
 World X is east; world Z is south. DEM rows run north to south. The 44 km square
 contains 1025 × 1025 Float32 little-endian samples at 42.96875 m spacing; the source
-is one arc second (nominal 30 m). The main render mesh remains about 86 m, with a
-10 m local airport mesh. That local tessellation adds no new measured detail.
+is one arc second (nominal 30 m). The main render mesh has 255 segments across
+44 km, about 172.5 m between vertices (`segments` in `src/config/regionSurfaces.js`),
+with a 10 m local airport mesh. That local tessellation adds no new measured detail.
 The simulator streams Esri World Imagery both over the bundled DEM and beyond
 its edge. The local terrain and runway terrace retain their geometry and use
 the same tile coordinates and imagery detail selection as the surrounding world.
 Streamed elevations blend from the local edge to the regional elevation tiles.
+
+Inside the 44 km square the same triangles are drawn twice: by the anchor mesh
+(`createRasterSurfaceMaterial`, the bundled 2048 px `lukla_satellite.jpg`, about
+21 m/px) and by each streamed tile's `localMesh` (`terrainMaterial`, Esri tiles up
+to z14, about 8.5 m/px). The two surfaces have identical depth, so draw order
+decides which one is visible. The 2026-12 baseline (#1317) measured the streamed
+surface on about 94% of the terrain pixels on the 1 km approach view and the anchor
+surface on the rest, where it appears as pale patches and speckled z-fighting.
+See [terrain detail baseline](terrain-detail-baseline.md).
 
 ## Deliberate approximations
 
@@ -88,3 +98,6 @@ cliffs and seams between the regional and airport terrace meshes. This detail
 is an artistic surface treatment, not additional surveyed geometry: DEM heights,
 collision queries, airport grading and mesh density are unchanged. The detail
 fades between 250 and 2200 metres to retain the distant satellite appearance.
+Because the streamed `localMesh` covers the same triangles and usually wins the
+draw-order contest (see Coordinates and resolution), this material is visible only
+on the minority of pixels where the anchor mesh is drawn last.
