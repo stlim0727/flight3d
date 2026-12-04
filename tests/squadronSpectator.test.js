@@ -286,6 +286,10 @@ test('SquadronSpectator continues past the old time limit and ends when a side c
     customSpectator.refresh(combat);
     assert.equal(customSpectator.finished, false);
     customTargets[1].dogfightCannon.bullets = [];
+    customTargets[1].addonPilot = { error: null };
+    customSpectator.refresh(combat);
+    assert.equal(customSpectator.finished, false);
+    customTargets[1].addonPilot.error = 'behavior-guest-error';
     customSpectator.refresh(combat);
     assert.equal(customSpectator.finished, true);
     assert.equal(customSpectator.status.textContent, 'Red Flight can no longer fight');

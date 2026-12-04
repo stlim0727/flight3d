@@ -6,9 +6,7 @@ export class ScenarioSession {
     this.stop(this.#current?.driver);
     const session = { driver };
     this.#current = session;
-    try {
-      return driver.start(session, ...args);
-    } catch (error) {
+    const failed = error => {
       if (this.#current === session) {
         try {
           this.stop(driver);
@@ -17,6 +15,13 @@ export class ScenarioSession {
         }
       }
       throw error;
+    };
+    try {
+      const result = driver.start(session, ...args);
+      if (result instanceof Promise) return result.catch(failed);
+      return result;
+    } catch (error) {
+      return failed(error);
     }
   }
 

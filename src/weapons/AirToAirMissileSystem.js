@@ -30,6 +30,8 @@ import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
 import {
   SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC, canFightDogfight, pilotNoiseSeed,
 } from '../persona/SquadronDogfight.js';
+import { AddonFormationPilot } from '../persona/AddonFormationPilot.js';
+import { formationPilotProgramKey } from '../addons/runtime/formationPilotProgram.js';
 import { SquadronBomberPilot } from '../persona/SquadronBomber.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
@@ -160,7 +162,7 @@ export class BanditTarget {
           if (this.flight.applyCommand(controls)) this.countermeasureRequest = equipment;
         }
         if (!incapacitated) {
-          this.pendingPilotCommand = this.dogfight ? this.dogfightCommand : this.samplePilotCommand(clearance, terrainHeight);
+          this.pendingPilotCommand = (this.dogfight || this.addonPilot) ? this.dogfightCommand : this.samplePilotCommand(clearance, terrainHeight);
         }
         this.pilotDecisionRemaining += 0.2;
         this.pilotSampleTick += 24;
@@ -263,6 +265,10 @@ export class BanditTarget {
     const aircraftConfig = resolveAircraftConfig(this.aircraftId) ?? undefined;
     this.flight = o ? new BanditFlightModel(this.position, this.velocity, { aircraftConfig }) : null;
     this.quaternion = this.flight?.quaternion ?? null;
+    if (this.addonPilot) {
+      this.addonPilot.reset();
+      this.dogfightCommand = null;
+    }
     this.infraredAfterburnerLevel = 0;
     if (this.flight) sampleEngineInfrared(this.flight.engines, 0, this.infraredSignature);
     else Object.assign(this.infraredSignature, { enginePower: 1, heat: 1, afterburner: 0, omnidirectional: true });
@@ -311,6 +317,7 @@ export class AirToAirMissileSystem {
     this.accumulator = 0;
     this.elapsed = 0;
     this.world = null;
+    this.formationPilotPrograms = new Map();
     this.raid = null;
     // Scenario seed for formation pilot noise; null keeps slot-derived seeds.
     this.pilotSeed = null;
@@ -341,6 +348,7 @@ export class AirToAirMissileSystem {
     this.missiles.length = 0;
     this.chaffClouds.length = 0;
     this.flares.length = 0;
+    for (const target of this.targets) target.addonPilot?.dispose();
     this.targets.length = 0;
     this.selectedTargetIndex = -1;
     this.lockProgress = 0;
@@ -350,6 +358,7 @@ export class AirToAirMissileSystem {
     this.accumulator = 0;
     this.elapsed = 0;
     this.cannon.reset();
+    this.formationPilotPrograms = new Map();
     this.raid = null;
     this.raidPlayer = null;
     this.pilotSeed = null;
@@ -428,6 +437,7 @@ export class AirToAirMissileSystem {
   clearTargets() {
     this.playerTrafficId = 'player';
     this.touchingAircraft.clear();
+    for (const target of this.targets) target.addonPilot?.dispose();
     this.targets.length = 0;
     this.selectedTargetIndex = -1;
     this.lockProgress = 0;
@@ -442,6 +452,7 @@ export class AirToAirMissileSystem {
       this.raidPlayer = { groupId: target.groupId, callsign: target.callsign };
     }
     const previouslySelected = this.targets[this.selectedTargetIndex] ?? null;
+    target.addonPilot?.dispose();
     this.targets.splice(index, 1);
     if (this.lockedTarget === target) {
       this.lockedTarget = null;
@@ -643,7 +654,7 @@ export class AirToAirMissileSystem {
    * Spawn a declarative formation (friendly or hostile) using any registered
    * aircraft config. Returns the newly added BanditTarget instances.
    */
-  spawnFormation(formation, { origin = null, slotOffset = 0 } = {}) {
+  spawnFormation(formation, { origin = null, slotOffset = 0, spawnCount } = {}) {
     if (!formation?.start) return [];
     let centerX = formation.start.x ?? 0;
     let centerZ = formation.start.z ?? 0;
@@ -659,13 +670,16 @@ export class AirToAirMissileSystem {
       altitudeM: formation.start.altitudeM ?? 1200,
       headingDeg: formation.start.headingDeg ?? 0,
       speedMps,
-      count: formation.count ?? 4,
+      count: spawnCount ?? formation.count ?? 4,
       pattern: formation.pattern ?? 'finger-four',
     });
     const radius = Number.isFinite(formation.orbitRadiusM) && formation.orbitRadiusM > 100
       ? formation.orbitRadiusM
       : 1200;
     const spawned = [];
+    const instantiate = formation.pilotProgram
+      && this.formationPilotPrograms.get(formationPilotProgramKey(formation.pilotProgram));
+    if (formation.pilotProgram && !instantiate) throw new Error('formation-pilot-program-not-loaded');
     const pilotProfile = formation.pilotProfile;
     const pilotKind = formation.pilotKind ?? pilotProfile?.pilotKind ?? formation.task;
     const course = THREE.MathUtils.degToRad(formation.start.headingDeg ?? 0);
@@ -721,7 +735,13 @@ export class AirToAirMissileSystem {
           altitudeM: pos.y,
         },
       });
-      if (pilotKind === 'bomber' && pilotProfile?.aircraftId === targetAircraftId) {
+      if (instantiate) {
+        const key = Math.max(this.nextPilotKey, this.targets.length) + 1;
+        this.nextPilotKey = key;
+        target.dogfightKey = key;
+        target.addonPilot = new AddonFormationPilot(instantiate, formation, slotOffset + slot.index,
+          pilotNoiseSeed(this.pilotSeed, key), course, pos.y, speedMps);
+      } else if (pilotKind === 'bomber' && pilotProfile?.aircraftId === targetAircraftId) {
         const key = Math.max(this.nextPilotKey, this.targets.length) + 1;
         this.nextPilotKey = key;
         target.dogfightKey = key;
@@ -752,9 +772,13 @@ export class AirToAirMissileSystem {
   }
 
   _prepareDogfightStep(dt, world) {
-    if (this.targets.some(target => target.dogfight)) {
+    if (this.targets.some(target => target.dogfight || target.addonPilot)) {
       const ticksPerSample = Math.round(DOGFIGHT_SAMPLE_SEC / dt);
-      if (this.dogfightTick % ticksPerSample === 0) this._sampleSquadrons(world, this.dogfightTick / ticksPerSample);
+      if (this.dogfightTick % ticksPerSample === 0) {
+        const sample = this.dogfightTick / ticksPerSample;
+        this._sampleSquadrons(world, sample);
+        this._sampleAddonPilots(world, sample);
+      }
       this.dogfightTick++;
     }
   }
@@ -764,8 +788,31 @@ export class AirToAirMissileSystem {
     for (const target of this.targets) target.update(dt, world.terrainHeight, this.missiles);
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
+    this._stepAddonPilotRelease(events);
     this._stepBomberRelease(events);
     this._advanceRaid(dt, world);
+  }
+
+  _sampleAddonPilots(world, sample) {
+    const time = sample * DOGFIGHT_SAMPLE_SEC;
+    for (const target of this.targets) {
+      const pilot = target.addonPilot;
+      if (!target.alive || !pilot) continue;
+      const proposal = pilot.sample(target, this.targets, world, sample, time);
+      if (proposal) target.dogfightCommand = proposal;
+    }
+  }
+
+  _stepAddonPilotRelease(events) {
+    for (const target of this.targets) {
+      const pilot = target.addonPilot;
+      if (!pilot?.release || !target.alive || pilot.releasedAt !== null || !pilot.reference
+        || target.flight.pilotPhysiology.isGLOC || target.position.y <= pilot.reference.y) continue;
+      pilot.releasedAt = this.elapsed;
+      pilot.mode = 'egress';
+      events.push({ type: 'bombRelease', source: target, targetRef: pilot.strike,
+        position: target.position.clone(), timeSec: this.elapsed });
+    }
   }
 
   _stepBomberRelease(events) {
@@ -858,7 +905,7 @@ export class AirToAirMissileSystem {
       if (!exit) return false;
       const formation = raid.defenderFormation;
       const start = { ...exit, altitudeM: exit.y + LAUNCH_EXIT_HEIGHT_M, speedKnots: LAUNCH_EXIT_KNOTS };
-      this.spawnFormation({ ...formation, count: 1, start }, { slotOffset });
+      this.spawnFormation({ ...formation, start }, { slotOffset, spawnCount: 1 });
       return true;
     });
   }
@@ -1188,6 +1235,7 @@ export class AirToAirMissileSystem {
 
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
+    this._stepAddonPilotRelease(events);
     this._advanceRaid(dt, world);
 
     for (const flare of this.flares) {

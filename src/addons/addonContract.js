@@ -615,6 +615,15 @@ function validateAircraftWeapons(weapons, errors) {
   }
 }
 
+export function isFormationPilotProgram(program) {
+  return program?.kind === 'formation-pilot' && program.abiVersion === 1
+    && typeof program.url === 'string' && program.url.length <= 2048 && /^https:\/\//.test(program.url)
+    && typeof program.sha256 === 'string' && SHA256.test(program.sha256)
+    && Array.isArray(program.capabilities) && program.capabilities.length === 2
+    && program.capabilities.includes('pilot.observation.read')
+    && program.capabilities.includes('pilot.controls.propose');
+}
+
 function validateScenarioFormations(formations, errors) {
   if (formations === undefined) return;
   if (!Array.isArray(formations)) {
@@ -633,6 +642,9 @@ function validateScenarioFormations(formations, errors) {
     }
     if (typeof formation.aircraftId !== 'string' || !formation.aircraftId.trim()) {
       errors.push(`${where}.aircraftId is required`);
+    }
+    if (formation.pilotProgram !== undefined && !isFormationPilotProgram(formation.pilotProgram)) {
+      errors.push(`${where}.pilotProgram requires a pinned formation pilot with scoped observation and control capabilities`);
     }
     const pilotProfile = formation.pilotProfile;
     const bomber = formation.pilotKind === 'bomber' || formation.task === 'strike'
@@ -855,7 +867,8 @@ function validateScenarioDeclaration(scenario, errors) {
   if (scenario.spectator === true) {
     const formations = Array.isArray(scenario.formations) ? scenario.formations : [];
     if (!['friendly', 'hostile'].every(faction => formations.some(formation => formation?.faction === faction))
-      || formations.some(formation => !(formation?.pilotProfile || formation?.pilotPersonaId) || formation.respawn)
+      || formations.some(formation => !(formation?.pilotProfile || formation?.pilotPersonaId
+        || isFormationPilotProgram(formation?.pilotProgram)) || formation.respawn)
       || new Set(formations.map(formation => formation?.id)).size !== formations.length) {
       errors.push('scenario.spectator needs distinct persona formations on both factions with respawn disabled');
     }

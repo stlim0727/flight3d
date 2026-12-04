@@ -80,6 +80,32 @@ export function bomberPilotProfile(profile) {
   };
 }
 
+export function resolveFormationReference(strike, vessels = [], targets = []) {
+  if (!strike) return null;
+  let point = null;
+  if (strike.kind === 'world') {
+    point = { x: strike.x, y: strike.y, z: strike.z };
+  } else if (strike.kind === 'vessel') {
+    const vessel = vessels
+      .find(item => item?.id === strike.id);
+    if (vessel) point = { ...vessel.position, headingDeg: vessel.headingDeg };
+  } else if (strike.kind === 'group') {
+    const group = targets
+      .find(target => target?.groupId === strike.id && target.alive);
+    if (group) point = { x: group.position.x, y: group.position.y, z: group.position.z };
+  }
+  if (point && Array.isArray(strike.offset)) {
+    const rad = degToRad(point.headingDeg ?? 0);
+    const [x, y, z] = strike.offset;
+    point = {
+      x: point.x + x * Math.cos(rad) + z * Math.sin(rad),
+      y: point.y + y,
+      z: point.z - x * Math.sin(rad) + z * Math.cos(rad),
+    };
+  }
+  return point;
+}
+
 /**
  * Strike pilot: navigates to a declared target, dives within the aircraft's
  * bounded envelope, releases from geometry, then returns along its approach.
@@ -114,27 +140,8 @@ export class SquadronBomberPilot {
       this.target = null;
       return null;
     }
-    let point = null;
-    if (strike.kind === 'world') {
-      point = { x: strike.x, y: strike.y, z: strike.z };
-    } else if (strike.kind === 'vessel') {
-      const vessel = (sim.addonVessels?.vessels ?? world.vessels ?? [])
-        .find(item => item?.id === strike.id);
-      if (vessel) point = { ...vessel.position, headingDeg: vessel.headingDeg };
-    } else if (strike.kind === 'group') {
-      const group = (sim.missileCombat?.targets ?? world.targets ?? [])
-        .find(target => target?.groupId === strike.id && target.alive);
-      if (group) point = { x: group.position.x, y: group.position.y, z: group.position.z };
-    }
-    if (point && Array.isArray(strike.offset)) {
-      const rad = degToRad(point.headingDeg ?? 0);
-      const [x, y, z] = strike.offset;
-      point = {
-        x: point.x + x * Math.cos(rad) + z * Math.sin(rad),
-        y: point.y + y,
-        z: point.z - x * Math.sin(rad) + z * Math.cos(rad),
-      };
-    }
+    const point = resolveFormationReference(strike, sim.addonVessels?.vessels ?? world.vessels,
+      sim.missileCombat?.targets ?? world.targets);
     this.target = point ? new Vector3(point.x, point.y, point.z) : null;
     if (!this.target) this.mode = 'formation';
     return this.target;

@@ -156,7 +156,7 @@ export function createSimulatorScenarioStart(sim) {
           alignCruiseSpawnToTerrain(sim, { isMapPlan: Boolean(request.mapPlan) });
         }
         if (scenarioDescriptor) {
-          sim.startAddonScenario?.(scenarioDescriptor);
+          await sim.startAddonScenario?.(scenarioDescriptor);
           sim.pendingAddonScenarioPilot = scenarioDescriptor.recovery ? scenarioDescriptor : null;
         }
         return result;
