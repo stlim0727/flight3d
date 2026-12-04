@@ -23,6 +23,25 @@ export class VesselInstance {
     // Vessel-local metres measured from the waterline, using the GLB axes.
     this.collisionBoxes = (descriptor.collisionBoxes ?? []).map(({ min, max }) =>
       new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
+    this.antiAir = descriptor.antiAir
+      ? (Array.isArray(descriptor.antiAir.mounts) ? descriptor.antiAir.mounts : [descriptor.antiAir])
+        .map((mount, index) => ({
+          id: `${this.id}-aa-${index + 1}`,
+          faction: mount.faction ?? descriptor.antiAir.faction ?? faction,
+          mount: { x: mount.x ?? mount.offset?.[0] ?? 0, y: mount.y ?? mount.offset?.[1] ?? 0, z: mount.z ?? mount.offset?.[2] ?? 0 },
+          rangeM: mount.rangeM ?? descriptor.antiAir.rangeM ?? 3000,
+          burstIntervalSec: mount.burstIntervalSec ?? descriptor.antiAir.burstIntervalSec ?? 0.6,
+          roundsPerBurst: mount.roundsPerBurst ?? descriptor.antiAir.roundsPerBurst ?? 3,
+          hitChance: mount.hitChance ?? descriptor.antiAir.hitChance ?? 0.12,
+          damagePerHit: mount.damagePerHit ?? descriptor.antiAir.damagePerHit ?? 0.045,
+          minimumAltitudeM: mount.minimumAltitudeM ?? descriptor.antiAir.minimumAltitudeM ?? 20,
+          maximumAltitudeM: mount.maximumAltitudeM ?? descriptor.antiAir.maximumAltitudeM ?? 4000,
+          seed: mount.seed ?? descriptor.antiAir.seed,
+          nextBurstSec: 0,
+          burstIndex: 0,
+          roundsFired: 0,
+        }))
+      : [];
   }
 
   _syncVelocity() {

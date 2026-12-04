@@ -35,6 +35,7 @@ import { formationPilotProgramKey } from '../addons/runtime/formationPilotProgra
 import { SquadronBomberPilot } from '../persona/SquadronBomber.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
+import { configureAntiAirBatteries, stepAntiAirDefense } from './AntiAirDefense.js';
 
 const LOCK_SECONDS = 0.75;
 const UNLOCK_SECONDS = 0.9;
@@ -318,6 +319,7 @@ export class AirToAirMissileSystem {
     this.elapsed = 0;
     this.world = null;
     this.formationPilotPrograms = new Map();
+    this.antiAirVessels = [];
     this.raid = null;
     // Scenario seed for formation pilot noise; null keeps slot-derived seeds.
     this.pilotSeed = null;
@@ -359,6 +361,7 @@ export class AirToAirMissileSystem {
     this.elapsed = 0;
     this.cannon.reset();
     this.formationPilotPrograms = new Map();
+    this.antiAirVessels = [];
     this.raid = null;
     this.raidPlayer = null;
     this.pilotSeed = null;
@@ -474,6 +477,11 @@ export class AirToAirMissileSystem {
     return this.missiles.filter(m => m.alive);
   }
 
+  setAntiAirVessels(vessels) {
+    this.antiAirVessels = vessels ?? [];
+    configureAntiAirBatteries(this.antiAirVessels);
+  }
+
   /**
    * @param {number} dt render delta
    * @param {{active:boolean, position:THREE.Vector3, velocity:THREE.Vector3,
@@ -490,6 +498,7 @@ export class AirToAirMissileSystem {
     // A carrier raid records its outcome independently of the spectator flight.
     const freezeSpectator = world?.spectatorFinished && !this.raid;
     if (!freezeSpectator) this.elapsed += dt;
+    this._stepAntiAir(this._events);
     if (!world?.active) {
       this.cannon.setTrigger(false);
       this.rwr.reset();
@@ -884,6 +893,12 @@ export class AirToAirMissileSystem {
     }
   }
 
+  _stepAntiAir(events) {
+    stepAntiAirDefense(this.antiAirVessels, this.targets, {
+      elapsed: this.elapsed, seed: this.pilotSeed ?? 0, events,
+    });
+  }
+
   _advanceRaid(dt, world) {
     const raid = this.raid;
     if (!raid) return;
@@ -911,9 +926,7 @@ export class AirToAirMissileSystem {
   }
 
   _stepDogfightGuns(dt, world, events) {
-    // Once a side cannot fight, resolve existing rounds without starting another burst.
-    const ceaseFire = world.spectator && !['friendly', 'hostile'].every(faction =>
-      this.targets.some(target => target.faction === faction && canFightDogfight(target)));
+    // Resolve in-flight rounds when a shooter has no valid opposing gun/player.
     const playerFaction = world?.playerFaction ?? 'friendly';
     const playerProxy = world?.active && world.position && world.velocity && world.quaternion
       ? {
@@ -931,14 +944,14 @@ export class AirToAirMissileSystem {
     for (const target of this.targets) {
       const gun = target.dogfightCannon;
       if (!gun) continue;
-      gun.setTrigger(!ceaseFire && canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
+      gun.setTrigger(canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
         && (this.dogfightTick * dt) < target.dogfight.shotUntil);
       const gunWorld = {
         active: true, position: target.position, velocity: target.velocity,
         quaternion: target.quaternion, terrainHeight: world.terrainHeight,
       };
       if (!gun.trigger && !gun.firing && gun.bullets.length === 0) continue;
-      const opponents = this.targets.filter(other => other.faction !== target.faction);
+      const opponents = this.targets.filter(other => other.alive && other.faction !== target.faction);
       if (playerProxy && target.faction !== playerFaction) opponents.push(playerProxy);
       const rounds = gun.rounds;
       const hits = gun.update(dt, gunWorld, opponents, { includeFriendly: true });
@@ -1265,6 +1278,11 @@ export class AirToAirMissileSystem {
   }
 
   _updateLock(dt, world, events) {
+    if (world?.spectator) {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
+      return;
+    }
     const target = this.selectedTarget();
     if (!target) {
       if (this.lockedTarget) {

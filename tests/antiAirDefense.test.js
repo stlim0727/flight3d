@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Quaternion, Vector3 } from 'three';
+import { validateAddonManifest } from '../src/addons/addonContract.js';
+import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
+import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
+import { VesselInstance } from '../src/environment/AddonVessels.js';
+import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
+
+const SHA = 'b'.repeat(64);
+const antiAir = {
+  faction: 'friendly', offset: [0, 16.5, -45], rangeM: 3000,
+  burstIntervalSec: 0.6, roundsPerBurst: 4, hitChance: 1, damagePerHit: 0.05,
+};
+
+function manifest() {
+  return {
+    schemaVersion: 1, id: 'test/vessel/carrier', publisher: 'test', version: '1.0.0',
+    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' }, dependencies: [],
+    license: 'CC0-1.0', attribution: 'test',
+    vessel: {
+      id: 'carrier', name: 'Carrier', lengthM: 240, beamM: 30, heightM: 40,
+      model: { url: 'https://packs.example/carrier.glb', sha256: SHA }, antiAir,
+    },
+  };
+}
+
+function fixture() {
+  const descriptor = manifest().vessel;
+  const vessel = new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' });
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  const target = new BanditTarget({
+    callsign: 'BOMBER', position: new Vector3(0, 500, -1200), velocity: new Vector3(),
+    allowRespawn: false,
+  });
+  combat.addTarget(target);
+  combat.pilotSeed = 72;
+  combat.setAntiAirVessels([vessel]);
+  return { combat, target, vessel };
+}
+
+test('vessel manifests validate bounded anti-air declarations', () => {
+  assert.equal(validateAddonManifest(manifest()).ok, true);
+  const bad = structuredClone(manifest());
+  bad.vessel.antiAir.hitChance = 2;
+  assert.ok(validateAddonManifest(bad).errors.some(error => error.includes('hitChance')));
+});
+
+test('AA applies seeded burst damage through the shared damage path', () => {
+  const { combat, target } = fixture();
+  const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  const events = [];
+  for (let tick = 0; tick < 72; tick++) events.push(...combat.update(1 / 120, world));
+  assert.ok(events.some(event => event.type === 'aaBurst'));
+  assert.ok(events.some(event => event.type === 'aaHit'));
+  assert.ok(events.some(event => event.type === 'damage' && event.source === 'antiAir'));
+  assert.ok(target.damage > 0);
+  assert.equal(target.lastHitZone, 'fuselage');
+  assert.equal(combat.antiAirVessels[0].antiAir[0].roundsFired, 4);
+});
+
+test('AA ignores same-faction and out-of-range aircraft', () => {
+  const { combat, target } = fixture();
+  const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  target.faction = 'friendly';
+  for (let tick = 0; tick < 72; tick++) combat.update(1 / 120, world);
+  assert.equal(target.damage, 0);
+  target.faction = 'hostile';
+  target.position.set(0, 500, -10000);
+  for (let tick = 0; tick < 72; tick++) combat.update(1 / 120, world);
+  assert.equal(target.damage, 0);
+});
+
+
+

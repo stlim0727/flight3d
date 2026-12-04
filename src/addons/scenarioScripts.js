@@ -117,6 +117,11 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
       x: round(pose.x), y: round(pose.y), z: round(pose.z),
       headingDeg: round(item.headingDeg),
       speedKnots: round((item.speedMps ?? 0) / MPS_PER_KNOT),
+      ...(item.antiAir?.length ? { antiAir: item.antiAir.map(battery => ({
+        id: battery.id,
+        mount: { ...battery.mount },
+        lastBurst: battery.lastBurst ? { ...battery.lastBurst } : null,
+      })) } : {}),
     }));
   }
   return observation;
