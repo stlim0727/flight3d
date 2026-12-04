@@ -1,4 +1,4 @@
-import { localizedFlightEffects } from '../physics/localizedCombatDamage.js';
+import { localizedFlightEffects, localizedRollMoment } from '../physics/localizedCombatDamage.js';
 import * as THREE from 'three';
 import { F16_FALCON } from '../config/aircraftConfigs.js';
 import { Aerodynamics, createAeroResult } from '../physics/Aerodynamics.js';
@@ -152,7 +152,7 @@ export class BanditFlightModel {
     const result = this.measure(dt, engine.totalThrust, clearance);
     if (effects) {
       const momentScale = 0.5 * atmosphere.density * this.linearVelocity.lengthSq() * this.aero.wingArea;
-      result.momentBody.z += momentScale * this.aero.wingspan * effects.rollBias;
+      result.momentBody.z += momentScale * this.aero.wingspan * localizedRollMoment(effects, result.cl);
       result.momentBody.x += momentScale * this.aero.meanChord * effects.noseDown;
     }
     this.force.set(0, 0, -engine.totalThrust).applyQuaternion(this.quaternion)
