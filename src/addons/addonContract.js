@@ -1,6 +1,7 @@
 import { validateScenarioScripts } from './scenarioScripts.js';
 import { isFormationPilotProfile } from './formationPilotProfile.js';
 import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
+import { isBomberPilotProfile, isBomberStrike } from '../persona/SquadronBomber.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 import {
   FLIGHT_UI_CONTROLLER_ABI_VERSION,
@@ -634,8 +635,13 @@ function validateScenarioFormations(formations, errors) {
       errors.push(`${where}.aircraftId is required`);
     }
     const pilotProfile = formation.pilotProfile;
-    if (pilotProfile !== undefined && !isFormationPilotProfile(pilotProfile)) {
+    const bomber = formation.pilotKind === 'bomber' || formation.task === 'strike'
+      || formation.pilotPersonaId === 'd3a1-val-bomber';
+    if (pilotProfile !== undefined && !bomber && !isFormationPilotProfile(pilotProfile)) {
       errors.push(`${where}.pilotProfile requires bounded flight, perception, and guidance settings`);
+    }
+    if (pilotProfile !== undefined && bomber && !isBomberPilotProfile(pilotProfile)) {
+      errors.push(`${where}.pilotProfile requires bounded bomber flight and dive settings`);
     }
     if (pilotProfile?.aircraftId !== undefined && pilotProfile.aircraftId !== formation.aircraftId) {
       errors.push(`${where}.pilotProfile.aircraftId must match the formation aircraftId`);
@@ -644,6 +650,15 @@ function validateScenarioFormations(formations, errors) {
       || !IDENTIFIER.test(formation.pilotPersonaId)
       || (formation.pilotProfile === undefined && !legacyFormationPilotProfile(formation)))) {
       errors.push(`${where}.pilotPersonaId must be a dogfight persona for its aircraftId`);
+    }
+    if (formation.pilotKind !== undefined && !['dogfight', 'bomber'].includes(formation.pilotKind)) {
+      errors.push(`${where}.pilotKind must be dogfight or bomber`);
+    }
+    if (formation.task !== undefined && !['cap', 'intercept', 'escort', 'strike'].includes(formation.task)) {
+      errors.push(`${where}.task must be cap, intercept, escort or strike`);
+    }
+    if (formation.strikeTarget !== undefined && !isBomberStrike(formation.strikeTarget)) {
+      errors.push(`${where}.strikeTarget must be a bounded vessel, group, or world reference`);
     }
     if (!Number.isInteger(formation.count) || formation.count < 1 || formation.count > 12) {
       errors.push(`${where}.count must be an integer between 1 and 12`);

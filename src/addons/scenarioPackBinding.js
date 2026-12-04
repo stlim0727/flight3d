@@ -105,7 +105,8 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
       const pilotProfile = formation.pilotProfile ?? legacyFormationPilotProfile(formation);
       // Inline profiles inherit their owning formation's aircraft.
       return pilotProfile
-        ? { ...formation, pilotProfile: { ...pilotProfile, aircraftId: formation.aircraftId } }
+        ? { ...formation, pilotKind: formation.pilotKind ?? pilotProfile.pilotKind ?? 'dogfight',
+          pilotProfile: { ...pilotProfile, aircraftId: formation.aircraftId } }
         : formation;
     })),
     vessels: freezeCopy(scenario.vessels ?? []),

@@ -30,6 +30,7 @@ import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
 import {
   SquadronDogfightPilot, DOGFIGHT_SAMPLE_SEC, canFightDogfight, pilotNoiseSeed,
 } from '../persona/SquadronDogfight.js';
+import { SquadronBomberPilot } from '../persona/SquadronBomber.js';
 import { formationSlotWorldPositions } from './formationLayout.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
@@ -666,6 +667,7 @@ export class AirToAirMissileSystem {
       : 1200;
     const spawned = [];
     const pilotProfile = formation.pilotProfile;
+    const pilotKind = formation.pilotKind ?? pilotProfile?.pilotKind ?? formation.task;
     const course = THREE.MathUtils.degToRad(formation.start.headingDeg ?? 0);
     for (const slot of slots) {
       const pos = new THREE.Vector3(slot.position.x, slot.position.y, slot.position.z);
@@ -719,7 +721,17 @@ export class AirToAirMissileSystem {
           altitudeM: pos.y,
         },
       });
-      if (pilotProfile?.aircraftId === targetAircraftId) {
+      if (pilotKind === 'bomber' && pilotProfile?.aircraftId === targetAircraftId) {
+        const key = Math.max(this.nextPilotKey, this.targets.length) + 1;
+        this.nextPilotKey = key;
+        target.dogfightKey = key;
+        const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
+        target.bomber = new SquadronBomberPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
+          pos.y, speedMps, pos.clone().sub(slots[0].position), formation.strikeTarget ?? null);
+        target.bomber.setTarget({ raidVessel: this.raidVessel, vessels: this.vessels }, this);
+        target.dogfight = target.bomber;
+        target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
+      } else if (pilotProfile?.aircraftId === targetAircraftId) {
         const key = Math.max(this.nextPilotKey, this.targets.length) + 1;
         this.nextPilotKey = key;
         target.dogfightKey = key;
@@ -752,7 +764,28 @@ export class AirToAirMissileSystem {
     for (const target of this.targets) target.update(dt, world.terrainHeight, this.missiles);
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
+    this._stepBomberRelease(events);
     this._advanceRaid(dt, world);
+  }
+
+  _stepBomberRelease(events) {
+    for (const target of this.targets) {
+      const pilot = target.bomber;
+      if (!pilot || !target.alive || pilot.releasedAt !== null) continue;
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(target.quaternion);
+      const self = { position: target.position, heading: Math.atan2(forward.x, -forward.z), key: target.dogfightKey };
+      if (!pilot.releaseDecision(self, this.elapsed)) continue;
+      events.push({ type: 'bombRelease', source: target, targetRef: pilot.strike,
+        position: target.position.clone(), timeSec: this.elapsed });
+      const attacker = this.raid?.attackers?.find(item => item.id === pilot.strike?.id);
+      if (attacker?.payload && this.raid.status === 'active') {
+        attacker.payload = false;
+        attacker.phase = 'leaving';
+        this.raid.tokens.push({ kind: 'payload', source: attacker.id, target: this.raid.rules.vesselId,
+          created: this.raid.turn, due: this.raid.turn + 2, success: true, result: null });
+        this.raid.record('released', attacker.id, this.raid.rules.vesselId, 'hostile');
+      }
+    }
   }
 
   _stepAircraftContacts(dt, world, events) {
@@ -955,9 +988,9 @@ export class AirToAirMissileSystem {
       const separation = separationGuidance(self, traffic, pilot.separationTurn);
       pilot.separationTurn = separation
         && { otherKey: separation.otherKey, direction: separation.direction, vertical: separation.vertical };
-      const regroup = !separation && this.raid && pilot.raidRegroup(self, visibleLeader, time);
+      const regroup = !separation && !pilot.bomber && this.raid && pilot.raidRegroup(self, visibleLeader, time);
       const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = separation || regroup
-        || pilot.guidance(self, visibleLeader, time);
+        || pilot.guidance(self, visibleLeader, time, world, this);
       if (separation) pilot.mode = 'separate';
       const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
