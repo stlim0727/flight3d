@@ -769,6 +769,7 @@ export class AirToAirMissileSystem {
         const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
         target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
+        target.dogfight.intercept = formation.role === 'intercept';
         // Single-aircraft formations have no second slot to distribute assignments.
         if ((formation.count ?? 4) === 1) target.dogfight.assignmentIndex = key - 1;
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
@@ -1019,6 +1020,7 @@ export class AirToAirMissileSystem {
         iasKnots: instruments.iasKnots.mean,
         trafficRadius: trafficShape(resolveAircraftConfig(target.aircraftId)).boundingRadius,
         canFight: canFightDogfight(target),
+        strikePending: Boolean(target.bomber?.strike && target.bomber.releasedAt === null),
       };
     });
     if (world?.active && world.position && world.velocity && world.quaternion) {
@@ -1041,17 +1043,29 @@ export class AirToAirMissileSystem {
       });
     }
     const traffic = [...aircraft];
+    const interceptContacts = [...aircraft];
     for (const target of this.targets) {
       if (!target.alive || target.dogfight || !target.groupId) continue;
       traffic.push({ key: target.dogfightKey ?? target.id, alive: true,
         position: target.position, velocity: target.velocity, quaternion: target.quaternion,
         trafficRadius: trafficShape(resolveAircraftConfig(target.aircraftId)).boundingRadius });
+      // Add-on strike aircraft fly outside the squadron pilot roster.
+      if (target.addonPilot?.strike) {
+        interceptContacts.push({
+          key: target.dogfightKey, alive: true, faction: target.faction,
+          position: target.position,
+          strikePending: target.addonPilot.releasedAt === null,
+        });
+      }
     }
     if (this.trafficPlayer && !world.active) {
       traffic.push({ key: -1, alive: true, position: world.position, velocity: world.velocity,
         trafficRadius: this.trafficPlayer.shape.boundingRadius });
     }
-    for (let i = 0; i < pilots.length; i++) pilots[i].dogfight.observe(aircraft[i], aircraft, time, sample);
+    for (let i = 0; i < pilots.length; i++) {
+      const pilot = pilots[i].dogfight;
+      pilot.observe(aircraft[i], pilot.intercept ? interceptContacts : aircraft, time, sample);
+    }
     for (let i = 0; i < pilots.length; i++) {
       const target = pilots[i];
       const self = aircraft[i];

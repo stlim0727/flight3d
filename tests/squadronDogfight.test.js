@@ -205,6 +205,35 @@ test('a visible assignment persists until its cooldown makes another contact pre
   assert.equal(pilot.targetSwitchReason, 'unproductive');
 });
 
+test('interceptors switch to confirmed pending strikes and respect contact cooldowns', () => {
+  const interceptor = makePilot();
+  interceptor.intercept = true;
+  const patrol = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const escort = makePlane(2, 'hostile', -300);
+  const bomber = { ...makePlane(3, 'hostile', -6000), strikePending: true };
+  const observe = tick => {
+    for (const pilot of [interceptor, patrol]) pilot.observe(self, [self, escort, bomber], tick * 0.2, tick);
+  };
+  for (let tick = 0; tick <= 7; tick++) observe(tick);
+  assert.equal(interceptor.contact.key, escort.key);
+  assert.equal(interceptor.tracks.has(bomber.key), false);
+
+  bomber.position.z = -900;
+  observe(8);
+  assert.equal(interceptor.contact.key, escort.key);
+  for (let tick = 9; tick <= 15; tick++) observe(tick);
+  assert.equal(interceptor.contact.key, bomber.key);
+  assert.equal(patrol.contact.key, escort.key);
+
+  interceptor.unproductiveUntil.set(bomber.key, 4);
+  observe(16);
+  assert.equal(interceptor.contact.key, escort.key);
+  bomber.strikePending = false;
+  observe(20);
+  assert.equal(interceptor.contact.key, escort.key);
+});
+
 test('burst feedback credits the original contact even after switching targets', () => {
   const pilot = makePilot();
   const self = makePlane(1, 'friendly', 0);
