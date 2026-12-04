@@ -767,6 +767,8 @@ export class AirToAirMissileSystem {
         const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
         target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
+        // Single-aircraft formations have no second slot to distribute assignments.
+        if ((formation.count ?? 4) === 1) target.dogfight.assignmentIndex = key - 1;
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
         const guns = resolveAircraftConfig(targetAircraftId)?.weapons?.guns;
         if (guns?.length) target.dogfightCannon = new VulcanCannon(buildGunSpec(guns));
@@ -944,33 +946,33 @@ export class AirToAirMissileSystem {
     for (const target of this.targets) {
       const gun = target.dogfightCannon;
       if (!gun) continue;
-      const selected = target.dogfight?.contact;
-      if (selected && !target.dogfight.fresh && target.dogfight.shotUntil > 0
-        && target.dogfight.shotUntil <= this.dogfightTick * dt && !target.dogfight.burstEvaluated) {
-        target.dogfight.recordBurstOutcome(this.dogfightTick * dt, target.dogfight.burstHits ?? 0);
-        target.dogfight.burstHits = 0;
-      }
+      const pilot = target.dogfight;
+      const time = this.dogfightTick * dt;
       gun.setTrigger(canFightDogfight(target) && !target.flight.pilotPhysiology.isGLOC
-        && (this.dogfightTick * dt) < target.dogfight.shotUntil);
+        && time < pilot.shotUntil);
       const gunWorld = {
         active: true, position: target.position, velocity: target.velocity,
         quaternion: target.quaternion, terrainHeight: world.terrainHeight,
       };
-      if (!gun.trigger && !gun.firing && gun.bullets.length === 0) continue;
+      if (!gun.trigger && !gun.firing && gun.bullets.length === 0) {
+        pilot.resolveBursts(time, gun.bullets);
+        continue;
+      }
       const opponents = this.targets.filter(other => other.alive && other.faction !== target.faction);
       if (playerProxy && target.faction !== playerFaction) opponents.push(playerProxy);
       const rounds = gun.rounds;
-      const hits = gun.update(dt, gunWorld, opponents, { includeFriendly: true });
+      const hits = gun.update(dt, gunWorld, opponents, { includeFriendly: true, burst: pilot.burst });
       const decision = this.dogfightDiagnostics.get(target.dogfightKey)?.decisions.at(-1);
-      if (decision) {
-        decision.roundsFired += rounds - gun.rounds;
-        for (const hit of hits) {
-          if (hit.type === 'bulletHit') {
-            decision.hits++;
-            if (target.dogfight) target.dogfight.burstHits = (target.dogfight.burstHits ?? 0) + 1;
-          }
-        }
+      const roundsFired = rounds - gun.rounds;
+      if (pilot.burst) pilot.burst.rounds += roundsFired;
+      if (decision) decision.roundsFired += roundsFired;
+      for (const hit of hits) {
+        if (hit.type !== 'bulletHit') continue;
+        if (decision) decision.hits++;
+        const key = hit.target.isPlayer ? -1 : hit.target.dogfightKey;
+        if (hit.burst && hit.burst.key === key) hit.burst.hits++;
       }
+      pilot.resolveBursts(time, gun.bullets);
       this._applyGunHits(hits, events, true);
     }
   }

@@ -111,6 +111,28 @@ test('a grazing hit is scored at closest approach, not at outer-sphere entry', (
   assert.ok(hits.every(hit => hit.damage === 0.16), 'centered hits are not downgraded by segment phase');
 });
 
+test('a late hit carries its launch burst and recycled rounds clear the reference', () => {
+  const cannon = new VulcanCannon();
+  const pose = world();
+  const first = {};
+  const second = {};
+  cannon.setTrigger(true);
+  cannon.update(1 / 100, pose, [], { burst: first });
+  const firstRound = cannon.bullets[0];
+
+  cannon.update(1 / 100, pose, [], { burst: second });
+  assert.equal(cannon.bullets[1].burst, second);
+  cannon.setTrigger(false);
+  const target = { alive: true, position: firstRound.position.clone() };
+  const hits = cannon.update(1 / 120, pose, [target]);
+  assert.equal(hits[0].burst, first);
+
+  cannon.clearBullets();
+  cannon.setTrigger(true);
+  cannon.update(1 / 100, pose);
+  assert.equal(cannon.bullets[0].burst, null);
+});
+
 test('LCOS pipper leads a crossing target and compensates ballistic drop', () => {
   const cannon = new VulcanCannon();
   const pose = world();

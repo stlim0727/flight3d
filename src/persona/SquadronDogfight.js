@@ -7,6 +7,8 @@ export const DOGFIGHT_SAMPLE_SEC = 0.2;
 const LOOKOUT_HALF_ANGLE = degToRad(115);
 const CONTACT_PREDICTION_SEC = 3;
 export const WITHDRAW_DAMAGE = 0.8;
+const TRACK_VELOCITY_SMOOTHING = 0.1;
+const PURSUIT_STANDOFF_M = 400;
 const SEARCH_SWEEP_RAD = degToRad(55);
 const GUNNERY = {
   trackRangeM: 650,
@@ -69,8 +71,8 @@ export class SquadronDogfightPilot {
     this.sightError = null;
     this.sightSince = -Infinity;
     this.solutionSince = -Infinity;
-    this.burstEvaluated = false;
-    this.burstStartError = null;
+    this.burst = null;
+    this.pendingBursts = [];
     this.leadBiasDeg = 0;
     this.missStreaks = new Map();
     this.unproductiveUntil = new Map();
@@ -108,25 +110,33 @@ export class SquadronDogfightPilot {
     return this.sightError;
   }
 
-  recordBurstOutcome(time, hits) {
+  resolveBursts(time, bullets) {
+    // Apply miss streaks in firing order, even if a newer burst lands first.
+    while (this.pendingBursts.length) {
+      const burst = this.pendingBursts[0];
+      if (time < burst.readyAt || bullets.some(bullet => bullet.burst === burst)) return;
+      this.pendingBursts.shift();
+      if (this.burst === burst) this.burst = null;
+      if (burst.rounds) this.recordBurstOutcome(time, burst);
+    }
+  }
+
+  recordBurstOutcome(time, burst) {
     const settings = gunnery(this.profile);
-    if (!this.burstEvaluated && time >= this.shotUntil) {
-      this.burstEvaluated = true;
-      if (hits === 0 && this.burstStartError) {
-        this.leadBiasDeg = clamp(this.leadBiasDeg + this.burstStartError.rightM * 0.01,
-          -settings.maxLeadBiasDeg, settings.maxLeadBiasDeg);
-      } else if (hits > 0) this.leadBiasDeg *= 0.5;
-      if (this.contact?.key !== undefined) {
-        const key = this.contact.key;
-        const streak = hits > 0 ? 0 : (this.missStreaks.get(key) ?? 0) + 1;
-        this.missStreaks.set(key, streak);
-        if (streak >= settings.unproductiveAfterMisses) {
-          this.unproductiveUntil.set(key, time + settings.unproductiveSec);
-          this.targetSwitchReason = 'unproductive';
-        }
-      }
+    const { key, hits, startError } = burst;
+    if (hits === 0) {
+      this.leadBiasDeg = clamp(this.leadBiasDeg + startError * 0.01,
+        -settings.maxLeadBiasDeg, settings.maxLeadBiasDeg);
+    } else {
+      this.leadBiasDeg *= 0.5;
     }
     if (time - this.sightSince > settings.burstFeedbackSec) this.leadBiasDeg *= 0.9;
+    const streak = hits > 0 ? 0 : (this.missStreaks.get(key) ?? 0) + 1;
+    this.missStreaks.set(key, streak);
+    if (hits > 0) this.unproductiveUntil.delete(key);
+    else if (streak >= settings.unproductiveAfterMisses) {
+      this.unproductiveUntil.set(key, time + settings.unproductiveSec);
+    }
   }
 
   observe(self, aircraft, time, sample) {
@@ -154,7 +164,7 @@ export class SquadronDogfightPilot {
         range: measuredRange,
         bearing: wrap(bearing + error),
         velocity: track?.sample === sample - 1
-          ? track.velocity.clone().lerp(measured.clone().sub(track.position).multiplyScalar(1 / DOGFIGHT_SAMPLE_SEC).clampLength(0, 180), 0.25)
+          ? track.velocity.clone().lerp(measured.clone().sub(track.position).multiplyScalar(1 / DOGFIGHT_SAMPLE_SEC).clampLength(0, 180), TRACK_VELOCITY_SMOOTHING)
           : new Vector3(),
         ...(track?.confirmed ? { confirmed: true } : {}),
       });
@@ -177,18 +187,17 @@ export class SquadronDogfightPilot {
       const closure = this.contactClosure(self, track);
       let value = 1 / Math.max(50, track.range) + Math.max(0, closure) * 0.002;
       if (closure < settings.minimumClosureMps) value -= 0.01;
-      if (this.unproductiveUntil.has(track.key)) value -= 10;
-      if (track.key === this.lastContact?.key) value += 0.004;
       return value;
     };
     fresh.sort((a, b) => score(b) - score(a) || a.range - b.range || a.key - b.key);
-    const assigned = fresh.length ? fresh[Math.floor(this.slot / 2) % fresh.length] : null;
-    const prior = fresh.find(track => track.key === this.lastContact?.key);
-    const priorScore = prior ? score(prior) : -Infinity;
-    const assignedScore = assigned ? score(assigned) : -Infinity;
-    const selected = prior && priorScore >= assignedScore - 0.003 ? prior : assigned;
+    const productive = fresh.filter(track => !this.unproductiveUntil.has(track.key));
+    const candidates = productive.length ? productive : fresh;
+    const assigned = candidates.length ? candidates[(this.assignmentIndex ?? Math.floor(this.slot / 2)) % candidates.length] : null;
+    // Hold a visible assignment through noisy frame-to-frame closure changes.
+    const selected = candidates.find(track => track.key === this.lastContact?.key) ?? assigned;
     if (selected && selected.key !== this.lastContact?.key) {
-      this.targetSwitchReason = this.unproductiveUntil.has(selected.key) ? 'unproductive' : 'better-geometry';
+      this.targetSwitchReason = this.unproductiveUntil.has(this.lastContact?.key)
+        ? 'unproductive' : 'better-geometry';
       this.sightSince = -Infinity;
       this.solutionSince = -Infinity;
       this.sightError = null;
@@ -280,31 +289,17 @@ export class SquadronDogfightPilot {
       const flightTime = Math.min(contact.range / 700, 0.8);
       const aim = relative.addScaledVector(relativeVelocity, flightTime);
       aim.y += 4.9 * flightTime ** 2;
-      if (this.mode === 'gun-track') {
-        const lineOfSight = perceivedTarget.clone().sub(self.position).normalize();
-        const targetVelocity = contact.velocity;
-        const closure = -targetVelocity.clone().sub(self.velocity).dot(lineOfSight);
-        const speedDemand = closure > settings.closureMaxMps
-          ? Math.max(stall * 1.2, self.velocity.length() - (closure - settings.closureMaxMps) * settings.closureGain)
-          : closure < settings.minimumClosureMps
-            ? Math.min(this.speed + settings.maxClosureBoostMps, Math.max(this.speed, self.velocity.length() + 6))
-            : this.speed + guidance.pursuitSpeedOffsetMps;
-        this.closureMps = closure;
-        const heading = headingOf(aim);
-        const altitude = self.position.y + clamp(aim.y, -250, 250);
-        if (this.sightMissM === undefined) this.sightMissM = null;
-        return { heading, altitude, speed: speedDemand, bankLimit, aim };
-      }
       const horizontalRange = Math.hypot(aim.x, aim.z);
+      const pursuitSpeed = Math.max(stall * guidance.cruiseStallFactor, this.speed + guidance.pursuitSpeedOffsetMps);
+      const desiredClosure = clamp((horizontalRange - PURSUIT_STANDOFF_M) * 0.1, -15, settings.closureMaxMps);
+      const minimumSpeed = Math.max(stall * guidance.closingStallFactor, pursuitSpeed - settings.maxClosureBoostMps);
+      const speedDemand = clamp(self.velocity.length() + (desiredClosure - this.closureMps) * settings.closureGain,
+        minimumSpeed, Math.max(minimumSpeed, pursuitSpeed + settings.maxClosureBoostMps));
       const elevation = Math.atan2(aim.y, horizontalRange);
       const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
-      const closing = -relativeVelocity.dot(aim) / Math.max(1, aim.length());
-      const pursuitSpeed = Math.max(stall * guidance.cruiseStallFactor, this.speed + guidance.pursuitSpeedOffsetMps);
-      const speedDemand = this.hasTurnedBack && horizontalRange < 850 && closing > 25
-        ? Math.max(stall * guidance.closingStallFactor, pursuitSpeed - (closing - 25) * 0.3) : pursuitSpeed;
       return {
         heading: headingOf(aim),
-        altitude: self.position.y + (this.hasTurnedBack && horizontalRange < 650
+        altitude: self.position.y + (horizontalRange < settings.trackRangeM
           ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0)),
         speed: speedDemand,
         bankLimit,
@@ -327,7 +322,6 @@ export class SquadronDogfightPilot {
       ? { ...call, seen: call.observedAt } : this.lastContact;
     if (searchContact) {
       this.mode = 'search';
-      this.hasTurnedBack = true;
       // Turn back toward the last visual track. Once there, keep sweeping
       // around that point instead of departing along the original approach.
       const age = time - searchContact.seen;
@@ -413,8 +407,11 @@ export class SquadronDogfightPilot {
     if (time >= this.nextBurst) {
       this.shotUntil = time + 0.24;
       this.nextBurst = time + 0.95;
-      this.burstEvaluated = false;
-      this.burstStartError = { rightM: this.sightMissM ?? 0 };
+      this.burst = {
+        key: this.contact?.key, readyAt: this.nextBurst,
+        rounds: 0, hits: 0, startError: this.sightMissM ?? 0,
+      };
+      this.pendingBursts.push(this.burst);
       this.fireDecision = 'burst-started';
       return true;
     }
