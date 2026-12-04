@@ -83,7 +83,8 @@ import {
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
-import { addonScenarioBookmarks, declaredScenarioTimeOfDay } from './addons/scenarioPackBinding.js';
+import { scenarioEncounterSnapshot } from './addons/scenarioEncounter.js';
+import { addonScenarioBookmarks, declaredScenarioTimeOfDay, publishedScenarioById } from './addons/scenarioPackBinding.js';
 import { createAddonScenarioDriver } from './addons/addonScenarioDriver.js';
 import { ScenarioSession } from './core/ScenarioSession.js';
 import {
@@ -695,12 +696,17 @@ class FlightSimulator {
     }
 
     // Boot cleanly into the lobby with its live 3D cinematic backdrop, unless a
-    // direct launch URL parameter (?fly=1, ?instant=1, ?pilotArena=1) is present.
+    // direct launch URL parameter (?fly=1, ?instant=1, ?pilotArena=1, ?scenario=<id>) is present.
     const urlParams = new URLSearchParams(window.location.search);
-    const launchDirectly = urlParams.has('fly') || urlParams.has('instant') || urlParams.get('pilotArena') === '1';
+    const scenarioId = urlParams.get('scenario');
+    const publishedScenario = publishedScenarioById(this.activePackState, scenarioId);
+    const launchDirectly = scenarioId === null
+      ? urlParams.has('fly') || urlParams.has('instant') || urlParams.get('pilotArena') === '1'
+      : Boolean(publishedScenario);
 
     if (this.activePackState) {
-      this.selectPackScenario(this.activePackState.defaultScenario?.packId);
+      this.selectPackScenario(publishedScenario?.packId ?? this.activePackState.defaultScenario?.packId);
+      if (publishedScenario?.aircraftId) this.lobby.aircraft = publishedScenario.aircraftId;
       this.applyPackBackdrop(this.activePackState);
       this.gameFlow.setCinematicAvailable(false);
       this.theaterLobby?.render?.();
@@ -2311,6 +2317,10 @@ class FlightSimulator {
     });
   }
 
+  scenarioReplaySnapshot() {
+    return scenarioEncounterSnapshot(this.addonScenarioRunner, this.missileCombat);
+  }
+
   scenarioHudSnapshot() {
     const hud = this.activeHudConfig();
     return buildScenarioHudSnapshot({
@@ -2342,7 +2352,7 @@ class FlightSimulator {
   selectPackScenario(scenarioPackId) {
     const packState = this.activePackState;
     if (!packState) return null;
-    const scenario = packState.scenarios?.find(item => item.packId === scenarioPackId || item.id === scenarioPackId)
+    const scenario = publishedScenarioById(packState, scenarioPackId)
       ?? packState.defaultScenario
       ?? packState.scenarios?.[0]
       ?? null;

@@ -14,7 +14,7 @@ import { createScenarioEffects } from './scenarioEffects.js';
 import { createScenarioAudio } from './scenarioAudio.js';
 import { createScenarioEntities } from './scenarioEntities.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
-import { CarrierRaid } from './CarrierRaid.js';
+import { installScenarioEncounter, scenarioCombatObservation } from './scenarioEncounter.js';
 import { prepareFormationPilotPrograms } from './runtime/formationPilotProgram.js';
 import { createAddonBehaviorWorkerPool } from './runtime/addonBehaviorWorker.js';
 import {
@@ -272,37 +272,13 @@ export function createAddonScenarioDriver(sim, {
       sim.setAircraft?.(scenarioDescriptor.aircraftId);
     }
     const origin = sim.world?.customOrigin ?? sim.world?.activeOrigin ?? sim.world?.origin ?? null;
-    const raidObjective = scenarioDescriptor.objectives?.find(o => o.type === 'defend-vessel');
-    if (Array.isArray(scenarioDescriptor.formations) && scenarioDescriptor.formations.length > 0 && sim.missileCombat) {
-      sim.missileCombat.reset?.();
-      if (programs) sim.missileCombat.formationPilotPrograms = programs;
-      // One objective seed reproduces the whole encounter, pilots included.
-      const seed = scenarioDescriptor.objectives?.find(o => Number.isSafeInteger(o?.seed))?.seed;
-      sim.missileCombat.pilotSeed = seed ?? null;
-      if (raidObjective) {
-        const defenders = scenarioDescriptor.formations.find(group => group.id === raidObjective.defenderGroupId);
-        const physicalStrike = scenarioDescriptor.formations.some(group => group.pilotProgram
-          && (group.pilotKind === 'bomber' || group.task === 'strike')
-          && group.strikeTarget?.kind === 'vessel' && group.strikeTarget.id === raidObjective.vesselId);
-        sim.missileCombat.raid = new CarrierRaid(raidObjective, defenders.count, { launchOnly: physicalStrike });
-        sim.missileCombat.raid.defenderFormation = defenders;
-      }
-      for (const formation of scenarioDescriptor.formations) {
-        if (raidObjective?.launchMode === 'staged' && formation.id === raidObjective.defenderGroupId) continue;
-        sim.missileCombat.spawnFormation?.(formation, { origin });
-      }
-    }
-    if (Array.isArray(scenarioDescriptor.vessels) && scenarioDescriptor.vessels.length > 0 && sim.addonVessels) {
-      sim.addonVessels.clear?.();
-      const vesselList = pinnedAddonVesselList(sim.pinnedAddonPack);
-      for (const placement of scenarioDescriptor.vessels) {
-        const descriptor = vesselList.find(v => v.id === placement.vesselId || v.packId === placement.vesselId);
-        if (descriptor) sim.addonVessels.spawnVessel(placement, descriptor, { origin });
-      }
-      sim.missileCombat?.setAntiAirVessels?.(sim.addonVessels.vessels);
-    } else {
-      sim.missileCombat?.setAntiAirVessels?.([]);
-    }
+    const raidObjective = installScenarioEncounter(scenarioDescriptor, {
+      combat: sim.missileCombat,
+      vessels: sim.addonVessels,
+      vesselDescriptors: pinnedAddonVesselList(sim.pinnedAddonPack),
+      origin,
+      programs,
+    });
     const trapObjective = Array.isArray(scenarioDescriptor?.objectives)
       ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
     clearVesselDeckSurface(sim, sim._scenarioDeckProvider);
@@ -460,10 +436,16 @@ export function createAddonScenarioDriver(sim, {
       scriptEffects?.update(dt);
       stepScripts();
     }
-    if (sim.squadronSpectator && !sim.missileCombat?.raid) return;
     if (missionTrapResult === undefined && sim.addonVessels?.missionOwned
       && sim.addonScenarioRunner?.scenario?.recovery) return;
     if (!sim.addonScenarioRunner?.active || sim.gameFlow?.state !== FLOW.FLIGHT) return;
+    if (sim.squadronSpectator) {
+      sim.addonScenarioRunner.update(dt, {
+        raid: sim.missileCombat?.raid,
+        combat: scenarioCombatObservation(sim.missileCombat),
+      });
+      return;
+    }
     const origin = sim.world?.customOrigin ?? sim.world?.activeOrigin ?? sim.world?.origin ?? null;
     let latitude = null;
     let longitude = null;
@@ -509,13 +491,8 @@ export function createAddonScenarioDriver(sim, {
       }, sim._carrierTrapLimits, sim._carrierTrapResult ?? {}) ?? sim._carrierTrapResult;
       sim._carrierTrapResult = carrierTrapResult;
     }
-    const hostileTargets = sim.missileCombat?.targets?.filter(target => target.hostile !== false) ?? [];
-    const aliveHostiles = hostileTargets.filter(target => target.alive);
-    const destroyedGroups = typeof sim.missileCombat?.destroyedGroups === 'function'
-      ? sim.missileCombat.destroyedGroups()
-      : new Set();
     const raid = sim.missileCombat?.raid;
-    if (raid?.status === 'active' && sim.isCrashed && !sim.squadronSpectator) {
+    if (raid?.status === 'active' && sim.isCrashed) {
       raid.status = 'failed';
       raid.record('player-lost', 'player', raid.rules.vesselId, sim.playerFaction);
     }
@@ -527,16 +504,12 @@ export function createAddonScenarioDriver(sim, {
       carrierTrapResult,
       groundSpeedMps: sim.linearVelocity?.length?.() ?? 0,
       airportId: sim.activeMapPlace?.code ?? sim.activeAirport ?? null,
-      crashed: !sim.squadronSpectator && Boolean(sim.isCrashed),
+      crashed: Boolean(sim.isCrashed),
       raid,
-      combat: {
-        remainingHostiles: hostileTargets.length ? aliveHostiles.length : null,
-        destroyedGroups,
-      },
+      combat: scenarioCombatObservation(sim.missileCombat),
     });
     for (const event of events) {
       const title = () => sim.addonScenarioRunner.scenario?.title ?? event.scenarioId ?? '';
-      if (sim.squadronSpectator) continue;
       if (event.type === 'briefing') {
         const message = event.text ?? (event.textKey ? t(event.textKey) : null);
         if (message) {

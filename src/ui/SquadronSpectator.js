@@ -1,6 +1,6 @@
 import { Object3D } from 'three';
 import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
-import { canFightDogfight, WITHDRAW_DAMAGE } from '../persona/SquadronDogfight.js';
+import { spectatorCombatState } from '../addons/scenarioEncounter.js';
 
 function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
@@ -441,17 +441,9 @@ export class SquadronSpectator {
   }
 
   refresh(combat) {
-    const live = combat.targets.filter(target => target.alive);
-    const friendlyCount = live.filter(target => target.faction === 'friendly').length;
-    const hostileCount = live.length - friendlyCount;
-    const canContinue = target => canFightDogfight(target)
-      || (target.bomber && target.damage < WITHDRAW_DAMAGE);
-    const friendlyCanContinue = live.some(target => target.faction === 'friendly' && canContinue(target));
-    const hostileCanContinue = live.some(target => target.faction === 'hostile' && canContinue(target));
-    const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
-    const activeAddonPilot = live.some(target => target.addonPilot && !target.addonPilot.error);
-    this.finished ||= !activeAddonPilot && (combat.raid
-      ? combat.raid.status !== 'active' : !roundsInFlight && (!friendlyCanContinue || !hostileCanContinue));
+    const { friendlyCount, hostileCount, friendlyCanContinue, hostileCanContinue, finished } =
+      spectatorCombatState(combat);
+    this.finished ||= finished;
 
     const followable = this.getFollowableTargets(combat);
     if (!followable.includes(this.followed)) this.followed = followable[0] ?? null;
