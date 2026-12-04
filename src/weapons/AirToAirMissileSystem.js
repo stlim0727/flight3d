@@ -1007,7 +1007,8 @@ export class AirToAirMissileSystem {
     const traffic = [...aircraft];
     for (const target of this.targets) {
       if (!target.alive || target.dogfight || !target.groupId) continue;
-      traffic.push({ key: target.id, alive: true, position: target.position, velocity: target.velocity,
+      traffic.push({ key: target.dogfightKey ?? target.id, alive: true,
+        position: target.position, velocity: target.velocity, quaternion: target.quaternion,
         trafficRadius: trafficShape(resolveAircraftConfig(target.aircraftId)).boundingRadius });
     }
     if (this.trafficPlayer && !world.active) {

@@ -212,17 +212,21 @@ export function separationGuidance(self, traffic, memory = null) {
     nearby.push({ other, clearance });
     const relative = other.velocity.clone().sub(self.velocity);
     const closing = -delta.dot(relative);
+    const speedSq = relative.lengthSq();
     let time = Infinity;
-    if (closing > 0) {
-      const tca = closing / relative.lengthSq();
-      if (tca <= SEPARATION_HORIZON_SEC
-        && delta.clone().addScaledVector(relative, tca).lengthSq() < clearance ** 2) time = tca;
+    if (closing > 0 && closing / speedSq <= SEPARATION_HORIZON_SEC) {
+      const distanceSq = delta.lengthSq() - clearance ** 2;
+      const discriminant = closing ** 2 - speedSq * distanceSq;
+      if (discriminant > 0) {
+        const entry = Math.max(0, distanceSq / (closing + Math.sqrt(discriminant)));
+        if (entry <= SEPARATION_HORIZON_SEC) time = entry;
+      }
     }
-    if (time >= soonest) {
-      const turning = predictPass(self, holdTurn(self), other, holdTurn(other), SEPARATION_HORIZON_SEC,
-        clearance);
-      time = Math.min(time, turning.first);
-    }
+    // Compare entry times for both paths. A turning conflict can become
+    // urgent before a straight-line conflict for the same pair.
+    const turning = predictPass(self, holdTurn(self), other, holdTurn(other), SEPARATION_HORIZON_SEC,
+      clearance);
+    time = Math.min(time, turning.first);
     if (time >= soonest) continue;
     soonest = time;
     threat = other;
