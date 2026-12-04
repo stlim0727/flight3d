@@ -108,7 +108,9 @@ test('component hits drive roll, throttle limits, wing loss and tail authority',
 test('fuel ignition is target-specific and burns at 2.5% per second', () => {
   const hellcat = createLocalizedDamage({ damageMultiplier: 0.7, fuelFireChance: 0.05 });
   const zero = createLocalizedDamage({ damageMultiplier: 1.4, fuelFireChance: 0.35 });
-  for (const state of [hellcat, zero]) applyLocalizedHit(state, 'fuselage', 0.025, 0.15);
+  for (const state of [hellcat, zero]) applyLocalizedHit(state, 'fuselage', 0.025, 0.15, { source: 'gun' });
+  assert.equal(hellcat.ignitionSource, null);
+  applyLocalizedHit(zero, 'fuselage', 0.025, 0, { source: 'antiAir' });
   assert.equal(localizedFireDamage(hellcat, 2), 0);
   assert.equal(localizedFireDamage(zero, 2), 0.05);
   const system = new AirToAirMissileSystem();
@@ -118,7 +120,9 @@ test('fuel ignition is target-specific and burns at 2.5% per second', () => {
   const events = [];
   system._updateCombatAircraft(target, 1, { terrainHeight: () => 0 }, events);
   assert.equal(target.alive, false);
-  assert.ok(events.some(event => event.type === 'kill' && event.source === 'fuelFire'));
+  const kill = events.find(event => event.type === 'kill');
+  assert.equal(kill.source, 'fuelFire');
+  assert.equal(kill.ignitionSource, 'gun');
 });
 
 test('first player cockpit hit injures and buffers shootdown, second incapacitates', () => {

@@ -110,7 +110,7 @@ export function stepAntiAirDefense(vessels, targets, { elapsed, seed = 0, events
         hitZone = shrapnelHitZone(mix(baseSeed ^ 0x4bb581ef, shotIndex));
         const localized = target.localizedDamage;
         const result = localized
-          ? applyLocalizedHit(localized, hitZone, battery.damagePerHit, mix(baseSeed ^ 0x42fb91a2, shotIndex))
+          ? applyLocalizedHit(localized, hitZone, battery.damagePerHit, mix(baseSeed ^ 0x42fb91a2, shotIndex), { source: 'antiAir' })
           : { damage: battery.damagePerHit, fatal: false };
         if (!localized && target.damageZones) applyZoneDamage(target.damageZones, hitZone, result.damage * 1.35);
         fatal ||= result.fatal;
