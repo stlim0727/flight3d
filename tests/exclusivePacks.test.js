@@ -886,10 +886,14 @@ test('L01a: theater lobby shows the active catalog Git metadata with a commit li
   view.mount();
 
   assert.match(theaterRoot.innerHTML, /data-theater-git/);
+  assert.match(theaterRoot.innerHTML, /Add-on repository: https:\/\/github\.com\/stlim0727\/flight3d-pacific-war/);
   assert.match(theaterRoot.innerHTML, /codex\/d3a-sbd3-aircraft/);
   assert.match(theaterRoot.innerHTML, /32a6c36/);
   assert.match(theaterRoot.innerHTML, /https:\/\/github\.com\/stlim0727\/flight3d-pacific-war\/commit\/32a6c3667ea17a9926436babd55e15d6458ef1df/);
   assert.match(theaterRoot.innerHTML, /Merged 23 minutes ago/);
+  const gitHtml = theaterRoot.innerHTML.match(/<p class="theater-git-info"[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '';
+  const commitText = gitHtml.replace(/<[^>]*>/g, '');
+  assert.equal(commitText.match(/32a6c36/g)?.length ?? 0, 1);
   view.dispose();
 });
 
