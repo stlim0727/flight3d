@@ -56,7 +56,8 @@ test('AA applies seeded burst damage through the shared damage path', () => {
   assert.ok(events.some(event => event.type === 'aaHit'));
   assert.ok(events.some(event => event.type === 'damage' && event.source === 'antiAir'));
   assert.ok(target.damage > 0);
-  assert.equal(target.lastHitZone, 'fuselage');
+  assert.equal(target.lastHitZone, events.filter(event => event.type === 'aaHit').at(-1).hitZone);
+  assert.ok(target.damageZones[target.lastHitZone] > 0);
   assert.equal(combat.antiAirVessels[0].antiAir[0].roundsFired, 4);
 });
 
@@ -75,3 +76,14 @@ test('AA ignores same-faction and out-of-range aircraft', () => {
 
 
 
+
+test('AA skips AI at the withdrawal threshold and excludes the player from its target roster', () => {
+  const { combat, target } = fixture();
+  target.damage = 0.8;
+  const world = { active: true, playerFaction: 'hostile', playerDamage: 0,
+    position: target.position.clone(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  const events = combat.update(1 / 120, world);
+  assert.equal(target.damage, 0.8);
+  assert.ok(!events.some(event => event.type === 'aaBurst'));
+});

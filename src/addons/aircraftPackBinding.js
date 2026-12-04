@@ -429,6 +429,8 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
       const config = buildExtendedPhysicsConfig(baseConfig, baseSpec, aircraft, manifest, packId);
       const weapons = aircraft.weapons ? cloneValue(aircraft.weapons) : (baseConfig.weapons ? cloneValue(baseConfig.weapons) : null);
       if (weapons) config.weapons = weapons;
+      if (aircraft.damageMultiplier !== undefined) config.damageMultiplier = aircraft.damageMultiplier;
+      if (aircraft.fuelFireChance !== undefined) config.fuelFireChance = aircraft.fuelFireChance;
       return Object.freeze({
         id: aircraft.id,
         packId,
@@ -509,6 +511,8 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
     : buildDerivedPhysicsConfig(aircraft, manifest, derivedFuelCapacityKg);
   const weapons = aircraft.weapons ? cloneValue(aircraft.weapons) : null;
   if (weapons) config.weapons = weapons;
+  if (aircraft.damageMultiplier !== undefined) config.damageMultiplier = aircraft.damageMultiplier;
+  if (aircraft.fuelFireChance !== undefined) config.fuelFireChance = aircraft.fuelFireChance;
   return Object.freeze({
     id: aircraft.id,
     packId,

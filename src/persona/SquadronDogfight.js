@@ -23,6 +23,11 @@ const GUNNERY = {
   maxClosureBoostMps: 30,
   maxFireRangeM: 900,
   maxLeadBiasDeg: 2.5,
+  sightHeadingGain: 0,
+  sightAltitudeGain: 0,
+  maxSightCorrectionM: 40,
+  maxSightCorrectionDeg: 3,
+  sightFollowSecureSec: 0,
   burstFeedbackSec: 1.5,
   unproductiveAfterMisses: 2,
   unproductiveSec: 6,
@@ -33,7 +38,8 @@ function gunnery(profile) {
 }
 
 export function canFightDogfight(target) {
-  return target.alive && target.damage < WITHDRAW_DAMAGE && target.dogfightCannon?.rounds > 0;
+  return target.alive && target.damage < WITHDRAW_DAMAGE
+    && target.localizedDamage?.wingLossSeconds == null && target.dogfightCannon?.rounds > 0;
 }
 
 function noise(seed, sample, slot) {
@@ -276,9 +282,6 @@ export class SquadronDogfightPilot {
         inRange: true,
         rangeM: contact.range,
         point: perceivedTarget,
-        missM: 0,
-        rightM: 0,
-        upM: 0,
       };
       const error = this.updateSight(self, perceivedSight, time);
       if (error && sight.rangeM <= settings.trackRangeM) this.mode = 'gun-track';
@@ -297,10 +300,22 @@ export class SquadronDogfightPilot {
         minimumSpeed, Math.max(minimumSpeed, pursuitSpeed + settings.maxClosureBoostMps));
       const elevation = Math.atan2(aim.y, horizontalRange);
       const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
+      let heading = headingOf(aim);
+      let altitude = self.position.y + (horizontalRange < settings.trackRangeM
+        ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0));
+      const sightFollowSecure = time - this.solutionSince >= settings.sightFollowSecureSec;
+      if (this.mode === 'gun-track' && error && sightFollowSecure && sight.rangeM <= settings.trackRangeM) {
+        const sightCorrectionM = clamp(Math.hypot(error.rightM, error.upM), 0, settings.maxSightCorrectionM);
+        const sightRange = Math.max(50, sight.rangeM);
+        const headingCorrection = clamp(-error.rightM / sightRange,
+          -degToRad(settings.maxSightCorrectionDeg), degToRad(settings.maxSightCorrectionDeg));
+        heading += headingCorrection * settings.sightHeadingGain;
+        altitude += clamp(-error.upM, -settings.maxSightCorrectionM, settings.maxSightCorrectionM)
+          * settings.sightAltitudeGain * (sightCorrectionM / settings.maxSightCorrectionM);
+      }
       return {
-        heading: headingOf(aim),
-        altitude: self.position.y + (horizontalRange < settings.trackRangeM
-          ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0)),
+        heading,
+        altitude,
         speed: speedDemand,
         bankLimit,
         aim,

@@ -1,3 +1,4 @@
+import { localizedFlightEffects, localizedRollMoment } from '../physics/localizedCombatDamage.js';
 import * as THREE from 'three';
 import { F16_FALCON } from '../config/aircraftConfigs.js';
 import { Aerodynamics, createAeroResult } from '../physics/Aerodynamics.js';
@@ -121,17 +122,24 @@ export class BanditFlightModel {
     return validated.ok;
   }
 
-  step(dt, damage = 0, clearance = 1000, damageZones = null) {
+  step(dt, damage = 0, clearance = 1000, damageZones = null, localizedDamage = null) {
     this.oldCg.copy(this.aero.cg);
-    this.aero.damageZones = damageZones;
-    this.engines.contactDamage[0] = damageZones
+    const effects = localizedDamage && localizedFlightEffects(localizedDamage);
+    this.aero.damageZones = effects ? null : damageZones;
+    if (effects?.engineFailed) this.engines.failed.fill(true);
+    this.engines.contactDamage[0] = effects ? 0 : damageZones
       ? Math.max(damage, damageZones.engine ?? 0)
       : damage;
     this.pilotPhysiology.update(dt, this.gForce, this.command);
     this.aero.elevator = this.pilotPhysiology.effectiveElevator;
     this.aero.aileron = this.pilotPhysiology.effectiveAileron;
     this.aero.rudder = this.pilotPhysiology.effectiveRudder;
-    this.engines.setThrottle(this.command.throttle);
+    if (effects) {
+      this.aero.aileron *= effects.rollAuthority;
+      this.aero.elevator *= effects.pitchYawAuthority;
+      this.aero.rudder *= effects.pitchYawAuthority;
+    }
+    this.engines.setThrottle(Math.min(this.command.throttle, effects?.throttleCap ?? 1));
     const atmosphere = Atmosphere.getConditions(this.position.y);
     const engine = this.engines.update(dt, this.position.y, this.linearVelocity.length(), atmosphere.densityRatio);
     this.aero.syncMassProperties();
@@ -142,6 +150,11 @@ export class BanditFlightModel {
       ?? F16_FALCON.aerodynamics.cd0Clean;
     this.aero.CD0 = baseCd0 * (1 + damage * (damageZones ? 0.8 : 2));
     const result = this.measure(dt, engine.totalThrust, clearance);
+    if (effects) {
+      const momentScale = 0.5 * atmosphere.density * this.linearVelocity.lengthSq() * this.aero.wingArea;
+      result.momentBody.z += momentScale * this.aero.wingspan * localizedRollMoment(effects, result.cl);
+      result.momentBody.x += momentScale * this.aero.meanChord * effects.noseDown;
+    }
     this.force.set(0, 0, -engine.totalThrust).applyQuaternion(this.quaternion)
       .add(result.forceWorld);
     this.force.y -= this.aero.mass * Atmosphere.G0;

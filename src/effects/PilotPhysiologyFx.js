@@ -80,7 +80,7 @@ export class PilotPhysiologyFx {
    * @param {string} cameraMode Current camera mode ('cockpit', 'chase', 'orbit', 'hud', etc.)
    * @param {Object} pilotSnapshot Physiological snapshot from PilotPhysiology
    */
-  update(cameraMode, pilotSnapshot = {}) {
+  update(cameraMode, pilotSnapshot = {}, injured = false) {
     const isCockpit = cameraMode === 'cockpit' || cameraMode === 'hud' ||
       cameraMode === CameraSystem.MODES?.COCKPIT || cameraMode === CameraSystem.MODES?.HUD ||
       cameraMode === 0 || cameraMode === 8;
@@ -91,7 +91,7 @@ export class PilotPhysiologyFx {
     const isGLOC = Boolean(pilotSnapshot.isGLOC);
 
     // 1. Positive G: Tunnel Vision, Grayout, Blackout
-    this.tunnelRatio = Math.max(0.0, Math.min(1.0, (1.0 - c) * 1.3));
+    this.tunnelRatio = Math.max(injured ? 0.24 : 0, Math.min(1.0, (1.0 - c) * 1.3));
     const rawGrayout = isGLOC ? 1.0 : (c < 0.8 ? Math.min(1.0, (0.8 - c) / 0.5) : 0.0);
     this.grayoutAlpha = Math.max(0.0, Math.min(1.0, rawGrayout * this.viewScale));
 
@@ -107,7 +107,7 @@ export class PilotPhysiologyFx {
 
     // Consume the accumulated physiology state, including recovery after unloading.
     const rawRedout = Number.isFinite(pilotSnapshot.redout) ? pilotSnapshot.redout : 0;
-    this.redoutAlpha = Math.max(0.0, Math.min(1.0, rawRedout * this.viewScale));
+    this.redoutAlpha = Math.max(0.0, Math.min(1.0, Math.max(rawRedout, injured ? 0.32 : 0) * this.viewScale));
     this.blurPx = this.redoutAlpha * 8.0;
 
     const hasEffect = this.blackoutAlpha > 0.01 || effectiveTunnel > 0.05 ||
