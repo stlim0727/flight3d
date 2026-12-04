@@ -185,27 +185,44 @@ test('gun sight tracking exposes pipper gap and stabilizes before burst authorit
   assert.ok(['burst-started', 'burst-continuing'].includes(pilot.fireDecision));
 });
 
-test('unproductive target scoring yields to a visible contact with better closure', () => {
+test('a visible assignment persists until its cooldown makes another contact preferable', () => {
   const pilot = makePilot();
-  const self = { ...makePlane(1, 'friendly', 0), velocity: new Vector3(0, 0, -100) };
-  pilot.unproductiveUntil.set(2, 10);
-  const old = { ...makePlane(2, 'hostile', -300), velocity: new Vector3(0, 0, -90) };
-  const better = { ...makePlane(3, 'hostile', -500), velocity: new Vector3(0, 0, -200) };
-  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, old, better], tick * 0.2, tick);
-  assert.notEqual(pilot.contact?.key, 2);
-  assert.equal(pilot.targetSwitchReason !== null || pilot.lastContact?.key === 3, true);
+  const self = makePlane(1, 'friendly', 0);
+  const first = makePlane(2, 'hostile', -350);
+  const second = makePlane(3, 'hostile', -500);
+  const observe = tick => pilot.observe(self, [self, first, second], tick * 0.2, tick);
+  for (let tick = 0; tick <= 7; tick++) observe(tick);
+  const initial = pilot.contact.key;
+  const alternate = initial === first.key ? second : first;
+  alternate.position.z += 150;
+  for (let tick = 8; tick <= 12; tick++) {
+    observe(tick);
+    assert.equal(pilot.contact.key, initial);
+  }
+  pilot.unproductiveUntil.set(initial, 10);
+  observe(13);
+  assert.equal(pilot.contact.key, alternate.key);
+  assert.equal(pilot.targetSwitchReason, 'unproductive');
 });
 
-test('miss streaks mark a target unproductive and a hit clears it', () => {
+test('burst feedback credits the original contact even after switching targets', () => {
   const pilot = makePilot();
-  pilot.contact = { key: 2 };
-  pilot.shotUntil = 1;
-  pilot.burstEvaluated = false;
-  pilot.recordBurstOutcome(1.2, 0);
-  pilot.burstEvaluated = false;
-  pilot.recordBurstOutcome(2.2, 0);
-  assert.ok(pilot.unproductiveUntil.has(2));
-  pilot.burstEvaluated = false;
-  pilot.recordBurstOutcome(3.2, 1);
+  const self = makePlane(1, 'friendly', 0);
+  const aim = new Vector3(0, 0, -400);
+  pilot.fresh = true;
+  for (const time of [1, 2, 3]) {
+    pilot.contact = { key: 2 };
+    assert.equal(pilot.trigger(self, [self], aim, time), true);
+    pilot.burst.rounds = 1;
+    pilot.burst.hits = time === 3 ? 1 : 0;
+    pilot.contact = { key: 3 };
+    pilot.recordBurstOutcome(time + 0.3);
+    assert.ok(pilot.burst);
+    pilot.recordBurstOutcome(time + 0.96);
+    assert.equal(pilot.burst, null);
+    if (time === 2) assert.ok(pilot.unproductiveUntil.has(2));
+  }
   assert.equal(pilot.missStreaks.get(2), 0);
+  assert.equal(pilot.unproductiveUntil.has(2), false);
+  assert.equal(pilot.missStreaks.has(3), false);
 });
