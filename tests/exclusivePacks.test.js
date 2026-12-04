@@ -853,6 +853,41 @@ test('L01: theater lobby exposes only pack scenario and playable aircraft plus B
   view.dispose();
 });
 
+test('L01a: theater lobby shows the active catalog Git metadata with a commit link', async () => {
+  const pacific = buildPacificFixture();
+  const commit = '32a6c3667ea17a9926436babd55e15d6458ef1df';
+  Object.assign(pacific.catalog, {
+    git: {
+      repository: 'https://github.com/stlim0727/flight3d-pacific-war',
+      ref: 'codex/d3a-sbd3-aircraft',
+      commit,
+      revision: commit.slice(0, 7),
+    },
+  });
+  const resolved = await resolveExclusivePackCatalog(pacific.catalog, {
+    catalogUrl: PACIFIC_CATALOG_URL,
+    coreVersion: '1.0.0',
+    fetchImpl: makeFetch(pacific.files),
+  });
+  const body = { dataset: {} };
+  const switcherRoot = { hidden: false, innerHTML: '', addEventListener() {}, removeEventListener() {} };
+  const theaterRoot = { hidden: true, innerHTML: '', addEventListener() {}, removeEventListener() {}, replaceChildren() { this.innerHTML = ''; } };
+
+  const view = new TheaterLobbyView({
+    switcherRoot,
+    theaterRoot,
+    body,
+    getModeState: () => ({ mode: 'exclusive', activeState: resolved, loading: null, lastError: null }),
+  });
+  view.mount();
+
+  assert.match(theaterRoot.innerHTML, /data-theater-git/);
+  assert.match(theaterRoot.innerHTML, /codex\/d3a-sbd3-aircraft/);
+  assert.match(theaterRoot.innerHTML, /32a6c36/);
+  assert.match(theaterRoot.innerHTML, /https:\/\/github\.com\/stlim0727\/flight3d-pacific-war\/commit\/32a6c3667ea17a9926436babd55e15d6458ef1df/);
+  view.dispose();
+});
+
 test('L02: Midway sortie spawns declared airborne start, formations, and vessels exactly once', async () => {
   const pacific = buildPacificFixture();
   const resolved = await resolveExclusivePackCatalog(pacific.catalog, {

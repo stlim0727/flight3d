@@ -1,4 +1,10 @@
 import { DEFAULT_EXCLUSIVE_PACKS } from '../addons/packRegistry.js';
+import { catalogGitInfo } from '../addons/catalogGitInfo.js';
+
+const GIT_LABELS = {
+  catalogRef: '카탈로그 브랜치',
+  catalogGit: '카탈로그 커밋',
+};
 
 /**
  * Format a scenario objective into concise, accurate copy that mirrors
@@ -261,6 +267,16 @@ export class TheaterLobbyView {
         <button type="button" class="btn pack-retry-btn" data-theater-action="retry">Retry</button>
       </div>` : '';
 
+    const git = catalogGitInfo(activePack.catalog);
+    const gitText = [git?.ref, git?.revision]
+      .filter(Boolean)
+      .map((value, index) => `${index === 0 ? GIT_LABELS.catalogRef : GIT_LABELS.catalogGit}: ${value}`)
+      .join(' · ');
+    const gitHtml = gitText ? `
+      <p class="theater-git-info" data-theater-git>${escapeHtml(gitText)}${git.href ? `
+        <a href="${escapeAttr(git.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(git.revision)}</a>` : ''}
+      </p>` : '';
+
     this.theaterRoot.innerHTML = `
       <div class="theater-header">
         <div class="theater-heading">
@@ -274,6 +290,7 @@ export class TheaterLobbyView {
       </div>
       ${errorHtml}
       ${pack.description ? `<p class="theater-pack-note">${escapeHtml(pack.description)}</p>` : ''}
+      ${gitHtml}
       <div class="theater-section">
         <span class="lobby-label">Sortie Scenario</span>
         <div class="theater-scenario-list">${scenarioButtonsHtml}</div>
