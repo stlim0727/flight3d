@@ -11,12 +11,13 @@ function formationLabel(formations, faction, fallbackKey) {
 
 /** Coordinates camera tracking and shared-dock controls for spectator scenarios. */
 export class SquadronSpectator {
-  constructor(sim, descriptor, { mountControlsPanel = true, onTakeControl = null, getViewpoints = () => [] } = {}) {
+  constructor(sim, descriptor, { mountControlsPanel = true, onTakeControl = null, onAction = null, getViewpoints = () => [] } = {}) {
     this.sim = sim;
     this.descriptor = descriptor;
     this.anchor = new Object3D();
     this.getViewpoints = getViewpoints;
     this.onTakeControl = typeof onTakeControl === 'function' ? onTakeControl : null;
+    this.onAction = typeof onAction === 'function' ? onAction : null;
     this.controlsPanelMounted = Boolean(mountControlsPanel);
     this.externalFolded = false;
     this.followed = sim.missileCombat?.targets?.find(target => target.faction === 'friendly')
@@ -39,6 +40,7 @@ export class SquadronSpectator {
     this.next = null;
     this.radio = null;
     this.radioCalls = [];
+    this.actionButtons = [];
     this.folded = false;
     this.card = null;
 
@@ -102,6 +104,7 @@ export class SquadronSpectator {
           actions.append(el);
           return el;
         };
+        this.actionButtons.length = 0;
 
         let takeControlBtn = null;
         if (this.onTakeControl) {
@@ -113,6 +116,11 @@ export class SquadronSpectator {
         }
         const nextLabel = this.descriptor?.spectatorViews?.length ? 'spectator.action.nextView' : 'spectator.action.next';
         const nextBtn = button(nextLabel, () => this.cycleFollowed());
+        const actionBtn = button('spectator.action.placeholder', () => {
+          const action = this._actions?.[0];
+          if (action && !action.disabled) this.onAction?.(action);
+        });
+        actionBtn.hidden = true;
         button('spectator.action.restart', () => this.sim.fly());
         button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
 
@@ -129,6 +137,7 @@ export class SquadronSpectator {
         this._syncTargetList();
         this.takeControlBtn = takeControlBtn;
         this.next = nextBtn;
+        this.actionButtons.push(actionBtn);
         this.fold = fold;
         this.foldGlyph = foldGlyph;
         this.details = details;
@@ -145,6 +154,7 @@ export class SquadronSpectator {
           this.fold = null;
           this.foldGlyph = null;
           this.details = null;
+          this.actionButtons.length = 0;
           this.card?.classList?.remove?.('spectator-foldable', 'is-folded');
           this.card = null;
           root.remove();
@@ -379,6 +389,25 @@ export class SquadronSpectator {
 
   _formatFollow() {
     return this._snapshot.callsign ? t('spectator.following', { callsign: this._snapshot.callsign }) : '';
+  }
+
+  setActions(actions = []) {
+    this._actions = Array.isArray(actions) ? actions : [];
+    this._syncActions();
+  }
+
+  _syncActions() {
+    const buttons = this.actionButtons;
+    if (!buttons.length) return;
+    const actions = this._actions ?? [];
+    buttons.forEach((button, index) => {
+      const action = actions[index];
+      button.hidden = !action;
+      if (!action) return;
+      button.textContent = action.text ?? '';
+      button.title = action.text ?? '';
+      button.disabled = Boolean(action.disabled);
+    });
   }
 
   _syncText() {

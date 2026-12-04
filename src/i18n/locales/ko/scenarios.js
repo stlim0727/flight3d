@@ -23,6 +23,7 @@ export default {
   'spectator.action.takeControl': '직접 조종',
   'spectator.action.restart': '재시작',
   'spectator.action.lobby': '로비',
+  'spectator.action.placeholder': '동작',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [
     `regional.cruise.${id}`, `${region.ko} 상공 순항 · ${region.altitudeM.toLocaleString('ko-KR')} m`,
   ])),

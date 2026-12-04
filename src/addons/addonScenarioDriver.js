@@ -106,6 +106,14 @@ export function createAddonScenarioDriver(sim, {
                 for (const sound of command.sounds ?? []) scriptAudio?.play(entry.owner, sound);
               }
               if (!command.panel) return;
+              if (sim.squadronSpectator) {
+                sim.squadronSpectator.setActions?.((command.panel.actions ?? []).map(action => ({
+                  text: typeof action.label === 'string' ? action.label : action.label?.en ?? action.id,
+                  disabled: Boolean(action.disabled),
+                  action: action.capability,
+                })));
+                return;
+              }
               if (entry.panel) {
                 entry.panel.update(command.panel);
               } else {
@@ -368,6 +376,7 @@ export function createAddonScenarioDriver(sim, {
         }),
         mountControlsPanel: !suppressDefaultUi,
         onTakeControl: () => sim.takeControlOfSpectatedAircraft?.(),
+        onAction: action => sim.executeAddonUiCapability?.(action.capability),
       });
       sim.aircraft.group.visible = false;
       sim.cameraSystem.setMode(CameraSystem.MODES.CHASE, true);
