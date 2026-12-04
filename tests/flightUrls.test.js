@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveFlightUrl, flightCombinations, flightUrl } from '../src/config/flightUrls.js';
+import { resolveFlightUrl, flightCombinations, flightUrl, shouldLaunchFlight } from '../src/config/flightUrls.js';
 const saved = { airport: 'lukla', aircraft: 'F16', scenario: 'cruise' };
 test('URL overrides saved selection, preserving omitted fields', () => {
   assert.deepEqual(resolveFlightUrl('', saved), saved);
@@ -36,4 +36,12 @@ test('inherited property names in URL scenarios fall back without throwing', () 
       assert.equal(result.scenario, airport === 'valley' ? 'valley' : 'runway');
     }
   }
+});
+
+test('direct launch flags work alongside a built-in scenario selection', () => {
+  for (const flag of ['fly=1', 'instant=1', 'pilotArena=1']) {
+    assert.equal(shouldLaunchFlight(new URLSearchParams(`scenario=cruise&${flag}`), null), true);
+  }
+  assert.equal(shouldLaunchFlight(new URLSearchParams('scenario=cruise'), null), false);
+  assert.equal(shouldLaunchFlight(new URLSearchParams('scenario=published'), { id: 'published' }), true);
 });

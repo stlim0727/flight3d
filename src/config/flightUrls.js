@@ -4,6 +4,10 @@ import { requiredAircraft, scenariosForAirport } from './scenarioRegistry.js';
 
 export const FLIGHT_BASE_URL = 'https://stlim0727.github.io/flight3d/';
 
+export function shouldLaunchFlight(params, publishedScenario) {
+  return Boolean(publishedScenario) || params.has('fly') || params.has('instant') || params.get('pilotArena') === '1';
+}
+
 /** URL choices override preferences; omitted choices retain saved values. */
 export function resolveFlightUrl(search, saved) {
   const params = new URLSearchParams(search);
