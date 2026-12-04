@@ -23,6 +23,7 @@ export default {
   'spectator.action.takeControl': 'Take control',
   'spectator.action.restart': 'Restart',
   'spectator.action.lobby': 'Lobby',
+  'spectator.action.placeholder': 'Action',
   ...Object.fromEntries(Object.entries(REGIONAL_CRUISES).map(([id, region]) => [
     `regional.cruise.${id}`, `${region.en} cruise · ${region.altitudeM.toLocaleString('en-US')} m`,
   ])),

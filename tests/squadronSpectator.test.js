@@ -343,7 +343,7 @@ test('SquadronSpectator refresh cycles targets, auto-switches on loss, preserves
 
     const initialNextBtn = spectator.next;
     const initialCard = planner.row.children[0];
-    const buttons = initialNextBtn.parentNode.children;
+    const buttons = initialNextBtn.parentNode.children.filter(button => !button.hidden);
     assert.equal(buttons.length, 3);
     assert.equal(initialNextBtn.disabled, false);
 
@@ -410,7 +410,7 @@ test('SquadronSpectator updates localization live and unbinds all callbacks on d
     spectator.refresh(combat);
     const statusEl = spectator.status;
     const followEl = spectator.followLabel;
-    const buttons = spectator.next.parentNode.children;
+    const buttons = spectator.next.parentNode.children.filter(button => !button.hidden);
     assert.deepEqual(buttons.map(btn => btn.textContent), ['Next aircraft', 'Restart', 'Lobby']);
 
     setLanguage('ko', storage);

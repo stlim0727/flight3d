@@ -526,3 +526,21 @@ test('spectator scenarios do not show a duplicate mission banner', () => {
   assert.equal(panels.filter(([owner, list]) => owner === 'mission-banner' && list?.length).length, 0,
     'spectator panel owns the mission status');
 });
+
+test('spectator panel can render a routed script action', () => {
+  withSpectatorEnv(({ doc, host }) => {
+    const planner = new FlightUiPlanner(host);
+    const combat = { targets: [], dogfightSightings: new Set(), dogfightRadio: [] };
+    let invoked = null;
+    const spectator = new SquadronSpectator({ flightUi: planner, missileCombat: combat, gameFlow: { returnToLobby() {} }, fly() {} }, {}, {
+      onAction: action => { invoked = action; },
+    });
+    spectator.setActions([{ text: 'Order cover (2)', action: 'raid.cover' }]);
+    const button = spectator.actionButtons[0];
+    assert.equal(button.hidden, false);
+    assert.equal(button.textContent, 'Order cover (2)');
+    button.listeners.get('click')[0]();
+    assert.deepEqual(invoked, { text: 'Order cover (2)', action: 'raid.cover' });
+    spectator.dispose();
+  });
+});
