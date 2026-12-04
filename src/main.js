@@ -81,7 +81,7 @@ import {
   loadSavedDestination,
   saveSavedAircraft,
 } from './config/flightSelection.js';
-import { resolveFlightUrl, parsePoseUrlParams } from './config/flightUrls.js';
+import { resolveFlightUrl, parsePoseUrlParams, shouldLaunchFlight } from './config/flightUrls.js';
 import { pinnedAddonAircraftList, pinnedAddonScenarioList, resolveSharedAddonPack } from './addons/addonCatalogBrowser.js';
 import { scenarioEncounterSnapshot } from './addons/scenarioEncounter.js';
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay, publishedScenarioById } from './addons/scenarioPackBinding.js';
@@ -700,9 +700,7 @@ class FlightSimulator {
     const urlParams = new URLSearchParams(window.location.search);
     const scenarioId = urlParams.get('scenario');
     const publishedScenario = publishedScenarioById(this.activePackState, scenarioId);
-    const launchDirectly = scenarioId === null
-      ? urlParams.has('fly') || urlParams.has('instant') || urlParams.get('pilotArena') === '1'
-      : Boolean(publishedScenario);
+    const launchDirectly = shouldLaunchFlight(urlParams, publishedScenario);
 
     if (this.activePackState) {
       this.selectPackScenario(publishedScenario?.packId ?? this.activePackState.defaultScenario?.packId);
