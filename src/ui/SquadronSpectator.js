@@ -1,6 +1,6 @@
 import { Object3D } from 'three';
 import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
-import { canFightDogfight } from '../persona/SquadronDogfight.js';
+import { canFightDogfight, WITHDRAW_DAMAGE } from '../persona/SquadronDogfight.js';
 
 function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
@@ -444,12 +444,14 @@ export class SquadronSpectator {
     const live = combat.targets.filter(target => target.alive);
     const friendlyCount = live.filter(target => target.faction === 'friendly').length;
     const hostileCount = live.length - friendlyCount;
-    const friendlyCanFight = live.some(target => target.faction === 'friendly' && canFightDogfight(target));
-    const hostileCanFight = live.some(target => target.faction === 'hostile' && canFightDogfight(target));
+    const canContinue = target => canFightDogfight(target)
+      || (target.bomber && target.damage < WITHDRAW_DAMAGE);
+    const friendlyCanContinue = live.some(target => target.faction === 'friendly' && canContinue(target));
+    const hostileCanContinue = live.some(target => target.faction === 'hostile' && canContinue(target));
     const roundsInFlight = combat.targets.some(target => target.dogfightCannon?.bullets?.length);
     const activeAddonPilot = live.some(target => target.addonPilot && !target.addonPilot.error);
     this.finished ||= !activeAddonPilot && (combat.raid
-      ? combat.raid.status !== 'active' : !roundsInFlight && (!friendlyCanFight || !hostileCanFight));
+      ? combat.raid.status !== 'active' : !roundsInFlight && (!friendlyCanContinue || !hostileCanContinue));
 
     const followable = this.getFollowableTargets(combat);
     if (!followable.includes(this.followed)) this.followed = followable[0] ?? null;
@@ -465,8 +467,8 @@ export class SquadronSpectator {
       friendlySpotted: combat.dogfightSightings.has('friendly'),
       hostileSpotted: combat.dogfightSightings.has('hostile'),
       finished: this.finished,
-      friendlyCanFight,
-      hostileCanFight,
+      friendlyCanFight: friendlyCanContinue,
+      hostileCanFight: hostileCanContinue,
       callsign: this.followed?.callsign ?? '',
     };
     this._syncText();
