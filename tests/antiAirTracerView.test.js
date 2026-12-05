@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Scene, Vector3 } from 'three';
+import { NormalBlending, Scene, Vector3 } from 'three';
 import { AntiAirTracerView } from '../src/weapons/AntiAirTracerView.js';
 
 test('AA tracer view mirrors in-flight rounds with distance-clamped sizing', () => {
@@ -10,8 +10,9 @@ test('AA tracer view mirrors in-flight rounds with distance-clamped sizing', () 
   assert.equal(view.material.uniforms.nearScale.value, 750);
   assert.equal(view.material.uniforms.minPixels.value, 5);
   assert.equal(view.material.uniforms.maxPixels.value, 12);
-  assert.equal(view.material.uniforms.tracerOpacity.value, 0.7);
+  assert.equal(view.material.uniforms.tracerOpacity.value, 0.85);
   assert.equal(view.material.uniforms.pixelRatio.value, 1);
+  assert.equal(view.material.blending, NormalBlending);
 
   const vessels = [
     {

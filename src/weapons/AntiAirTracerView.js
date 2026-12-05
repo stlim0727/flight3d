@@ -17,7 +17,7 @@ export class AntiAirTracerView {
       uniforms: {
         tracerMap: { value: tracerDotTexture() },
         tracerColor: { value: new THREE.Color(0xffcf87) },
-        tracerOpacity: { value: 0.7 },
+        tracerOpacity: { value: 0.85 },
         nearScale: { value: 750 },
         minPixels: { value: 5 },
         maxPixels: { value: 12 },
@@ -44,13 +44,11 @@ export class AntiAirTracerView {
           float alpha = texel.a * tracerOpacity;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(tracerColor * texel.rgb, alpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
         }
       `,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     });
     this.points = new THREE.Points(geometry, this.material);
     this.points.name = 'AntiAirTracers';
