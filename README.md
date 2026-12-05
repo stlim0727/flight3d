@@ -1,181 +1,62 @@
-# ✈️ Flight3D
+# Flight3d
 
-### Ultra-realistic 3D browser flight simulator powered by Three.js & Vite
+**비행 시뮬레이터를 설치 없이 브라우저에서.** 이 저장소는 Three.js와 Vite로 만든 실시간 3D 비행 시뮬레이터입니다. 활주로에서 이륙해 해안 상공을 선회하고, PAPI 글라이드패스를 따라 접근하거나, 히말라야의 짧은 활주로에 내려앉을 수 있습니다.
 
-[![Live Demo](https://img.shields.io/badge/Demo-Play%20in%20Browser-blue?style=for-the-badge&logo=googlechrome)](https://stlim0727.github.io/flight3d/)
-[![Tests](https://img.shields.io/badge/Tests-491%2F491%20Pass%20(100%25)-success?style=for-the-badge)](tests)
-[![Three.js](https://img.shields.io/badge/Three.js-r186-black?style=for-the-badge&logo=threedotjs)](https://threejs.org)
-[![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?style=for-the-badge&logo=vite)](https://vitejs.dev)
-[![Node](https://img.shields.io/badge/Node.js-22.23.2%2B-green?style=for-the-badge&logo=nodedotjs)](https://nodejs.org)
+[▶️ 바로 비행하기](https://stlim0727.github.io/flight3d/) · [✈️ 비행 링크 선택기](https://stlim0727.github.io/flight3d/flights.html) · [🏗️ 아키텍처](ARCHITECTURE.md)
 
-**[🎮 Launch Simulator](https://stlim0727.github.io/flight3d/)** · **[📖 Architecture Docs](ARCHITECTURE.md)**
+![Cockpit with sunlight and shadows](cockpit_sunlight_showcase.png)
 
----
+## 한 편의 비행
 
-<p align="center">
-  <img src="cockpit_sunlight_showcase.png" alt="Flight3D Cockpit with Real-time Sunlight & Shadows" width="100%" />
-</p>
+해가 낮게 걸린 활주로에서 엔진이 회전수를 올립니다. 기체는 단순히 화면 위를 움직이는 물체가 아닙니다. 고도와 속도에 따라 공기 밀도가 바뀌고, 양력과 항력이 함께 작동하며, 착지 장치는 노면 충격을 흡수합니다. 실속, 윙드롭, 지상효과, 역추진, 엔진 고장까지 같은 물리 상태 위에서 이어집니다.
 
-**Flight3D** delivers desktop-grade flight simulation directly to your browser—zero installation required. Powered by a **continuous 6-DOF aerodynamic physics engine**, an authentic **PBR glass cockpit with real-time sunlight and window frame shadows**, an expanding multi-aircraft fleet (**Boeing 737-800**, **Cessna 172 Skyhawk** & **F-16 Fighting Falcon**), and challenging global destinations ranging from **Pacific Coastal International** to Nepal's perilous high-altitude **Lukla Airport (VNLK)**.
+조종석 창틀이 만드는 그림자가 계기판 위를 지나가고, PFD·ND·EICAS가 같은 상태를 다른 언어로 보여줍니다. 카메라를 바꾸면 조종석 시야, 추적 시점, 날개 끝, 관제탑, 착지 장치, 드론, 탑다운 중 원하는 위치에서 같은 비행을 다시 볼 수 있습니다.
 
----
+무엇을 하든 `Esc`로 한 번 멈춰 기체·지형·시나리오·언어를 다시 고를 수 있습니다. 데모 비행은 자동으로 비행하지만, 조종 입력이 들어오는 순간 바로 사람에게 넘깁니다.
 
-## ✨ Visual Showcase
+## 비행할 곳
 
-| ✈️ Multi-Aircraft Fleet | 🏔️ Extreme Himalayan Approach (Lukla VNLK) |
-| :---: | :---: |
-| ![Cessna 172 Skyhawk](cessna172_showcase.png) | ![Lukla Airport](lukla-airport-showcase.png) |
-| **Cessna 172 Skyhawk** & Boeing 737-800 | **Tenzing-Hillary Lukla** (11.7% sloped mountain strip, 9,334 ft) |
+- **Boeing 737-800** — 66톤 여객기, CFM56 터보팬의 스풀업 지연, 유압 레이트 제한, 역추진과 고장 시뮬레이션
+- **Cessna 172 Skyhawk** — 가벼운 고익 훈련기, 고정 착지 장치, 느긋한 회전 특성
+- **F-16 Fighting Falcon** — 전투기 비행과 미션, 유인 조종석과 텔레메트리 기반 착지 장치
 
-| 🌅 Scenic Coastal Banking | 🎯 3NM Precision PAPI Approach |
-| :---: | :---: |
-| ![Coastal Banking](demo_coastal_banking_showcase.png) | ![Final Approach PAPI](demo_approach_papi_showcase.png) |
-| Wing view over coastal bay with Rayleigh aerial fog | Runway 09L with active 4-box PAPI & MALSR lighting |
+무대는 태평양 연안 국제공항, 인천, 네온 시티, 계곡, 그리고 **룩라 공항(VNLK)**입니다. 룩라의 527m 활주로는 11.7% 경사와 2,845m 고도를 품고 있으며, 실제 SRTM 고도와 위성 텍스처를 씁니다. 바다는 Gerstner 파도와 선박의 항적을 따라 움직입니다.
 
-| 🖥️ Authentic Glass Cockpit (PFD / ND / EICAS) | 🚢 Living Ocean & Marine Fleet |
-| :---: | :---: |
-| ![Cockpit View](cockpit_view.png) | ![Ocean Ships](ocean_ships_view.png) |
-| High-rate canvas avionics, F/D crossbars & V-speed bugs | Gerstner ocean waves, buoyancy physics & ship wakes |
-
-| 📱 Responsive Mobile Touch Controls | 🛫 Runway 09L Takeoff Roll |
-| :---: | :---: |
-| ![Mobile Touch Controls](mobile_touch_controls_showcase.png) | ![Takeoff Run](demo_takeoff_showcase.png) |
-| Virtual gyro flight stick, throttle quadrant & rudder pills | PBR asphalt/concrete pavement, TDZ markings & airport kit |
-
----
-
-## ⚡ Highlights
-
-- **🔬 6-DOF Flight Dynamics:** Continuous aerodynamic state modeling with non-linear lift/drag polar, stall separation & hysteresis, wing-drop tendencies, and wingtip ground effect.
-- **✈️ Expanding Aircraft Fleet:**
-  - **Boeing 737-800:** 66-ton airliner, CFM56-7B turbofans with spool-up delay, reverse thrust, and PCU hydraulic rate limits.
-  - **F-16 Fighting Falcon:** User-selected 3D cockpit model with telemetry-driven retractable gear; noncommercial asset license.
-  - **Cessna 172 Skyhawk:** 1,050 kg high-wing general aviation trainer with Lycoming IO-360 engine and fixed tricycle gear.
-- **☀️ Real-time Cockpit Sunlight & Shadows:** Dynamic sun position casts crisp window frame, A-pillar, and yoke shadows across the instrument panel with ambient daylight occlusion.
-- **🗺️ Global Airfields & Terrain:**
-  - **Pacific Coastal International (09L/27R):** 3,200m runway, calibrated 4-lamp PAPI ($3.0^\circ$ slope), MALSR running rabbits, terminal concourse & rotating radar tower.
-  - **Tenzing-Hillary Lukla (VNLK):** 527m runway with an extreme 11.7% ($6.69^\circ$) uphill slope, altitude 2,845m (9,334 ft), real SRTM elevation data and satellite texturing.
-- **🛠️ Landing Gear & Damage:** Non-linear oleo-pneumatic struts, wheel spin-up friction, anti-skid brakes, structural overload failure, and post-collapse body friction.
-- **🎬 Autonomous Cinematic Director:** Multi-stage demo flight for both Coastal and Lukla circuits with instant zero-latency handover upon user control input.
-- **📱 Touch & Mobile Ready:** Responsive virtual flight stick, progressive throttle slider, rudder buttons, and full smartphone/tablet support.
-
----
-
-## 🚀 Quick Start
-
-Ensure you have **Node.js 22.23.2+** installed:
+## 시작하기
 
 ```bash
-# Clone repository
 git clone https://github.com/stlim0727/flight3d.git
 cd flight3d
-
-# Install dependencies
 npm ci
-
-# Launch local dev server (default port 5173)
 npm run dev
 ```
 
-Open **`http://localhost:5173/`** in Chrome, Edge, Safari, or Firefox to fly immediately.
+브라우저에서 `http://localhost:5173/`을 열면 됩니다. Node.js 22.23.2 이상이 필요합니다.
 
-### Verification & Testing
+바로 특정 비행으로 들어가고 싶다면 [비행 링크 선택기](https://stlim0727.github.io/flight3d/flights.html)에서 기체·지형·시나리오를 고르세요. URL은 `?aircraft=C172&terrain=coastal&scenario=approach` 형태입니다. AI 파일럿 미션은 같은 선택기에서 재생 링크와 읽을 수 있는 파일럿 코드를 함께 제공합니다. 자세한 인자는 [비행 URL 문서](docs/flight-urls.md)에 있습니다.
+
+## 손에 익히기
+
+- `W/S`, `A/D`, `Q/E` — 피치, 롤, 요
+- `=`/`-` — 스로틀, `X`/`Z` — TOGA/아이들
+- `F`/`V` — 플랩, `G` — 착지 장치, `B` — 스포일러, `R` — 역추진
+- `1`–`8` — 카메라, 마우스 드래그 — 시야 이동
+- `P` — 자동 데모, `M` — 오디오, `Esc` — 로비
+
+전체 키 목록은 게임 내 안내에서 확인할 수 있습니다.
+
+## 개발자에게
+
+이 프로젝트는 물리 코어를 순수한 상태 기계로 두고 렌더링·UI·오디오를 그 위에 얹습니다. 핵심 규칙은 [AGENTS.md](AGENTS.md)와 [개발 문서](docs/development/)에, 좌표계와 힘의 부호는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있습니다. 기여 전에는 저장소 지침에 따라 작업 트리와 PR 흐름을 확인하세요.
 
 ```bash
-npm run check    # Verify syntax & pinned GitHub Action references (186 files)
-npm test         # Run 491 unit tests across 59 suites (100% pass)
-npm run build    # Production build into dist/
+npm run check    # 구문 및 CI 액션 검사
+npm test         # 단위 테스트
+npm run build    # 배포용 빌드
 ```
 
----
+브라우저 비행 시나리오는 별도 설정이 필요하며 기본 CI에 포함되지 않습니다. WebGL/3D 검증에는 하드웨어 GPU 가속이 필요하고, 자세한 절차는 [브라우저 GPU 문서](docs/development/browser-gpu.md)와 [CI 문서](docs/development/ci.md)에 있습니다. 멀티플레이어는 [문서](docs/multiplayer.md)와 [호스트 설정](host/SETUP.md)을 참고하세요.
 
-### Host multiplayer without the game checkout
+## 라이선스
 
-The ghost host runs an ordinary multiplayer room and flies an AI pilot when a
-player joins. Download the matching executable from a `ghost-host-v...` entry on
-[GitHub Releases](https://github.com/stlim0727/flight3d/releases), install
-Chrome/Chromium, then follow the [setup guide](host/SETUP.md). Native executables
-include Node and need no repository, npm dependencies, game assets or GPU.
-Release artifacts become available after the corresponding release build passes.
-The guide covers Windows, Linux and macOS, invite sharing, Linux systemd startup,
-checksums, updates and rollback. A small JavaScript package is also available for
-[existing Node users](host/README.md).
-
-### Direct flight URLs
-
-Open a specific flight with query parameters, for example:
-[ C172 coastal approach](https://stlim0727.github.io/flight3d/?aircraft=C172&terrain=coastal&scenario=approach).
-The [flight URL directory](https://stlim0727.github.io/flight3d/flights.html)
-lists every supported aircraft/terrain/scenario combination with filters.
-See the [flight selector reference](docs/flight-urls.md) for available choices and URL parameters.
-The directory also includes an [AI mission selector](docs/flight-urls.md#ai-pilot-mission-selector), with gameplay and readable pilot-code links for takeoff, landing and F-16 Lukla valley flight.
-
-- `aircraft`: `B738`, `C172`, `F16` (case sensitive).
-- `terrain`: `coastal`, `lukla`, `incheon`, `neon`, `valley`.
-- `scenario`: `runway`, `approach`, `cruise`, `cliff`, `demo`, `bridge`, `valley`, subject to terrain and aircraft availability.
-
-URL values override saved preferences. Omitted values use the saved selection;
-invalid or unavailable choices fall back to the existing defaults. The Neon
-Metropolis `bridge` flight uses C172 only, and the retired `terrain=hangang` opens it. Flights still follow browser audio permission rules.
-
-## 🎮 Flight Controls
-
-### Flight Controls
-| Control | Key | Action |
-| :--- | :--- | :--- |
-| **Pitch (Elevator)** | <kbd>W</kbd> / <kbd>S</kbd> or <kbd>↑</kbd> / <kbd>↓</kbd> | Push nose down / Pull nose up |
-| **Roll (Ailerons)** | <kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd> | Bank left / Bank right |
-| **Yaw (Rudder / Steering)** | <kbd>Q</kbd> / <kbd>E</kbd> | Rudder left / right (nosewheel steering on ground) |
-| **Throttle** | <kbd>=</kbd> / <kbd>−</kbd> | Increase / decrease thrust |
-| **Throttle Presets** | <kbd>X</kbd> / <kbd>Z</kbd> | Maximum TOGA (100%) / Flight Idle (22–25%) |
-| **Wheel Brakes** | <kbd>Space</kbd> | Apply wheel brakes |
-| **Pitch Trim** | <kbd>T</kbd> / <kbd>Y</kbd> | Nose down trim / Nose up trim |
-| **Flaps** | <kbd>F</kbd> / <kbd>V</kbd> | Extend flaps / Retract flaps |
-| **Landing Gear** | <kbd>G</kbd> | Toggle landing gear (retractable on 737) |
-| **Speedbrakes (Spoilers)** | <kbd>B</kbd> | Deploy / stow flight spoilers |
-| **Reverse Thrust** | <kbd>R</kbd> | Toggle turbofan thrust reversers (after touchdown) |
-| **Engine Failure Sim** | <kbd>K</kbd> | Cycle simulated engine failure (Both $\rightarrow$ Left off $\rightarrow$ Right off $\rightarrow$ Restore) |
-
-### Views & Environment
-| Function | Key | Action |
-| :--- | :--- | :--- |
-| **Camera Views** | <kbd>1</kbd> ~ <kbd>8</kbd> / <kbd>C</kbd> | Cockpit (1), Chase (2), Flyby (3), Wing (4), Tower (5), Gear (6), Drone (7), Top-Down (8) |
-| **Look Around** | <kbd>Mouse Drag</kbd> | 360° cockpit gaze (Double-click to reset view) |
-| **Time of Day** | <kbd>[</kbd> / <kbd>]</kbd> | Dawn $\rightarrow$ Noon $\rightarrow$ Golden Hour $\rightarrow$ Dusk $\rightarrow$ Night |
-| **Exterior Lights** | <kbd>L</kbd> | Toggle nav, beacon, strobe, and landing lights |
-| **Audio** | <kbd>M</kbd> | Toggle jet engine, ambient wind, and GPWS audio |
-| **Autonomous Demo** | <kbd>P</kbd> | Start / replay cinematic autonomous demo |
-| **Menu / Pause** | <kbd>Esc</kbd> | Open Lobby Screen (select aircraft, airport, spawn preset, or language) |
-| **Physics Inspector** | <kbd>`</kbd> or <kbd>F3</kbd> | 120Hz live telemetry, G-force/AoA telemetry & tuning panel |
-| **Crash Restart** | <kbd>Space</kbd> / <kbd>R</kbd> | Immediate full airframe reset on runway |
-
----
-
-## 📁 Repository Structure
-
-```
-flight3d/
-├── src/
-│   ├── aircraft/          # 3D models (B737, C172), virtual cockpit, apertures & control surfaces
-│   ├── audio/             # Web Audio procedural turbofan spool, wind rush & GPWS callouts
-│   ├── avionics/          # PFD, ND, EICAS, MCP, ISFD & CDU canvas flight instruments
-│   ├── cameras/           # Cockpit, chase, wing, tower, gear cam & mouse gaze tracking
-│   ├── config/            # Aircraft configs (aircraftConfigs.js), scenarios & sim tuning
-│   ├── controls/          # Dynamic pressure controls (FlightControls) & mobile touch (TouchFlightControls)
-│   ├── director/          # Autonomous flight director (Coastal & Lukla circuits)
-│   ├── effects/           # Particle explosions, fireballs, shockwaves & water plumes
-│   ├── environment/       # Airports (Coastal, Lukla), PBR runways, Gerstner ocean, ships, cockpit shadows
-│   ├── i18n/              # Bilingual English / Korean localization
-│   ├── physics/           # 6-DOF aerodynamics, engines, oleo gear, trim solver & collision detection
-│   └── ui/                # HUD overlays, lobby screen, diagnostics inspector & flight panels
-├── tests/                 # 491 automated unit tests across 59 suites (100% pass)
-├── scripts/               # Headless Chrome CDP autonomous flight agents & screenshot tools
-└── docs/development/      # Agent task maps, physics principles, and working rules
-```
-
----
-
-## 📄 License
-
-Distributed under the [MIT License](LICENSE).
-External 3D models and sound assets follow their respective licenses in `src/environment/*LICENSE*.txt` and `public/models/*.LICENSE.txt`. The F-16 asset by [bohmerang](https://sketchfab.com/bohmerang) is **CC BY-NC-SA 4.0 (noncommercial only)**; the MIT code license does not override its asset license. See [F-16 integration notes](docs/development/f16.md).
+코드는 [MIT](LICENSE)입니다. 외부 3D 모델과 음원은 각각의 라이선스를 따르며, F-16 애셋은 **CC BY-NC-SA 4.0(비상업용 전용)**입니다. 자세한 내용은 [CREDITS.md](CREDITS.md)와 [F-16 문서](docs/development/f16.md)에 있습니다.
