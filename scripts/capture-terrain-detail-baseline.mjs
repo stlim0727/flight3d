@@ -10,7 +10,8 @@
 //   APP_URL=http://127.0.0.1:5317 CHROME_PATH=... GPU_ANGLE=d3d11 \
 //     node scripts/capture-terrain-detail-baseline.mjs
 // Optional: OUT_DIR, QUALITIES=high,balanced, VIEWS=approach-1km, SAMPLES=120,
-// ENERGY=0 to skip the ground-layer detail energy check (#1319).
+// ENERGY=0 to skip the ground-layer detail energy check (#1319),
+// SILHOUETTE_PATCH=0 to turn the near-camera silhouette patch off (#1321).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { withBrowserSession, detectGpuAngle } from './lib/browserHarness.mjs';
@@ -26,6 +27,7 @@ const SETTLE_TIMEOUT_MS = 180000;
 const SWITCH_VIEW = 'approach-1km';
 const OVERLAP_VIEWS = new Set(['approach-1km', 'approach-300m', 'runway-aligned']);
 const ENERGY = process.env.ENERGY !== '0';
+const SILHOUETTE_PATCH_OFF = process.env.SILHOUETTE_PATCH === '0';
 // The closest view keeps 12 m of clearance: the DEM query and the rendered surface differ by metres.
 const ENERGY_DISTANCES_M = [20, 35, 250, 1000];
 
@@ -137,6 +139,13 @@ function installPageHelpers() {
       localMeshes: tiles.filter(e => e.localMesh).length,
       visibleLocalMeshes: tiles.filter(e => e.localMesh?.visible).length,
       farTiles: ow.farTiles?.size ?? 0,
+      silhouettePatch: ow.silhouettePatch ? {
+        rect: ow.silhouettePatch.rect.key,
+        vertices: ow.silhouettePatch.grid.vertexCount,
+        triangles: tiles.reduce((sum, e) => sum + (e.patchMesh ? e.patchMesh.geometry.index.count / 3 : 0), 0),
+        buildMs: +ow.silhouettePatch.buildMs.toFixed(1),
+        anchorHole: s.luklaTerrain.mesh.material.userData?.anchorPatchHole?.value.z > 0,
+      } : null,
     };
   }
 
@@ -285,9 +294,19 @@ function installPageHelpers() {
     for (const entry of ow.tiles.values()) {
       owner.set(entry.mesh, { kind: 'streamed-tile', entry });
       if (entry.localMesh) owner.set(entry.localMesh, { kind: 'streamed-localMesh', entry });
+      // Near-camera silhouette patch (#1321): the streamed localMesh at DEM resolution.
+      if (entry.patchMesh) owner.set(entry.patchMesh, { kind: 'streamed-patch', entry });
     }
     owner.set(surface().mesh, { kind: 'anchor' });
     if (surface().localTerraceMesh) owner.set(surface().localTerraceMesh, { kind: 'anchor-terrace' });
+    // The anchor discards fragments inside the patch, but rays still hit its triangles there.
+    const hole = surface().mesh.material.userData?.anchorPatchHole?.value;
+    const holeHides = h => {
+      const kind = owner.get(h.object)?.kind;
+      if (!hole || (kind !== 'anchor' && kind !== 'anchor-terrace')) return false;
+      const p = surface().mesh.worldToLocal(h.point.clone());
+      return p.x > hole.x && p.x < hole.z && p.z > hole.y && p.z < hole.w;
+    };
     const shown = object => {
       for (let o = object; o; o = o.parent) if (!o.visible) return false;
       return true;
@@ -304,7 +323,7 @@ function installPageHelpers() {
         rays++;
         raycaster.setFromCamera(new THREE.Vector2((gx + 0.5) / 32 * 2 - 1, 1 - (gy + 0.5) / 18 * 2), s.camera);
         const hits = raycaster.intersectObjects(s.scene.children, true)
-          .filter(h => h.object.isMesh && shown(h.object) && h.object.material?.visible !== false);
+          .filter(h => h.object.isMesh && shown(h.object) && h.object.material?.visible !== false && !holeHides(h));
         const hit = hits[0];
         let kind = 'sky';
         if (hit) {
@@ -563,6 +582,21 @@ const report = await withBrowserSession({
     window.__rafStub = true;
     await new Promise(r => setTimeout(r, 200));
   })()`);
+  if (SILHOUETTE_PATCH_OFF) {
+    // A/B against the same build: never build the near-camera silhouette patch (#1321).
+    // Patched on the terrain's class: a dev server may serve the config module twice.
+    const off = await evaluate(`(() => {
+      const ow = window.simulator.luklaTerrain?.openWorld;
+      if (!ow?.updateSilhouettePatch) return false;
+      Object.getPrototypeOf(ow).updateSilhouettePatch = function () {
+        this.silhouettePatch = null;
+        this.patchJob = null;
+        this.syncSilhouettePatchTiles();
+      };
+      return true;
+    })()`);
+    if (!off) throw new Error('SILHOUETTE_PATCH=0: no Lukla open-world terrain to patch');
+  }
 
   const views = await evaluate('window.__tdb.views()');
   const viewNames = Object.keys(views).filter(name => !VIEW_FILTER || VIEW_FILTER.has(name));
@@ -589,7 +623,7 @@ const report = await withBrowserSession({
       const screen = await evaluate('window.__tdb.screenSurvey()');
       const row = { view: name, quality, pixelRatio, settle, streaming, screen, ...metrics, file };
       results.push(row);
-      console.log(`${quality.padEnd(11)} ${name.padEnd(17)} gpu median ${metrics.gpuMs?.median ?? '-'} ms p95 ${metrics.gpuMs?.p95 ?? '-'} | cpu median ${metrics.cpuFrameMs?.median} ms | calls ${metrics.drawCalls} | settled ${settle.settled} (${settle.ms} ms) | screen ${JSON.stringify(screen.surfaces)} ${JSON.stringify(screen.streamedImageryLevels)} | threshold tile z${streaming?.thresholdTile?.level}`);
+      console.log(`${quality.padEnd(11)} ${name.padEnd(17)} gpu median ${metrics.gpuMs?.median ?? '-'} ms p95 ${metrics.gpuMs?.p95 ?? '-'} | cpu median ${metrics.cpuFrameMs?.median} ms | calls ${metrics.drawCalls} | settled ${settle.settled} (${settle.ms} ms) | screen ${JSON.stringify(screen.surfaces)} ${JSON.stringify(screen.streamedImageryLevels)} | threshold tile z${streaming?.thresholdTile?.level} | tris ${metrics.triangles} | patch ${JSON.stringify(streaming?.silhouettePatch)}`);
       if (quality === 'balanced' && OVERLAP_VIEWS.has(name)) {
         const { maskImage, ...overlap } = await evaluate('window.__tdb.overlap()');
         const maskFile = `overlap-${name}-${quality}.png`;
