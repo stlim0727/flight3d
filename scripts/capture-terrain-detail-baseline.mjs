@@ -9,7 +9,8 @@
 // Usage (Vite already running, e.g. `npm run dev -- --port 5317`):
 //   APP_URL=http://127.0.0.1:5317 CHROME_PATH=... GPU_ANGLE=d3d11 \
 //     node scripts/capture-terrain-detail-baseline.mjs
-// Optional: OUT_DIR, QUALITIES=high,balanced, VIEWS=approach-1km, SAMPLES=120.
+// Optional: OUT_DIR, QUALITIES=high,balanced, VIEWS=approach-1km, SAMPLES=120,
+// ENERGY=0 to skip the ground-layer detail energy check (#1319).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { withBrowserSession, detectGpuAngle } from './lib/browserHarness.mjs';
@@ -22,6 +23,9 @@ const WIDTH = 1600;
 const HEIGHT = 900;
 const SETTLE_TIMEOUT_MS = 180000;
 const OVERLAP_VIEWS = new Set(['approach-1km', 'approach-300m', 'runway-aligned']);
+const ENERGY = process.env.ENERGY !== '0';
+// The closest view keeps 12 m of clearance: the DEM query and the rendered surface differ by metres.
+const ENERGY_DISTANCES_M = [20, 35, 250, 1000];
 
 if (detectGpuAngle() === 'swiftshader' && process.env.ALLOW_SOFTWARE_GPU !== '1') {
   throw new Error('Refusing software rendering. Set GPU_ANGLE (e.g. d3d11 or vulkan); see docs/development/browser-gpu.md.');
@@ -167,6 +171,28 @@ function installPageHelpers() {
     };
   }
 
+  // Snowline (#1319): the nearest ground above 5300 m, seen from 600 m down the
+  // slope and 150 m above it, so the ground layers are within their fade range.
+  function findSnowline() {
+    const rw = runwayFrame();
+    for (let r = 2000; r <= 20000; r += 250) {
+      for (let az = 0; az < 360; az += 5) {
+        const a = az * Math.PI / 180;
+        const x = rw.threshold[0] + Math.sin(a) * r;
+        const z = rw.threshold[1] - Math.cos(a) * r;
+        const y = height(x, z);
+        if (!(y > 5300)) continue;
+        const gx = height(x + 50, z) - height(x - 50, z);
+        const gz = height(x, z + 50) - height(x, z - 50);
+        const g = Math.hypot(gx, gz) || 1;
+        const eye = [x - gx / g * 600, 0, z - gz / g * 600];
+        eye[1] = Math.max(height(eye[0], eye[2]), y) + 150;
+        return { position: eye, target: [x, y, z], fov: 60, snowline: { distanceM: r, azimuthDeg: az, altitudeM: Math.round(y) } };
+      }
+    }
+    return null;
+  }
+
   function views() {
     const rw = runwayFrame();
     const glide = Math.tan(4.28 * Math.PI / 180);
@@ -185,12 +211,14 @@ function installPageHelpers() {
     const runwayTarget = along(450, 0);
     runwayTarget[1] = height(runwayTarget[0], runwayTarget[2]) + 2;
     const silhouetteEye = along(-1000, rw.elevation + 1000 * glide);
+    const snowline = findSnowline();
     return {
       'approach-3km': approach(3000),
       'approach-1km': approach(1000),
       'approach-300m': approach(300),
       'runway-aligned': { position: runwayEye, target: runwayTarget, fov: 60 },
       'ridge-silhouette': findSilhouette(silhouetteEye),
+      ...(snowline ? { snowline } : {}),
     };
   }
 
@@ -309,6 +337,68 @@ function installPageHelpers() {
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     return pixels;
   }
+  // Ground-layer detail energy (#1319): one ground point 600 m short of and 400 m
+  // beside threshold 06, viewed 35° down from each distance. Per distance, the mean
+  // absolute luma change over the central ninth of the frame from the normal detail
+  // (relief on vs off) and from the brightness layers (on vs off), and the change
+  // of the mean luma the layers cause. A branch without these uniforms gets the
+  // frames only, for comparison.
+  async function detailEnergy(distances) {
+    const grain = openWorld()?.grain;
+    const switchable = Boolean(grain?.terrainDetailRelief && grain?.terrainDetailStrength);
+    const rw = runwayFrame();
+    const side = [-rw.dir[1], rw.dir[0]];
+    const target = [rw.threshold[0] - rw.dir[0] * 600 + side[0] * 400, 0, rw.threshold[1] - rw.dir[1] * 600 + side[1] * 400];
+    target[1] = height(target[0], target[2]);
+    const pitch = 35 * Math.PI / 180;
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const x0 = Math.floor(w / 3), y0 = Math.floor(h / 3), x1 = Math.floor(2 * w / 3), y1 = Math.floor(2 * h / 3);
+    const luma = pixels => {
+      const out = new Float32Array((x1 - x0) * (y1 - y0));
+      let k = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4;
+          out[k++] = 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+        }
+      }
+      return out;
+    };
+    const frame = (strength, relief) => {
+      grain.terrainDetailStrength.value = strength;
+      grain.terrainDetailRelief.value = relief;
+      return luma(readFrame());
+    };
+    const meanAbs = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+    const mean = a => a.reduce((sum, v) => sum + v, 0) / a.length;
+    const rows = [];
+    for (const distance of distances) {
+      const eye = [target[0] - rw.dir[0] * distance * Math.cos(pitch), target[1] + distance * Math.sin(pitch),
+        target[2] - rw.dir[1] * distance * Math.cos(pitch)];
+      eye[1] = Math.max(eye[1], height(eye[0], eye[2]) + 12);
+      setView({ position: eye, target, fov: 60 });
+      const settled = await settle(60000);
+      await pump(5);
+      if (!switchable) {
+        rows.push({ image: snapshot(), distanceM: distance, settled: settled.settled });
+        continue;
+      }
+      const full = frame(1, 1), flat = frame(1, 0), plain = frame(0, 0);
+      frame(1, 1);
+      rows.push({
+        image: snapshot(),
+        distanceM: distance,
+        settled: settled.settled,
+        normalEnergy: +meanAbs(full, flat).toFixed(3),
+        brightnessEnergy: +meanAbs(flat, plain).toFixed(3),
+        meanLumaShift: +((mean(flat) - mean(plain)) / Math.max(mean(plain), 1e-3)).toFixed(4),
+      });
+    }
+    const near = rows[0].normalEnergy;
+    const far = rows[rows.length - 1].normalEnergy;
+    return { target, pitchDeg: 35, rows, farToNearNormalEnergy: near > 0 ? +(far / near).toFixed(3) : null };
+  }
+
   async function overlap() {
     const ow = openWorld();
     const anchor = surface().material;
@@ -399,7 +489,7 @@ function installPageHelpers() {
     };
   }
 
-  window.__tdb = { pump, settle, streamingSummary, views, setView, measure, snapshot, overlap, screenSurvey };
+  window.__tdb = { pump, settle, streamingSummary, views, setView, measure, snapshot, overlap, screenSurvey, detailEnergy };
   return {
     gpu: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL),
     timerQuery: Boolean(ext),
@@ -450,6 +540,7 @@ const report = await withBrowserSession({
   const viewNames = Object.keys(views).filter(name => !VIEW_FILTER || VIEW_FILTER.has(name));
   const results = [];
   const overlapResults = [];
+  const energyResults = [];
   for (const quality of QUALITIES) {
     await evaluate(`window.simulator.setRenderQuality(${JSON.stringify(quality)})`);
     for (const name of viewNames) {
@@ -473,6 +564,18 @@ const report = await withBrowserSession({
         console.log(`overlap ${name}: ${JSON.stringify(overlap.share)} (local meshes ${overlap.visibleLocalMeshes}/${overlap.localMeshes}) anchor-win rays ${JSON.stringify(overlap.anchorWinRays)}`);
       }
     }
+    if (ENERGY && quality !== 'ultraLow') {
+      const energy = await evaluate(`window.__tdb.detailEnergy(${JSON.stringify(ENERGY_DISTANCES_M)})`);
+      if (energy) {
+        for (const row of energy.rows) {
+          row.file = `energy-${row.distanceM}m-${quality}.jpg`;
+          await writeFile(resolve(OUT_DIR, row.file), Buffer.from(row.image.split(',')[1], 'base64'));
+          delete row.image;
+        }
+        energyResults.push({ quality, ...energy });
+        if (energy.rows[0].normalEnergy !== undefined) console.log(`energy ${quality}: ${energy.rows.map(r => `${r.distanceM} m normal ${r.normalEnergy} brightness ${r.brightnessEnergy} mean ${(100 * r.meanLumaShift).toFixed(2)} %`).join(' | ')} | far/near normal ${energy.farToNearNormalEnergy}`);
+      }
+    }
   }
   return {
     capturedAt: new Date().toISOString(),
@@ -485,6 +588,7 @@ const report = await withBrowserSession({
     views: Object.fromEntries(viewNames.map(name => [name, views[name]])),
     results,
     overlap: overlapResults,
+    detailEnergy: energyResults,
     pageExceptions: exceptions.slice(0, 20),
   };
 });

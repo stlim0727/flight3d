@@ -16,7 +16,7 @@ import { EARTH_RADIUS_M } from './AerialPerspective.js';
 import { RENDER_QUALITY, resolveRenderQuality } from '../config/renderQuality.js';
 import { authorityZonesFromBounds, createAuthorityZones, zoneDistance } from '@stlim0727/flightsim-core/terrain/AuthorityZones.js';
 import {
-  createTerrainDetailUniforms, installTerrainDetail, terrainDetailAnchor, yieldToStreamedImagery,
+  createTerrainDetailUniforms, installTerrainDetail, terrainDetailAnchors, yieldToStreamedImagery,
 } from './terrainDetailShader.js';
 
 export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
@@ -717,7 +717,9 @@ export class OpenWorldTerrain {
     };
     this.grain = createTerrainDetailUniforms();
     // Lukla's anchor draws the same triangles as the streamed localMesh; let the
-    // streamed surface (sharper imagery, ground grain) win wherever it has loaded.
+    // streamed surface (sharper imagery, ground layers) win wherever it has loaded.
+    // The anchor gets no layers: under a logarithmic depth buffer it is shaded even
+    // where the streamed surface hides it, so its shader must stay cheap.
     // The surface handed in may be the UnifiedWorld, which exposes Lukla's anchor as `mesh`.
     if (localSurface?.mesh?.isMesh) yieldToStreamedImagery(localSurface.mesh.material);
     this.group = new THREE.Group();
@@ -1031,7 +1033,7 @@ export class OpenWorldTerrain {
     this.distanceFade.value = reducedGeometry ? 1 : this.farTiles.size ? this.farOpacity.value : 0;
   }
 
-  /** Keep ground-grain coordinates small near the eye without moving the pattern. */
+  /** Keep ground-layer coordinates small near the eye without moving the pattern. */
   updateGrainAnchor(position, camera) {
     const eye = grainEye;
     if (camera?.matrixWorld) {
@@ -1042,7 +1044,7 @@ export class OpenWorldTerrain {
     } else {
       eye.set(position.x, position.y, position.z);
     }
-    terrainDetailAnchor(eye.x, eye.z, this.renderQuality, this.grain.terrainDetailAnchor.value);
+    terrainDetailAnchors(eye.x, eye.z, this.grain.terrainDetailAnchor.value);
   }
 
   updateFarTerrain(position, camera, now) {

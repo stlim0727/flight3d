@@ -16,7 +16,8 @@ APP_URL=http://127.0.0.1:5317 CHROME_PATH=<chrome> GPU_ANGLE=<vulkan|d3d11> \
 
 The script refuses software rendering. It writes `baseline.json`, one JPEG per
 view and preset, and overlap masks to `review-artifacts/terrain-detail-baseline/`
-(gitignored). `QUALITIES`, `VIEWS`, `SAMPLES` and `OUT_DIR` narrow a run.
+(gitignored). `QUALITIES`, `VIEWS`, `SAMPLES` and `OUT_DIR` narrow a run;
+`ENERGY=0` skips the ground-layer detail check below.
 
 What it does:
 
@@ -47,6 +48,21 @@ threshold 06.
 | `ridge-silhouette` | 1 km approach point, first azimuth whose skyline is 1.5–6 km away and 2–12° above the eye (picked 005°, ridge 5.55 km away at 7.3°) |
 
 Camera clearance above the DEM: 379 m at 3 km, 447 m at 1 km, 143 m at 300 m.
+
+Added with #1319:
+
+| View | Camera |
+|---|---|
+| `snowline` | nearest ground above 5300 m (searched outward from threshold 06), seen from 600 m down its slope and 150 m above it, so the ground layers are within their fade range |
+
+**Detail energy (#1319).** Per preset except `ultraLow`, one ground point 600 m
+short of and 400 m beside threshold 06 is viewed 35° down from 20, 35, 250 and
+1000 m. Over the central ninth of the frame the script reports the mean absolute
+luma change caused by the normal detail (`terrainDetailRelief` 1 vs 0), by the
+brightness layers (`terrainDetailStrength` 1 vs 0), the relative change of the mean
+luma, and the 1000 m / 20 m normal-energy ratio. A branch without those uniforms
+gets the frames only. The closest view is 20 m because the DEM query and the
+rendered surface differ by metres there and a closer camera ends up under the ground.
 
 ## Results (2026-12-04)
 

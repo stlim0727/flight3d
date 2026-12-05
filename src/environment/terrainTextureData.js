@@ -309,33 +309,6 @@ function generateMicroNormalBuffer(w = 256, h = 256) {
   return { data: createNormalFromHeights(heights, w, h, 1.8), width: w, height: h };
 }
 
-/**
- * Zero-mean ground grain for the streamed-terrain detail shader (#1318).
- * RGB hold the same luminance and A holds it again as the blend height, so
- * brighter grains win hex-tile borders. Values are linear and centred on 0.5,
- * so the shader can multiply the satellite colour without shifting its mean.
- */
-export function generateGroundDetailBuffer(size = 256) {
-  const coarse = createPeriodicNoiseGrid(size, size, 4, 3, 0.6, 9101);
-  const fine = createPeriodicNoiseGrid(size, size, 32, 3, 0.55, 9203);
-  const values = new Float32Array(size * size);
-  let mean = 0;
-  for (let i = 0; i < values.length; i++) {
-    values[i] = coarse[i] * 0.6 + fine[i] * 0.4;
-    mean += values[i];
-  }
-  mean /= values.length;
-  let variance = 0;
-  for (let i = 0; i < values.length; i++) variance += (values[i] - mean) ** 2;
-  const scale = 0.17 / Math.max(Math.sqrt(variance / values.length), 1e-6);
-  const data = new Uint8Array(size * size * 4);
-  for (let i = 0; i < values.length; i++) {
-    const v = Math.round(255 * Math.min(1, Math.max(0, 0.5 + (values[i] - mean) * scale)));
-    data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = data[i * 4 + 3] = v;
-  }
-  return { data, width: size, height: size };
-}
-
 export function generateAllTerrainTextureBuffers() {
   const grass = generateGrassBuffers(512, 512);
   const sand = generateSandBuffers(256, 256);
