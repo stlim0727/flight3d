@@ -14,6 +14,10 @@ test('AA tracer view mirrors in-flight rounds with distance-clamped sizing', () 
   assert.equal(view.material.uniforms.tracerOpacity.value, 0.85);
   assert.equal(view.material.uniforms.pixelRatio.value, 1);
   assert.equal(view.material.blending, NormalBlending);
+  assert.match(view.material.vertexShader, /logdepthbuf_vertex/);
+  assert.match(view.material.fragmentShader, /logdepthbuf_fragment/);
+  assert.match(view.trailMaterial.vertexShader, /logdepthbuf_vertex/);
+  assert.match(view.trailMaterial.fragmentShader, /logdepthbuf_fragment/);
 
   const vessels = [
     {
