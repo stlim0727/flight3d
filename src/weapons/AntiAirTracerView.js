@@ -12,14 +12,37 @@ export class AntiAirTracerView {
     geometry.setAttribute('position', attribute);
     geometry.setDrawRange(0, 0);
     this.geometry = geometry;
-    this.material = new THREE.PointsMaterial({
-      map: tracerDotTexture(),
-      color: 0xffe2a0,
-      size: 9,
-      sizeAttenuation: false,
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        tracerMap: { value: tracerDotTexture() },
+        tracerColor: { value: new THREE.Color(0xffc06a) },
+        tracerOpacity: { value: 0.55 },
+        nearScale: { value: 600 },
+        minPixels: { value: 4 },
+        maxPixels: { value: 10 },
+      },
+      vertexShader: `
+        uniform float nearScale;
+        uniform float minPixels;
+        uniform float maxPixels;
+        void main() {
+          vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * viewPosition;
+          float distance = max(-viewPosition.z, 1.0);
+          gl_PointSize = clamp(nearScale / distance, minPixels, maxPixels);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tracerMap;
+        uniform vec3 tracerColor;
+        uniform float tracerOpacity;
+        void main() {
+          float alpha = texture2D(tracerMap, gl_PointCoord).a * tracerOpacity;
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(tracerColor, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 1,
-      alphaTest: 0.01,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
