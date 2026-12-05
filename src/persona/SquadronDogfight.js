@@ -33,6 +33,13 @@ const GUNNERY = {
   unproductiveSec: 6,
 };
 
+// The sight reports lead relative to the contact. Fire authorization needs error relative to the nose.
+function ballisticAlignment(self, sight) {
+  if (!sight?.inRange || !sight.point || !Number.isFinite(sight.rangeM)) return null;
+  const offset = sight.point.clone().sub(self.position).applyQuaternion(self.quaternion.clone().invert());
+  return { ...sight, rightM: offset.x, upM: offset.y, missM: Math.hypot(offset.x, offset.y) };
+}
+
 function gunnery(profile) {
   return { ...GUNNERY, ...(profile?.gunnery ?? {}) };
 }
@@ -289,7 +296,8 @@ export class SquadronDogfightPilot {
         rangeM: contact.range,
         point: perceivedTarget,
       };
-      const error = this.updateSight(self, perceivedSight, time);
+      const error = this.updateSight(self,
+        settings.ballisticFireGate ? ballisticAlignment(self, sight) : perceivedSight, time);
       if (error && sight.rangeM <= settings.trackRangeM) this.mode = 'gun-track';
       else this.mode = 'engage';
       this.closureMps = this.contactClosure(self, contact);
@@ -427,7 +435,16 @@ export class SquadronDogfightPilot {
   trigger(self, aircraft, aim, time, sight = null) {
     const settings = gunnery(this.profile);
     this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
-    if (!this.fresh || !aim || aim.length() > settings.maxFireRangeM) return false;
+    if (!this.fresh || !aim) return false;
+    if (settings.ballisticFireGate) {
+      sight = ballisticAlignment(self, sight);
+      if (!sight) {
+        this.fireDecision = 'no-ballistic-sight';
+        return false;
+      }
+    }
+    const firingRangeM = settings.ballisticFireGate ? sight.rangeM : aim.length();
+    if (firingRangeM > settings.maxFireRangeM) return false;
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
     const firstPass = this.nextBurst === 0 && this.firstPassSight(self, sight, time);
     if (firstPass && forward.angleTo(firstPass) > degToRad(1)) {
@@ -449,7 +466,7 @@ export class SquadronDogfightPilot {
         return false;
       }
     }
-    if (forward.angleTo(aim) > degToRad(8)) {
+    if (!settings.ballisticFireGate && forward.angleTo(aim) > degToRad(8)) {
       this.fireDecision = 'off-boresight';
       return false;
     }
@@ -457,7 +474,7 @@ export class SquadronDogfightPilot {
       if (!other.alive || other.key === self.key || other.faction !== self.faction) return false;
       const delta = other.position.clone().sub(self.position);
       const along = delta.dot(forward);
-      return along > 0 && along < aim.length() + 80 && delta.angleTo(forward) < degToRad(9);
+      return along > 0 && along < firingRangeM + 80 && delta.angleTo(forward) < degToRad(9);
     });
     if (blocked) {
       this.fireDecision = 'friendly-in-line';
