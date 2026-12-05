@@ -6,6 +6,7 @@ import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/ai
 import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { VesselInstance } from '../src/environment/AddonVessels.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
+import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
 
 const SHA = 'b'.repeat(64);
 const antiAir = {
@@ -74,6 +75,33 @@ test('AA ignores same-faction and out-of-range aircraft', () => {
   assert.equal(target.damage, 0);
 });
 
+test('CAD draws a recent AA burst from its firing-time positions and expires it', () => {
+  const { combat, target, vessel } = fixture();
+  const events = combat.update(1 / 120, {
+    spectator: true, formationsActive: true, terrainHeight: () => 0,
+  });
+  const burst = events.find(event => event.type === 'aaBurst');
+  assert.ok(burst);
+  const endpoint = target.position.clone();
+  target.position.x += 100;
+  const points = [];
+  const cad = {
+    ctx: {
+      beginPath() {}, stroke() {},
+      moveTo: (...point) => points.push(point),
+      lineTo: (...point) => points.push(point),
+    },
+    project: (x, y) => [x, y],
+  };
+  const draw = SpectatorCadView.prototype.drawAntiAirPaths;
+  draw.call(cad, [vessel], burst.timeSec - 0.1);
+  assert.deepEqual(points, []);
+  draw.call(cad, [vessel], burst.timeSec + 0.1);
+  assert.deepEqual(points, [[burst.position.x, burst.position.y], [endpoint.x, endpoint.y]]);
+  draw.call(cad, [vessel], burst.timeSec + 1);
+  assert.equal(points.length, 2);
+  assert.equal(cad.ctx.globalAlpha, 1);
+});
 
 
 

@@ -9,6 +9,7 @@ const COLORS = { friendly: '#6bf3df', hostile: '#fb9b7c', vessel: '#c6dbe9', rou
 const AIRCRAFT = [[0, -.55], [-.5, .11], [-.15, .05], [-.23, .46], [0, .4], [.23, .46], [.15, .05], [.5, .11]];
 const VESSEL = [[0, -.53], [-.5, -.32], [-.5, .46], [.5, .46], [.5, -.32]];
 const UP = new Vector3(0, 1, 0);
+const AA_PATH_DURATION = 0.6;
 
 function dimensions(config) {
   const shape = trafficShape(config);
@@ -70,6 +71,7 @@ export class SpectatorCadView {
     this.measure = [];
     this.markers = [];
     this.toggle = button(this.toolbar, 'toggle', () => this.setActive(!this.active), this.bindings);
+    this.toggle.classList.add('spectator-cad-toggle');
     this.controls = doc.createElement('div');
     this.controls.className = 'spectator-cad-tools';
     this.controls.hidden = true;
@@ -122,6 +124,14 @@ export class SpectatorCadView {
       this.measure.length = 0;
       this.toggle.focus({ preventScroll: true });
     }
+  }
+
+  mountToggle(container) {
+    if (!this.toggle) return;
+    container.append(this.toggle);
+    return () => {
+      if (this.toggle.parentNode === container) this.toolbar.prepend(this.toggle);
+    };
   }
 
   reset() {
@@ -284,10 +294,6 @@ export class SpectatorCadView {
     });
     line(ctx, points, color, `${color}35`);
     const screen = this.project(x, y, z);
-    if (!vessel) {
-      ctx.strokeStyle = color;
-      ctx.strokeRect(screen[0] - 3, screen[1] - 3, 6, 6);
-    }
     if (vessel || object === this.focused || object === this.player) {
       const title = object.callsign ?? object.descriptor?.name ?? object.id;
       this.label(vessel ? title : `${title} · ${Math.round(y)} m`, [screen[0] + 10, screen[1] - 8], color);
@@ -326,6 +332,20 @@ export class SpectatorCadView {
         this.ctx.fillRect(a[0] - 1, a[1] - 1, 2, 2);
       }
     }
+  }
+
+  drawAntiAirPaths(vessels, elapsed) {
+    for (const vessel of vessels) {
+      for (const battery of vessel.antiAir ?? []) {
+        if (!battery.burstPath || !battery.lastBurst) continue;
+        const age = elapsed - battery.lastBurst.timeSec;
+        if (age < 0 || age >= AA_PATH_DURATION) continue;
+        const { from, to } = battery.burstPath;
+        this.ctx.globalAlpha = 1 - age / AA_PATH_DURATION;
+        line(this.ctx, [this.project(from.x, from.y, from.z), this.project(to.x, to.y, to.z)], COLORS.round);
+      }
+    }
+    this.ctx.globalAlpha = 1;
   }
 
   drawMeasure(objects) {
@@ -382,6 +402,7 @@ export class SpectatorCadView {
     this.markers.length = 0;
     for (const object of objects.sort((a, b) => depth(a) - depth(b))) this.drawObject(object);
     this.drawRounds(player ? [...(combat?.targets ?? []), player] : combat?.targets ?? []);
+    this.drawAntiAirPaths(vessels, combat?.elapsed ?? elapsed);
     this.drawMeasure(objects);
     this.label(t('spectator.cad.help'), [16, 20], '#adc4d6');
     return true;
@@ -390,6 +411,7 @@ export class SpectatorCadView {
   dispose() {
     for (const unbind of this.bindings ?? []) unbind();
     this.canvas.remove();
+    this.toggle?.remove();
     this.toolbar?.remove();
   }
 }
