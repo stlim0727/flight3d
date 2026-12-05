@@ -344,3 +344,20 @@ test('a ballistic fire gate requires an in-range sight and measures alignment in
   assert.equal(pilot.trigger(self, [self, enemy], aim, 2, sight), true);
   assert.equal(pilot.sightMissM, 0);
 });
+
+test('ballistic sight following steers toward a pipper above and to the right', () => {
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  const sight = { key: 2, inRange: true, rangeM: 400, point: enemy.position.clone().add(new Vector3(4, 4, 0)) };
+  const guidance = gain => {
+    const pilot = new SquadronDogfightPilot({
+      ...profile, gunnery: { ballisticFireGate: true, sightHeadingGain: gain, sightAltitudeGain: gain },
+    }, 1, 37, 0, 1800, 100, new Vector3());
+    for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+    return pilot.guidance(self, null, 1.6, sight);
+  };
+  const baseline = guidance(0);
+  const corrected = guidance(1);
+  assert.ok(corrected.heading > baseline.heading);
+  assert.ok(corrected.altitude > baseline.altitude);
+});

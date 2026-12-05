@@ -321,10 +321,11 @@ export class SquadronDogfightPilot {
       if (this.mode === 'gun-track' && error && sightFollowSecure && sight.rangeM <= settings.trackRangeM) {
         const sightCorrectionM = clamp(Math.hypot(error.rightM, error.upM), 0, settings.maxSightCorrectionM);
         const sightRange = Math.max(50, sight.rangeM);
-        const headingCorrection = clamp(-error.rightM / sightRange,
+        const correctionSign = settings.ballisticFireGate ? 1 : -1;
+        const headingCorrection = clamp(correctionSign * error.rightM / sightRange,
           -degToRad(settings.maxSightCorrectionDeg), degToRad(settings.maxSightCorrectionDeg));
         heading += headingCorrection * settings.sightHeadingGain;
-        altitude += clamp(-error.upM, -settings.maxSightCorrectionM, settings.maxSightCorrectionM)
+        altitude += clamp(correctionSign * error.upM, -settings.maxSightCorrectionM, settings.maxSightCorrectionM)
           * settings.sightAltitudeGain * (sightCorrectionM / settings.maxSightCorrectionM);
       }
       if (this.intercept && this.profile.aircraftId === 'f6f-hellcat' && contact.strikePending) {
