@@ -120,6 +120,10 @@ function targetFaction(target) {
   return target.faction ?? (target.hostile === false ? 'friendly' : 'hostile');
 }
 
+function targetId(target) {
+  return String(target.id ?? target.callsign ?? '');
+}
+
 function eligibleTarget(battery, target, muzzle) {
   if (!target?.alive || target.damage >= 0.8 || targetFaction(target) === battery.faction) return false;
   const altitude = target.position.y - muzzle.y;
@@ -127,22 +131,44 @@ function eligibleTarget(battery, target, muzzle) {
     && muzzle.distanceTo(target.position) <= battery.rangeM;
 }
 
-function selectTarget(battery, targets, muzzle) {
-  const current = targets.find(target => eligibleTarget(battery, target, muzzle)
-    && String(target.id ?? target.callsign ?? '') === battery.operator.targetId);
+function proximityScore(target, muzzle, shipVelocity) {
+  const relativePosition = new THREE.Vector3(
+    target.position.x - muzzle.x,
+    target.position.y - muzzle.y,
+    target.position.z - muzzle.z,
+  );
+  const distance = relativePosition.length();
+  const relativeVelocity = new THREE.Vector3(
+    (target.velocity?.x ?? 0) - shipVelocity.x,
+    (target.velocity?.y ?? 0) - shipVelocity.y,
+    (target.velocity?.z ?? 0) - shipVelocity.z,
+  );
+  const speedSq = relativeVelocity.lengthSq();
+  if (speedSq < 1e-6) return distance;
+  const closingSpeed = -relativePosition.dot(relativeVelocity) / distance;
+  const timeToClosest = Math.min(20, Math.max(0, -relativePosition.dot(relativeVelocity) / speedSq));
+  const closestApproach = relativePosition.addScaledVector(relativeVelocity, timeToClosest).length();
+  return closestApproach + timeToClosest * 8
+    - Math.max(0, closingSpeed) * 2
+    + Math.max(0, -closingSpeed) * 4;
+}
+
+function selectTarget(battery, targets, muzzle, shipVelocity, commitments) {
   let target = null;
-  let nearest = battery.rangeM;
+  let best = Infinity;
   for (const candidate of targets) {
     if (!eligibleTarget(battery, candidate, muzzle)) continue;
-    const distance = muzzle.distanceTo(candidate.position);
-    if (distance < 1) continue;
-    if (current && distance > muzzle.distanceTo(current.position) * 1.25) continue;
-    if (distance < nearest) {
+    if (muzzle.distanceTo(candidate.position) < 1) continue;
+    const id = targetId(candidate);
+    const score = proximityScore(candidate, muzzle, shipVelocity)
+      + (commitments.get(id) ?? 0) * 260
+      - (id === battery.operator.targetId ? 80 : 0);
+    if (score < best) {
+      best = score;
       target = candidate;
-      nearest = distance;
     }
   }
-  return target ?? current;
+  return target;
 }
 
 export function shrapnelHitZone(roll) {
@@ -187,13 +213,18 @@ export function stepAntiAirDefense(vessels, targets, {
   elapsed, dt = 1 / 120, seed = 0, events, applyHit = null,
 }) {
   for (const vessel of vessels ?? []) {
+    const commitments = new Map();
     for (const battery of vessel.antiAir ?? []) {
       battery.bursts = battery.bursts.filter(burst => elapsed < burst.arrivalSec + AA_TRACER_FADE_SEC);
       const muzzle = mountWorldPosition(battery, vessel);
       const shipVelocity = new THREE.Vector3(
         vessel.velocity?.x ?? 0, vessel.velocity?.y ?? 0, vessel.velocity?.z ?? 0,
       );
-      const target = selectTarget(battery, targets, muzzle);
+      const target = selectTarget(battery, targets, muzzle, shipVelocity, commitments);
+      if (target) {
+        const id = targetId(target);
+        commitments.set(id, (commitments.get(id) ?? 0) + 1);
+      }
       if (!target) battery.operator.release();
       const track = target
         ? battery.operator.track(muzzle, target, shipVelocity, elapsed, dt, battery.gunSpec)

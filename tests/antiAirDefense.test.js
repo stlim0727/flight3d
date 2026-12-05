@@ -7,6 +7,7 @@ import { legacyFormationPilotProfile } from '../src/content/compatibility/legacy
 import { VesselInstance } from '../src/environment/AddonVessels.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
+import { configureAntiAirBatteries, stepAntiAirDefense } from '../src/weapons/AntiAirDefense.js';
 
 const SHA = 'b'.repeat(64);
 const antiAir = {
@@ -105,6 +106,94 @@ test('AA gunner hits a crossing target after computing projectile lead', () => {
   for (let tick = 0; tick < 480; tick++) events.push(...combat.update(1 / 120, world));
   assert.ok(events.some(event => event.type === 'aaHit'));
   assert.ok(target.damage > 0);
+});
+
+test('AA gunner prefers an approaching threat over a nearer receding aircraft', () => {
+  const descriptor = structuredClone(manifest().vessel);
+  descriptor.antiAir = {
+    ...antiAir,
+    rangeM: 6000,
+    reactionSec: 0,
+    slewDegPerSec: 360,
+    aimErrorDeg: 0,
+    acceptanceDeg: 15,
+    mounts: [{ offset: [0, 16.5, 0] }],
+  };
+  const vessel = new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' });
+  configureAntiAirBatteries([vessel]);
+  const receding = {
+    id: 'receding', faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3(0, 500, -800), velocity: new Vector3(0, 0, -200),
+  };
+  const approaching = {
+    id: 'approaching', faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3(0, 500, -4000), velocity: new Vector3(0, 0, 300),
+  };
+  stepAntiAirDefense([vessel], [receding, approaching], { elapsed: 0, dt: 1 / 120, events: [] });
+  assert.equal(vessel.antiAir[0].operator.targetId, 'approaching');
+});
+
+test('AA gunner drops a current target once it recedes and a new threat closes', () => {
+  const descriptor = structuredClone(manifest().vessel);
+  descriptor.antiAir = {
+    ...antiAir,
+    rangeM: 6000,
+    reactionSec: 0,
+    slewDegPerSec: 360,
+    aimErrorDeg: 0,
+    acceptanceDeg: 15,
+    mounts: [{ offset: [0, 16.5, 0] }],
+  };
+  const vessel = new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' });
+  configureAntiAirBatteries([vessel]);
+  const passing = {
+    id: 'passing', faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3(0, 500, -800), velocity: new Vector3(0, 0, 300),
+  };
+  const incoming = {
+    id: 'incoming', faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3(0, 500, -4000), velocity: new Vector3(0, 0, 100),
+  };
+  stepAntiAirDefense([vessel], [passing, incoming], { elapsed: 0, dt: 1 / 120, events: [] });
+  assert.equal(vessel.antiAir[0].operator.targetId, 'passing');
+
+  passing.position.set(0, 500, 600);
+  incoming.position.set(0, 500, -2500);
+  incoming.velocity.set(0, 0, 300);
+  stepAntiAirDefense([vessel], [passing, incoming], { elapsed: 0.1, dt: 1 / 120, events: [] });
+  assert.equal(vessel.antiAir[0].operator.targetId, 'incoming');
+});
+
+test('AA batteries spread fire across multiple approaching threats', () => {
+  const descriptor = structuredClone(manifest().vessel);
+  descriptor.antiAir = {
+    ...antiAir,
+    rangeM: 6000,
+    burstIntervalSec: 0.2,
+    roundsPerBurst: 1,
+    damagePerHit: 0.0001,
+    reactionSec: 0,
+    slewDegPerSec: 360,
+    aimErrorDeg: 0,
+    acceptanceDeg: 15,
+    mounts: Array.from({ length: 8 }, (_, index) => ({ offset: [index % 2 ? 3 : -3, 16.5, 0] })),
+  };
+  const vessel = new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' });
+  configureAntiAirBatteries([vessel]);
+  const targets = Array.from({ length: 6 }, (_, index) => ({
+    id: `bandit-${index}`, faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3((index - 2.5) * 120, 500, -1200 - index * 120),
+    velocity: new Vector3(0, 0, 150),
+  }));
+  const events = [];
+  for (let tick = 0; tick < 600; tick++) {
+    stepAntiAirDefense([vessel], targets, { elapsed: tick / 120, dt: 1 / 120, events });
+  }
+  const assigned = new Set(events.filter(event => event.type === 'aaBurst').map(event => event.target.id));
+  const firstWave = new Set(events.filter(event => event.type === 'aaBurst' && event.timeSec < 0.5)
+    .map(event => event.target.id));
+  assert.ok(firstWave.size >= 4, `expected the first volley to cover at least four targets, got ${firstWave.size}`);
+  assert.ok(assigned.size >= 4, `expected spread across at least four targets, got ${assigned.size}`);
 });
 
 test('AA ignores same-faction and out-of-range aircraft', () => {
