@@ -145,9 +145,12 @@ function proximityScore(target, muzzle, shipVelocity) {
   );
   const speedSq = relativeVelocity.lengthSq();
   if (speedSq < 1e-6) return distance;
+  const closingSpeed = -relativePosition.dot(relativeVelocity) / distance;
   const timeToClosest = Math.min(20, Math.max(0, -relativePosition.dot(relativeVelocity) / speedSq));
   const closestApproach = relativePosition.addScaledVector(relativeVelocity, timeToClosest).length();
-  return closestApproach + timeToClosest * 8;
+  return closestApproach + timeToClosest * 8
+    - Math.max(0, closingSpeed) * 2
+    + Math.max(0, -closingSpeed) * 4;
 }
 
 function selectTarget(battery, targets, muzzle, shipVelocity, commitments) {
@@ -159,7 +162,7 @@ function selectTarget(battery, targets, muzzle, shipVelocity, commitments) {
     const id = targetId(candidate);
     const score = proximityScore(candidate, muzzle, shipVelocity)
       + (commitments.get(id) ?? 0) * 260
-      - (id === battery.operator.targetId ? 180 : 0);
+      - (id === battery.operator.targetId ? 80 : 0);
     if (score < best) {
       best = score;
       target = candidate;

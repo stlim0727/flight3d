@@ -133,6 +133,37 @@ test('AA gunner prefers an approaching threat over a nearer receding aircraft', 
   assert.equal(vessel.antiAir[0].operator.targetId, 'approaching');
 });
 
+test('AA gunner drops a current target once it recedes and a new threat closes', () => {
+  const descriptor = structuredClone(manifest().vessel);
+  descriptor.antiAir = {
+    ...antiAir,
+    rangeM: 6000,
+    reactionSec: 0,
+    slewDegPerSec: 360,
+    aimErrorDeg: 0,
+    acceptanceDeg: 15,
+    mounts: [{ offset: [0, 16.5, 0] }],
+  };
+  const vessel = new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' });
+  configureAntiAirBatteries([vessel]);
+  const passing = {
+    id: 'passing', faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3(0, 500, -800), velocity: new Vector3(0, 0, 300),
+  };
+  const incoming = {
+    id: 'incoming', faction: 'hostile', alive: true, damage: 0,
+    position: new Vector3(0, 500, -4000), velocity: new Vector3(0, 0, 100),
+  };
+  stepAntiAirDefense([vessel], [passing, incoming], { elapsed: 0, dt: 1 / 120, events: [] });
+  assert.equal(vessel.antiAir[0].operator.targetId, 'passing');
+
+  passing.position.set(0, 500, 600);
+  incoming.position.set(0, 500, -2500);
+  incoming.velocity.set(0, 0, 300);
+  stepAntiAirDefense([vessel], [passing, incoming], { elapsed: 0.1, dt: 1 / 120, events: [] });
+  assert.equal(vessel.antiAir[0].operator.targetId, 'incoming');
+});
+
 test('AA batteries spread fire across multiple approaching threats', () => {
   const descriptor = structuredClone(manifest().vessel);
   descriptor.antiAir = {
