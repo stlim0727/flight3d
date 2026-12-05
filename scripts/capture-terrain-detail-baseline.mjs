@@ -423,15 +423,22 @@ function installPageHelpers() {
   async function overlap() {
     const ow = openWorld();
     const anchor = surface().material;
-    const locals = [...ow.tiles.values()].map(e => e.localMesh).filter(Boolean);
+    // Streamed surfaces: each tile's localMesh and, since #1321, its silhouette patch mesh.
+    const locals = [...ow.tiles.values()].flatMap(e => [e.localMesh, e.patchMesh]).filter(Boolean);
     const shown = locals.filter(m => m.visible);
     const both = readFrame();
     const prev = { colorWrite: anchor.colorWrite, depthWrite: anchor.depthWrite };
     anchor.colorWrite = false; anchor.depthWrite = false;
     const localOnly = readFrame();
     anchor.colorWrite = prev.colorWrite; anchor.depthWrite = prev.depthWrite;
+    // The anchor-only frame needs the anchor drawn everywhere, so lift its patch hole
+    // (#1321) while the streamed meshes are hidden, then restore it.
+    const hole = ow.anchorHole?.value;
+    const holeValue = hole?.toArray();
     for (const m of shown) m.visible = false;
+    hole?.set(0, 0, -1, -1);
     const anchorOnly = readFrame();
+    if (hole) hole.fromArray(holeValue);
     for (const m of shown) m.visible = true;
     const both2 = readFrame();
     const tol = 6;
@@ -499,10 +506,12 @@ function installPageHelpers() {
         p90: +gaps[Math.floor(gaps.length * 0.9)].toFixed(2),
       } : null,
     };
-    const share = n => +(terrainPixels ? n / terrainPixels : 0).toFixed(4);
+    // No classified terrain pixels means the check measured nothing; report null, not 0%.
+    const share = n => (terrainPixels ? +(n / terrainPixels).toFixed(4) : null);
     return {
-      localMeshes: locals.length, visibleLocalMeshes: shown.length,
+      streamedMeshes: locals.length, visibleStreamedMeshes: shown.length,
       anchorMaterial: anchor.type, terrainPixels,
+      measurementFailed: terrainPixels ? null : 'no terrain pixels classified',
       share: Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, share(v)])),
       counts,
       anchorWinRays,
@@ -629,7 +638,7 @@ const report = await withBrowserSession({
         const maskFile = `overlap-${name}-${quality}.png`;
         await writeFile(resolve(OUT_DIR, maskFile), Buffer.from(maskImage.split(',')[1], 'base64'));
         overlapResults.push({ view: name, quality, ...overlap, maskFile });
-        console.log(`overlap ${name}: ${JSON.stringify(overlap.share)} (local meshes ${overlap.visibleLocalMeshes}/${overlap.localMeshes}) anchor-win rays ${JSON.stringify(overlap.anchorWinRays)}`);
+        console.log(`overlap ${name}: ${overlap.measurementFailed ? `FAILED (${overlap.measurementFailed})` : JSON.stringify(overlap.share)} (streamed meshes ${overlap.visibleStreamedMeshes}/${overlap.streamedMeshes}) anchor-win rays ${JSON.stringify(overlap.anchorWinRays)}`);
       }
     }
     if (ENERGY && quality !== 'ultraLow') {

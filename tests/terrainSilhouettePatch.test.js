@@ -146,11 +146,12 @@ test('the patch follows ridges the anchor cuts across', () => {
   const { rect, grid } = placePatch(world, -1072, 670);
   const band = PATCH_BAND_CELLS * PATCH_SUBDIVISION;
   const anchorGap = [], patchGap = [];
-  // Cell centres of the patch interior, where neither mesh has a vertex.
+  // Cell centres of the patch interior, where neither mesh has a vertex. Each cell is
+  // drawn as (nw, sw, ne) + (sw, se, ne), so its centre lies on the shared SW-NE edge.
   for (let row = band; row < grid.rows - band; row += 3) {
     for (let col = band; col < grid.cols - band; col += 3) {
-      const i = (row * grid.width + col) * 3;
-      const j = i + (grid.width + 1) * 3;
+      const i = (row * grid.width + col + 1) * 3;
+      const j = ((row + 1) * grid.width + col) * 3;
       const x = (grid.positions[i] + grid.positions[j]) / 2;
       const z = (grid.positions[i + 2] + grid.positions[j + 2]) / 2;
       const truth = surface.getNaturalHeight(x, z);
