@@ -31,6 +31,12 @@ What it does:
   with `EXT_disjoint_timer_query_webgl2`, CPU time of the whole `animate()` call,
   draw calls and triangles.
 - Viewport 1600 × 900 at device pixel ratio 1, so `ultraLow` renders at 0.75.
+- Times each quality change (#1320) at the settled `approach-1km` view: the
+  setter's own time, the longest `animate()` call of the next 90 frames (where a
+  build without a shader hold links its new programs) and frames over 50 ms, the
+  shader hold where the build has one, and the program count (`qualitySwitches`).
+- Records console errors, where three reports shader compile and link failures
+  (`consoleErrors`).
 
 ## Views
 

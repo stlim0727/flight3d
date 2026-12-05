@@ -22,6 +22,8 @@ const SAMPLES = Number(process.env.SAMPLES || 120);
 const WIDTH = 1600;
 const HEIGHT = 900;
 const SETTLE_TIMEOUT_MS = 180000;
+// Quality changes are timed at this view (see switchQuality).
+const SWITCH_VIEW = 'approach-1km';
 const OVERLAP_VIEWS = new Set(['approach-1km', 'approach-300m', 'runway-aligned']);
 const ENERGY = process.env.ENERGY !== '0';
 // The closest view keeps 12 m of clearance: the DEM query and the rendered surface differ by metres.
@@ -489,7 +491,33 @@ function installPageHelpers() {
     };
   }
 
-  window.__tdb = { pump, settle, streamingSummary, views, setView, measure, snapshot, overlap, screenSurvey, detailEnergy };
+  // Quality change (#1320): the setter's own time, then the main-thread time of each
+  // following animate() call, which includes any shader linking on the first draw.
+  // Builds with a quality-change shader hold also report how long it held the draw.
+  async function switchQuality(quality, frames = 90) {
+    s.lastQualityShaderWarmup = undefined;
+    const t0 = performance.now();
+    s.setRenderQuality(quality);
+    const setMs = performance.now() - t0;
+    const frameMs = [];
+    for (let i = 0; i < frames; i++) {
+      await frame();
+      const start = performance.now();
+      s.animate();
+      frameMs.push(performance.now() - start);
+    }
+    const round = value => Math.round(value * 10) / 10;
+    return {
+      quality,
+      setMs: round(setMs),
+      maxFrameMs: round(Math.max(...frameMs)),
+      framesOver50Ms: frameMs.filter(ms => ms > 50).length,
+      shaderHold: s.lastQualityShaderWarmup ?? null,
+      programs: s.renderer.info.programs?.length ?? null,
+    };
+  }
+
+  window.__tdb = { pump, settle, streamingSummary, views, setView, measure, snapshot, overlap, screenSurvey, detailEnergy, switchQuality };
   return {
     gpu: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL),
     timerQuery: Boolean(ext),
@@ -505,7 +533,7 @@ const report = await withBrowserSession({
   width: WIDTH,
   height: HEIGHT,
   timeoutMs: SETTLE_TIMEOUT_MS + 60000,
-}, async ({ send, evaluate, origin, gpuAngle, exceptions }) => {
+}, async ({ send, evaluate, origin, gpuAngle, exceptions, consoleMessages }) => {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PRELUDE });
   await send('Page.navigate', { url: `${origin}/` });
   for (let i = 0; i < 480 && !(await evaluate('Boolean(window.simulator?.startupReady)').catch(() => false)); i++) await delay(500);
@@ -541,8 +569,14 @@ const report = await withBrowserSession({
   const results = [];
   const overlapResults = [];
   const energyResults = [];
+  const switchResults = [];
   for (const quality of QUALITIES) {
-    await evaluate(`window.simulator.setRenderQuality(${JSON.stringify(quality)})`);
+    // Switch at one settled view so every quality change compiles the same scene.
+    await evaluate(`window.__tdb.setView(${JSON.stringify(views[SWITCH_VIEW])})`);
+    await evaluate(`window.__tdb.settle(${SETTLE_TIMEOUT_MS})`);
+    const switched = await evaluate(`window.__tdb.switchQuality(${JSON.stringify(quality)})`);
+    switchResults.push(switched);
+    console.log(`switch → ${quality.padEnd(11)} setter ${switched.setMs} ms | max frame ${switched.maxFrameMs} ms | frames > 50 ms ${switched.framesOver50Ms} | shader hold ${JSON.stringify(switched.shaderHold)} | programs ${switched.programs}`);
     for (const name of viewNames) {
       await evaluate(`window.__tdb.setView(${JSON.stringify(views[name])})`);
       const settle = await evaluate(`window.__tdb.settle(${SETTLE_TIMEOUT_MS})`);
@@ -589,7 +623,11 @@ const report = await withBrowserSession({
     results,
     overlap: overlapResults,
     detailEnergy: energyResults,
+    qualitySwitches: switchResults,
     pageExceptions: exceptions.slice(0, 20),
+    // Shader compile and link failures are logged by three, not thrown.
+    consoleErrors: consoleMessages.filter(message => message.type === 'error')
+      .map(message => message.args.map(arg => arg.value ?? arg.description ?? '').join(' ').slice(0, 2000)).slice(0, 20),
   };
 });
 

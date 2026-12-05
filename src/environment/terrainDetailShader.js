@@ -19,25 +19,46 @@ import { SURFACE_GRADIENT_GLSL } from './surfaceGradientShader.js';
  *   by the third strongest, so a layer that changes rank enters at zero weight.
  *   The two are then blended by their own heights, so grass fills the hollows
  *   between rocks rather than fading across them.
- * - Placement follows stage 1: terrain metres with a lattice-aligned anchor, hex
- *   tiling (Mikkelsen, JCGT 2022) on `high`/`balanced`, one rotated sample on
- *   `performance`, nothing on `ultraLow`. Rock on steep ground adds two side
- *   projections (triplanar) with no rotation, so its strata stay level.
+ * - Placement follows stage 1: terrain metres with a lattice-aligned anchor.
+ * - How much is sampled is the preset's `terrainMaterialDetail` (#1320, stage 3),
+ *   compiled in through the `TERRAIN_MATERIAL_DETAIL` define:
+ *   - `hex` (`high`): hex tiling (Mikkelsen, JCGT 2022), three taps per layer,
+ *     normals, and rock on steep ground adds two side projections (triplanar)
+ *     with no rotation, so its strata stay level;
+ *   - `pair` (`balanced`): two taps per layer under fixed rotations, mixed by a
+ *     smooth noise, and normals;
+ *   - `single` (`performance`): one tap per layer under a fixed rotation, no
+ *     normals;
+ *   - `off` (`ultraLow`): nothing.
  * - Everything fades in where one satellite texel covers more than a screen
  *   pixel. The normal detail also fades out as one pixel covers more ground
  *   (0.2 → 0.8 m), so it is gone in the distance instead of aliasing.
  */
+
+/** `terrainMaterialDetail` names (see renderQuality.js) and their define values. */
+export const TERRAIN_MATERIAL_DETAIL_LEVELS = Object.freeze({ off: 0, single: 1, pair: 2, hex: 3 });
+
+/** The `TERRAIN_MATERIAL_DETAIL` define for a `terrainMaterialDetail` name; unknown is off. */
+export function terrainMaterialDetailLevel(name) {
+  return Object.hasOwn(TERRAIN_MATERIAL_DETAIL_LEVELS, name) ? TERRAIN_MATERIAL_DETAIL_LEVELS[name] : 0;
+}
 
 /** Metres per lattice repeat; the hex cells are 32 / 2√3 ≈ 9.2 m across. */
 export const TERRAIN_DETAIL_REPEAT_M = 32;
 /** Hex lattice cells per anchor period; a power of two so ids wrap with `&`. */
 export const TERRAIN_DETAIL_HEX_PERIOD = 32;
 /**
- * Repeats per anchor period of the unrotated grid used by the single sample and
- * the side projections. With the 0.8/0.6 rotation and layer scales of ½ and 2,
- * every layer moves by whole texture repeats when the anchor moves by 10.
+ * Repeats per anchor period of the unrotated grid used by the rotated taps and
+ * the side projections. With rotations whose cosine and sine are ±0.8/±0.6 and
+ * layer scales of ½ and 2, every layer moves by whole texture repeats when the
+ * anchor moves by 10.
  */
 export const TERRAIN_DETAIL_GRID_PERIOD = 10;
+/**
+ * Cells of the noise that mixes the `pair` taps, per grid repeat (16 m cells).
+ * Cell ids wrap at `TERRAIN_DETAIL_GRID_PERIOD` times this, so the anchor can move.
+ */
+export const TERRAIN_DETAIL_PAIR_CELLS = 2;
 /** Overall strength of the brightness modulation. */
 export const TERRAIN_DETAIL_STRENGTH = 1;
 /** Overall strength of the normal detail. */
@@ -183,15 +204,16 @@ export function createTerrainDetailUniforms() {
 }
 
 /**
- * Anchor, in lattice repeats, for an eye at terrain-local (x, z) metres. The
- * result is a whole number of anchor periods of the lattice the quality samples,
- * so subtracting it shifts cell ids by multiples of the hash period and every
- * layer by whole texture repeats: the pattern on the ground is unchanged.
+ * Anchor, in lattice repeats, for an eye at terrain-local (x, z) metres, on the
+ * `hex` lattice or the rotated taps' `grid`. The result is a whole number of
+ * anchor periods of that lattice, so subtracting it shifts cell ids by multiples
+ * of the hash period and every layer by whole texture repeats: the pattern on
+ * the ground is unchanged.
  */
-export function terrainDetailAnchor(x, z, quality, out = new THREE.Vector2()) {
+export function terrainDetailAnchor(x, z, lattice, out = new THREE.Vector2()) {
   const sx = x / TERRAIN_DETAIL_REPEAT_M;
   const sz = z / TERRAIN_DETAIL_REPEAT_M;
-  if (quality === 'performance') {
+  if (lattice === 'grid') {
     const period = TERRAIN_DETAIL_GRID_PERIOD;
     return out.set(Math.floor(sx / period) * period, Math.floor(sz / period) * period);
   }
@@ -208,18 +230,28 @@ const anchorGrid = new THREE.Vector2();
 
 /** Both anchors at once, as the shader's `terrainDetailAnchor` (xy hex, zw grid). */
 export function terrainDetailAnchors(x, z, out = new THREE.Vector4()) {
-  terrainDetailAnchor(x, z, 'balanced', anchorHex);
-  terrainDetailAnchor(x, z, 'performance', anchorGrid);
+  terrainDetailAnchor(x, z, 'hex', anchorHex);
+  terrainDetailAnchor(x, z, 'grid', anchorGrid);
   return out.set(anchorHex.x, anchorHex.y, anchorGrid.x, anchorGrid.y);
 }
 
-const OFF = '(defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1)';
-const PERFORMANCE = '(defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1)';
+// Preprocessor conditions on the material's TERRAIN_MATERIAL_DETAIL define.
+const DETAIL = 'TERRAIN_MATERIAL_DETAIL';
+const ON = `${DETAIL} >= ${TERRAIN_MATERIAL_DETAIL_LEVELS.single}`;
+const NORMALS = `${DETAIL} >= ${TERRAIN_MATERIAL_DETAIL_LEVELS.pair}`;
+const PAIR = `${DETAIL} == ${TERRAIN_MATERIAL_DETAIL_LEVELS.pair}`;
+const HEX = `${DETAIL} >= ${TERRAIN_MATERIAL_DETAIL_LEVELS.hex}`;// A shader without the define gets no layers.
+const DETAIL_DEFAULT = `
+  #ifndef ${DETAIL}
+    #define ${DETAIL} ${TERRAIN_MATERIAL_DETAIL_LEVELS.off}
+  #endif
+`;
+const PAIR_WRAP = TERRAIN_DETAIL_GRID_PERIOD * TERRAIN_DETAIL_PAIR_CELLS;
 const LAYER_SCALE = TERRAIN_GROUND_LAYER_REPEAT_M.map(repeat => TERRAIN_DETAIL_REPEAT_M / repeat);
 const ROCK = TERRAIN_GROUND_LAYERS.indexOf('rock');
 
-const vertexHeader = `
-  #if !${OFF}
+const vertexHeader = `${DETAIL_DEFAULT}
+  #if ${ON}
     uniform vec4 terrainDetailAnchor;
     varying vec4 vTerrainDetailSt;
     varying vec3 vTerrainDetailNormal;
@@ -228,7 +260,7 @@ const vertexHeader = `
 `;
 
 const vertexBody = `
-  #if !${OFF}
+  #if ${ON}
     vec2 terrainDetailLattice = position.xz * ${glslFloat(1 / TERRAIN_DETAIL_REPEAT_M)};
     vTerrainDetailSt = vec4(terrainDetailLattice - terrainDetailAnchor.xy, terrainDetailLattice - terrainDetailAnchor.zw);
     vTerrainDetailNormal = normal;
@@ -236,8 +268,8 @@ const vertexBody = `
   #endif
 `;
 
-const fragmentHeader = `
-  #if !${OFF}
+const fragmentHeader = `${DETAIL_DEFAULT}
+  #if ${ON}
     uniform highp sampler2DArray terrainGroundLayers;
     uniform float terrainDetailStrength;
     uniform float terrainDetailRelief;
@@ -293,7 +325,7 @@ const fragmentHeader = `
       return vec4(2.0 * texel.r - 1.0, texel.g, -n / nz);
     }
 
-    #if !${PERFORMANCE}
+    #if ${HEX}
       struct TerrainHexCell { vec2 delta; mat2 rotation; vec2 offset; };
 
       TerrainHexCell terrainHexCell(ivec2 cell, vec2 st) {
@@ -334,6 +366,48 @@ const fragmentHeader = `
           dot(w, vec3(a.y, b.y, c.y)),
           (w.x * a.zw + w.y * b.zw + w.z * c.zw) * spread);
       }
+    #else
+      // One layer tap under a fixed rotation whose cosine and sine are ±0.8/±0.6.
+      vec4 terrainRotatedSample(mat2 rotation, vec2 offset, int layer, vec2 st, vec2 dx, vec2 dy) {
+        float scale = terrainLayerScale[layer];
+        mat2 m = scale * rotation;
+        vec4 t = terrainLayerTexel(textureGrad(terrainGroundLayers,
+          vec3(m * st + offset, float(layer)), m * dx, m * dy));
+        t.zw = t.zw * rotation;
+        return t;
+      }
+
+      #if ${PAIR}
+        float terrainPairHash(vec2 cell) {
+          uvec2 wrapped = uvec2(mod(cell, ${glslFloat(PAIR_WRAP)}));
+          return float(terrainDetailPcg(wrapped.x + terrainDetailPcg(wrapped.y)) & 1023u) / 1023.0;
+        }
+
+        // Share of the second tap: smooth value noise over 16 m cells, mostly 0 or 1.
+        float terrainPairWeight(vec2 st) {
+          vec2 p = st * ${glslFloat(TERRAIN_DETAIL_PAIR_CELLS)};
+          vec2 cell = floor(p);
+          vec2 f = p - cell;
+          f = f * f * (3.0 - 2.0 * f);
+          float noise = mix(
+            mix(terrainPairHash(cell), terrainPairHash(cell + vec2(1.0, 0.0)), f.x),
+            mix(terrainPairHash(cell + vec2(0.0, 1.0)), terrainPairHash(cell + vec2(1.0)), f.x), f.y);
+          return smoothstep(0.3, 0.7, noise);
+        }
+      #endif
+
+      vec4 terrainRotatedLayer(int layer, vec2 st, vec2 dx, vec2 dy, float pairWeight) {
+        vec4 a = terrainRotatedSample(mat2(0.8, 0.6, -0.6, 0.8), vec2(0.0), layer, st, dx, dy);
+        #if ${PAIR}
+          vec4 b = terrainRotatedSample(mat2(-0.6, 0.8, -0.8, -0.6), vec2(0.5, 0.25), layer, st, dx, dy);
+          vec2 w = vec2(1.0 - pairWeight, pairWeight);
+          // Zero-mean brightness and slope keep their contrast where the taps mix.
+          float spread = inversesqrt(max(dot(w, w), 1e-4));
+          return vec4((w.x * a.x + w.y * b.x) * spread, w.x * a.y + w.y * b.y, (w.x * a.zw + w.y * b.zw) * spread);
+        #else
+          return a;
+        #endif
+      }
     #endif
   #endif
 `;
@@ -343,15 +417,15 @@ const fragmentHeader = `
  * texels of the imagery currently shown; `wet` is 1 where water hides the ground.
  */
 const fragmentBody = ({ imagerySize, wet }) => `
-  #if !${OFF}
+  #if ${NORMALS}
     vec3 terrainDetailGradient = vec3(0.0);
   #endif
-  #if !${OFF} && defined(USE_MAP)
+  #if ${ON} && defined(USE_MAP)
     {
-      #if ${PERFORMANCE}
-        vec2 layerSt = vTerrainDetailSt.zw;
-      #else
+      #if ${HEX}
         vec2 layerSt = vTerrainDetailSt.xy;
+      #else
+        vec2 layerSt = vTerrainDetailSt.zw;
       #endif
       vec2 layerDx = dFdx(layerSt);
       vec2 layerDy = dFdy(layerSt);
@@ -361,11 +435,13 @@ const fragmentBody = ({ imagerySize, wet }) => `
       vec2 texelDy = dFdy(vMapUv) * satelliteTexels;
       float pixelsPerTexel = inversesqrt(max(abs(texelDx.x * texelDy.y - texelDx.y * texelDy.x), 1e-8));
       float layerFade = smoothstep(1.0, 4.0, pixelsPerTexel) * (1.0 - step(0.5, ${wet}));
-      // Metres of ground under one pixel (square root of its area).
-      float footprintM = sqrt(abs(layerDx.x * layerDy.y - layerDx.y * layerDy.x)) * ${glslFloat(TERRAIN_DETAIL_REPEAT_M)};
-      float reliefFade = terrainDetailRelief * layerFade
-        * (1.0 - smoothstep(${glslRange(TERRAIN_DETAIL_RELIEF_FOOTPRINT_M)}, footprintM));
-      #if !${PERFORMANCE}
+      #if ${NORMALS}
+        // Metres of ground under one pixel (square root of its area).
+        float footprintM = sqrt(abs(layerDx.x * layerDy.y - layerDx.y * layerDy.x)) * ${glslFloat(TERRAIN_DETAIL_REPEAT_M)};
+        float reliefFade = terrainDetailRelief * layerFade
+          * (1.0 - smoothstep(${glslRange(TERRAIN_DETAIL_RELIEF_FOOTPRINT_M)}, footprintM));
+      #endif
+      #if ${HEX}
         vec2 sideU = vec2(vTerrainDetailSt.w, vTerrainDetailSt.z);
         vec2 sideV = vec2(vTerrainDetailHeight * ${glslFloat(1 / TERRAIN_DETAIL_REPEAT_M)});
         vec2 sideXDx = dFdx(vec2(sideU.x, sideV.x));
@@ -379,19 +455,7 @@ const fragmentBody = ({ imagerySize, wet }) => `
         ivec2 layer;
         vec2 layerWeight;
         terrainTopLayers(weights, layer, layerWeight);
-        #if ${PERFORMANCE}
-          const mat2 rotation = mat2(0.8, 0.6, -0.6, 0.8);
-          vec4 sample0 = terrainLayerTexel(textureGrad(terrainGroundLayers,
-            vec3(terrainLayerScale[layer.x] * (rotation * layerSt), float(layer.x)),
-            terrainLayerScale[layer.x] * (rotation * layerDx), terrainLayerScale[layer.x] * (rotation * layerDy)));
-          vec4 sample1 = terrainLayerTexel(textureGrad(terrainGroundLayers,
-            vec3(terrainLayerScale[layer.y] * (rotation * layerSt), float(layer.y)),
-            terrainLayerScale[layer.y] * (rotation * layerDx), terrainLayerScale[layer.y] * (rotation * layerDy)));
-          sample0.zw = sample0.zw * rotation;
-          sample1.zw = sample1.zw * rotation;
-          vec3 gradient0 = vec3(sample0.z, 0.0, sample0.w);
-          vec3 gradient1 = vec3(sample1.z, 0.0, sample1.w);
-        #else
+        #if ${HEX}
           vec2 grid = layerSt * ${glslFloat(HEX_SCALE)};
           vec2 skewed = vec2(grid.x, -${SKEW_X} * grid.x + ${SKEW_Y} * grid.y);
           vec2 base = floor(skewed);
@@ -433,6 +497,16 @@ const fragmentBody = ({ imagerySize, wet }) => `
             if (rockFirst) { sample0 = rock; gradient0 = rockGradient; }
             else { sample1 = rock; gradient1 = rockGradient; }
           }
+        #else
+          #if ${PAIR}
+            float pairWeight = terrainPairWeight(layerSt);
+          #else
+            float pairWeight = 0.0;
+          #endif
+          vec4 sample0 = terrainRotatedLayer(layer.x, layerSt, layerDx, layerDy, pairWeight);
+          vec4 sample1 = terrainRotatedLayer(layer.y, layerSt, layerDx, layerDy, pairWeight);
+          vec3 gradient0 = vec3(sample0.z, 0.0, sample0.w);
+          vec3 gradient1 = vec3(sample1.z, 0.0, sample1.w);
         #endif
         // Height blend between the two layers; zero weight stays zero.
         vec2 blend = layerWeight * exp2(6.0 * vec2(sample0.y, sample1.y));
@@ -440,16 +514,18 @@ const fragmentBody = ({ imagerySize, wet }) => `
         float brightness = blend.x * terrainLayerContrast[layer.x] * sample0.x
           + blend.y * terrainLayerContrast[layer.y] * sample1.x;
         diffuseColor.rgb *= max(1.0 + terrainDetailStrength * layerFade * brightness, 0.0);
-        // Normal-map slopes are height per horizontal distance, so they need no unit change.
-        terrainDetailGradient = reliefFade * (blend.x * terrainLayerRelief[layer.x] * gradient0
-          + blend.y * terrainLayerRelief[layer.y] * gradient1);
+        #if ${NORMALS}
+          // Normal-map slopes are height per horizontal distance, so they need no unit change.
+          terrainDetailGradient = reliefFade * (blend.x * terrainLayerRelief[layer.x] * gradient0
+            + blend.y * terrainLayerRelief[layer.y] * gradient1);
+        #endif
       }
     }
   #endif
 `;
 
 const normalBody = `
-  #if !${OFF} && defined(USE_MAP)
+  #if ${NORMALS} && defined(USE_MAP)
     normal = perturbNormalBySurfaceGradient(normal,
       surfaceGradientFromVolumeGradient(normal, normalMatrix * terrainDetailGradient));
   #endif

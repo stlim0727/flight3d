@@ -186,6 +186,107 @@ detail-energy measurement are described in the
   (+1.9 KB gzip). GPU memory: 5.3 MiB for the layer array with mips; stage 1's
   256² grain texture is gone.
 
+## Stage 3: per-preset gating (#1320)
+
+Each preset now compiles its own amount of ground-layer work, chosen by
+`terrainMaterialDetail` in `src/config/renderQuality.js` and passed to the tile
+shader as the `TERRAIN_MATERIAL_DETAIL` define (0–3):
+
+| Preset | Level | Layer taps | Normals | Rock side projections |
+|---|---|---|---|---|
+| `high` | `hex` | 3 per layer (hex tiling, as in stage 2) | yes | yes |
+| `balanced` | `pair` | 2 per layer | yes | no |
+| `performance` | `single` | 1 per layer | no | no |
+| `ultraLow` | `off` | none | no | no |
+
+- **`pair` is new.** Each layer is read twice on the unrotated grid, under fixed
+  rotations of 36.87° and 126.87° (cosine and sine ±0.8/±0.6, so the grid anchor
+  still moves every layer by whole texture repeats) with different offsets. A
+  smooth value noise over 16 m cells (`TERRAIN_DETAIL_PAIR_CELLS`) picks which tap
+  shows; its cell ids wrap at the grid anchor period, so the anchor never moves it
+  (`tests/terrainDetailShader.test.js`). Zero-mean brightness and slopes are
+  mixed with the same variance-preserving sum as the hex border. At 250 m this
+  hides the repeats about as well as the hex tiling did.
+- **`single` drops the normals.** Its relief, footprint and surface-gradient code
+  is compiled out, not just zeroed by `terrainDetailRelief`.
+- **One program per level.** The tile program key now names the level
+  (`open-world-terrain-standard-hex`, `-standard-pair`, `-performance-single`,
+  `-ultralow-off`), so `high` and `balanced` no longer share a program. Startup
+  still warms only the current preset's programs.
+- **Quality changes link before drawing.** Linking the streamed-terrain programs
+  takes 1–2.5 s on ANGLE D3D11. The first frame after a preset change now starts
+  `compileVisibleScene` and holds the scene draw until it settles, at most 4 s
+  (`QualityShaderWarmup`, [render quality budgets](render-quality-budgets.md#terrain-ground-layer-detail)).
+
+### Results (2026-12-05)
+
+Same harness and hardware as stages 1 and 2. Three builds served side by side and
+captured in alternating rounds: stage 0 (`feat/1317-terrain-baseline`, no
+layers), stage 2 (integration branch at `d9f35995`) and this change. The views
+that came close to the budget got two extra alternating rounds. Each stage 3 row
+averages the number of rounds shown, stage 0 averages 2–6 rounds and stage 2
+averages 2. No row had console errors, page exceptions or disjoint GPU timer
+results.
+
+GPU time of `renderScene()`, medians in ms:
+
+| View | Preset | Stage 0 | Stage 2 | Stage 3 | Stage 3 − 0 | Stage 3 − 2 | Rounds |
+|---|---|---|---|---|---|---|---|
+| approach-3km | high | 22.3 | 24.6 | 24.7 | +2.5 (+11.1 %) | +0.1 | 2 |
+| approach-1km | high | 24.6 | 27.4 | 27.5 | +2.9 (+11.7 %) | +0.1 | 4 |
+| approach-300m | high | 29.4 | 32.0 | 31.9 | +2.5 (+8.5 %) | −0.2 | 2 |
+| runway-aligned | high | 30.6 | 34.9 | 34.6 | +4.0 (+13.0 %) | −0.4 | 4 |
+| ridge-silhouette | high | 22.3 | 24.6 | 24.8 | +2.5 (+11.1 %) | +0.2 | 2 |
+| snowline | high | 23.9 | 27.3 | 27.7 | **+3.8 (+16.0 %)** | +0.3 | 4 |
+| approach-3km | balanced | 21.8 | 24.8 | 23.7 | +1.9 (+8.8 %) | −1.2 | 2 |
+| approach-1km | balanced | 24.0 | 27.2 | 25.5 | +1.5 (+6.2 %) | −1.7 | 4 |
+| approach-300m | balanced | 27.6 | 32.4 | 29.8 | +2.2 (+8.0 %) | −2.6 | 2 |
+| runway-aligned | balanced | 30.1 | 34.6 | 32.5 | +2.4 (+8.0 %) | −2.2 | 4 |
+| ridge-silhouette | balanced | 21.8 | 24.6 | 23.4 | +1.5 (+7.1 %) | −1.3 | 2 |
+| snowline | balanced | 23.3 | 26.9 | 25.4 | +2.0 (+8.7 %) | −1.5 | 4 |
+| approach-3km | performance | 14.3 | 15.4 | 15.3 | +0.9 (+6.5 %) | −0.1 | 2 |
+| approach-1km | performance | 14.8 | 16.4 | 16.1 | **+1.3 (+8.9 %)** | −0.3 | 4 |
+| approach-300m | performance | 17.7 | 19.3 | 18.8 | +1.0 (+5.8 %) | −0.5 | 2 |
+| runway-aligned | performance | 19.4 | 20.1 | 20.2 | +0.8 (+4.3 %) | +0.1 | 4 |
+| ridge-silhouette | performance | 14.5 | 15.7 | 15.1 | +0.6 (+4.3 %) | −0.5 | 2 |
+| snowline | performance | 14.9 | 16.6 | 15.8 | +0.9 (+6.0 %) | −0.8 | 4 |
+| approach-3km | ultraLow | 9.9 | 9.6 | 9.8 | −0.1 | +0.2 | 2 |
+| approach-1km | ultraLow | 10.8 | 10.7 | 10.0 | −0.8 | −0.8 | 2 |
+| approach-300m | ultraLow | 13.6 | 12.4 | 12.4 | −1.2 | 0.0 | 2 |
+| runway-aligned | ultraLow | 15.0 | 14.0 | 13.7 | −1.2 | −0.2 | 2 |
+| ridge-silhouette | ultraLow | 10.7 | 10.0 | 9.8 | −0.9 | −0.2 | 2 |
+| snowline | ultraLow | 10.3 | 9.4 | 9.2 | −1.1 | −0.2 | 2 |
+
+- **Against the budget** (15 % `high`, 10 % `balanced`, 7.5 % `performance`, set
+  before measuring): `balanced` and `ultraLow` hold on every view. Two rows exceed
+  it: `high` on `snowline` (16.0 %; per-round +2.6 to +5.7 ms) and `performance` on
+  `approach-1km` (8.9 %; +1.0 to +1.8 ms). Neither costs more than stage 2: `high`
+  runs the stage 2 shader unchanged and `performance` is 0.1–0.8 ms cheaper. The
+  overrun is recorded and accepted for now.
+- **Tried and reverted.** Reading only the strongest layer on `performance`, and
+  skipping rock side projections blended in below 2 % on `high`, both measured
+  0.5–1.5 ms *slower* over two alternating rounds. The dynamic branches around
+  the taps appear to cost more than the taps after ANGLE's D3D11 translation.
+- **Detail energy.** `performance` normal energy is now 0 at every distance;
+  brightness energy is unchanged (5.5 at 20 m). `high` and `balanced` keep their
+  normals (1.9 and 2.1 at 20 m, 0 at 1000 m). Mean luma at 1000 m shifts by
+  −0.3 to −0.4 % on every preset, as in stage 2.
+- **Quality changes.** Timed at `approach-1km` (`qualitySwitches` in the capture),
+  longest main-thread frame in the 90 frames after the setter, two rounds each:
+
+  | Change | Stage 0 | Stage 2 | Stage 3 (shader hold) |
+  |---|---|---|---|
+  | → high | 69–75 ms | 44–48 ms | 215–220 ms (held 1.1–2.5 s) |
+  | → balanced | 32–35 ms | 28–38 ms | 15–45 ms (held 28–45 ms) |
+  | → performance | 667–728 ms | 1074–1662 ms | 98–166 ms (held 0.7–0.9 s) |
+  | → ultraLow | 3706–4388 ms | 3809–4135 ms | 875–1427 ms (held 2.0–2.6 s) |
+
+  `high` now needs its own program, so switching to it holds the picture for 1–2.5 s
+  instead of drawing straight away. The other changes no longer freeze the main
+  thread for seconds. The remaining 0.9–1.4 s frame after switching to `ultraLow`
+  also happens on stage 0: something outside the visible scene (not the terrain
+  layers) still links on the first draw.
+
 ## Limitations
 
 - One integrated GPU at device pixel ratio 1, as for the baseline.
@@ -199,4 +300,9 @@ detail-energy measurement are described in the
   inputs.
 - `Terrain.js` (the generic, non-streamed terrain) keeps its own offset
   anti-tiling.
-- The final per-preset table is #1320.
+- On `performance` the single rotated tap still shows a diagonal grid of repeats
+  from 200–300 m, as it did in stages 1 and 2.
+- `high` (`snowline`) and `performance` (`approach-1km`) each exceed the stage 3
+  budget on one view; see stage 3 results.
+- Switching to `ultraLow` still stalls 0.9–1.4 s on a program outside the visible
+  scene, as it did before the layers.

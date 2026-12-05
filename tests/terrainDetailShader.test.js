@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import { Mesh, PerspectiveCamera, PlaneGeometry, ShaderLib, UniformsUtils, Vector2, Vector4 } from 'three';
 import { OpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
 import { createRasterSurfaceMaterial } from '../src/environment/RasterRegionSurface.js';
+import { RENDER_QUALITY } from '../src/config/renderQuality.js';
 import {
-  TERRAIN_DETAIL_GRID_PERIOD, TERRAIN_DETAIL_HEX_PERIOD, TERRAIN_DETAIL_REPEAT_M,
-  TERRAIN_GROUND_LAYERS, TERRAIN_GROUND_LAYER_REPEAT_M, TERRAIN_GROUND_LAYER_SIZE,
+  TERRAIN_DETAIL_GRID_PERIOD, TERRAIN_DETAIL_HEX_PERIOD, TERRAIN_DETAIL_PAIR_CELLS, TERRAIN_DETAIL_REPEAT_M,
+  TERRAIN_GROUND_LAYERS, TERRAIN_GROUND_LAYER_REPEAT_M, TERRAIN_GROUND_LAYER_SIZE, TERRAIN_MATERIAL_DETAIL_LEVELS,
   createTerrainDetailUniforms, getGroundLayersUniform, installTerrainDetail, packGroundLayerData,
-  terrainDetailAnchor, terrainDetailAnchors, yieldToStreamedImagery,
+  terrainDetailAnchor, terrainDetailAnchors, terrainMaterialDetailLevel, yieldToStreamedImagery,
 } from '../src/environment/terrainDetailShader.js';
 import { tileToWgs84 } from '../src/geospatial/TileCoordinateSystem.js';
 import { decodePng } from '../scripts/lib/png.mjs';
@@ -37,6 +38,44 @@ function hexCells(st) {
   });
 }
 
+// The GLSL the GPU compiles for a set of defines: a small preprocessor for the
+// #if/#ifdef/#ifndef/#elif/#else/#endif/#define lines the shaders use. Lines of
+// inactive branches are dropped; #include lines are kept as they are.
+function preprocess(source, defines) {
+  const defs = new Map(Object.entries(defines).map(([name, value]) => [name, Number(value)]));
+  const evaluate = expression => {
+    const js = expression
+      .replace(/defined\s*\(\s*(\w+)\s*\)/g, (_, name) => (defs.has(name) ? '1' : '0'))
+      .replace(/\b[A-Za-z_]\w*\b/g, name => String(defs.get(name) ?? 0));
+    return Boolean(Function(`return (${js});`)());
+  };
+  const stack = [];
+  const active = () => stack.every(frame => frame.taking);
+  const out = [];
+  for (const line of source.split('\n')) {
+    const directive = line.trim().match(/^#\s*(if|ifdef|ifndef|elif|else|endif|define)\b\s*(.*)$/);
+    if (!directive) { if (active()) out.push(line); continue; }
+    const [, kind, rest] = directive;
+    if (kind === 'if' || kind === 'ifdef' || kind === 'ifndef') {
+      const parent = active();
+      const value = kind === 'if' ? evaluate(rest) : kind === 'ifdef' ? defs.has(rest.trim()) : !defs.has(rest.trim());
+      stack.push({ taking: parent && value, taken: value, parent });
+    } else if (kind === 'elif' || kind === 'else') {
+      const frame = stack.at(-1);
+      const value = !frame.taken && (kind === 'else' || evaluate(rest));
+      frame.taking = frame.parent && value;
+      frame.taken ||= value;
+    } else if (kind === 'endif') {
+      stack.pop();
+    } else if (active()) {
+      const [name, value = '1'] = rest.trim().split(/\s+/);
+      defs.set(name, Number(value));
+    }
+  }
+  assert.equal(stack.length, 0, 'balanced #if/#endif');
+  return out.join('\n');
+}
+
 function lambertShader() {
   return {
     vertexShader: ShaderLib.lambert.vertexShader,
@@ -48,7 +87,7 @@ function lambertShader() {
 test('layer anchors land on whole lattice periods', () => {
   const anchor = new Vector2();
   for (const [x, z] of [[0, 0], [12345.6, -9876.5], [-44000, 31000], [181234, -77777]]) {
-    terrainDetailAnchor(x, z, 'balanced', anchor);
+    terrainDetailAnchor(x, z, 'hex', anchor);
     const [ax, ay] = skew([anchor.x, anchor.y]);
     for (const value of [ax, ay]) {
       assert.ok(nearInteger(value / TERRAIN_DETAIL_HEX_PERIOD), `hex anchor ${value} is not a whole period`);
@@ -58,10 +97,10 @@ test('layer anchors land on whole lattice periods', () => {
     assert.ok(ex - ax >= -1e-6 && ex - ax < TERRAIN_DETAIL_HEX_PERIOD + 1e-6);
     assert.ok(ey - ay >= -1e-6 && ey - ay < TERRAIN_DETAIL_HEX_PERIOD + 1e-6);
 
-    terrainDetailAnchor(x, z, 'performance', anchor);
+    terrainDetailAnchor(x, z, 'grid', anchor);
     for (const value of [anchor.x, anchor.y]) {
       assert.ok(nearInteger(value / TERRAIN_DETAIL_GRID_PERIOD));
-      // Every layer, under the single sample's rotation (0.8, 0.6; -0.6, 0.8) or none
+      // Every layer, under the rotated taps (cosine and sine ±0.8/±0.6) or none
       // (side projections), moves by whole texture repeats.
       for (const scale of LAYER_SCALES) {
         for (const factor of [1, 0.8, 0.6]) assert.ok(nearInteger(value * scale * factor), `${value} × ${scale}`);
@@ -69,13 +108,34 @@ test('layer anchors land on whole lattice periods', () => {
     }
   }
   const both = terrainDetailAnchors(5000, -3000, new Vector4());
-  assert.deepEqual([both.x, both.y], terrainDetailAnchor(5000, -3000, 'balanced').toArray());
-  assert.deepEqual([both.z, both.w], terrainDetailAnchor(5000, -3000, 'performance').toArray());
+  assert.deepEqual([both.x, both.y], terrainDetailAnchor(5000, -3000, 'hex').toArray());
+  assert.deepEqual([both.z, both.w], terrainDetailAnchor(5000, -3000, 'grid').toArray());
+});
+
+test('moving the grid anchor does not move the pair noise on the ground', () => {
+  // The shader's pair-noise cells, ported: floor(st × cells) wrapped like GLSL mod().
+  const wrap = TERRAIN_DETAIL_GRID_PERIOD * TERRAIN_DETAIL_PAIR_CELLS;
+  const mod = (value, period) => value - period * Math.floor(value / period);
+  const cellOf = st => st.map(value => {
+    const p = value * TERRAIN_DETAIL_PAIR_CELLS;
+    return { id: mod(Math.floor(p), wrap), local: p - Math.floor(p) };
+  });
+  const anchors = [[0, 0], [1500, -2500], [-9000, 4000], [181234, -77777]]
+    .map(([x, z]) => terrainDetailAnchor(x, z, 'grid'));
+  for (const [px, pz] of [[1000.3, -2000.7], [-523.1, 811.4], [44000.2, 12.5]]) {
+    const views = anchors.map(anchor => cellOf([px / TERRAIN_DETAIL_REPEAT_M - anchor.x, pz / TERRAIN_DETAIL_REPEAT_M - anchor.y]));
+    for (const view of views.slice(1)) {
+      view.forEach((axis, i) => {
+        assert.equal(axis.id, views[0][i].id, 'pair cell ids differ between anchors');
+        assert.ok(Math.abs(axis.local - views[0][i].local) < 1e-6);
+      });
+    }
+  }
 });
 
 test('moving the layer anchor does not move the layers on the ground', () => {
   const groundPoints = [[1000.3, -2000.7], [1003.9, -1997.2], [-523.1, 811.4]];
-  const anchors = [[0, 0], [1500, -2500], [-9000, 4000]].map(([x, z]) => terrainDetailAnchor(x, z, 'high'));
+  const anchors = [[0, 0], [1500, -2500], [-9000, 4000]].map(([x, z]) => terrainDetailAnchor(x, z, 'hex'));
   for (const [px, pz] of groundPoints) {
     const views = anchors.map(anchor => hexCells([
       px / TERRAIN_DETAIL_REPEAT_M - anchor.x,
@@ -178,10 +238,17 @@ test('layers are installed into streamed tile materials and skipped on ultraLow'
   assert.match(shader.vertexShader, /vTerrainDetailSt = vec4\(terrainDetailLattice - terrainDetailAnchor\.xy, terrainDetailLattice - terrainDetailAnchor\.zw\);/);
   assert.match(shader.vertexShader, /position\.xz \* 0\.03125/);
   assert.match(shader.fragmentShader, /#include <color_fragment>[\s\S]*terrainTopLayers\(weights, layer, layerWeight\)/);
-  assert.match(shader.fragmentShader, /#include <normal_fragment_maps>\s*#if !\(defined\(QUALITY_ULTRALOW\) && QUALITY_ULTRALOW == 1\) && defined\(USE_MAP\)\s*normal = perturbNormalBySurfaceGradient/);
+  assert.match(shader.fragmentShader, /#include <normal_fragment_maps>\s*#if TERRAIN_MATERIAL_DETAIL >= 2 && defined\(USE_MAP\)\s*normal = perturbNormalBySurfaceGradient/);
   assert.match(shader.fragmentShader, /textureSize\(terrainDetailMap, 0\)/);
+  // The preset's level reaches the shader through the material's defines.
+  assert.equal(material.defines.TERRAIN_MATERIAL_DETAIL, TERRAIN_MATERIAL_DETAIL_LEVELS.pair);
+  for (const [quality, level] of [['high', 'hex'], ['performance', 'single'], ['ultraLow', 'off'], ['balanced', 'pair']]) {
+    world.setImageryQuality(quality);
+    assert.equal(material.defines.TERRAIN_MATERIAL_DETAIL, TERRAIN_MATERIAL_DETAIL_LEVELS[level], quality);
+  }
   // Derivatives come before the branch that skips distant pixels.
-  const body = shader.fragmentShader.slice(shader.fragmentShader.indexOf('vec2 layerDx'));
+  const hex = preprocess(shader.fragmentShader, { USE_MAP: 1, TERRAIN_MATERIAL_DETAIL: TERRAIN_MATERIAL_DETAIL_LEVELS.hex });
+  const body = hex.slice(hex.indexOf('vec2 layerDx'));
   assert.ok(body.indexOf('dFdx(vMapUv)') < body.indexOf('if (layerFade > 0.0)'));
   assert.ok(body.indexOf('sideXDx = dFdx') < body.indexOf('if (layerFade > 0.0)'));
 
@@ -193,6 +260,65 @@ test('layers are installed into streamed tile materials and skipped on ultraLow'
   world.grain.terrainDetailAnchor.value.toArray().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-9));
   world.tiles.clear();
   world.dispose();
+});
+
+test('each preset compiles only its own ground-layer work', () => {
+  const tapsOf = glsl => (glsl.match(/textureGrad\(terrainGroundLayers/g) ?? []).length;
+  const compiled = {};
+  for (const level of Object.keys(TERRAIN_MATERIAL_DETAIL_LEVELS)) {
+    const shader = installTerrainDetail(lambertShader(), createTerrainDetailUniforms());
+    const defines = { USE_MAP: 1, TERRAIN_MATERIAL_DETAIL: TERRAIN_MATERIAL_DETAIL_LEVELS[level] };
+    compiled[level] = {
+      vertex: preprocess(shader.vertexShader, defines),
+      fragment: preprocess(shader.fragmentShader, defines),
+    };
+  }
+  const normals = /normalMatrix \* terrainDetailGradient/;
+
+  assert.doesNotMatch(compiled.off.vertex, /vTerrainDetailSt/);
+  assert.doesNotMatch(compiled.off.fragment, /terrainGroundLayers|terrainDetailGradient/);
+
+  // single: one rotated tap per layer on the grid lattice, no normals.
+  const single = compiled.single.fragment;
+  assert.match(single, /vec2 layerSt = vTerrainDetailSt\.zw;/);
+  assert.match(single, /terrainRotatedLayer\(layer\.x/);
+  assert.doesNotMatch(single, normals);
+  assert.doesNotMatch(single, /footprintM|terrainPairWeight|terrainHexLayer|sideXDx/);
+  assert.equal(tapsOf(single), 1);
+
+  // pair: two rotated taps per layer mixed by noise, with normals.
+  const pair = compiled.pair.fragment;
+  assert.match(pair, /vec2 layerSt = vTerrainDetailSt\.zw;/);
+  assert.match(pair, /float pairWeight = terrainPairWeight\(layerSt\);/);
+  assert.match(pair, normals);
+  assert.doesNotMatch(pair, /terrainHexLayer|sideXDx/);
+  assert.equal(tapsOf(pair), 1, 'one tap function, called twice per layer');
+  assert.equal((pair.match(/terrainRotatedSample\(mat2\(/g) ?? []).length, 2);
+  assert.equal((single.match(/terrainRotatedSample\(mat2\(/g) ?? []).length, 1);
+
+  // hex: three hex taps per layer, triplanar rock and normals.
+  const hex = compiled.hex.fragment;
+  assert.match(hex, /vec2 layerSt = vTerrainDetailSt\.xy;/);
+  assert.match(hex, /terrainHexLayer\(c1, c2, c3/);
+  assert.match(hex, normals);
+  assert.doesNotMatch(hex, /terrainRotatedLayer|terrainPairWeight/);
+  assert.equal(tapsOf(hex), 3, 'hex tap and two side projections');
+
+  // A shader without the define gets no layers.
+  const bare = installTerrainDetail(lambertShader(), createTerrainDetailUniforms());
+  assert.doesNotMatch(preprocess(bare.fragmentShader, { USE_MAP: 1 }), /terrainGroundLayers/);
+});
+
+test('presets step the ground-layer detail down with the rest of the budget', () => {
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(RENDER_QUALITY).map(([quality, preset]) => [quality, preset.terrainMaterialDetail])),
+    { high: 'hex', balanced: 'pair', performance: 'single', ultraLow: 'off' });
+  for (const preset of Object.values(RENDER_QUALITY)) {
+    assert.ok(Object.hasOwn(TERRAIN_MATERIAL_DETAIL_LEVELS, preset.terrainMaterialDetail));
+  }
+  assert.equal(terrainMaterialDetailLevel('hex'), 3);
+  assert.equal(terrainMaterialDetailLevel('unknown'), 0);
+  assert.equal(terrainMaterialDetailLevel(undefined), 0);
 });
 
 test('the local anchor surface yields to the streamed localMesh and stays plain', () => {
