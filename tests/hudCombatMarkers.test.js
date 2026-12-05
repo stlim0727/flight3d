@@ -175,7 +175,7 @@ test('Configured scenario markers track live contacts, skip the selected target 
   assert.equal(hud.scenarioContactStyles(), null);
 });
 
-test('scenario contact markers remain visible in every spectator camera mode', () => {
+test('scenario contact markers show in 3D spectator cameras and disappear in CAD', () => {
   const originalDocument = globalThis.document;
   const originalPixelRatio = globalThis.devicePixelRatio;
   const overlay = { append() {} };
@@ -202,6 +202,7 @@ test('scenario contact markers remain visible in every spectator camera mode', (
   camera.position.set(0, 0, 0);
   const system = new CameraSystem(camera, null);
   const ally = { callsign: 'ALLY', faction: 'friendly', alive: true, position: new Vector3(-30, 0, -300) };
+  const enemy = { callsign: 'ENEMY', faction: 'hostile', alive: true, position: new Vector3(30, 0, -300) };
   const sim = {
     cameraSystem: system,
     camera,
@@ -212,12 +213,16 @@ test('scenario contact markers remain visible in every spectator camera mode', (
     } }),
     addonScenarioRunner: { scenario: {} },
     gameFlow: { state: 'flight' },
-    missileCombat: { targets: [ally] },
+    cadView: { active: false },
+    missileCombat: { targets: [ally, enemy] },
     addonVessels: { vessels: [] },
   };
   const view = new HudView(sim);
+  const labels = [];
   const noop = () => {};
-  view.ctx = new Proxy({}, { get: (target, key) => (key in target ? target[key] : noop) });
+  view.ctx = new Proxy({ fillText: label => labels.push(label) }, {
+    get: (target, key) => (key in target ? target[key] : noop),
+  });
   view.root.clientWidth = 1600;
   view.root.clientHeight = 900;
 
@@ -228,6 +233,21 @@ test('scenario contact markers remain visible in every spectator camera mode', (
       assert.equal(view.root.hidden, false, `contact markers stay visible in ${mode}`);
       assert.equal(bodyClasses.has('hud-camera-mode'), false, `conformal HUD stays off in ${mode}`);
     }
+    assert.ok(labels.some(label => label.startsWith('ENEMY')));
+    labels.length = 0;
+    sim.cadView.active = true;
+    for (const state of ['flight', 'paused']) {
+      sim.gameFlow.state = state;
+      view.update();
+      assert.equal(view.root.hidden, true);
+      assert.equal(view.arrowCanvas.hidden, true);
+      assert.deepEqual(labels, []);
+    }
+    sim.cadView.active = false;
+    sim.gameFlow.state = 'flight';
+    view.update();
+    assert.equal(view.root.hidden, false);
+    assert.ok(labels.some(label => label.startsWith('ENEMY')));
   } finally {
     globalThis.document = originalDocument;
     globalThis.devicePixelRatio = originalPixelRatio;
