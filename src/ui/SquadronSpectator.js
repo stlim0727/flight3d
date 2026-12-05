@@ -1,6 +1,5 @@
 import { Object3D } from 'three';
 import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
-import { SpectatorCadView } from '../cameras/SpectatorCadView.js';
 import { spectatorCombatState } from '../addons/scenarioEncounter.js';
 
 function formationLabel(formations, faction, fallbackKey) {
@@ -16,10 +15,6 @@ export class SquadronSpectator {
     this.sim = sim;
     this.descriptor = descriptor;
     this.anchor = new Object3D();
-    if (sim.container) {
-      this.cadView = new SpectatorCadView(sim.container);
-      this.cadView.onFollow = target => this.setFollowed(target);
-    }
     this.getViewpoints = getViewpoints;
     this.onTakeControl = typeof onTakeControl === 'function' ? onTakeControl : null;
     this.onAction = typeof onAction === 'function' ? onAction : null;
@@ -477,7 +472,6 @@ export class SquadronSpectator {
   }
 
   dispose() {
-    this.cadView?.dispose();
     this.sim.flightUi?.setPanels('spectator');
     globalThis.document?.body?.classList?.remove('squadron-spectating');
   }

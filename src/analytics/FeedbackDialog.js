@@ -28,15 +28,17 @@ const SCREENSHOT_JPEG_QUALITY = 0.72;
 
 export function captureFeedbackScreenshot(sim = null) {
   if (typeof document === 'undefined') return null;
-  const source = sim?.renderer?.domElement ?? document.querySelector?.('canvas');
-  if (!source || !source.width || !source.height) return null;
   try {
-    if (typeof sim?.renderScene === 'function') {
+    const cadVisible = sim?.renderCadView?.(sim.squadronSpectator);
+    const source = cadVisible ? sim.cadView.canvas
+      : sim?.renderer?.domElement ?? document.querySelector?.('canvas');
+    if (!source || !source.width || !source.height) return null;
+    if (!cadVisible && typeof sim?.renderScene === 'function') {
       sim.renderScene();
       if (sim.cockpitPhotoOverlay?.enabled) {
         sim.cockpitPhotoOverlay.render(sim.renderer);
       }
-    } else if (sim?.renderer?.render && sim?.scene && sim?.camera) {
+    } else if (!cadVisible && sim?.renderer?.render && sim?.scene && sim?.camera) {
       sim.renderer.render(sim.scene, sim.camera);
     }
     const scale = Math.min(1, SCREENSHOT_MAX_WIDTH / source.width);

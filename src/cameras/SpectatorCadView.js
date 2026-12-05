@@ -63,8 +63,8 @@ export class SpectatorCadView {
     this.point = new Vector3();
     this.orientation = new Quaternion();
     this.zoom = 0.1;
-    this.trails = new Map();
-    this.shapes = new Map();
+    this.trails = new WeakMap();
+    this.shapes = new WeakMap();
     this.lastTrailTime = -Infinity;
     this.pointers = new Map();
     this.measure = [];
@@ -78,7 +78,10 @@ export class SpectatorCadView {
     for (const name of Object.keys(VIEWS)) {
       this.viewButtons[name] = button(this.controls, name, () => this.setView(name), this.bindings);
     }
-    button(this.controls, 'fit', () => { this.needsFit = true; }, this.bindings);
+    button(this.controls, 'fit', () => {
+      this.focused = null;
+      this.needsFit = true;
+    }, this.bindings);
     button(this.controls, 'zoomIn', () => this.adjustZoom(1.25), this.bindings);
     button(this.controls, 'zoomOut', () => this.adjustZoom(0.8), this.bindings);
     this.trailButton = button(this.controls, 'trails', () => {
@@ -119,6 +122,17 @@ export class SpectatorCadView {
       this.measure.length = 0;
       this.toggle.focus({ preventScroll: true });
     }
+  }
+
+  reset() {
+    if (!this.ctx) return;
+    this.trails = new WeakMap();
+    this.shapes = new WeakMap();
+    this.lastTrailTime = -Infinity;
+    this.focused = null;
+    this.measure.length = 0;
+    this.markers.length = 0;
+    this.needsFit = true;
   }
 
   setView(view) {
@@ -191,7 +205,7 @@ export class SpectatorCadView {
     });
     canvas.addEventListener('keydown', event => {
       const movement = { ArrowLeft: [-32, 0], ArrowRight: [32, 0], ArrowUp: [0, -32], ArrowDown: [0, 32] }[event.key];
-      if (movement) this.pan(...movement);
+      if (movement && (!this.player || event.shiftKey)) this.pan(...movement);
       else if (event.key === '+' || event.key === '=') this.adjustZoom(1.25);
       else if (event.key === '-') this.adjustZoom(0.8);
       else return;
@@ -251,12 +265,13 @@ export class SpectatorCadView {
   drawObject(object) {
     const { ctx } = this;
     const vessel = Boolean(object.descriptor);
-    let size = this.shapes.get(object);
+    const shapeKey = vessel ? object : resolveAircraftConfig(object.aircraftId);
+    let size = shapeKey && this.shapes.get(shapeKey);
     if (!size) {
       size = vessel
         ? [object.descriptor.lengthM ?? 100, object.descriptor.beamM ?? 15]
-        : dimensions(resolveAircraftConfig(object.aircraftId));
-      this.shapes.set(object, size);
+        : dimensions(shapeKey);
+      if (shapeKey) this.shapes.set(shapeKey, size);
     }
     const color = vessel ? COLORS.vessel : COLORS[object.faction] ?? COLORS.vessel;
     const { x, y, z } = object.position;
@@ -273,7 +288,7 @@ export class SpectatorCadView {
       ctx.strokeStyle = color;
       ctx.strokeRect(screen[0] - 3, screen[1] - 3, 6, 6);
     }
-    if (vessel || object === this.focused) {
+    if (vessel || object === this.focused || object === this.player) {
       const title = object.callsign ?? object.descriptor?.name ?? object.id;
       this.label(vessel ? title : `${title} · ${Math.round(y)} m`, [screen[0] + 10, screen[1] - 8], color);
     }
@@ -327,7 +342,7 @@ export class SpectatorCadView {
     this.label(`${Math.round(distance)} m`, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 4], COLORS.round);
   }
 
-  render(combat, vessels = []) {
+  render(combat, vessels = [], { player = null, aircraft = [], elapsed = combat?.elapsed ?? 0 } = {}) {
     if (!this.active) return false;
     const { canvas, ctx } = this;
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -344,9 +359,16 @@ export class SpectatorCadView {
     ctx.fillStyle = '#09131e';
     ctx.fillRect(0, 0, width, height);
     ctx.font = '12px monospace';
+    this.player = player;
+    if (elapsed < this.lastTrailTime) this.reset();
     const targets = (combat?.targets ?? []).filter(target => target.alive);
+    targets.push(...aircraft);
+    if (player) targets.push(player);
     const objects = [...vessels, ...targets];
-    if (this.needsFit) this.fit(objects);
+    if (this.needsFit) {
+      this.fit(objects);
+      if (player && objects.length === 1) this.focused = player;
+    }
     if (objects.includes(this.focused)) {
       const { x, y, z } = this.focused.position;
       this.center.set(x, y, z);
@@ -356,10 +378,10 @@ export class SpectatorCadView {
     this.up.set(-s * p, q, -c * p);
     const depth = object => object.position.x * s * q + object.position.y * p + object.position.z * c * q;
     this.drawGrid();
-    this.drawTrails(targets, combat?.elapsed ?? 0);
+    this.drawTrails(targets, elapsed);
     this.markers.length = 0;
     for (const object of objects.sort((a, b) => depth(a) - depth(b))) this.drawObject(object);
-    this.drawRounds(combat?.targets ?? []);
+    this.drawRounds(player ? [...(combat?.targets ?? []), player] : combat?.targets ?? []);
     this.drawMeasure(objects);
     this.label(t('spectator.cad.help'), [16, 20], '#adc4d6');
     return true;
