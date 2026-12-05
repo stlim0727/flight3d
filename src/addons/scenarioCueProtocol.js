@@ -35,7 +35,7 @@ function sound(value) {
 
 export function validateScenarioCues(command, capabilities, result) {
   for (const [key, capability, limit, parse] of [
-    ['fx', 'fx.emit', 8, effect],
+    ['fx', 'fx.emit', 64, effect],
     ['sounds', 'audio.playSound', 4, sound],
   ]) {
     const items = command[key];

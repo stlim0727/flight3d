@@ -4,8 +4,8 @@ const UP = new Vector3(0, 1, 0);
 
 export function createScenarioEffects(scene) {
   const pools = {
-    puff: { limit: 48, slots: [], geometry: new SphereGeometry(1, 8, 6) },
-    beam: { limit: 16, slots: [], geometry: new CylinderGeometry(1, 1, 1, 6, 1, true) },
+    puff: { limit: 64, slots: [], geometry: new SphereGeometry(1, 8, 6) },
+    beam: { limit: 64, slots: [], geometry: new CylinderGeometry(1, 1, 1, 6, 1, true) },
     decal: { limit: 16, slots: [], geometry: new RingGeometry(0.7, 1, 24).rotateX(-Math.PI / 2) },
   };
 
