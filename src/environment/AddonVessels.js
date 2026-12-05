@@ -224,6 +224,7 @@ export class AddonVesselLayer {
       speedKnots: placement?.start?.speedKnots ?? 0,
     });
     this.vessels.push(instance);
+    this.replayRecorder?.registerVessel?.(instance, descriptor);
 
     const root = new THREE.Group();
     root.name = `AddonVessel_${instance.id}`;
