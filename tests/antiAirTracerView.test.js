@@ -3,11 +3,14 @@ import test from 'node:test';
 import { Scene, Vector3 } from 'three';
 import { AntiAirTracerView } from '../src/weapons/AntiAirTracerView.js';
 
-test('AA tracer view mirrors in-flight rounds at a constant screen size', () => {
+test('AA tracer view mirrors in-flight rounds with distance-clamped sizing', () => {
   const scene = new Scene();
   const view = new AntiAirTracerView(scene);
   assert.equal(scene.children[0].name, 'AntiAirTracers');
-  assert.equal(view.material.sizeAttenuation, false);
+  assert.equal(view.material.uniforms.nearScale.value, 600);
+  assert.equal(view.material.uniforms.minPixels.value, 4);
+  assert.equal(view.material.uniforms.maxPixels.value, 10);
+  assert.equal(view.material.uniforms.tracerOpacity.value, 0.55);
 
   const vessels = [
     {
