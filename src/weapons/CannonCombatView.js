@@ -4,7 +4,7 @@ const CAPACITY = 512;
 let flashTexture = null;
 let tracerTexture = null;
 
-function tracerDotTexture() {
+export function tracerDotTexture() {
   if (tracerTexture || typeof document === 'undefined') return tracerTexture;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
