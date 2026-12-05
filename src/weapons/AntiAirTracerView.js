@@ -25,6 +25,8 @@ export class AntiAirTracerView {
         pixelRatio: { value: renderer?.getPixelRatio?.() ?? 1 },
       },
       vertexShader: `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
         uniform float nearScale;
         uniform float minPixels;
         uniform float maxPixels;
@@ -32,11 +34,13 @@ export class AntiAirTracerView {
         void main() {
           vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * viewPosition;
+          #include <logdepthbuf_vertex>
           float distance = max(-viewPosition.z, 1.0);
           gl_PointSize = clamp(nearScale / distance, minPixels, maxPixels) * pixelRatio;
         }
       `,
       fragmentShader: `
+        #include <logdepthbuf_pars_fragment>
         uniform sampler2D tracerMap;
         uniform vec3 tracerColor;
         uniform float tracerOpacity;
@@ -45,6 +49,7 @@ export class AntiAirTracerView {
           float alpha = texel.a * tracerOpacity;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(tracerColor * texel.rgb, alpha);
+          #include <logdepthbuf_fragment>
         }
       `,
       transparent: true,
@@ -73,19 +78,24 @@ export class AntiAirTracerView {
         streakOpacity: { value: 0.5 },
       },
       vertexShader: `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
         attribute float fade;
         varying float vFade;
         void main() {
           vFade = fade;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          #include <logdepthbuf_vertex>
         }
       `,
       fragmentShader: `
+        #include <logdepthbuf_pars_fragment>
         uniform vec3 streakColor;
         uniform float streakOpacity;
         varying float vFade;
         void main() {
           gl_FragColor = vec4(streakColor, streakOpacity * vFade);
+          #include <logdepthbuf_fragment>
         }
       `,
       transparent: true,
