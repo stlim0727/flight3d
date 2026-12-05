@@ -467,6 +467,7 @@ class FlightSimulator {
 
     // 7. Collision Detection & Explosion & Tire Smoke Particle Systems
     this.addonVessels = new AddonVesselLayer(this.scene, { water: this.water });
+    this.addonVessels.replayRecorder = this.replayRecorder;
     this.collisionDetector = new CollisionDetector(
       null,
       null,

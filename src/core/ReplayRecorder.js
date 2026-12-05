@@ -29,7 +29,7 @@ export class ReplayRecorder {
 
   start(metadata) {
     // A crash belongs to the sortie that had it, never to one started from its metadata.
-    const { crash, carrierLight, carrierEffects, ...sortie } = metadata ?? {};
+    const { crash, carrierLight, carrierEffects, vessels, ...sortie } = metadata ?? {};
     this.metadata = sortie;
     this.active = true;
     this.overflow = false;
@@ -45,6 +45,7 @@ export class ReplayRecorder {
     this.combat = null;
     this.carrierLight = null;
     this.carrierEffects = null;
+    this.vessels = [];
     this._combatTargets = new Map();
     this._nextBanditSample = 0;
     this._nextMissileSample = 0;
@@ -59,6 +60,23 @@ export class ReplayRecorder {
 
   startCarrierEffects(deck, events) {
     if (this.active) this.carrierEffects = { ...deck, startSec: this.elapsed, events };
+  }
+
+  /** Record every addon vessel as it is registered, even before recording starts. */
+  registerVessel(instance, descriptor) {
+    if (!instance || !descriptor || typeof descriptor !== 'object') return;
+    if (!/^https?:\/\//.test(descriptor.model?.url ?? '')
+      || typeof descriptor.model?.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(descriptor.model.sha256)) return;
+    if (this.vessels.some(item => item.instance === instance)) return;
+    this.vessels.push({
+      instance, descriptor,
+      pose: {
+        id: instance.id, faction: instance.faction,
+        x: instance.position.x, y: instance.position.y, z: instance.position.z,
+        velocity: { x: instance.velocity.x, z: instance.velocity.z },
+        headingDeg: instance.headingDeg, startSec: this.active ? this.elapsed : 0,
+      },
+    });
   }
 
   /** @param quaternion the authoritative body attitude; a pose track cannot be rebuilt from attitude angles. */
@@ -423,6 +441,16 @@ export class ReplayRecorder {
     if (this.samples.length < 2 || this.validDuration + 1e-9 < REPLAY_MIN_DURATION_SEC) {
       this.active = false;
       return null;
+    }
+    if (this.vessels.length) {
+      this.metadata.vessels = this.vessels.map(item => ({
+        ...item.pose, descriptor: structuredClone(item.descriptor),
+      }));
+      this._measureMetadata();
+      if (this.samples.length > this.capacity()) {
+        delete this.metadata.vessels;
+        this._measureMetadata();
+      }
     }
     for (const key of ['carrierLight', 'carrierEffects']) {
       if (!this[key]) continue;
