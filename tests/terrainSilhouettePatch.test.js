@@ -215,6 +215,35 @@ test('the patch recentres only after the eye moves several anchor cells', () => 
   world.dispose();
 });
 
+test('recentering restores tiles left behind and skips tiles outside both patches', () => {
+  const surface = luklaSurface();
+  const world = luklaWorld(surface);
+  const first = placePatch(world, -1072, 670);
+  const half = surface.size / 2;
+  addTiles(world, { minX: -half, minZ: -half, maxX: half, maxZ: half });
+  const versions = new Map([...world.tiles].map(([key, entry]) => [key, entry.localMesh.geometry.index.version]));
+  world.syncSilhouettePatchTiles();
+  const moved = placePatch(world, 15000, 670);
+  const covered = new Set(world.patchTiles(moved.rect).map(([x, y]) => `${x}/${y}`));
+  const previous = new Set(world.patchTiles(first.rect).map(([x, y]) => `${x}/${y}`));
+  let restored = 0, untouched = 0;
+  for (const [key, entry] of world.tiles) {
+    if (covered.has(key)) continue;
+    const geometry = entry.localMesh.geometry;
+    assert.ok(!entry.patchMesh);
+    if (previous.has(key)) {
+      assert.deepEqual(geometry.index.array, geometry.userData.fullIndex);
+      assert.equal(drawnCount(geometry), geometry.userData.fullIndex.length);
+      restored++;
+    } else {
+      assert.equal(geometry.index.version, versions.get(key), `unexpected index upload for ${key}`);
+      untouched++;
+    }
+  }
+  assert.ok(restored > 0 && untouched > 0);
+  world.dispose();
+});
+
 test('local imagery meshes drop and restore whole source triangles', () => {
   const source = {
     vertices: [

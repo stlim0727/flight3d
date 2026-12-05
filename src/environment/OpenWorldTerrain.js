@@ -1105,7 +1105,8 @@ export class OpenWorldTerrain {
       const result = advanceBuild(job.steps, this.patchBudgetMs);
       job.buildMs += performance.now() - started;
       if (result.done) {
-        this.silhouettePatch = { ...result.value, halfM: job.halfM, buildMs: job.buildMs };
+        const tileKeys = [...result.value.geometries.keys()];
+        this.silhouettePatch = { ...result.value, tileKeys, halfM: job.halfM, buildMs: job.buildMs };
         this.patchJob = null;
       }
     }
@@ -1139,16 +1140,16 @@ export class OpenWorldTerrain {
   /** Swap each tile's anchor triangles inside the patch for patch triangles. */
   syncSilhouettePatchTiles() {
     const patch = this.silhouettePatch;
-    const key = patch?.rect.key ?? null;
     for (const [tileKey, entry] of this.tiles) {
+      const key = patch?.tileKeys.includes(tileKey) ? patch.rect.key : null;
       if (!entry.localMesh || (entry.patchKey ?? null) === key) continue;
       if (entry.patchMesh) {
         entry.patchMesh.removeFromParent();
         entry.patchMesh.geometry.dispose();
         entry.patchMesh = null;
       }
-      excludeSourceRect(entry.localMesh.geometry, patch?.rect ?? null);
-      if (patch) {
+      excludeSourceRect(entry.localMesh.geometry, key === null ? null : patch.rect);
+      if (key !== null) {
         // Tiles that loaded after the build started get their share now.
         let geometry = patch.geometries.get(tileKey);
         if (geometry === undefined) {
@@ -1170,10 +1171,9 @@ export class OpenWorldTerrain {
     if (!this.anchorHole) return;
     // The anchor yields inside the patch only once every tile under it draws
     // the patch; until then it is the visible fallback there.
-    if (patch) patch.tiles ??= this.patchTiles(patch.rect);
-    const ready = Boolean(patch) && patch.tiles.every(([tx, ty]) => {
-      const entry = this.tiles.get(keyOf(tx, ty));
-      return Boolean(entry?.patchKey === key && entry.localMesh?.visible);
+    const ready = Boolean(patch) && patch.tileKeys.every(tileKey => {
+      const entry = this.tiles.get(tileKey);
+      return Boolean(entry?.patchKey === patch.rect.key && entry.localMesh?.visible);
     });
     // Inset 1 m so the anchor still fills any rasterization gap at the patch edge.
     if (ready) this.anchorHole.value.set(patch.rect.minX + 1, patch.rect.minZ + 1, patch.rect.maxX - 1, patch.rect.maxZ - 1);
