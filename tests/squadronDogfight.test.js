@@ -205,6 +205,35 @@ test('a visible assignment persists until its cooldown makes another contact pre
   assert.equal(pilot.targetSwitchReason, 'unproductive');
 });
 
+test('interceptors switch to confirmed pending strikes and respect contact cooldowns', () => {
+  const interceptor = makePilot();
+  interceptor.intercept = true;
+  const patrol = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const escort = makePlane(2, 'hostile', -300);
+  const bomber = { ...makePlane(3, 'hostile', -6000), strikePending: true };
+  const observe = tick => {
+    for (const pilot of [interceptor, patrol]) pilot.observe(self, [self, escort, bomber], tick * 0.2, tick);
+  };
+  for (let tick = 0; tick <= 7; tick++) observe(tick);
+  assert.equal(interceptor.contact.key, escort.key);
+  assert.equal(interceptor.tracks.has(bomber.key), false);
+
+  bomber.position.z = -900;
+  observe(8);
+  assert.equal(interceptor.contact.key, escort.key);
+  for (let tick = 9; tick <= 15; tick++) observe(tick);
+  assert.equal(interceptor.contact.key, bomber.key);
+  assert.equal(patrol.contact.key, escort.key);
+
+  interceptor.unproductiveUntil.set(bomber.key, 4);
+  observe(16);
+  assert.equal(interceptor.contact.key, escort.key);
+  bomber.strikePending = false;
+  observe(20);
+  assert.equal(interceptor.contact.key, escort.key);
+});
+
 test('burst feedback credits the original contact even after switching targets', () => {
   const pilot = makePilot();
   const self = makePlane(1, 'friendly', 0);
@@ -250,4 +279,85 @@ test('overlapping bursts wait for the original rounds and score in firing order'
   assert.equal(pilot.pendingBursts.length, 0);
   assert.equal(pilot.missStreaks.get(2), 1);
   assert.equal(pilot.unproductiveUntil.has(2), false);
+});
+
+test('Hellcat interceptors start leveling before crossing a pending strike', () => {
+  const pilot = makePilot();
+  pilot.intercept = true;
+  pilot.fresh = true;
+  const self = makePlane(1, 'friendly', 0);
+  self.velocity.y = 40;
+  pilot.contact = {
+    key: 2, position: new Vector3(0, 1850, -1700), velocity: new Vector3(0, -5, 70),
+    range: 1700, seen: 1, strikePending: true,
+  };
+
+  assert.equal(pilot.guidance(self, null, 1).altitude, 1640);
+  pilot.contact.strikePending = false;
+  assert.ok(pilot.guidance(self, null, 1).altitude > self.position.y);
+});
+
+test('opt-in first-pass alignment waits for the pipper, then expires after the first burst', () => {
+  const pilot = new SquadronDogfightPilot({
+    ...profile, gunnery: { firstPassRangeM: 550 },
+  }, 1, 37, 0, 1800, 100, new Vector3());
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  pilot.contact.velocity.copy(enemy.velocity);
+  const aim = enemy.position.clone().sub(self.position);
+  const sight = { key: 2, inRange: true, rangeM: 400, point: enemy.position.clone().add(new Vector3(0, -15, 0)),
+    missM: 1, rightM: 0, upM: 1 };
+  pilot.guidance(self, null, 1.6, sight);
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2.5, sight), false);
+  sight.point.copy(enemy.position);
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2.6, sight), true);
+  assert.ok(pilot.firstPassSight(self, sight, 4));
+  assert.equal(pilot.firstPassSight(self, sight, 5.5), null);
+  pilot.fresh = false;
+  assert.equal(pilot.firstPassSight(self, sight, 4), null);
+});
+
+test('a ballistic fire gate requires an in-range sight and measures alignment instead of lead', () => {
+  const pilot = new SquadronDogfightPilot({
+    ...profile, gunnery: { ballisticFireGate: true },
+  }, 1, 37, 0, 1800, 100, new Vector3());
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  const aim = enemy.position.clone().sub(self.position);
+  const sight = {
+    key: 2, inRange: true, rangeM: 400, missM: 50, rightM: 50, upM: 0,
+    point: enemy.position.clone().add(new Vector3(8, 0, 0)),
+  };
+  pilot.solutionSince = 1.4;
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2), false);
+  assert.equal(pilot.fireDecision, 'no-ballistic-sight');
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2, { ...sight, rangeM: 901 }), false);
+  assert.equal(pilot.fireDecision, 'out-of-range');
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2, sight), false);
+  assert.equal(pilot.fireDecision, 'off-pipper');
+  sight.point.copy(enemy.position);
+  const wingman = makePlane(3, 'friendly', -200);
+  assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 2, sight), false);
+  assert.equal(pilot.fireDecision, 'friendly-in-line');
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2, sight), true);
+  assert.equal(pilot.sightMissM, 0);
+});
+
+test('ballistic sight following steers toward a pipper above and to the right', () => {
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  const sight = { key: 2, inRange: true, rangeM: 400, point: enemy.position.clone().add(new Vector3(4, 4, 0)) };
+  const guidance = gain => {
+    const pilot = new SquadronDogfightPilot({
+      ...profile, gunnery: { ballisticFireGate: true, sightHeadingGain: gain, sightAltitudeGain: gain },
+    }, 1, 37, 0, 1800, 100, new Vector3());
+    for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+    return pilot.guidance(self, null, 1.6, sight);
+  };
+  const baseline = guidance(0);
+  const corrected = guidance(1);
+  assert.ok(corrected.heading > baseline.heading);
+  assert.ok(corrected.altitude > baseline.altitude);
 });

@@ -19,6 +19,7 @@ export const SUPPORTED_PACK_MODES = Object.freeze(['exclusive', 'additive']);
 export const SUPPORTED_LOBBY_LAYOUTS = Object.freeze(['theater']);
 export const SUPPORTED_HUD_PRESETS = Object.freeze(['ww2-prop', 'default']);
 export const SUPPORTED_GUNSIGHTS = Object.freeze(['reflector-mk8', 'reflector', 'none']);
+export const MAX_AA_MOUNTS = 64;
 
 export const BUILTIN_AIRCRAFT_IDS = new Set(['B738', 'F16', 'C172']);
 
@@ -581,7 +582,7 @@ function validateAircraftWeapons(weapons, errors) {
         return;
       }
       if (!IDENTIFIER.test(gun.id ?? '')) errors.push(`${where}.id is invalid`);
-      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg']) {
+      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg', 'gravityScale', 'convergenceM']) {
         if (gun[field] !== undefined && (!Number.isFinite(gun[field]) || gun[field] <= 0)) {
           errors.push(`${where}.${field} must be positive`);
         }
@@ -606,6 +607,8 @@ function validateAircraftWeapons(weapons, errors) {
         if (!Array.isArray(gun.muzzleOffsets) || gun.muzzleOffsets.length === 0
           || !gun.muzzleOffsets.every(offset => Array.isArray(offset) && offset.length === 3 && offset.every(Number.isFinite))) {
           errors.push(`${where}.muzzleOffsets must be a non-empty array of [x, y, z] triples`);
+        } else if (gun.convergenceM > 0 && gun.muzzleOffsets.some(port => gun.convergenceM + port[2] <= 0)) {
+          errors.push(`${where}.convergenceM must place the zero ahead of every muzzle`);
         }
       }
       if (gun.tracerColor !== undefined && !HEX_COLOR.test(gun.tracerColor)) {
@@ -713,14 +716,20 @@ function validateVesselDeclaration(vessel, errors) {
       errors.push('vessel.antiAir must be an object');
     } else {
       const mounts = antiAir.mounts ?? [antiAir];
-      if (!Array.isArray(mounts) || mounts.length === 0 || mounts.length > 8) {
-        errors.push('vessel.antiAir.mounts must have 1-8 mounts');
+      if (!Array.isArray(mounts) || mounts.length === 0 || mounts.length > MAX_AA_MOUNTS) {
+        errors.push(`vessel.antiAir.mounts must have 1-${MAX_AA_MOUNTS} mounts`);
       } else {
         mounts.forEach((mount, index) => {
           const where = `vessel.antiAir.mounts[${index}]`;
           const offset = mount?.offset ?? [mount?.x, mount?.y, mount?.z];
           if (!Array.isArray(offset) || offset.length !== 3 || !offset.every(value => Number.isFinite(value) && Math.abs(value) <= 5000)) {
             errors.push(`${where} needs a bounded XYZ mount offset`);
+          }
+          const gun = mount?.gun ?? antiAir.gun ?? {};
+          if (!gun || typeof gun !== 'object' || Array.isArray(gun)) errors.push(`${where}.gun must be an object`);
+          const barrels = gun.barrels ?? mount?.barrels ?? antiAir.barrels;
+          if (barrels !== undefined && (!Number.isSafeInteger(barrels) || barrels < 1 || barrels > 4)) {
+            errors.push(`${where}.barrels must be an integer between 1 and 4`);
           }
           if (antiAir.faction !== undefined && !['friendly', 'hostile', 'neutral'].includes(antiAir.faction)) {
             errors.push('vessel.antiAir.faction must be friendly, hostile or neutral');
@@ -733,13 +742,27 @@ function validateVesselDeclaration(vessel, errors) {
             damagePerHit: [0.0001, 1],
             minimumAltitudeM: [0, 5000],
             maximumAltitudeM: [1, 20000],
+            muzzleVelocityMps: [200, 2000],
+            roundsPerSecond: [1, 60],
+            projectileMassKg: [0.01, 30],
+            projectileDiameterM: [0.005, 0.2],
+            dragCoefficient: [0, 2],
+            gravityScale: [0.1, 3],
+            lifeSeconds: [1, 20],
+            hitRadiusM: [0.5, 30],
+            targetRadiusM: [0, 30],
+            reactionSec: [0, 3],
+            slewDegPerSec: [5, 360],
+            aimErrorDeg: [0, 10],
+            acceptanceDeg: [0, 15],
           };
           for (const [field, [min, max]] of Object.entries(bounds)) {
-            const value = mount?.[field] ?? antiAir[field];
+            const value = gun[field] ?? mount?.[field] ?? antiAir[field];
             if (value !== undefined && (!Number.isFinite(value) || value < min || value > max)) {
               errors.push(`${where}.${field} must be in [${min}, ${max}]`);
             }
           }
+          if (gun.seed !== undefined && !Number.isSafeInteger(gun.seed)) errors.push(`${where}.gun.seed must be a safe integer`);
           if (Number.isFinite(mount?.minimumAltitudeM ?? antiAir.minimumAltitudeM)
             && Number.isFinite(mount?.maximumAltitudeM ?? antiAir.maximumAltitudeM)
             && (mount?.minimumAltitudeM ?? antiAir.minimumAltitudeM) >= (mount?.maximumAltitudeM ?? antiAir.maximumAltitudeM)) {
@@ -1241,6 +1264,13 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   if (type === 'aircraft') {
     validateAircraftBinding(manifest.aircraft, errors, manifest);
     validateAircraftWeapons(manifest.aircraft?.weapons, errors);
+    const { damageMultiplier, fuelFireChance } = manifest.aircraft ?? {};
+    if (damageMultiplier !== undefined && (!Number.isFinite(damageMultiplier) || damageMultiplier <= 0)) {
+      errors.push('aircraft.damageMultiplier must be positive');
+    }
+    if (fuelFireChance !== undefined && (!Number.isFinite(fuelFireChance) || fuelFireChance < 0 || fuelFireChance > 1)) {
+      errors.push('aircraft.fuelFireChance must be between 0 and 1');
+    }
     if (manifest.aircraft?.extends !== undefined) {
       if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
     } else {

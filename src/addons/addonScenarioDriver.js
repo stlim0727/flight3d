@@ -335,6 +335,7 @@ export function createAddonScenarioDriver(sim, {
         view,
         callsign: view.label,
         viewOnly: true,
+        ...(view.kind === 'raid-aircraft' && { aircraftId: 'd3a1-val', faction: 'hostile' }),
         fixedView: view.kind === 'vessel',
         alive: false,
         position: new Vector3(),

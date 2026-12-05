@@ -201,6 +201,14 @@ hidden until respawn. Gaps and backwards seeks clear effects. Playback starts wi
 live wreckage cleared and disposes remote models, indicators, fragments and explosion
 resources on exit or failed loading. Local contact shadows follow replay visibility.
 
+Every addon vessel registered in a sortie is reconstructed in its replay, not only the
+carrier that owns the approach lights. `AddonVesselLayer.spawnVessel()` registers each
+pinned descriptor and its spawn pose with the active `ReplayRecorder`; playback spawns
+all recorded GLBs through `AddonVesselLayer`, advances them at their recorded velocity,
+and disposes them on exit. Registration is validated against pinned HTTPS URLs and
+SHA-256 digests. Playback never installs hulls as collision or flight-deck surfaces:
+physics stands down for the whole replay.
+
 `ReplayStore` stores metadata rows in the `entries` object store and gzip-compressed
 containers (`Blob`/`ArrayBuffer`) in the `payloads` object store of IndexedDB
 (`flight3d.replays.v1`), while automatically migrating any existing `localStorage`

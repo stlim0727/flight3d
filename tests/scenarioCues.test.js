@@ -59,18 +59,19 @@ test('scenario cue validation requires capabilities and bounds command payloads'
     { fx: [{ ...beam, end: { ...at, z: 1001 } }] },
     { fx: [{ ...beam, trailM: 101 }] },
     { fx: [{ ...puff, lifetimeSec: 30 }] },
-    { fx: Array(9).fill(puff) },
+    { fx: Array(65).fill(puff) },
     { sounds: [{ ...sound, preset: 'https://example.test/sample.ogg' }] },
     { sounds: [{ ...sound, pitch: 12 }] },
   ]) assert.equal(validateScriptCommand(command, capabilities).ok, false);
   assert.equal(validateScriptCommand({ fx: [puff], sounds: [sound] }, ['fx.emit']).ok, false);
+  assert.equal(validateScriptCommand({ fx: Array(64).fill(puff) }, capabilities).ok, true);
 });
 
 test('effects pool bounds allocation, orients beams, and reuses expired visuals', () => {
   const scene = new Scene();
   const effects = createScenarioEffects(scene);
-  for (let index = 0; index < 50; index++) effects.emit('one', puff);
-  assert.equal(scene.children.length, 48);
+  for (let index = 0; index < 70; index++) effects.emit('one', puff);
+  assert.equal(scene.children.length, 64);
   effects.emit('two', beam);
   effects.emit('two', { ...puff, kind: 'decal' });
   const [, beamMesh, decalMesh] = scene.children.slice(-3);
@@ -84,7 +85,7 @@ test('effects pool bounds allocation, orients beams, and reuses expired visuals'
   assert.equal(scene.children.filter(mesh => mesh.visible).length, 2);
   effects.update(0.5);
   effects.emit('three', puff);
-  assert.equal(scene.children.length, 50);
+  assert.equal(scene.children.length, 66);
   assert.equal(scene.children.filter(mesh => mesh.visible).length, 1);
   effects.dispose();
   assert.equal(scene.children.length, 0);

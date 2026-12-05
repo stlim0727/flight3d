@@ -1088,3 +1088,52 @@ body.squadron-spectating .flight-ui-overflow {
   box-sizing: border-box;
   max-width: none;
 }
+
+#canvas-container .spectator-cad-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: grab;
+}
+
+#canvas-container .spectator-cad-canvas:active { cursor: grabbing; }
+
+.spectator-cad-toolbar {
+  position: absolute;
+  z-index: 2;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.spectator-cad-tools {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.spectator-cad-toolbar button {
+  pointer-events: auto;
+  background: #132432;
+}
+
+.spectator-cad-toolbar [aria-pressed="true"],
+.spectator-actions .spectator-cad-toggle[aria-pressed="true"] {
+  background: #174248;
+  color: #91fff0;
+}
+
+#canvas-container .spectator-cad-canvas[hidden],
+.spectator-cad-tools[hidden],
+body:not([data-flow="flight"], [data-flow="paused"]) #canvas-container .spectator-cad-canvas,
+body:not([data-flow="flight"], [data-flow="paused"]) .spectator-cad-toolbar {
+  display: none;
+}

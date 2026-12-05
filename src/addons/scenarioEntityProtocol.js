@@ -1,7 +1,7 @@
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_ASSETS = 8;
-const MAX_OPERATIONS = 8;
+const MAX_OPERATIONS = 64;
 
 export const ENTITY_CAPABILITIES = Object.freeze(['entities.spawn', 'entities.setPose', 'entities.despawn']);
 

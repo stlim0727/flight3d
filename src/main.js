@@ -1,3 +1,4 @@
+import { applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage, damageRoll } from './physics/localizedCombatDamage.js';
 import { regionalCruise } from './config/regionalCruises.js';
 import { ExternalAirportStreamer } from './world/ExternalAirportStreamer.js';
 import { UnifiedWorld } from './world/UnifiedWorld.js';
@@ -18,6 +19,7 @@ import { t, bindText, initLocalization } from './i18n/index.js';
 import * as THREE from 'three';
 import { cockpitCasterState } from './aircraft/CockpitLighting.js';
 import { applyAircraftLivery } from './aircraft/applyAircraftLivery.js';
+import { SpectatorCadView } from './cameras/SpectatorCadView.js';
 import { CockpitShadowDemo } from './director/CockpitShadowDemo.js';
 import { ReplayDirector } from './director/ReplayDirector.js';
 import { CockpitOcclusion } from './aircraft/CockpitOcclusion.js';
@@ -54,6 +56,7 @@ import { HudView } from './ui/HudView.js';
 import { AirToAirMissileSystem } from './weapons/AirToAirMissileSystem.js';
 import { buildGunSpec, M61A1_VULCAN } from './weapons/VulcanCannon.js';
 import { CannonCombatView } from './weapons/CannonCombatView.js';
+import { AntiAirTracerView } from './weapons/AntiAirTracerView.js';
 import { MissileCombatView } from './weapons/MissileCombatView.js';
 import { presentCombatEvent } from './weapons/combatPresentation.js';
 import { RearmSystem } from './systems/RearmSystem.js';
@@ -311,6 +314,9 @@ class FlightSimulator {
     this.renderer.shadowMap.enabled = initialPreset.shadows ?? (initialPreset.shadowMapSize > 0);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.container.appendChild(this.renderer.domElement);
+    this.cadView = new SpectatorCadView(this.container);
+    this.cadView.onFollow = target => this.squadronSpectator?.setFollowed(target);
+    this.cadPlayer = { callsign: 'PLAYER', faction: 'friendly' };
 
     // 2. Flight Instruments (Glass Cockpit Canvas Displays)
     this.pfdCanvas = new PFDCanvas(512, 512);
@@ -470,6 +476,7 @@ class FlightSimulator {
 
     // 7. Collision Detection & Explosion & Tire Smoke Particle Systems
     this.addonVessels = new AddonVesselLayer(this.scene, { water: this.water });
+    this.addonVessels.replayRecorder = this.replayRecorder;
     this.collisionDetector = new CollisionDetector(
       null,
       null,
@@ -492,6 +499,7 @@ class FlightSimulator {
       resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
+    this.antiAirTracerView = new AntiAirTracerView(this.scene, this.renderer);
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioDriver = createAddonScenarioDriver(this);
@@ -945,6 +953,7 @@ class FlightSimulator {
 
   /** Install the selected scenario before publishing its successful start. */
   spawnFlight(options = {}) {
+    this.cadView?.reset();
     return this.scenarioStartCoordinator.start(options);
   }
 
@@ -1616,6 +1625,7 @@ class FlightSimulator {
       this.demoDirector.stop(() => t('manual.control.engaged'));
     }
 
+    if (this.currentAircraftId !== aircraftId) this.playerLocalizedDamage = null;
     this.currentAircraftId = aircraftId;
     if (!transient) {
       if (this.lobby) {
@@ -1750,6 +1760,23 @@ class FlightSimulator {
       onGround: Boolean(this.telemetry?.onGround),
       terrainHeight: this._combatTerrainHeight,
     };
+  }
+
+  renderCadView(spectating) {
+    const state = this.gameFlow.state;
+    if (!this.cadView?.active || (state !== FLOW.FLIGHT && state !== FLOW.PAUSED)) return false;
+    const player = spectating ? null : Object.assign(this.cadPlayer, {
+      aircraftId: this.currentAircraftId,
+      faction: this.playerFaction ?? 'friendly',
+      position: this.position,
+      quaternion: this.quaternion,
+      dogfightCannon: this.missileCombat.cannon,
+    });
+    return this.cadView.render(this.missileCombat, this.addonVessels?.vessels, {
+      player,
+      aircraft: spectating?.getViewpoints?.().filter(target => target.view?.kind === 'raid-aircraft') ?? [],
+      elapsed: spectating ? this.missileCombat.elapsed : this.totalSimTime,
+    });
   }
 
   syncMissileLoadout() {
@@ -1965,7 +1992,10 @@ class FlightSimulator {
     const combatEvents = this.missileCombat.update(combatDt, this.combatWorld());
     this.telemetry.rwrLevel = this.missileCombat.rwr.level;
     this.missileCombatView.sync(combatDt);
+    this.missileCombatView.syncPlayerDamage?.(combatDt, this.isCrashed ? null : this.playerLocalizedDamage,
+      this.position, this.quaternion);
     this.cannonCombatView.sync(combatDt);
+    this.antiAirTracerView.sync(this.missileCombat.antiAirVessels);
     this.syncGunAudio();
     if (!this.replayDirector?.active) {
       this.audioCoordinator.syncCombatAudio(this.missileCombat, this.camera, combatDt <= 0);
@@ -2107,7 +2137,7 @@ class FlightSimulator {
     this.landmarkPins.update(this, this.gameFlow.state === FLOW.FLIGHT && !this.startingFlight && !this.isCrashed && !this.pilotageFlight);
     this.touchControls.updateUI();
     this.diagnostics.update(frameDelta, this.telemetry);
-    this.pilotPhysiologyFx?.update(this.cameraSystem?.mode, this.telemetry?.pilot);
+    this.pilotPhysiologyFx?.update(this.cameraSystem?.mode, this.telemetry?.pilot, this.playerLocalizedDamage?.cockpitHits === 1);
     this.loadingPanel.update();
 
     this.foliage?.update(this.world?.coastalLocalCamera(this.camera.position) ?? this.camera.position);
@@ -2132,7 +2162,8 @@ class FlightSimulator {
     const gpuQuery = measureFlight && !this.renderDiagnostics?.active
       ? this.flightGpuTimer.begin(this.flightPerformance.context) : null;
     try {
-      this.renderScene();
+      const cadVisible = this.renderCadView(spectating);
+      if (!cadVisible) this.renderScene();
       if (measuredRender) {
         this.frameTransitions?.rendered(performance.now() - renderStart, { camera: this.cameraSystem.mode });
       }
@@ -2145,7 +2176,7 @@ class FlightSimulator {
       }
 
       // 9. Render 2D Photorealistic Cockpit Overlay (when in photo cockpit mode)
-      if (isPhotoCockpit && this.cockpitPhotoOverlay) {
+      if (!cadVisible && isPhotoCockpit && this.cockpitPhotoOverlay) {
         this.cockpitPhotoOverlay.render(this.renderer);
       }
 
@@ -2192,12 +2223,24 @@ class FlightSimulator {
 
   applyPlayerCombatDamage(event) {
     if (!event || this.isCrashed) return false;
-    const delta = Number.isFinite(event.normalizedDamage)
+    let delta = Number.isFinite(event.normalizedDamage)
       ? event.normalizedDamage
       : (Number.isFinite(event.damage) ? event.damage / (event.integrity || 1) : 0);
     if (delta <= 0) return false;
-    this.playerDamage = Math.min(1, Math.max(0, (this.playerDamage ?? 0) + delta));
-    this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
+    let cockpitBuffered = false;
+    if (event.source === 'gun' && event.localOffset) {
+      this.playerLocalizedDamage ??= createLocalizedDamage(resolveAircraftConfig(this.currentAircraftId));
+      const state = this.playerLocalizedDamage;
+      if (state) {
+        const zone = classifyLocalizedHit(event.localOffset);
+        const result = applyLocalizedHit(state, zone, delta,
+          damageRoll(this.missileCombat?.pilotSeed ?? 0, state.hitCount + 1), { player: true });
+        delta = result.fatal ? 1 : result.damage;
+        cockpitBuffered = zone === 'cockpit' && result.injured;
+      }
+    }
+    this.playerDamage = Math.min(cockpitBuffered ? 0.999 : 1, (this.playerDamage ?? 0) + delta);
+    if (event.source !== 'fuelFire') this.cameraSystem?.addTrauma?.(Math.min(0.45, Math.max(0.12, delta * 2.5)));
     if (this.playerDamage >= 1) {
       const collision = event.type === 'aircraftContact';
       const contactName = collision && t(this.telemetry?.onGround ? 'aircraft.collision' : 'midair.collision');
@@ -2205,7 +2248,7 @@ class FlightSimulator {
         collided: true,
         type: collision ? 'AIRCRAFT' : 'AIR',
         name: collision ? contactName : 'Shot Down',
-        description: collision ? contactName : 'Aircraft destroyed by enemy gunfire',
+        description: collision ? contactName : event.source === 'fuelFire' ? 'Aircraft destroyed by fuel fire' : 'Aircraft destroyed by enemy gunfire',
         point: event.position?.clone?.() ?? this.position?.clone?.() ?? null,
         speedKnots: this.telemetry?.iasKnots ?? 0,
       }, this.linearVelocity);
@@ -2243,6 +2286,10 @@ class FlightSimulator {
 
     if (this.currentAircraftId !== aircraftId) {
       this.setAircraft?.(aircraftId, false, { transient: true, silent: true });
+    }
+    this.playerLocalizedDamage = target.localizedDamage ? structuredClone(target.localizedDamage) : null;
+    if (this.playerLocalizedDamage) {
+      this.playerLocalizedDamage.cockpitHits = Math.min(1, this.playerLocalizedDamage.cockpitHits);
     }
     if (savedAmmoState) {
       this.missileCombat?.cannon?.applyAmmoState?.(savedAmmoState);

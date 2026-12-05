@@ -620,8 +620,9 @@ export class MissileCombatView {
       }
       // A damaged drone bleeds dark smoke (and fire on heavy/engine damage)
       // from its most damaged zone until it is destroyed.
-      if (target.damage > 0.12) {
-        const zone = mostDamagedZone(target.damageZones);
+      if (target.damage > 0.12 || target.localizedDamage?.burning || target.localizedDamage?.zones.engine > 0) {
+        const zone = target.localizedDamage?.burning ? 'fuselage'
+          : target.localizedDamage?.zones.engine > 0 ? 'engine' : mostDamagedZone(target.damageZones);
         const emitPos = zoneEmitWorldPosition(target, zone, scratchEmitPos);
         if (!view.trail) {
           view.trail = new SmokeTrail(this.scene, {
@@ -629,7 +630,7 @@ export class MissileCombatView {
           });
         }
         view.trail.update(dt, emitPos, true);
-        const onFire = target.damage > 0.55 || (target.damageZones?.engine ?? 0) > 0.45 || (target.damageZones?.fuselage ?? 0) > 0.55;
+        const onFire = target.localizedDamage ? target.localizedDamage.burning : target.damage > 0.55 || (target.damageZones?.engine ?? 0) > 0.45 || (target.damageZones?.fuselage ?? 0) > 0.55;
         if (onFire) {
           if (!view.fireTrail) {
             view.fireTrail = new SmokeTrail(this.scene, {
@@ -1045,7 +1046,25 @@ export class MissileCombatView {
     });
   }
 
+  syncPlayerDamage(dt, state, position, quaternion) {
+    const smoking = state?.burning || state?.zones.engine > 0;
+    if (smoking) {
+      this.playerSmoke ??= new SmokeTrail(this.scene, { max: 72, size: 2.4, color: 0x333333 });
+      const zone = state.burning ? 'fuselage' : 'engine';
+      const emit = zoneEmitWorldPosition({ position, quaternion }, zone, scratchEmitPos);
+      this.playerSmoke.update(dt, emit, true);
+    } else if (this.playerSmoke) {
+      this.playerSmoke.update(dt, null, false);
+      if (this.playerSmoke.done) {
+        this.playerSmoke.dispose();
+        this.playerSmoke = null;
+      }
+    }
+  }
+
   clear() {
+    this.playerSmoke?.dispose();
+    this.playerSmoke = null;
     for (const view of this.targetViews.values()) {
       this.scene.remove(view.mesh);
       view.breakup?.clear();

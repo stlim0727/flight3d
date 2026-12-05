@@ -1,3 +1,4 @@
+import { advanceWingLoss, applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage, damageRoll, localizedFireDamage } from '../physics/localizedCombatDamage.js';
 import { decideBandit } from '../pilot/BanditPilot.js';
 import { PilotPerception } from '../pilot/PilotPerception.js';
 import { TerrainPerception } from '../pilot/TerrainPerception.js';
@@ -118,7 +119,8 @@ export class BanditTarget {
     this.respawnTimer = 0;
     this.damage = 0;
     this.damageState = 'normal';
-    this.damageZones = createDamageZones();
+    this.localizedDamage = createLocalizedDamage(resolveAircraftConfig(this.aircraftId));
+    this.damageZones = this.localizedDamage?.zones ?? createDamageZones();
     this.lastHitZone = null;
     this.hostile = this.faction !== 'friendly';
     this.radar = this.hostile;
@@ -169,12 +171,13 @@ export class BanditTarget {
         this.pilotSampleTick += 24;
       }
       this.pilotDecisionRemaining -= step;
-      this.flight.step(step, this.damage, clearance, this.damageZones);
+      this.flight.step(step, this.damage, clearance, this.damageZones, this.localizedDamage);
       sampleEngineInfrared(this.flight.engines, this.infraredAfterburnerLevel, this.infraredSignature);
-      if (this.position.y <= terrainHeight(this.position.x, this.position.z) + 2) {
+      const surfaceY = terrainHeight(this.position.x, this.position.z);
+      if (this.position.y <= surfaceY + 2) {
         this.alive = false;
         this.respawnTimer = BANDIT_RESPAWN_SECONDS;
-        break;
+        return surfaceY;
       }
     }
   }
@@ -236,9 +239,8 @@ export class BanditTarget {
     this.respawnTimer = 0;
     this.damage = 0;
     this.damageState = 'normal';
-    this.damageZones = createDamageZones();
-    this.lastHitZone = null;
-    this.damageZones = createDamageZones();
+    this.localizedDamage = createLocalizedDamage(resolveAircraftConfig(this.aircraftId));
+    this.damageZones = this.localizedDamage?.zones ?? createDamageZones();
     this.lastHitZone = null;
     this.threatResponse.reset();
     this.chaff.reset();
@@ -293,6 +295,7 @@ export class AirToAirMissileSystem {
     countermeasurePolicy = 'burst',
     banditCount = DEFAULT_BANDIT_COUNT,
     banditPilot = decideBandit,
+    hellcatGuidance = null,
   } = {}) {
     this.stations = stations;
     this.specs = specs;
@@ -302,6 +305,7 @@ export class AirToAirMissileSystem {
     this.banditRwr = banditRwr;
     this.banditCount = banditCount;
     this.banditPilot = banditPilot;
+    this.hellcatGuidance = hellcatGuidance;
     this.evasionSkill = combatSkill('evasion', evasionSkill).id;
     this.countermeasurePolicy = combatSkill('countermeasure', countermeasurePolicy).id;
     this.cannon = new VulcanCannon();
@@ -498,7 +502,6 @@ export class AirToAirMissileSystem {
     // A carrier raid records its outcome independently of the spectator flight.
     const freezeSpectator = world?.spectatorFinished && !this.raid;
     if (!freezeSpectator) this.elapsed += dt;
-    this._stepAntiAir(this._events);
     if (!world?.active) {
       this.cannon.setTrigger(false);
       this.rwr.reset();
@@ -508,6 +511,7 @@ export class AirToAirMissileSystem {
           this.accumulator += dt;
           while (this.accumulator >= this.fixedDt) {
             this._stepFormations(this.fixedDt, world, this._events);
+            this._stepAntiAir(this.fixedDt, this._events);
             this.accumulator -= this.fixedDt;
           }
         }
@@ -767,6 +771,7 @@ export class AirToAirMissileSystem {
         const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
         target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
+        target.dogfight.intercept = formation.role === 'intercept';
         // Single-aircraft formations have no second slot to distribute assignments.
         if ((formation.count ?? 4) === 1) target.dogfight.assignmentIndex = key - 1;
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
@@ -794,9 +799,30 @@ export class AirToAirMissileSystem {
     }
   }
 
+  _updateCombatAircraft(target, dt, world, events) {
+    if (target.alive && advanceWingLoss(target.localizedDamage, dt)) {
+      target.damage = 1;
+      target.damageState = combatDamageState(1);
+      this._finishDamageKill(target, events, { source: 'wingLoss' });
+    }
+    const fireDamage = localizedFireDamage(target.localizedDamage, dt);
+    if (fireDamage > 0 && target.alive) {
+      target.damage = addDamage(target.damage, fireDamage);
+      target.damageState = combatDamageState(target.damage);
+      if (target.damage >= 1) this._finishDamageKill(target, events, { source: 'fuelFire', ignitionSource: target.localizedDamage.ignitionSource ?? null });
+    }
+    const surfaceY = target.update(dt, world.terrainHeight, this.missiles);
+    if (surfaceY !== undefined) {
+      events.push({
+        type: 'aircraftTerrainContact', source: 'terrain', target,
+        position: target.position.clone(), surfaceY,
+      });
+    }
+  }
+
   _stepFormations(dt, world, events) {
     this._prepareDogfightStep(dt, world);
-    for (const target of this.targets) target.update(dt, world.terrainHeight, this.missiles);
+    for (const target of this.targets) this._updateCombatAircraft(target, dt, world, events);
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
     this._stepAddonPilotRelease(events);
@@ -895,9 +921,13 @@ export class AirToAirMissileSystem {
     }
   }
 
-  _stepAntiAir(events) {
+  _stepAntiAir(dt, events) {
     stepAntiAirDefense(this.antiAirVessels, this.targets, {
-      elapsed: this.elapsed, seed: this.pilotSeed ?? 0, events,
+      elapsed: this.elapsed, dt, seed: this.pilotSeed ?? 0, events,
+      applyHit: (hit, battery) => this._damageTarget(hit.target, hit.damage / (hit.integrity || 1), events, {
+        source: 'antiAir', position: hit.position, velocity: hit.target.velocity,
+        antiAirBattery: battery.id,
+      }),
     });
   }
 
@@ -996,6 +1026,7 @@ export class AirToAirMissileSystem {
         iasKnots: instruments.iasKnots.mean,
         trafficRadius: trafficShape(resolveAircraftConfig(target.aircraftId)).boundingRadius,
         canFight: canFightDogfight(target),
+        strikePending: Boolean(target.bomber?.strike && target.bomber.releasedAt === null),
       };
     });
     if (world?.active && world.position && world.velocity && world.quaternion) {
@@ -1018,17 +1049,29 @@ export class AirToAirMissileSystem {
       });
     }
     const traffic = [...aircraft];
+    const interceptContacts = [...aircraft];
     for (const target of this.targets) {
       if (!target.alive || target.dogfight || !target.groupId) continue;
       traffic.push({ key: target.dogfightKey ?? target.id, alive: true,
         position: target.position, velocity: target.velocity, quaternion: target.quaternion,
         trafficRadius: trafficShape(resolveAircraftConfig(target.aircraftId)).boundingRadius });
+      // Add-on strike aircraft fly outside the squadron pilot roster.
+      if (target.addonPilot?.strike) {
+        interceptContacts.push({
+          key: target.dogfightKey, alive: true, faction: target.faction,
+          position: target.position,
+          strikePending: target.addonPilot.releasedAt === null,
+        });
+      }
     }
     if (this.trafficPlayer && !world.active) {
       traffic.push({ key: -1, alive: true, position: world.position, velocity: world.velocity,
         trafficRadius: this.trafficPlayer.shape.boundingRadius });
     }
-    for (let i = 0; i < pilots.length; i++) pilots[i].dogfight.observe(aircraft[i], aircraft, time, sample);
+    for (let i = 0; i < pilots.length; i++) {
+      const pilot = pilots[i].dogfight;
+      pilot.observe(aircraft[i], pilot.intercept ? interceptContacts : aircraft, time, sample);
+    }
     for (let i = 0; i < pilots.length; i++) {
       const target = pilots[i];
       const self = aircraft[i];
@@ -1065,8 +1108,11 @@ export class AirToAirMissileSystem {
       pilot.separationTurn = separation
         && { otherKey: separation.otherKey, direction: separation.direction, vertical: separation.vertical };
       const regroup = !separation && !pilot.bomber && this.raid && pilot.raidRegroup(self, visibleLeader, time);
-      const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = separation || regroup
-        || pilot.guidance(self, visibleLeader, time, this._sightFor(target));
+      const guidance = separation || regroup || pilot.guidance(self, visibleLeader, time, this._sightFor(target));
+      const override = !separation && !regroup && self.canFight !== false && !pilot.bomber
+        && self.faction === 'friendly' && target.aircraftId === 'f6f-hellcat'
+        ? this.hellcatGuidance?.({ self, pilot, guidance, time, sample }) : null;
+      const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = { ...guidance, ...override };
       if (separation) pilot.mode = 'separate';
       const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
@@ -1083,8 +1129,9 @@ export class AirToAirMissileSystem {
           + vibration, axis === 'throttle' ? 0 : -1, 1);
       }
       target.dogfightCommand = { controls: command, equipment: null };
-      const trigger = !separation && pilot.trigger(self, aircraft, aim, time, this._sightFor(target));
+      const trigger = !separation && override?.holdFire !== true && pilot.trigger(self, aircraft, aim, time, this._sightFor(target));
       if (!trigger) pilot.shotUntil = time;
+      if (override?.holdFire === true) pilot.fireDecision = 'hold-fire';
       let trace = this.dogfightDiagnostics.get(self.key);
       if (!trace) {
         trace = { key: self.key, aircraftId: target.aircraftId, callsign: target.callsign,
@@ -1265,7 +1312,7 @@ export class AirToAirMissileSystem {
       ? DECOY_BURST_COUNT
       : this.countermeasurePolicy === 'single' ? 1 : 0;
     for (const target of this.targets) {
-      target.update(dt, world.terrainHeight, this.missiles);
+      this._updateCombatAircraft(target, dt, world, events);
       const request = target.countermeasureRequest;
       target.countermeasureRequest = null;
       if (burstCount > 0) {
@@ -1280,6 +1327,7 @@ export class AirToAirMissileSystem {
       }
     }
 
+    this._stepAntiAir(dt, events);
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
     this._stepAddonPilotRelease(events);
@@ -1546,6 +1594,7 @@ export class AirToAirMissileSystem {
           integrity,
           normalizedDamage: event.damage / integrity,
           position: event.position.clone(),
+          localOffset: toBodyOffset(event.position, event.target.position, event.target.quaternion),
         });
         continue;
       }
@@ -1569,8 +1618,16 @@ export class AirToAirMissileSystem {
   } = {}) {
     if (!target?.alive || amount <= 0) return;
     const localOffset = toBodyOffset(position, targetPosition, target.quaternion, target.velocity);
-    const hitZone = classifyHitZone(localOffset);
-    if (target.damageZones) {
+    const localized = source === 'gun' || source === 'antiAir' ? target.localizedDamage : null;
+    const hitZone = localized ? classifyLocalizedHit(localOffset) : classifyHitZone(localOffset);
+    let fatal = false;
+    if (localized) {
+      const result = applyLocalizedHit(localized, hitZone, amount,
+        damageRoll((this.pilotSeed ?? 0) ^ (target.dogfightKey ?? 0), localized.hitCount + 1), { source });
+      amount = result.damage;
+      fatal = result.fatal;
+      target.lastHitZone = hitZone;
+    } else if (target.damageZones) {
       if (source === 'missile') {
         applyBlastZoneDamage(target.damageZones, localOffset, amount);
       } else {
@@ -1578,7 +1635,7 @@ export class AirToAirMissileSystem {
       }
       target.lastHitZone = hitZone;
     }
-    target.damage = addDamage(target.damage, amount);
+    target.damage = fatal ? 1 : addDamage(target.damage, amount);
     target.damageState = combatDamageState(target.damage);
     if (target.damage < 1) {
       events.push({
@@ -1591,6 +1648,13 @@ export class AirToAirMissileSystem {
       return;
     }
 
+    this._finishDamageKill(target, events, { source, missile, amount, hitZone, detonationEmitted, targetPosition });
+  }
+
+  _finishDamageKill(target, events, {
+    source, missile = null, amount = 0, hitZone = target.lastHitZone, ignitionSource,
+    detonationEmitted = false, targetPosition = target.position,
+  }) {
     target.alive = false;
     target.respawnTimer = BANDIT_RESPAWN_SECONDS;
     if (source !== 'collision') this.splashCount++;
@@ -1602,6 +1666,7 @@ export class AirToAirMissileSystem {
     }
     events.push({
       type: 'kill', target, missile, source, amount,
+      ...(ignitionSource !== undefined && { ignitionSource }),
       hitZone,
       damageZones: target.damageZones ? { ...target.damageZones } : null,
       position: targetPosition.clone(), velocity: target.velocity.clone(),

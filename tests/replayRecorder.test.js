@@ -278,3 +278,22 @@ test('carrier light events survive replay encoding and do not carry over to a ne
   record(6, recorder);
   assert.equal(recorder.finish().metadata.carrierLight, undefined);
 });
+
+test('every addon vessel is registered for replay once and never leaks into the next sortie', () => {
+  const recorder = started();
+  const descriptor = { id: 'cv6', model: { url: 'https://example.test/cv6.glb', sha256: 'a'.repeat(64) } };
+  const instance = { id: 'cv6', faction: 'friendly', position: { x: 1, y: 2, z: 3 },
+    velocity: { x: 4, y: 0, z: 5 }, headingDeg: 270 };
+  recorder.registerVessel(instance, descriptor);
+  recorder.registerVessel(instance, descriptor);
+  recorder.registerVessel({ ...instance, id: 'bad' }, { model: { url: '/local.glb', sha256: 'x' } });
+  record(6, recorder);
+  const track = decodeTrack(encodeTrack(recorder.finish()));
+  assert.deepEqual(track.metadata.vessels, [{
+    id: 'cv6', faction: 'friendly', x: 1, y: 2, z: 3, velocity: { x: 4, z: 5 },
+    headingDeg: 270, startSec: 0, descriptor,
+  }]);
+  recorder.start(track.metadata);
+  record(6, recorder);
+  assert.equal(recorder.finish().metadata.vessels, undefined);
+});

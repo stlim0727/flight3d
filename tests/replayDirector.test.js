@@ -13,6 +13,35 @@ test('invalid remote aircraft is rejected before preparing the replay scene', as
   assert.equal(sim.calls.fly, 0);
 });
 
+test('carrier replay reconstructs every registered vessel from the track', async () => {
+  const sim = fakeSim();
+  const source = track();
+  source.metadata.vessels = [
+    { id: 'cv6', faction: 'friendly', x: 10, y: 0, z: -100, velocity: { x: 2, z: -4 },
+      headingDeg: 270, startSec: 0,
+      descriptor: { id: 'cv6', model: { url: 'https://example.test/cv6.glb', sha256: 'a'.repeat(64) } } },
+    { id: 'escort-1', faction: 'friendly', x: 40, y: 0, z: -80, velocity: { x: 0, z: 0 },
+      headingDeg: 90, startSec: 0,
+      descriptor: { id: 'escort-1', model: { url: 'https://example.test/ship.glb', sha256: 'b'.repeat(64) } } },
+  ];
+  let requestedUrl = null;
+  sim.addonVessels = {
+    group: new Object3D(), vessels: [], views: new Map(),
+    _disposeObjectTree(object) { object?.removeFromParent?.(); },
+    _loader: { load(url, onLoad) { requestedUrl = url; onLoad({ scene: new Object3D() }); } },
+  };
+  const director = new ReplayDirector(sim);
+  assert.equal(await director.load(source), true);
+  assert.deepEqual(requestedUrl, 'https://example.test/ship.glb');
+  assert.equal(sim.addonVessels.vessels.length, 2);
+  assert.deepEqual(director._hulls.map(hull => hull.instance.id), ['cv6', 'escort-1']);
+  director.seek(1);
+  assert.equal(director._hulls[0].root.position.x, 12);
+  director.stop();
+  assert.equal(sim.addonVessels.vessels.length, 0);
+  assert.deepEqual(director._hulls, []);
+});
+
 test('replay host preparation preserves the pre-demo snapshot and staged pack hour', async () => {
   const sim = fakeSim();
   const snapshot = { hours: 12, device: true };

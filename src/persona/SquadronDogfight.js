@@ -23,17 +23,30 @@ const GUNNERY = {
   maxClosureBoostMps: 30,
   maxFireRangeM: 900,
   maxLeadBiasDeg: 2.5,
+  sightHeadingGain: 0,
+  sightAltitudeGain: 0,
+  maxSightCorrectionM: 40,
+  maxSightCorrectionDeg: 3,
+  sightFollowSecureSec: 0,
   burstFeedbackSec: 1.5,
   unproductiveAfterMisses: 2,
   unproductiveSec: 6,
 };
+
+// The sight reports lead relative to the contact. Fire authorization needs error relative to the nose.
+function ballisticAlignment(self, sight) {
+  if (!sight?.inRange || !sight.point || !Number.isFinite(sight.rangeM)) return null;
+  const offset = sight.point.clone().sub(self.position).applyQuaternion(self.quaternion.clone().invert());
+  return { ...sight, rightM: offset.x, upM: offset.y, missM: Math.hypot(offset.x, offset.y) };
+}
 
 function gunnery(profile) {
   return { ...GUNNERY, ...(profile?.gunnery ?? {}) };
 }
 
 export function canFightDogfight(target) {
-  return target.alive && target.damage < WITHDRAW_DAMAGE && target.dogfightCannon?.rounds > 0;
+  return target.alive && target.damage < WITHDRAW_DAMAGE
+    && target.localizedDamage?.wingLossSeconds == null && target.dogfightCannon?.rounds > 0;
 }
 
 function noise(seed, sample, slot) {
@@ -67,6 +80,9 @@ export class SquadronDogfightPilot {
     this.separationTurn = null;
     this.shotUntil = 0;
     this.nextBurst = 0;
+    this.firstPassContact = null;
+    this.firstPassUntil = -Infinity;
+    this.firstPassStartedAt = null;
     this.extendUntil = 0;
     this.sightError = null;
     this.sightSince = -Infinity;
@@ -157,6 +173,7 @@ export class SquadronDogfightPilot {
       const measured = self.position.clone().add(delta.normalize().applyAxisAngle(UP, -error).multiplyScalar(measuredRange));
       this.tracks.set(other.key, {
         key: other.key,
+        strikePending: other.strikePending,
         first: track?.sample === sample - 1 ? track.first : time,
         seen: time,
         sample,
@@ -191,7 +208,9 @@ export class SquadronDogfightPilot {
     };
     fresh.sort((a, b) => score(b) - score(a) || a.range - b.range || a.key - b.key);
     const productive = fresh.filter(track => !this.unproductiveUntil.has(track.key));
-    const candidates = productive.length ? productive : fresh;
+    const available = productive.length ? productive : fresh;
+    const strikes = this.intercept ? available.filter(track => track.strikePending) : [];
+    const candidates = strikes.length ? strikes : available;
     const assigned = candidates.length ? candidates[(this.assignmentIndex ?? Math.floor(this.slot / 2)) % candidates.length] : null;
     // Hold a visible assignment through noisy frame-to-frame closure changes.
     const selected = candidates.find(track => track.key === this.lastContact?.key) ?? assigned;
@@ -276,11 +295,9 @@ export class SquadronDogfightPilot {
         inRange: true,
         rangeM: contact.range,
         point: perceivedTarget,
-        missM: 0,
-        rightM: 0,
-        upM: 0,
       };
-      const error = this.updateSight(self, perceivedSight, time);
+      const error = this.updateSight(self,
+        settings.ballisticFireGate ? ballisticAlignment(self, sight) : perceivedSight, time);
       if (error && sight.rangeM <= settings.trackRangeM) this.mode = 'gun-track';
       else this.mode = 'engage';
       this.closureMps = this.contactClosure(self, contact);
@@ -297,10 +314,47 @@ export class SquadronDogfightPilot {
         minimumSpeed, Math.max(minimumSpeed, pursuitSpeed + settings.maxClosureBoostMps));
       const elevation = Math.atan2(aim.y, horizontalRange);
       const noseLead = Math.min(horizontalRange, 500) * Math.sin(elevation - degToRad(3));
+      let heading = headingOf(aim);
+      let altitude = self.position.y + (horizontalRange < settings.trackRangeM
+        ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0));
+      const sightFollowSecure = time - this.solutionSince >= settings.sightFollowSecureSec;
+      if (this.mode === 'gun-track' && error && sightFollowSecure && sight.rangeM <= settings.trackRangeM) {
+        const sightCorrectionM = clamp(Math.hypot(error.rightM, error.upM), 0, settings.maxSightCorrectionM);
+        const sightRange = Math.max(50, sight.rangeM);
+        const correctionSign = settings.ballisticFireGate ? 1 : -1;
+        const headingCorrection = clamp(correctionSign * error.rightM / sightRange,
+          -degToRad(settings.maxSightCorrectionDeg), degToRad(settings.maxSightCorrectionDeg));
+        heading += headingCorrection * settings.sightHeadingGain;
+        altitude += clamp(correctionSign * error.upM, -settings.maxSightCorrectionM, settings.maxSightCorrectionM)
+          * settings.sightAltitudeGain * (sightCorrectionM / settings.maxSightCorrectionM);
+      }
+      if (this.intercept && this.profile.aircraftId === 'f6f-hellcat' && contact.strikePending) {
+        const age = clamp(time - contact.seen, 0, CONTACT_PREDICTION_SEC);
+        const dx = contact.position.x + contact.velocity.x * age - self.position.x;
+        const dz = contact.position.z + contact.velocity.z * age - self.position.z;
+        const range = Math.hypot(dx, dz);
+        const closure = -(dx * relativeVelocity.x + dz * relativeVelocity.z) / Math.max(1, range);
+        const opposing = self.velocity.x * contact.velocity.x + self.velocity.z * contact.velocity.z < 0;
+        if (opposing && closure > 35 && range < 3000) {
+          // Start leveling ahead of the crossing using the current climb rate.
+          const climbRate = Math.max(0, self.velocity.y);
+          altitude = Math.max(350, contact.position.y + contact.velocity.y * 2 - climbRate * 5);
+        }
+      }
+      const firingLine = this.firstPassSight(self, sight, time);
+      if (firingLine) {
+        const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
+        const pitchError = Math.atan2(firingLine.y, Math.hypot(firingLine.x, firingLine.z))
+          - Math.asin(clamp(forward.y, -1, 1));
+        const verticalSpeed = self.velocity.y + 2 * pitchError * self.velocity.length();
+        this.firstPassStartedAt ??= time;
+        heading = headingOf(firingLine);
+        // Convert the vertical-speed request to the flight model’s altitude command.
+        altitude = self.position.y + verticalSpeed / 0.18;
+      }
       return {
-        heading: headingOf(aim),
-        altitude: self.position.y + (horizontalRange < settings.trackRangeM
-          ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0)),
+        heading,
+        altitude,
         speed: speedDemand,
         bankLimit,
         aim,
@@ -366,11 +420,38 @@ export class SquadronDogfightPilot {
     };
   }
 
+  firstPassSight(self, sight, time) {
+    const rangeM = this.profile.gunnery?.firstPassRangeM;
+    const contact = this.contact;
+    if (!rangeM || !this.fresh || !sight?.inRange || !contact
+      || sight.key !== contact.key || sight.rangeM > rangeM) return null;
+    if (this.nextBurst === 0 && time - (this.firstPassStartedAt ?? time) > 5) return null;
+    // After firing, keep aligning briefly for the same target while pursuing from astern.
+    if (this.nextBurst > 0 && (this.firstPassContact !== contact.key || time > this.firstPassUntil)) return null;
+    const line = contact.position.clone().sub(self.position);
+    if (line.angleTo(contact.velocity) > degToRad(30) || contact.velocity.dot(self.velocity) <= 0) return null;
+    return sight.point.clone().sub(self.position);
+  }
+
   trigger(self, aircraft, aim, time, sight = null) {
     const settings = gunnery(this.profile);
     this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
-    if (!this.fresh || !aim || aim.length() > settings.maxFireRangeM) return false;
+    if (!this.fresh || !aim) return false;
+    if (settings.ballisticFireGate) {
+      sight = ballisticAlignment(self, sight);
+      if (!sight) {
+        this.fireDecision = 'no-ballistic-sight';
+        return false;
+      }
+    }
+    const firingRangeM = settings.ballisticFireGate ? sight.rangeM : aim.length();
+    if (firingRangeM > settings.maxFireRangeM) return false;
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
+    const firstPass = this.nextBurst === 0 && this.firstPassSight(self, sight, time);
+    if (firstPass && forward.angleTo(firstPass) > degToRad(1)) {
+      this.fireDecision = 'off-pipper';
+      return false;
+    }
     if (!sight || !sight.inRange) {
       if (forward.angleTo(aim) > degToRad(4)) {
         this.fireDecision = 'off-boresight';
@@ -386,7 +467,7 @@ export class SquadronDogfightPilot {
         return false;
       }
     }
-    if (forward.angleTo(aim) > degToRad(8)) {
+    if (!settings.ballisticFireGate && forward.angleTo(aim) > degToRad(8)) {
       this.fireDecision = 'off-boresight';
       return false;
     }
@@ -394,7 +475,7 @@ export class SquadronDogfightPilot {
       if (!other.alive || other.key === self.key || other.faction !== self.faction) return false;
       const delta = other.position.clone().sub(self.position);
       const along = delta.dot(forward);
-      return along > 0 && along < aim.length() + 80 && delta.angleTo(forward) < degToRad(9);
+      return along > 0 && along < firingRangeM + 80 && delta.angleTo(forward) < degToRad(9);
     });
     if (blocked) {
       this.fireDecision = 'friendly-in-line';
@@ -405,6 +486,10 @@ export class SquadronDogfightPilot {
       return true;
     }
     if (time >= this.nextBurst) {
+      if (firstPass) {
+        this.firstPassContact = this.contact.key;
+        this.firstPassUntil = time + 2.85;
+      }
       this.shotUntil = time + 0.24;
       this.nextBurst = time + 0.95;
       this.burst = {

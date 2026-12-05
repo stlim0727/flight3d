@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { SquadronSpectator } from '../src/ui/SquadronSpectator.js';
+import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
@@ -50,6 +51,7 @@ function createDomStub() {
       };
     }
     append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
+    prepend(node) { this.insertBefore(node, this.children[0]); }
     insertBefore(node, referenceNode) {
       if (node.parentNode) {
         const idx = node.parentNode.children.indexOf(node);
@@ -543,4 +545,54 @@ test('spectator panel can render a routed script action', () => {
     assert.deepEqual(invoked, { text: 'Order cover (2)', action: 'raid.cover' });
     spectator.dispose();
   });
+});
+
+test('the CAD toggle moves from the custom spectator dock into the restored default spectator controls', () => {
+  withSpectatorEnv(({ doc, host }) => {
+    const planner = new FlightUiPlanner(host);
+    const toolbar = doc.createElement('div');
+    const toggle = doc.createElement('button');
+    toolbar.append(toggle);
+    const cadView = { toolbar, toggle, mountToggle: SpectatorCadView.prototype.mountToggle };
+    const spectator = new SquadronSpectator({ flightUi: planner, cadView }, {}, { mountControlsPanel: false });
+    assert.ok(planner.owners.get('spectator').get('spectator-cad-control').card.contains(toggle));
+    spectator.enableDefaultControlsPanel();
+    assert.ok(spectator.card.contains(toggle));
+    assert.equal(toggle.parentNode.className, 'spectator-actions');
+    spectator.dispose();
+    assert.equal(toggle.parentNode, toolbar);
+  });
+});
+
+test('the shared CAD camera shows the player in ordinary demos and hides it while spectating', () => {
+  const rendered = [];
+  const sim = {
+    cadView: { active: true, render: (...args) => { rendered.push(args); return true; } },
+    cadPlayer: { callsign: 'PLAYER' },
+    gameFlow: { state: 'flight' },
+    currentAircraftId: 'C172',
+    position: new Vector3(12, 34, 56),
+    quaternion: new Quaternion(),
+    missileCombat: { elapsed: 6, cannon: { bullets: [] } },
+    addonVessels: { vessels: [{ id: 'carrier' }] },
+    totalSimTime: 20,
+  };
+  const render = SimulatorClass.prototype.renderCadView;
+  assert.equal(render.call(sim, null), true);
+  assert.deepEqual(rendered[0], [sim.missileCombat, sim.addonVessels.vessels, {
+    player: {
+      callsign: 'PLAYER', aircraftId: 'C172', faction: 'friendly',
+      position: sim.position, quaternion: sim.quaternion, dogfightCannon: sim.missileCombat.cannon,
+    },
+    elapsed: 20, aircraft: [],
+  }]);
+  const attacker = { view: { kind: 'raid-aircraft' }, aircraftId: 'd3a1-val' };
+  const tower = { view: { kind: 'vessel' } };
+  assert.equal(render.call(sim, { getViewpoints: () => [attacker, tower] }), true);
+  assert.deepEqual(rendered[1][2], { player: null, aircraft: [attacker], elapsed: 6 });
+  sim.gameFlow.state = 'paused';
+  assert.equal(render.call(sim, null), true);
+  sim.gameFlow.state = 'lobby';
+  assert.equal(render.call(sim, null), false);
+  assert.equal(rendered.length, 3);
 });
