@@ -62,6 +62,13 @@ export class HudView {
 
   update() {
     const sim = this.sim;
+    const flow = sim.gameFlow?.state;
+    if (sim.cadView?.active && (flow === FLOW.FLIGHT || flow === FLOW.PAUSED)) {
+      this.root.hidden = true;
+      if (this.arrowCanvas) this.arrowCanvas.hidden = true;
+      globalThis.document?.body?.classList.toggle('hud-camera-mode', false);
+      return;
+    }
     const hudFolded = typeof document !== 'undefined' && document.body?.classList.contains('hud-folded');
     const spectating = typeof document !== 'undefined' && document.body?.classList.contains('squadron-spectating');
     const hudActive = !spectating && sim.cameraSystem.mode === CameraSystem.MODES.HUD
