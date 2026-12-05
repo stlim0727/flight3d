@@ -316,6 +316,19 @@ export class SquadronDogfightPilot {
         altitude += clamp(-error.upM, -settings.maxSightCorrectionM, settings.maxSightCorrectionM)
           * settings.sightAltitudeGain * (sightCorrectionM / settings.maxSightCorrectionM);
       }
+      if (this.intercept && this.profile.aircraftId === 'f6f-hellcat' && contact.strikePending) {
+        const age = clamp(time - contact.seen, 0, CONTACT_PREDICTION_SEC);
+        const dx = contact.position.x + contact.velocity.x * age - self.position.x;
+        const dz = contact.position.z + contact.velocity.z * age - self.position.z;
+        const range = Math.hypot(dx, dz);
+        const closure = -(dx * relativeVelocity.x + dz * relativeVelocity.z) / Math.max(1, range);
+        const opposing = self.velocity.x * contact.velocity.x + self.velocity.z * contact.velocity.z < 0;
+        if (opposing && closure > 35 && range < 3000) {
+          // Start leveling ahead of the crossing using the current climb rate.
+          const climbRate = Math.max(0, self.velocity.y);
+          altitude = Math.max(350, contact.position.y + contact.velocity.y * 2 - climbRate * 5);
+        }
+      }
       return {
         heading,
         altitude,

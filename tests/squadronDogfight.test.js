@@ -280,3 +280,19 @@ test('overlapping bursts wait for the original rounds and score in firing order'
   assert.equal(pilot.missStreaks.get(2), 1);
   assert.equal(pilot.unproductiveUntil.has(2), false);
 });
+
+test('Hellcat interceptors start leveling before crossing a pending strike', () => {
+  const pilot = makePilot();
+  pilot.intercept = true;
+  pilot.fresh = true;
+  const self = makePlane(1, 'friendly', 0);
+  self.velocity.y = 40;
+  pilot.contact = {
+    key: 2, position: new Vector3(0, 1850, -1700), velocity: new Vector3(0, -5, 70),
+    range: 1700, seen: 1, strikePending: true,
+  };
+
+  assert.equal(pilot.guidance(self, null, 1).altitude, 1640);
+  pilot.contact.strikePending = false;
+  assert.ok(pilot.guidance(self, null, 1).altitude > self.position.y);
+});
