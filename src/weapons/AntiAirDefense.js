@@ -91,6 +91,7 @@ export function stepAntiAirDefense(vessels, targets, { elapsed, seed = 0, events
       const burst = battery.burstIndex++;
       battery.roundsFired += battery.roundsPerBurst;
       battery.lastBurst = { timeSec: elapsed, target: String(target.callsign ?? target.id ?? '') };
+      battery.burstPath = { from: muzzle, to: target.position.clone() };
       events.push({
         type: 'aaBurst', source: battery.id, target, position: muzzle.clone(),
         rounds: battery.roundsPerBurst, timeSec: elapsed,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { SquadronSpectator } from '../src/ui/SquadronSpectator.js';
+import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
@@ -50,6 +51,7 @@ function createDomStub() {
       };
     }
     append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
+    prepend(node) { this.insertBefore(node, this.children[0]); }
     insertBefore(node, referenceNode) {
       if (node.parentNode) {
         const idx = node.parentNode.children.indexOf(node);
@@ -542,6 +544,23 @@ test('spectator panel can render a routed script action', () => {
     button.listeners.get('click')[0]();
     assert.deepEqual(invoked, { text: 'Order cover (2)', action: 'raid.cover' });
     spectator.dispose();
+  });
+});
+
+test('the CAD toggle moves from the custom spectator dock into the restored default spectator controls', () => {
+  withSpectatorEnv(({ doc, host }) => {
+    const planner = new FlightUiPlanner(host);
+    const toolbar = doc.createElement('div');
+    const toggle = doc.createElement('button');
+    toolbar.append(toggle);
+    const cadView = { toolbar, toggle, mountToggle: SpectatorCadView.prototype.mountToggle };
+    const spectator = new SquadronSpectator({ flightUi: planner, cadView }, {}, { mountControlsPanel: false });
+    assert.ok(planner.owners.get('spectator').get('spectator-cad-control').card.contains(toggle));
+    spectator.enableDefaultControlsPanel();
+    assert.ok(spectator.card.contains(toggle));
+    assert.equal(toggle.parentNode.className, 'spectator-actions');
+    spectator.dispose();
+    assert.equal(toggle.parentNode, toolbar);
   });
 });
 
