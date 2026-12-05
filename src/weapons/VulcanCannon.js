@@ -25,6 +25,11 @@ const VULCAN = {
 VULCAN.crossSectionM2 = Math.PI * (VULCAN.projectileDiameterM / 2) ** 2;
 export const M61A1_VULCAN = Object.freeze(VULCAN);
 
+// Small-angle elevation for the nominal level shot. The projectile still uses drag in flight.
+function verticalZeroSlope(spec) {
+  return 0.5 * GRAVITY * spec.gravityScale * spec.convergenceM / spec.muzzleVelocityMps ** 2;
+}
+
 function normalizeGunMount(gun) {
   const offsets = Array.isArray(gun.muzzleOffsets) && gun.muzzleOffsets.length > 0
     ? gun.muzzleOffsets.map(offset => [offset[0], offset[1], offset[2]])
@@ -48,6 +53,7 @@ function normalizeGunMount(gun) {
     damageRangeM: Number.isFinite(gun.damageRangeM) && gun.damageRangeM >= 0 ? gun.damageRangeM : 0,
     integrity: Number.isFinite(gun.integrity) && gun.integrity > 0 ? gun.integrity : 0,
     gunRangeM: Number.isFinite(gun.gunRangeM) && gun.gunRangeM > 0 ? gun.gunRangeM : 1000,
+    convergenceM: Number.isFinite(gun.convergenceM) && gun.convergenceM > 0 ? gun.convergenceM : 0,
     muzzleOffset: offsets[0],
     muzzleOffsets: offsets,
     tracerColor: typeof gun.tracerColor === 'string' ? gun.tracerColor : null,
@@ -323,6 +329,12 @@ export class VulcanCannon {
     const port = mount
       ? offsets[mount.muzzleIndex++ % offsets.length]
       : offsets[this._muzzleIndex++ % offsets.length];
+    if (mSpec.convergenceM > 0) {
+      const forwardDistance = mSpec.convergenceM + port[2];
+      this._forward.set(
+        -port[0], verticalZeroSlope(mSpec) * forwardDistance - port[1], -forwardDistance,
+      ).normalize().applyQuaternion(world.quaternion);
+    }
     this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
     bullet.position.copy(this._muzzle);
     bullet.prevPosition.copy(this._muzzle);
@@ -361,7 +373,8 @@ export class VulcanCannon {
       ? spec.muzzleOffsets
       : [spec.muzzleOffset];
     const port = offsets[0];
-    this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
+    if (spec.convergenceM > 0) this._muzzle.copy(world.position);
+    else this._muzzle.set(port[0], port[1], port[2]).applyQuaternion(world.quaternion).add(world.position);
     this._los.copy(target.position).sub(this._muzzle);
     const rangeM = this._los.length();
     if (rangeM < 1 || rangeM > spec.gunRangeM) return null;
@@ -388,6 +401,11 @@ export class VulcanCannon {
     // the projectile falls while it travels, so the gun points high.
     this._aimPoint.copy(target.position).addScaledVector(targetVelocity, timeOfFlight);
     this._aimPoint.y += 0.5 * GRAVITY * (spec.gravityScale ?? 1) * timeOfFlight * timeOfFlight;
+    if (spec.convergenceM > 0) {
+      this._muzzle.set(0, 1, 0).applyQuaternion(world.quaternion);
+      this._aimPoint.addScaledVector(this._muzzle,
+        -verticalZeroSlope(spec) * spec.muzzleVelocityMps * timeOfFlight);
+    }
     return { point: this._aimPoint, rangeM, timeOfFlight, inRange: true };
   }
 
