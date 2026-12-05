@@ -266,7 +266,7 @@ test('aircraft model yawOffsetDeg is validated for finite bounded values', () =>
 test('vessel anti-air declarations support a full carrier outfit and bounded barrel counts', () => {
   const mounts = Array.from({ length: 44 }, (_, index) => ({
     offset: [-15 + (index % 2) * 30, 16.5, -90 + index * 4],
-    gun: { barrels: index < 8 ? 1 : 2 },
+    gun: { barrels: index < 8 ? 1 : 2, projectileMassKg: index === 0 ? 25 : 0.12 },
   }));
   const manifest = vesselFixture(mounts);
   assert.equal(validateAddonManifest(manifest, { coreVersion }).ok, true);

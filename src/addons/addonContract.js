@@ -744,7 +744,7 @@ function validateVesselDeclaration(vessel, errors) {
             maximumAltitudeM: [1, 20000],
             muzzleVelocityMps: [200, 2000],
             roundsPerSecond: [1, 60],
-            projectileMassKg: [0.01, 20],
+            projectileMassKg: [0.01, 30],
             projectileDiameterM: [0.005, 0.2],
             dragCoefficient: [0, 2],
             gravityScale: [0.1, 3],
