@@ -57,6 +57,28 @@ function catalogFor(manifest, overrides = {}) {
   };
 }
 
+function vesselFixture(mounts = [{ offset: [0, 16.5, -45] }]) {
+  return {
+    schemaVersion: ADDON_SCHEMA_VERSION,
+    id: 'demo/vessel/carrier',
+    publisher: 'demo',
+    version: '1.0.0',
+    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    dependencies: [],
+    license: 'CC-BY-4.0',
+    attribution: 'Demo publisher',
+    vessel: {
+      id: 'carrier',
+      name: 'Carrier',
+      lengthM: 240,
+      beamM: 30,
+      heightM: 40,
+      model: { url: 'https://packs.example/carrier.glb', sha256: 'a'.repeat(64) },
+      antiAir: { faction: 'friendly', mounts, burstIntervalSec: 0.5, roundsPerBurst: 3 },
+    },
+  };
+}
+
 test('validates a region fixture and rejects bad datums and core ranges', () => {
   assert.equal(validateAddonManifest(fixture(), { coreVersion }).ok, true);
   const bad = fixture();
@@ -239,4 +261,20 @@ test('aircraft model yawOffsetDeg is validated for finite bounded values', () =>
   const bad = structuredClone(manifest);
   bad.aircraft.model.yawOffsetDeg = Infinity;
   assert.ok(validateAddonManifest(bad, { coreVersion }).errors.some(message => message.includes('yawOffsetDeg')));
+});
+
+test('vessel anti-air declarations support a full carrier outfit and bounded barrel counts', () => {
+  const mounts = Array.from({ length: 44 }, (_, index) => ({
+    offset: [-15 + (index % 2) * 30, 16.5, -90 + index * 4],
+    gun: { barrels: index < 8 ? 1 : 2, projectileMassKg: index === 0 ? 25 : 0.12 },
+  }));
+  const manifest = vesselFixture(mounts);
+  assert.equal(validateAddonManifest(manifest, { coreVersion }).ok, true);
+
+  const tooMany = vesselFixture(Array.from({ length: 65 }, (_, index) => ({ offset: [0, 16.5, index] })));
+  assert.ok(validateAddonManifest(tooMany, { coreVersion }).errors.some(message => message.includes('1-64 mounts')));
+
+  const badBarrels = structuredClone(manifest);
+  badBarrels.vessel.antiAir.mounts[0].gun.barrels = 5;
+  assert.ok(validateAddonManifest(badBarrels, { coreVersion }).errors.some(message => message.includes('barrels')));
 });

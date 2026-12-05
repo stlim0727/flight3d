@@ -47,6 +47,25 @@ test('vessel manifests validate bounded anti-air declarations', () => {
   assert.ok(validateAddonManifest(bad).errors.some(error => error.includes('hitChance')));
 });
 
+test('twin and quadruple mounts create one ballistic port per barrel', () => {
+  const descriptor = structuredClone(manifest().vessel);
+  descriptor.antiAir = {
+    ...antiAir,
+    mounts: [
+      { offset: [0, 16.5, -40], barrels: 2, roundsPerSecond: 8 },
+      { offset: [0, 16.5, 40], barrels: 4, roundsPerSecond: 12 },
+    ],
+  };
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  combat.setAntiAirVessels([new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' })]);
+  const [twin, quadruple] = combat.antiAirVessels[0].antiAir;
+  assert.equal(twin.barrels, 2);
+  assert.equal(twin.gunSpec.muzzleOffsets.length, 2);
+  assert.equal(quadruple.barrels, 4);
+  assert.equal(quadruple.gunSpec.muzzleOffsets.length, 4);
+  assert.ok(Math.abs(quadruple.gunSpec.roundsPerSecond - 12) < 1e-9);
+});
+
 test('AA applies ballistic burst damage through the shared damage path', () => {
   const { combat, target } = fixture();
   const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
