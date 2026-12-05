@@ -502,7 +502,6 @@ export class AirToAirMissileSystem {
     // A carrier raid records its outcome independently of the spectator flight.
     const freezeSpectator = world?.spectatorFinished && !this.raid;
     if (!freezeSpectator) this.elapsed += dt;
-    this._stepAntiAir(dt, this._events);
     if (!world?.active) {
       this.cannon.setTrigger(false);
       this.rwr.reset();
@@ -512,6 +511,7 @@ export class AirToAirMissileSystem {
           this.accumulator += dt;
           while (this.accumulator >= this.fixedDt) {
             this._stepFormations(this.fixedDt, world, this._events);
+            this._stepAntiAir(this.fixedDt, this._events);
             this.accumulator -= this.fixedDt;
           }
         }
@@ -1327,6 +1327,7 @@ export class AirToAirMissileSystem {
       }
     }
 
+    this._stepAntiAir(dt, events);
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
     this._stepAddonPilotRelease(events);

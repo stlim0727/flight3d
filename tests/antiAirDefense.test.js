@@ -146,3 +146,31 @@ test('AA skips AI at the withdrawal threshold and excludes the player from its t
   assert.equal(target.damage, 0.8);
   assert.ok(!events.some(event => event.type === 'aaBurst'));
 });
+
+test('AA projectiles integrate on the combat fixed step, not the render frame', () => {
+  const { combat } = fixture();
+  const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  const step = combat._stepAntiAir.bind(combat);
+  const steps = [];
+  combat._stepAntiAir = (dt, events) => {
+    steps.push(dt);
+    step(dt, events);
+  };
+  combat.update(0.1, world);
+  assert.ok(steps.length >= 10);
+  assert.ok(steps.every(dt => dt === combat.fixedDt));
+});
+
+test('a finished spectator replay stops AA fire and projectile damage', () => {
+  const { combat, target } = fixture();
+  const events = [];
+  for (let tick = 0; tick < 240; tick++) {
+    events.push(...combat.update(1 / 120, {
+      active: false, spectator: true, spectatorFinished: true, formationsActive: true,
+      terrainHeight: () => 0,
+    }));
+  }
+  assert.equal(target.damage, 0);
+  assert.ok(!events.some(event => event.type === 'aaBurst' || event.type === 'aaHit'));
+});

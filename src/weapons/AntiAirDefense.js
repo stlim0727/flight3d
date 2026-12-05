@@ -193,11 +193,12 @@ export function stepAntiAirDefense(vessels, targets, {
         : null;
       battery.aim = {
         ...headingPitchOf(battery.operator.forward),
-        rangeM: track?.aim.rangeM ?? 0,
-        timeOfFlightSec: track?.aim.timeOfFlight ?? 0,
+        rangeM: track?.aim?.rangeM ?? 0,
+        timeOfFlightSec: track?.aim?.timeOfFlight ?? 0,
         targetId: track?.id ?? null,
       };
-      if (target && battery.operator.ready(elapsed, battery.nextBurstSec, track.aim.rangeM, battery.rangeM)) {
+      if (target && track?.aim
+        && battery.operator.ready(elapsed, battery.nextBurstSec, track.aim.rangeM, battery.rangeM)) {
         battery.nextBurstSec = elapsed + battery.burstIntervalSec;
         battery.burstEndSec = elapsed + battery.roundsPerBurst / battery.gunSpec.roundsPerSecond;
         battery.shotIndex = battery.burstIndex++;
@@ -211,7 +212,7 @@ export function stepAntiAirDefense(vessels, targets, {
           rounds: battery.roundsPerBurst, timeSec: elapsed, aimPoint: track.aim.point.clone(),
         });
       }
-      battery.gun.setTrigger(Boolean(target) && elapsed < battery.burstEndSec);
+      battery.gun.setTrigger(Boolean(target && track?.aim) && elapsed < battery.burstEndSec);
       const opponents = targets.filter(candidate => targetFaction(candidate) !== battery.faction);
       const roundsBefore = battery.gun.rounds;
       const hits = battery.gun.update(dt, {

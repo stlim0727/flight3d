@@ -29,6 +29,7 @@ export class AntiAirOperator {
     this.rangeM = 0;
     this.timeOfFlightSec = 0;
     this._solution = new THREE.Vector3();
+    this._candidate = new THREE.Vector3();
     this._predicted = new THREE.Vector3();
     this._relative = new THREE.Vector3();
     this._desired = new THREE.Vector3();
@@ -61,19 +62,37 @@ export class AntiAirOperator {
     const radiusM = gun.projectileDiameterM / 2;
     const dragK = 0.5 * density * gun.dragCoefficient * Math.PI * radiusM * radiusM
       / gun.projectileMassKg;
+    if (!Number.isFinite(dragK) || dragK < 0) {
+      this.timeOfFlightSec = 0;
+      return null;
+    }
+    const lifeSeconds = Number.isFinite(gun.lifeSeconds) ? gun.lifeSeconds : Infinity;
     const flightTime = distance => dragK > 1e-9
       ? Math.expm1(dragK * distance) / (dragK * gun.muzzleVelocityMps)
       : distance / gun.muzzleVelocityMps;
     let timeOfFlight = flightTime(this.rangeM);
     for (let iteration = 0; iteration < 3; iteration++) {
+      if (!Number.isFinite(timeOfFlight) || timeOfFlight > lifeSeconds) {
+        this.timeOfFlightSec = 0;
+        return null;
+      }
       this._predicted.copy(target.position).addScaledVector(this._relative, timeOfFlight);
       const predictedRange = muzzle.distanceTo(this._predicted);
       if (predictedRange < 1) break;
       timeOfFlight = flightTime(predictedRange);
     }
-    this._solution.copy(target.position)
+    if (!Number.isFinite(timeOfFlight) || timeOfFlight > lifeSeconds) {
+      this.timeOfFlightSec = 0;
+      return null;
+    }
+    this._candidate.copy(target.position)
       .addScaledVector(this._relative, timeOfFlight);
-    this._solution.y += 0.5 * GRAVITY * gun.gravityScale * timeOfFlight * timeOfFlight;
+    this._candidate.y += 0.5 * GRAVITY * gun.gravityScale * timeOfFlight * timeOfFlight;
+    if (![this._candidate.x, this._candidate.y, this._candidate.z].every(Number.isFinite)) {
+      this.timeOfFlightSec = 0;
+      return null;
+    }
+    this._solution.copy(this._candidate);
     this.timeOfFlightSec = timeOfFlight;
     return { point: this._solution, rangeM: this.rangeM, timeOfFlight };
   }
@@ -81,6 +100,11 @@ export class AntiAirOperator {
   track(muzzle, target, shipVelocity, elapsed, dt, gun) {
     const id = this.acquire(target, elapsed);
     const aim = this.solution(muzzle, target, shipVelocity, gun);
+    if (!aim) {
+      this.aimErrorNowDeg = 180;
+      this.rangeM = 0;
+      return { id, direction: this.forward, aim: null, aimErrorDeg: 180 };
+    }
     this._clean.copy(this._solution).sub(muzzle).normalize();
     this._desired.copy(this._clean);
     const sample = Math.floor(elapsed * 2);

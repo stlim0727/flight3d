@@ -9,6 +9,7 @@ const gun = {
   projectileDiameterM: 0.04,
   projectileMassKg: 0.9,
   dragCoefficient: 0.02,
+  lifeSeconds: 8,
 };
 
 test('AA gunner leads a crossing target and aims above it for projectile drop', () => {
@@ -42,4 +43,23 @@ test('AA gunner tracks through a bounded slew rate and waits out its reaction de
   const pose = headingPitchOf(operator.forward);
   assert.ok(pose.pitchDeg > 15, 'tracks an aircraft above the mount');
   assert.ok(pose.headingDeg >= 0 && pose.headingDeg < 360);
+});
+
+test('AA gunner rejects a divergent solution without poisoning its turret aim', () => {
+  const operator = new AntiAirOperator({ seed: 5 });
+  const dragGun = { ...gun, dragCoefficient: 0.3, projectileDiameterM: 0.02, projectileMassKg: 0.102 };
+  const muzzle = new Vector3(0, 16.5, -45);
+  const shipVelocity = new Vector3();
+  const runaway = {
+    id: 'runaway', position: new Vector3(0, 500, -2900), velocity: new Vector3(0, 0, -300),
+  };
+  const invalid = operator.track(muzzle, runaway, shipVelocity, 0, 1 / 120, dragGun);
+  assert.equal(invalid.aim, null);
+  assert.ok(operator.forward.toArray().every(Number.isFinite));
+  const valid = operator.track(muzzle, {
+    id: 'near', position: new Vector3(0, 300, -800), velocity: new Vector3(),
+  }, shipVelocity, 1, 1 / 120, dragGun);
+  assert.ok(valid.aim);
+  assert.ok(operator.forward.toArray().every(Number.isFinite));
+  assert.ok(valid.direction.toArray().every(Number.isFinite));
 });
