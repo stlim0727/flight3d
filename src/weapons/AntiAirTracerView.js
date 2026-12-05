@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tracerDotTexture } from './CannonCombatView.js';
 
 const CAPACITY = 2048;
+export const AA_TRAIL_SECONDS = 0.04;
 
 export class AntiAirTracerView {
   constructor(scene, renderer = null) {
@@ -54,6 +55,47 @@ export class AntiAirTracerView {
     this.points.name = 'AntiAirTracers';
     this.points.frustumCulled = false;
     scene.add(this.points);
+
+    this.trailPositions = new Float32Array(CAPACITY * 6);
+    this.trailFades = new Float32Array(CAPACITY * 2);
+    const trailGeometry = new THREE.BufferGeometry();
+    const trailPositionAttribute = new THREE.BufferAttribute(this.trailPositions, 3);
+    trailPositionAttribute.setUsage(THREE.DynamicDrawUsage);
+    const trailFadeAttribute = new THREE.BufferAttribute(this.trailFades, 1);
+    trailFadeAttribute.setUsage(THREE.DynamicDrawUsage);
+    trailGeometry.setAttribute('position', trailPositionAttribute);
+    trailGeometry.setAttribute('fade', trailFadeAttribute);
+    trailGeometry.setDrawRange(0, 0);
+    this.trailGeometry = trailGeometry;
+    this.trailMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        streakColor: { value: new THREE.Color(0xffa845) },
+        streakOpacity: { value: 0.5 },
+      },
+      vertexShader: `
+        attribute float fade;
+        varying float vFade;
+        void main() {
+          vFade = fade;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 streakColor;
+        uniform float streakOpacity;
+        varying float vFade;
+        void main() {
+          gl_FragColor = vec4(streakColor, streakOpacity * vFade);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.streaks = new THREE.LineSegments(trailGeometry, this.trailMaterial);
+    this.streaks.name = 'AntiAirTracerStreaks';
+    this.streaks.frustumCulled = false;
+    scene.add(this.streaks);
   }
 
   sync(antiAirVessels = []) {
@@ -67,21 +109,41 @@ export class AntiAirTracerView {
           this.positions[offset] = bullet.position.x;
           this.positions[offset + 1] = bullet.position.y;
           this.positions[offset + 2] = bullet.position.z;
+          const trailOffset = count * 6;
+          const velocity = bullet.velocity;
+          this.trailPositions[trailOffset] = bullet.position.x - (velocity?.x ?? 0) * AA_TRAIL_SECONDS;
+          this.trailPositions[trailOffset + 1] = bullet.position.y - (velocity?.y ?? 0) * AA_TRAIL_SECONDS;
+          this.trailPositions[trailOffset + 2] = bullet.position.z - (velocity?.z ?? 0) * AA_TRAIL_SECONDS;
+          this.trailPositions[trailOffset + 3] = bullet.position.x;
+          this.trailPositions[trailOffset + 4] = bullet.position.y;
+          this.trailPositions[trailOffset + 5] = bullet.position.z;
+          const fadeOffset = count * 2;
+          this.trailFades[fadeOffset] = 0.15;
+          this.trailFades[fadeOffset + 1] = 1;
           count += 1;
         }
       }
     }
     this.geometry.setDrawRange(0, count);
     if (count > 0) this.geometry.attributes.position.needsUpdate = true;
+    this.trailGeometry.setDrawRange(0, count * 2);
+    if (count > 0) {
+      this.trailGeometry.attributes.position.needsUpdate = true;
+      this.trailGeometry.attributes.fade.needsUpdate = true;
+    }
   }
 
   clear() {
     this.geometry.setDrawRange(0, 0);
+    this.trailGeometry.setDrawRange(0, 0);
   }
 
   dispose() {
     this.points.removeFromParent();
+    this.streaks.removeFromParent();
     this.geometry.dispose();
+    this.trailGeometry.dispose();
     this.material.dispose();
+    this.trailMaterial.dispose();
   }
 }
