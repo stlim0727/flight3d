@@ -270,25 +270,36 @@ export class RasterRegionSurface {
 
   getWaterLevel() { return 0; }
 
+  /**
+   * Height of a DEM render vertex at (x, z): the collision height, sunk under
+   * the 10 m terrace mesh and kept below the runway within a margin that stops
+   * triangles of the given vertex spacing from crossing the pavement.
+   */
+  renderHeight(x, z, spacing = this.size / this.segments) {
+    const t = this.terrace;
+    let h = this.getHeight(x, z);
+    const s = x * this.sin - z * this.cos;
+    const w = x * this.cos + z * this.sin;
+    if (t.lengthM > 0 && t.widthM > 0 && Math.abs(s) <= t.lengthM / 2 && Math.abs(w) <= t.widthM / 2) {
+      h -= t.coarseDepressionM;
+    }
+    const margin = spacing * (this.sin + this.cos);
+    if (this.runway.lengthM > 0 && this.runway.widthM > 0
+      && Math.abs(s) <= this.runway.lengthM / 2 + margin && Math.abs(w) <= this.runway.widthM / 2 + margin) {
+      h = Math.min(h, this.runway.midElevationM + s * this.runway.gradient - t.coarseDepressionM);
+    }
+    return h;
+  }
+
   updateGeometryElevations() {
     const t = this.terrace;
-    const hasTerrace = t.lengthM > 0 && t.widthM > 0;
     const hasRunway = this.runway.lengthM > 0 && this.runway.widthM > 0;
     const pos = this.geometry.attributes.position;
     const uvs = this.geometry.attributes.uv;
-    const coarseMargin = (this.size / this.segments) * (this.sin + this.cos);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      let h = this.getHeight(x, z);
-      const s = x * this.sin - z * this.cos;
-      const w = x * this.cos + z * this.sin;
-      if (hasTerrace && Math.abs(s) <= t.lengthM / 2 && Math.abs(w) <= t.widthM / 2) h -= t.coarseDepressionM;
-      if (hasRunway && Math.abs(s) <= this.runway.lengthM / 2 + coarseMargin
-        && Math.abs(w) <= this.runway.widthM / 2 + coarseMargin) {
-        h = Math.min(h, this.runway.midElevationM + s * this.runway.gradient - t.coarseDepressionM);
-      }
-      pos.setY(i, h);
+      pos.setY(i, this.renderHeight(x, z));
       if (uvs) uvs.setXY(i, clamp(x / this.size + 0.5, 0, 1), clamp(0.5 - z / this.size, 0, 1));
     }
     pos.needsUpdate = true;

@@ -58,6 +58,35 @@ logarithmic depth buffer), so the streamed `localMesh` wins wherever its imagery
 has loaded and the anchor only shows before then. The anchor keeps its heights,
 collision role and far-sun shadow casting.
 
+### Near-camera silhouette patch (#1321)
+
+At 172.5 m between vertices, ridges render as straight chords: from the 1 km
+approach the skyline sits up to 18 px (p95 11 px, 1600 × 900) off the DEM's, and
+the rendered ground differs from the collision height by a median 6.5 m and up
+to 125 m. Rendering all 44 km at DEM spacing fixes both but nearly triples the GPU
+time, so only a square around the camera is refined
+(`src/environment/terrainSilhouettePatch.js`):
+
+- The square is aligned to the anchor grid (half-width `terrainSilhouettePatchM`
+  in `src/config/renderQuality.js`: 9 km on `high`, 7 km on `balanced`, off on
+  `performance` and `ultraLow`). It recentres after the eye moves 4 anchor cells
+  (690 m) and is built a few milliseconds per frame; the previous square stays
+  until the new one is ready. A build runs on while the eye stays inside its
+  square's unblended interior, so an aircraft that moves faster than a build
+  still gets one.
+- Inside it each anchor cell becomes 4 × 4 cells (about 43 m, the DEM spacing)
+  with heights from `RasterRegionSurface.renderHeight`, the anchor's own vertex
+  rule. Over the outer 8 anchor cells the heights and normals morph back to the
+  anchor triangles, so the border meets them without cracks.
+- Each streamed tile drops the `localMesh` triangles whose source triangle lies
+  inside the square and draws the patch with the same material and imagery
+  UVs. Terrace triangles inside the square move to the patch with them.
+- The anchor discards its fragments inside the square (`installAnchorPatchHole`)
+  once every tile under it draws the patch; it would otherwise show through in
+  hollows, where the coarse surface is higher.
+- Collision does not change: `getHeight` already reads the DEM bilinearly, so the
+  rendered ground now follows the collision surface instead of a chord of it.
+
 ## Deliberate approximations
 
 Runway dimensions, heading 058°, 11.76% slope, and 2805–2867 m threshold heights

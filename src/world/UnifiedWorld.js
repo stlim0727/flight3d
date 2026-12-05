@@ -182,6 +182,11 @@ export class UnifiedWorld {
   get geometry() { return this.anchorTerrain?.geometry; }
   get localTerraceGeometry() { return this.anchorTerrain?.localTerraceGeometry; }
   get segments() { return this.anchorTerrain?.segments; }
+  // Raster anchors (Lukla) expose their render-vertex height for the near-camera silhouette patch.
+  get renderHeight() {
+    const anchor = this.anchorTerrain;
+    return typeof anchor?.renderHeight === 'function' ? anchor.renderHeight.bind(anchor) : undefined;
+  }
   getNaturalHeight(x, z) {
     return this.anchorTerrain?.getNaturalHeight?.(x, z) ?? this.getHeight(x, z);
   }
