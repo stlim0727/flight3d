@@ -7,6 +7,7 @@ import { legacyFormationPilotProfile } from '../src/content/compatibility/legacy
 import { VesselInstance } from '../src/environment/AddonVessels.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
+import { stepAntiAirDefense } from '../src/weapons/AntiAirDefense.js';
 
 const SHA = 'b'.repeat(64);
 const antiAir = {
@@ -53,13 +54,15 @@ test('AA applies seeded burst damage through the shared damage path', () => {
     quaternion: new Quaternion(), terrainHeight: () => 0 };
   const events = [];
   for (let tick = 0; tick < 72; tick++) events.push(...combat.update(1 / 120, world));
+  assert.equal(target.damage, 0, 'the burst is still in flight');
+  for (let tick = 0; tick < 60; tick++) events.push(...combat.update(1 / 120, world));
   assert.ok(events.some(event => event.type === 'aaBurst'));
   assert.ok(events.some(event => event.type === 'aaHit'));
   assert.ok(events.some(event => event.type === 'damage' && event.source === 'antiAir'));
   assert.ok(target.damage > 0);
   assert.equal(target.lastHitZone, events.filter(event => event.type === 'aaHit').at(-1).hitZone);
   assert.ok(target.damageZones[target.lastHitZone] > 0);
-  assert.equal(combat.antiAirVessels[0].antiAir[0].roundsFired, 4);
+  assert.equal(combat.antiAirVessels[0].antiAir[0].roundsFired, 8);
 });
 
 test('AA ignores same-faction and out-of-range aircraft', () => {
@@ -75,15 +78,30 @@ test('AA ignores same-faction and out-of-range aircraft', () => {
   assert.equal(target.damage, 0);
 });
 
-test('CAD draws a recent AA burst from its firing-time positions and expires it', () => {
-  const { combat, target, vessel } = fixture();
-  const events = combat.update(1 / 120, {
+test('AA acquires a target before firing, continues tracking it, and misses if it leaves the burst area', () => {
+  const { target, vessel } = fixture();
+  const nearer = { ...target, position: new Vector3(0, 500, -600) };
+  const events = [];
+  const step = (elapsed, targets) => stepAntiAirDefense([vessel], targets, { elapsed, events });
+  step(0, [target]);
+  step(0.1, [target, nearer]);
+  assert.deepEqual(events, []);
+  step(0.2, [target, nearer]);
+  assert.equal(events[0].target, target);
+  assert.equal(events[0].type, 'aaBurst');
+  target.position.x += 400;
+  step(1, [target, nearer]);
+  assert.equal(target.damage, 0);
+  assert.equal(events.filter(event => event.type === 'aaMiss').length, 4);
+});
+
+test('CAD draws a moving AA tracer and fades it after arrival', () => {
+  const { combat, vessel } = fixture();
+  for (let tick = 0; tick < 36; tick++) combat.update(1 / 120, {
     spectator: true, formationsActive: true, terrainHeight: () => 0,
   });
-  const burst = events.find(event => event.type === 'aaBurst');
+  const burst = vessel.antiAir[0].bursts[0];
   assert.ok(burst);
-  const endpoint = target.position.clone();
-  target.position.x += 100;
   const points = [];
   const cad = {
     ctx: {
@@ -94,12 +112,16 @@ test('CAD draws a recent AA burst from its firing-time positions and expires it'
     project: (x, y) => [x, y],
   };
   const draw = SpectatorCadView.prototype.drawAntiAirPaths;
-  draw.call(cad, [vessel], burst.timeSec - 0.1);
+  draw.call(cad, [vessel], burst.launchedSec - 0.1);
   assert.deepEqual(points, []);
-  draw.call(cad, [vessel], burst.timeSec + 0.1);
-  assert.deepEqual(points, [[burst.position.x, burst.position.y], [endpoint.x, endpoint.y]]);
-  draw.call(cad, [vessel], burst.timeSec + 1);
+  draw.call(cad, [vessel], (burst.launchedSec + burst.arrivalSec) / 2);
   assert.equal(points.length, 2);
+  assert.notDeepEqual(points[0], [burst.from.x, burst.from.y]);
+  assert.notDeepEqual(points[1], [burst.to.x, burst.to.y]);
+  draw.call(cad, [vessel], burst.arrivalSec + 0.1);
+  assert.deepEqual(points.at(-1), [burst.to.x, burst.to.y]);
+  draw.call(cad, [vessel], burst.arrivalSec + 1);
+  assert.equal(points.length, 4);
   assert.equal(cad.ctx.globalAlpha, 1);
 });
 
