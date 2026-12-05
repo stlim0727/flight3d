@@ -2123,7 +2123,9 @@ class FlightSimulator {
     const gpuQuery = measureFlight && !this.renderDiagnostics?.active
       ? this.flightGpuTimer.begin(this.flightPerformance.context) : null;
     try {
-      this.renderScene();
+      const cadVisible = (this.gameFlow.state === FLOW.FLIGHT || this.gameFlow.state === FLOW.PAUSED)
+        && spectating?.cadView?.render(this.missileCombat, this.addonVessels?.vessels);
+      if (!cadVisible) this.renderScene();
       if (measuredRender) {
         this.frameTransitions?.rendered(performance.now() - renderStart, { camera: this.cameraSystem.mode });
       }
