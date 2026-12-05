@@ -37,6 +37,11 @@ function normalizeGunMount(gun) {
   const diameterM = Number.isFinite(gun.caliberMm) && gun.caliberMm > 0
     ? gun.caliberMm / 1000
     : (Number.isFinite(gun.projectileDiameterM) && gun.projectileDiameterM > 0 ? gun.projectileDiameterM : 0.0127);
+  const convergenceM = Number.isFinite(gun.convergenceM) && gun.convergenceM > 0
+    && offsets.every(port => gun.convergenceM + port[2] > 0) ? gun.convergenceM : 0;
+  const horizontalZeroSlope = convergenceM > 0
+    ? offsets.reduce((sum, port) => sum + port[0] / (convergenceM + port[2]), 0) / offsets.length
+    : 0;
   return Object.freeze({
     capacity: Math.max(1, Math.round(Number.isFinite(gun.capacity) && gun.capacity > 0 ? gun.capacity : 400)),
     roundsPerSecond: Math.max(1, Number.isFinite(gun.roundsPerSecond) && gun.roundsPerSecond > 0 ? gun.roundsPerSecond : 15),
@@ -53,7 +58,8 @@ function normalizeGunMount(gun) {
     damageRangeM: Number.isFinite(gun.damageRangeM) && gun.damageRangeM >= 0 ? gun.damageRangeM : 0,
     integrity: Number.isFinite(gun.integrity) && gun.integrity > 0 ? gun.integrity : 0,
     gunRangeM: Number.isFinite(gun.gunRangeM) && gun.gunRangeM > 0 ? gun.gunRangeM : 1000,
-    convergenceM: Number.isFinite(gun.convergenceM) && gun.convergenceM > 0 ? gun.convergenceM : 0,
+    convergenceM,
+    horizontalZeroSlope,
     muzzleOffset: offsets[0],
     muzzleOffsets: offsets,
     tracerColor: typeof gun.tracerColor === 'string' ? gun.tracerColor : null,
@@ -402,9 +408,13 @@ export class VulcanCannon {
     this._aimPoint.copy(target.position).addScaledVector(targetVelocity, timeOfFlight);
     this._aimPoint.y += 0.5 * GRAVITY * (spec.gravityScale ?? 1) * timeOfFlight * timeOfFlight;
     if (spec.convergenceM > 0) {
-      this._muzzle.set(0, 1, 0).applyQuaternion(world.quaternion);
-      this._aimPoint.addScaledVector(this._muzzle,
-        -verticalZeroSlope(spec) * spec.muzzleVelocityMps * timeOfFlight);
+      const travelM = spec.muzzleVelocityMps * timeOfFlight;
+      this._muzzle.set(
+        spec.horizontalZeroSlope * (travelM - spec.convergenceM),
+        -verticalZeroSlope(spec) * travelM,
+        0,
+      ).applyQuaternion(world.quaternion);
+      this._aimPoint.add(this._muzzle);
     }
     return { point: this._aimPoint, rangeM, timeOfFlight, inRange: true };
   }

@@ -328,3 +328,19 @@ test('wing guns converge near the configured range and the sight accounts for ve
   const { point } = cannon.aimPoint(pose, target);
   assert.ok(point.distanceTo(target.position) < 0.01);
 });
+
+test('an offset mount shifts the sight toward its ballistic zero', () => {
+  const cannon = new VulcanCannon(buildGunSpec({
+    muzzleOffsets: [[3, 0, -1]],
+    convergenceM: 275,
+    muzzleVelocityMps: 880,
+  }));
+  const pose = world();
+  const sightAt = distance => cannon.aimPoint(pose, {
+    alive: true, position: new Vector3(0, pose.position.y, -distance),
+  }).point.x;
+
+  assert.ok(sightAt(125) < -1.5);
+  assert.ok(Math.abs(sightAt(275)) < 0.01);
+  assert.ok(sightAt(425) > 1.5);
+});
