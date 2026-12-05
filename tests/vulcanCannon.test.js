@@ -297,3 +297,50 @@ test('sightSolution reports the ballistic pipper gap in aircraft axes', () => {
   assert.ok(sight.upM > 0, 'gravity compensation puts the pipper above the target');
   assert.ok(sight.missM > 0 && sight.missM < 10);
 });
+
+test('wing guns converge near the configured range and the sight accounts for vertical zero', () => {
+  const cannon = new VulcanCannon(buildGunSpec({
+    muzzleOffsets: [[-3, -0.1, -1], [3, -0.1, -1]],
+    convergenceM: 275,
+    muzzleVelocityMps: 880,
+    roundsPerSecond: 80,
+  }));
+  const pose = world({ position: new Vector3(0, 900, 0) });
+  cannon.setTrigger(true);
+  stepCannon(cannon, pose, 4 / 120);
+  cannon.setTrigger(false);
+
+  const crossings = [];
+  for (let step = 0; step < 60 && crossings.length < 2; step++) {
+    stepCannon(cannon, pose, 1 / 120);
+    for (const bullet of cannon.bullets) {
+      if (bullet.prevPosition.z <= -275 || bullet.position.z > -275) continue;
+      const fraction = (-275 - bullet.prevPosition.z) / (bullet.position.z - bullet.prevPosition.z);
+      crossings.push(bullet.prevPosition.clone().lerp(bullet.position, fraction));
+    }
+  }
+  assert.equal(crossings.length, 2);
+  for (const hit of crossings) {
+    assert.ok(Math.abs(hit.x) < 0.05);
+    assert.ok(Math.abs(hit.y - 900) < 0.15);
+  }
+  const target = { alive: true, position: new Vector3(0, 900, -275) };
+  const { point } = cannon.aimPoint(pose, target);
+  assert.ok(point.distanceTo(target.position) < 0.01);
+});
+
+test('an offset mount shifts the sight toward its ballistic zero', () => {
+  const cannon = new VulcanCannon(buildGunSpec({
+    muzzleOffsets: [[3, 0, -1]],
+    convergenceM: 275,
+    muzzleVelocityMps: 880,
+  }));
+  const pose = world();
+  const sightAt = distance => cannon.aimPoint(pose, {
+    alive: true, position: new Vector3(0, pose.position.y, -distance),
+  }).point.x;
+
+  assert.ok(sightAt(125) < -1.5);
+  assert.ok(Math.abs(sightAt(275)) < 0.01);
+  assert.ok(sightAt(425) > 1.5);
+});

@@ -581,7 +581,7 @@ function validateAircraftWeapons(weapons, errors) {
         return;
       }
       if (!IDENTIFIER.test(gun.id ?? '')) errors.push(`${where}.id is invalid`);
-      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg', 'gravityScale']) {
+      for (const field of ['capacity', 'roundsPerSecond', 'muzzleVelocityMps', 'projectileMassKg', 'gravityScale', 'convergenceM']) {
         if (gun[field] !== undefined && (!Number.isFinite(gun[field]) || gun[field] <= 0)) {
           errors.push(`${where}.${field} must be positive`);
         }
@@ -606,6 +606,8 @@ function validateAircraftWeapons(weapons, errors) {
         if (!Array.isArray(gun.muzzleOffsets) || gun.muzzleOffsets.length === 0
           || !gun.muzzleOffsets.every(offset => Array.isArray(offset) && offset.length === 3 && offset.every(Number.isFinite))) {
           errors.push(`${where}.muzzleOffsets must be a non-empty array of [x, y, z] triples`);
+        } else if (gun.convergenceM > 0 && gun.muzzleOffsets.some(port => gun.convergenceM + port[2] <= 0)) {
+          errors.push(`${where}.convergenceM must place the zero ahead of every muzzle`);
         }
       }
       if (gun.tracerColor !== undefined && !HEX_COLOR.test(gun.tracerColor)) {
