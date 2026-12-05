@@ -296,3 +296,24 @@ test('Hellcat interceptors start leveling before crossing a pending strike', () 
   pilot.contact.strikePending = false;
   assert.ok(pilot.guidance(self, null, 1).altitude > self.position.y);
 });
+
+test('opt-in first-pass alignment waits for the pipper, then expires after the first burst', () => {
+  const pilot = new SquadronDogfightPilot({
+    ...profile, gunnery: { firstPassRangeM: 550 },
+  }, 1, 37, 0, 1800, 100, new Vector3());
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  pilot.contact.velocity.copy(enemy.velocity);
+  const aim = enemy.position.clone().sub(self.position);
+  const sight = { key: 2, inRange: true, rangeM: 400, point: enemy.position.clone().add(new Vector3(0, -15, 0)),
+    missM: 1, rightM: 0, upM: 1 };
+  pilot.guidance(self, null, 1.6, sight);
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2.5, sight), false);
+  sight.point.copy(enemy.position);
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2.6, sight), true);
+  assert.ok(pilot.firstPassSight(self, sight, 4));
+  assert.equal(pilot.firstPassSight(self, sight, 5.5), null);
+  pilot.fresh = false;
+  assert.equal(pilot.firstPassSight(self, sight, 4), null);
+});
