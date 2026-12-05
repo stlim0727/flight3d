@@ -502,7 +502,7 @@ export class AirToAirMissileSystem {
     // A carrier raid records its outcome independently of the spectator flight.
     const freezeSpectator = world?.spectatorFinished && !this.raid;
     if (!freezeSpectator) this.elapsed += dt;
-    this._stepAntiAir(this._events);
+    this._stepAntiAir(dt, this._events);
     if (!world?.active) {
       this.cannon.setTrigger(false);
       this.rwr.reset();
@@ -921,9 +921,13 @@ export class AirToAirMissileSystem {
     }
   }
 
-  _stepAntiAir(events) {
+  _stepAntiAir(dt, events) {
     stepAntiAirDefense(this.antiAirVessels, this.targets, {
-      elapsed: this.elapsed, seed: this.pilotSeed ?? 0, events,
+      elapsed: this.elapsed, dt, seed: this.pilotSeed ?? 0, events,
+      applyHit: (hit, battery) => this._damageTarget(hit.target, hit.damage / (hit.integrity || 1), events, {
+        source: 'antiAir', position: hit.position, velocity: hit.target.velocity,
+        antiAirBattery: battery.id,
+      }),
     });
   }
 
@@ -1613,7 +1617,7 @@ export class AirToAirMissileSystem {
   } = {}) {
     if (!target?.alive || amount <= 0) return;
     const localOffset = toBodyOffset(position, targetPosition, target.quaternion, target.velocity);
-    const localized = source === 'gun' ? target.localizedDamage : null;
+    const localized = source === 'gun' || source === 'antiAir' ? target.localizedDamage : null;
     const hitZone = localized ? classifyLocalizedHit(localOffset) : classifyHitZone(localOffset);
     let fatal = false;
     if (localized) {

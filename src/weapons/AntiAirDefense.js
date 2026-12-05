@@ -1,26 +1,39 @@
-import { applyLocalizedHit } from '../physics/localizedCombatDamage.js';
 import * as THREE from 'three';
+import { applyLocalizedHit } from '../physics/localizedCombatDamage.js';
+import { addDamage, applyZoneDamage, combatDamageState } from '../physics/combatDamage.js';
 import {
-  addDamage,
-  applyZoneDamage,
-  combatDamageState,
-} from '../physics/combatDamage.js';
+  aimQuaternion, AntiAirOperator, headingPitchOf,
+} from './AntiAirOperator.js';
+import { buildGunSpec, VulcanCannon } from './VulcanCannon.js';
 
-// Simulation pacing for the game presentation.
-const TRACER_SPEED = 1800;
-const ACQUIRE_SEC = 0.2;
-const BURST_AREA_FRACTION = 0.12;
 export const AA_TRACER_FADE_SEC = 0.18;
 
 const DEFAULTS = Object.freeze({
   rangeM: 3000,
   burstIntervalSec: 0.6,
   roundsPerBurst: 3,
-  hitChance: 0.12,
   damagePerHit: 0.045,
   minimumAltitudeM: 20,
   maximumAltitudeM: 4000,
+  muzzleVelocityMps: 900,
+  roundsPerSecond: 8,
+  projectileMassKg: 0.9,
+  projectileDiameterM: 0.04,
+  dragCoefficient: 0.02,
+  gravityScale: 1,
+  lifeSeconds: 8,
+  hitRadiusM: 12,
+  targetRadiusM: 8,
+  reactionSec: 0.35,
+  slewDegPerSec: 70,
+  aimErrorDeg: 0.15,
+  acceptanceDeg: 1.5,
 });
+
+function pick(gun, mount, config, key, fallback) {
+  const value = gun[key] ?? mount[key] ?? config[key];
+  return Number.isFinite(value) ? value : fallback;
+}
 
 function mix(seed, value) {
   let bits = Math.imul((seed ^ value) || 1, 0x45d9f3b);
@@ -28,29 +41,56 @@ function mix(seed, value) {
   return ((bits ^ (bits >>> 16)) >>> 0) / 0x100000000;
 }
 
+function mixHash(text) {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+  return hash >>> 0;
+}
+
 export function configureAntiAirBatteries(vessels) {
   for (const vessel of vessels ?? []) {
     const config = vessel.descriptor?.antiAir;
     vessel.antiAir = !config ? [] : (Array.isArray(config.mounts) ? config.mounts : [config]).map((mount, index) => {
-      const spec = { ...DEFAULTS, ...config, ...mount };
+      const gun = mount.gun ?? config.gun ?? {};
+      const spec = {};
+      for (const [key, fallback] of Object.entries(DEFAULTS)) spec[key] = pick(gun, mount, config, key, fallback);
+      const gunSpec = buildGunSpec([{
+        capacity: 1_000_000,
+        roundsPerSecond: spec.roundsPerSecond,
+        muzzleVelocityMps: spec.muzzleVelocityMps,
+        gravityScale: spec.gravityScale,
+        projectileMassKg: spec.projectileMassKg,
+        projectileDiameterM: spec.projectileDiameterM,
+        dragCoefficient: spec.dragCoefficient,
+        lifeSeconds: spec.lifeSeconds,
+        hitRadiusM: spec.hitRadiusM,
+        targetRadiusM: spec.targetRadiusM,
+        damageRangeM: spec.hitRadiusM,
+        damagePerHit: spec.damagePerHit,
+        gunRangeM: spec.rangeM,
+        muzzleOffset: [0, 0, 0],
+      }]);
+      const seed = pick(gun, mount, config, 'seed', 0);
       return {
         id: `${vessel.id}-aa-${index + 1}`,
         faction: mount.faction ?? config.faction ?? vessel.faction,
         mount: { x: mount.x ?? mount.offset?.[0] ?? 0, y: mount.y ?? mount.offset?.[1] ?? 0, z: mount.z ?? mount.offset?.[2] ?? 0 },
-        rangeM: spec.rangeM,
-        burstIntervalSec: spec.burstIntervalSec,
-        roundsPerBurst: spec.roundsPerBurst,
-        hitChance: spec.hitChance,
-        damagePerHit: spec.damagePerHit,
-        minimumAltitudeM: spec.minimumAltitudeM,
-        maximumAltitudeM: spec.maximumAltitudeM,
-        seed: spec.seed,
+        ...spec,
+        gunSpec,
+        gun: new VulcanCannon(gunSpec),
+        operator: new AntiAirOperator({
+          reactionSec: spec.reactionSec,
+          slewDegPerSec: spec.slewDegPerSec,
+          aimErrorDeg: spec.aimErrorDeg,
+          acceptanceDeg: spec.acceptanceDeg,
+          seed: Number.isSafeInteger(seed) ? seed : 0,
+        }),
+        aim: { ...headingPitchOf(new THREE.Vector3(0, 0, -1)), rangeM: 0, targetId: null },
         nextBurstSec: 0,
+        burstEndSec: -Infinity,
         burstIndex: 0,
         roundsFired: 0,
         lastBurst: null,
-        trackedTarget: null,
-        acquiredSec: 0,
         bursts: [],
       };
     });
@@ -69,6 +109,35 @@ function mountWorldPosition(battery, vessel) {
   );
 }
 
+function targetFaction(target) {
+  return target.faction ?? (target.hostile === false ? 'friendly' : 'hostile');
+}
+
+function eligibleTarget(battery, target, muzzle) {
+  if (!target?.alive || target.damage >= 0.8 || targetFaction(target) === battery.faction) return false;
+  const altitude = target.position.y - muzzle.y;
+  return altitude >= battery.minimumAltitudeM && altitude <= battery.maximumAltitudeM
+    && muzzle.distanceTo(target.position) <= battery.rangeM;
+}
+
+function selectTarget(battery, targets, muzzle) {
+  const current = targets.find(target => eligibleTarget(battery, target, muzzle)
+    && String(target.id ?? target.callsign ?? '') === battery.operator.targetId);
+  let target = null;
+  let nearest = battery.rangeM;
+  for (const candidate of targets) {
+    if (!eligibleTarget(battery, candidate, muzzle)) continue;
+    const distance = muzzle.distanceTo(candidate.position);
+    if (distance < 1) continue;
+    if (current && distance > muzzle.distanceTo(current.position) * 1.25) continue;
+    if (distance < nearest) {
+      target = candidate;
+      nearest = distance;
+    }
+  }
+  return target ?? current;
+}
+
 export function shrapnelHitZone(roll) {
   if (roll < 0.5) return 'fuselage';
   if (roll < 0.65) return 'wingL';
@@ -76,100 +145,20 @@ export function shrapnelHitZone(roll) {
   return 'tail';
 }
 
-export function stepAntiAirDefense(vessels, targets, { elapsed, seed = 0, events }) {
-  for (const vessel of vessels ?? []) {
-    for (const battery of vessel.antiAir ?? []) {
-      for (const burst of battery.bursts) {
-        if (!burst.resolved && elapsed >= burst.arrivalSec) {
-          burst.resolved = true;
-          if (burst.target.alive && targets.includes(burst.target)) {
-            resolveBurst(battery, burst, elapsed, events);
-          }
-        }
-      }
-      battery.bursts = battery.bursts.filter(burst => elapsed < burst.arrivalSec + AA_TRACER_FADE_SEC);
-
-      const muzzle = mountWorldPosition(battery, vessel);
-      const target = selectTarget(battery, targets, muzzle);
-      if (target !== battery.trackedTarget) {
-        battery.trackedTarget = target;
-        battery.acquiredSec = elapsed + ACQUIRE_SEC;
-      }
-      if (!target || elapsed + 1e-9 < Math.max(battery.acquiredSec, battery.nextBurstSec)) continue;
-
-      battery.nextBurstSec = elapsed + battery.burstIntervalSec;
-      const index = battery.burstIndex++;
-      const distance = muzzle.distanceTo(target.position);
-      battery.roundsFired += battery.roundsPerBurst;
-      battery.lastBurst = { timeSec: elapsed, target: String(target.callsign ?? target.id ?? '') };
-      battery.bursts.push({
-        index, seed, target, from: muzzle, to: target.position.clone(),
-        launchedSec: elapsed, arrivalSec: elapsed + distance / TRACER_SPEED,
-        areaRadius: distance * BURST_AREA_FRACTION,
-        resolved: false,
-      });
-      events.push({
-        type: 'aaBurst', source: battery.id, target, position: muzzle.clone(),
-        rounds: battery.roundsPerBurst, timeSec: elapsed,
-      });
-    }
-  }
-}
-
-function selectTarget(battery, targets, muzzle) {
-  let nearest = null;
-  let nearestDistance = battery.rangeM;
-  for (const target of targets) {
-    if (!target.alive || target.damage >= 0.8) continue;
-    if ((target.faction ?? (target.hostile ? 'hostile' : 'friendly')) === battery.faction) continue;
-    const altitude = target.position.y - muzzle.y;
-    if (altitude < battery.minimumAltitudeM || altitude > battery.maximumAltitudeM) continue;
-    const distance = target.position.distanceTo(muzzle);
-    if (distance < 0.05 || distance > battery.rangeM) continue;
-    if (target === battery.trackedTarget) return target;
-    if (distance < nearestDistance || !nearest) {
-      nearest = target;
-      nearestDistance = distance;
-    }
-  }
-  return nearest;
-}
-
-function resolveBurst(battery, { index: burst, seed, target, to, areaRadius }, elapsed, events) {
-  let fatal = false;
-  let hitZone = null;
-  let amount = 0;
-  const baseSeed = (Number.isSafeInteger(seed) ? seed : 0) ^ mixHash(battery.id);
-  const insideBurst = target.position.distanceToSquared(to) <= areaRadius * areaRadius;
-  for (let round = 0; round < battery.roundsPerBurst; round++) {
-    const value = mix(baseSeed, burst * 1024 + round);
-    if (!insideBurst || value >= battery.hitChance) {
-      events.push({ type: 'aaMiss', source: battery.id, target, timeSec: elapsed });
-      continue;
-    }
-    const shotIndex = burst * 1024 + round;
-    hitZone = shrapnelHitZone(mix(baseSeed ^ 0x4bb581ef, shotIndex));
-    const localized = target.localizedDamage;
-    const result = localized
-      ? applyLocalizedHit(localized, hitZone, battery.damagePerHit, mix(baseSeed ^ 0x42fb91a2, shotIndex), { source: 'antiAir' })
-      : { damage: battery.damagePerHit, fatal: false };
-    if (!localized && target.damageZones) applyZoneDamage(target.damageZones, hitZone, result.damage * 1.35);
-    fatal ||= result.fatal;
-    amount += result.damage;
-    events.push({
-      type: 'aaHit', source: battery.id, target, amount: result.damage, hitZone,
-      position: target.position.clone(), timeSec: elapsed,
-    });
-  }
-  if (!target.alive || amount <= 0) return;
-
+function applyFallbackHit(battery, target, amount, events, seed, shotIndex) {
+  const hitZone = shrapnelHitZone(mix(seed ^ 0x4bb581ef, shotIndex));
+  const localized = target.localizedDamage;
+  const result = localized
+    ? applyLocalizedHit(localized, hitZone, amount, mix(seed ^ 0x42fb91a2, shotIndex), { source: 'antiAir' })
+    : { damage: amount, fatal: false };
+  if (!localized && target.damageZones) applyZoneDamage(target.damageZones, hitZone, result.damage * 1.35);
   target.lastHitZone = hitZone;
-  target.damage = fatal ? 1 : addDamage(target.damage, amount);
+  target.damage = result.fatal ? 1 : addDamage(target.damage, result.damage);
   target.damageState = combatDamageState(target.damage);
   if (target.damage < 1) {
     events.push({
-      type: 'damage', target, source: 'antiAir', amount, damage: target.damage, hitZone,
-      damageZones: target.damageZones ? { ...target.damageZones } : null,
+      type: 'damage', target, source: 'antiAir', amount: result.damage, damage: target.damage,
+      hitZone, damageZones: target.damageZones ? { ...target.damageZones } : null,
       position: target.position.clone(),
     });
     return;
@@ -181,14 +170,70 @@ function resolveBurst(battery, { index: burst, seed, target, to, areaRadius }, e
     position: target.position.clone(), velocity: target.velocity.clone(),
   });
   events.push({
-    type: 'kill', target, missile: null, source: 'antiAir', amount, hitZone,
+    type: 'kill', target, missile: null, source: 'antiAir', amount: result.damage, hitZone,
     damageZones: target.damageZones ? { ...target.damageZones } : null,
     position: target.position.clone(), velocity: target.velocity.clone(),
   });
 }
 
-function mixHash(text) {
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-  return hash >>> 0;
+export function stepAntiAirDefense(vessels, targets, {
+  elapsed, dt = 1 / 120, seed = 0, events, applyHit = null,
+}) {
+  for (const vessel of vessels ?? []) {
+    for (const battery of vessel.antiAir ?? []) {
+      battery.bursts = battery.bursts.filter(burst => elapsed < burst.arrivalSec + AA_TRACER_FADE_SEC);
+      const muzzle = mountWorldPosition(battery, vessel);
+      const shipVelocity = new THREE.Vector3(
+        vessel.velocity?.x ?? 0, vessel.velocity?.y ?? 0, vessel.velocity?.z ?? 0,
+      );
+      const target = selectTarget(battery, targets, muzzle);
+      if (!target) battery.operator.release();
+      const track = target
+        ? battery.operator.track(muzzle, target, shipVelocity, elapsed, dt, battery.gunSpec)
+        : null;
+      battery.aim = {
+        ...headingPitchOf(battery.operator.forward),
+        rangeM: track?.aim.rangeM ?? 0,
+        timeOfFlightSec: track?.aim.timeOfFlight ?? 0,
+        targetId: track?.id ?? null,
+      };
+      if (target && battery.operator.ready(elapsed, battery.nextBurstSec, track.aim.rangeM, battery.rangeM)) {
+        battery.nextBurstSec = elapsed + battery.burstIntervalSec;
+        battery.burstEndSec = elapsed + battery.roundsPerBurst / battery.gunSpec.roundsPerSecond;
+        battery.shotIndex = battery.burstIndex++;
+        battery.lastBurst = { timeSec: elapsed, target: String(target.callsign ?? target.id ?? '') };
+        battery.bursts.push({
+          from: muzzle.clone(), to: track.aim.point.clone(),
+          launchedSec: elapsed, arrivalSec: elapsed + track.aim.timeOfFlight,
+        });
+        events.push({
+          type: 'aaBurst', source: battery.id, target, position: muzzle.clone(),
+          rounds: battery.roundsPerBurst, timeSec: elapsed, aimPoint: track.aim.point.clone(),
+        });
+      }
+      battery.gun.setTrigger(Boolean(target) && elapsed < battery.burstEndSec);
+      const opponents = targets.filter(candidate => targetFaction(candidate) !== battery.faction);
+      const roundsBefore = battery.gun.rounds;
+      const hits = battery.gun.update(dt, {
+        active: true, position: muzzle, velocity: shipVelocity,
+        quaternion: aimQuaternion(battery.operator.forward), onGround: false,
+      }, opponents, { includeFriendly: true });
+      battery.roundsFired += roundsBefore - battery.gun.rounds;
+      if (battery.gun.rounds < battery.roundsPerBurst * 2) battery.gun.reload();
+      const baseSeed = (Number.isSafeInteger(seed) ? seed : 0) ^ mixHash(battery.id);
+      for (const hit of hits) {
+        if (hit.type !== 'bulletHit') continue;
+        if (applyHit) {
+          applyHit(hit, battery);
+        } else {
+          applyFallbackHit(battery, hit.target, hit.damage / (hit.integrity || 1), events,
+            baseSeed, battery.shotIndex * 1024 + battery.burstIndex);
+        }
+        events.push({
+          type: 'aaHit', source: battery.id, target: hit.target, amount: hit.damage,
+          hitZone: hit.target.lastHitZone ?? null, position: hit.position.clone(), timeSec: elapsed,
+        });
+      }
+    }
+  }
 }

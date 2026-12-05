@@ -724,6 +724,8 @@ function validateVesselDeclaration(vessel, errors) {
           if (!Array.isArray(offset) || offset.length !== 3 || !offset.every(value => Number.isFinite(value) && Math.abs(value) <= 5000)) {
             errors.push(`${where} needs a bounded XYZ mount offset`);
           }
+          const gun = mount?.gun ?? antiAir.gun ?? {};
+          if (!gun || typeof gun !== 'object' || Array.isArray(gun)) errors.push(`${where}.gun must be an object`);
           if (antiAir.faction !== undefined && !['friendly', 'hostile', 'neutral'].includes(antiAir.faction)) {
             errors.push('vessel.antiAir.faction must be friendly, hostile or neutral');
           }
@@ -735,13 +737,27 @@ function validateVesselDeclaration(vessel, errors) {
             damagePerHit: [0.0001, 1],
             minimumAltitudeM: [0, 5000],
             maximumAltitudeM: [1, 20000],
+            muzzleVelocityMps: [200, 2000],
+            roundsPerSecond: [1, 60],
+            projectileMassKg: [0.01, 20],
+            projectileDiameterM: [0.005, 0.2],
+            dragCoefficient: [0, 2],
+            gravityScale: [0.1, 3],
+            lifeSeconds: [1, 20],
+            hitRadiusM: [0.5, 30],
+            targetRadiusM: [0, 30],
+            reactionSec: [0, 3],
+            slewDegPerSec: [5, 360],
+            aimErrorDeg: [0, 10],
+            acceptanceDeg: [0, 15],
           };
           for (const [field, [min, max]] of Object.entries(bounds)) {
-            const value = mount?.[field] ?? antiAir[field];
+            const value = gun[field] ?? mount?.[field] ?? antiAir[field];
             if (value !== undefined && (!Number.isFinite(value) || value < min || value > max)) {
               errors.push(`${where}.${field} must be in [${min}, ${max}]`);
             }
           }
+          if (gun.seed !== undefined && !Number.isSafeInteger(gun.seed)) errors.push(`${where}.gun.seed must be a safe integer`);
           if (Number.isFinite(mount?.minimumAltitudeM ?? antiAir.minimumAltitudeM)
             && Number.isFinite(mount?.maximumAltitudeM ?? antiAir.maximumAltitudeM)
             && (mount?.minimumAltitudeM ?? antiAir.minimumAltitudeM) >= (mount?.maximumAltitudeM ?? antiAir.maximumAltitudeM)) {
