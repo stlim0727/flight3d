@@ -317,3 +317,47 @@ test('opt-in first-pass alignment waits for the pipper, then expires after the f
   pilot.fresh = false;
   assert.equal(pilot.firstPassSight(self, sight, 4), null);
 });
+
+test('a ballistic fire gate requires an in-range sight and measures alignment instead of lead', () => {
+  const pilot = new SquadronDogfightPilot({
+    ...profile, gunnery: { ballisticFireGate: true },
+  }, 1, 37, 0, 1800, 100, new Vector3());
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  const aim = enemy.position.clone().sub(self.position);
+  const sight = {
+    key: 2, inRange: true, rangeM: 400, missM: 50, rightM: 50, upM: 0,
+    point: enemy.position.clone().add(new Vector3(8, 0, 0)),
+  };
+  pilot.solutionSince = 1.4;
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2), false);
+  assert.equal(pilot.fireDecision, 'no-ballistic-sight');
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2, { ...sight, rangeM: 901 }), false);
+  assert.equal(pilot.fireDecision, 'out-of-range');
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2, sight), false);
+  assert.equal(pilot.fireDecision, 'off-pipper');
+  sight.point.copy(enemy.position);
+  const wingman = makePlane(3, 'friendly', -200);
+  assert.equal(pilot.trigger(self, [self, enemy, wingman], aim, 2, sight), false);
+  assert.equal(pilot.fireDecision, 'friendly-in-line');
+  assert.equal(pilot.trigger(self, [self, enemy], aim, 2, sight), true);
+  assert.equal(pilot.sightMissM, 0);
+});
+
+test('ballistic sight following steers toward a pipper above and to the right', () => {
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  const sight = { key: 2, inRange: true, rangeM: 400, point: enemy.position.clone().add(new Vector3(4, 4, 0)) };
+  const guidance = gain => {
+    const pilot = new SquadronDogfightPilot({
+      ...profile, gunnery: { ballisticFireGate: true, sightHeadingGain: gain, sightAltitudeGain: gain },
+    }, 1, 37, 0, 1800, 100, new Vector3());
+    for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+    return pilot.guidance(self, null, 1.6, sight);
+  };
+  const baseline = guidance(0);
+  const corrected = guidance(1);
+  assert.ok(corrected.heading > baseline.heading);
+  assert.ok(corrected.altitude > baseline.altitude);
+});
