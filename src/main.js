@@ -19,6 +19,7 @@ import { t, bindText, initLocalization } from './i18n/index.js';
 import * as THREE from 'three';
 import { cockpitCasterState } from './aircraft/CockpitLighting.js';
 import { applyAircraftLivery } from './aircraft/applyAircraftLivery.js';
+import { SpectatorCadView } from './cameras/SpectatorCadView.js';
 import { CockpitShadowDemo } from './director/CockpitShadowDemo.js';
 import { ReplayDirector } from './director/ReplayDirector.js';
 import { CockpitOcclusion } from './aircraft/CockpitOcclusion.js';
@@ -304,6 +305,9 @@ class FlightSimulator {
     this.renderer.shadowMap.enabled = initialPreset.shadows ?? (initialPreset.shadowMapSize > 0);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.container.appendChild(this.renderer.domElement);
+    this.cadView = new SpectatorCadView(this.container);
+    this.cadView.onFollow = target => this.squadronSpectator?.setFollowed(target);
+    this.cadPlayer = { callsign: 'PLAYER', faction: 'friendly' };
 
     // 2. Flight Instruments (Glass Cockpit Canvas Displays)
     this.pfdCanvas = new PFDCanvas(512, 512);
@@ -938,6 +942,7 @@ class FlightSimulator {
 
   /** Install the selected scenario before publishing its successful start. */
   spawnFlight(options = {}) {
+    this.cadView?.reset();
     return this.scenarioStartCoordinator.start(options);
   }
 
@@ -1746,6 +1751,22 @@ class FlightSimulator {
     };
   }
 
+  renderCadView(spectating) {
+    const state = this.gameFlow.state;
+    if (!this.cadView?.active || (state !== FLOW.FLIGHT && state !== FLOW.PAUSED)) return false;
+    const player = spectating ? null : Object.assign(this.cadPlayer, {
+      aircraftId: this.currentAircraftId,
+      faction: this.playerFaction ?? 'friendly',
+      position: this.position,
+      quaternion: this.quaternion,
+      dogfightCannon: this.missileCombat.cannon,
+    });
+    return this.cadView.render(this.missileCombat, this.addonVessels?.vessels, {
+      player,
+      elapsed: spectating ? this.missileCombat.elapsed : this.totalSimTime,
+    });
+  }
+
   syncMissileLoadout() {
     if (this.missileCombat) this.aircraft?.setMissileLoadout?.(this.missileCombat.loaded);
   }
@@ -2123,8 +2144,7 @@ class FlightSimulator {
     const gpuQuery = measureFlight && !this.renderDiagnostics?.active
       ? this.flightGpuTimer.begin(this.flightPerformance.context) : null;
     try {
-      const cadVisible = (this.gameFlow.state === FLOW.FLIGHT || this.gameFlow.state === FLOW.PAUSED)
-        && spectating?.cadView?.render(this.missileCombat, this.addonVessels?.vessels);
+      const cadVisible = this.renderCadView(spectating);
       if (!cadVisible) this.renderScene();
       if (measuredRender) {
         this.frameTransitions?.rendered(performance.now() - renderStart, { camera: this.cameraSystem.mode });
@@ -2138,7 +2158,7 @@ class FlightSimulator {
       }
 
       // 9. Render 2D Photorealistic Cockpit Overlay (when in photo cockpit mode)
-      if (isPhotoCockpit && this.cockpitPhotoOverlay) {
+      if (!cadVisible && isPhotoCockpit && this.cockpitPhotoOverlay) {
         this.cockpitPhotoOverlay.render(this.renderer);
       }
 
