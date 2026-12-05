@@ -62,6 +62,8 @@ callbacks, with `kind` (`resume` or `quality-change`), `firstFrameMs`, `renderMs
 `paintOpportunityMs`, and the existing bounded long-task summary. `firstFrameMs` starts at
 the flow-state callback (or the quality setter), not the physical input timestamp;
 `paintOpportunityMs` is a browser paint opportunity, not proof of display scanout.
+A `quality-change` whose new shaders were linked before the first draw also carries
+`shaderHoldMs` and `shaderHoldTimedOut` ([render quality budgets](render-quality-budgets.md#terrain-ground-layer-detail)).
 The event includes build/flight context, quality, camera, browser device capabilities and
 coarse GPU class. It does not collect a PC model name or raw GPU renderer string.
 Hidden/blurred tabs, cancelled resumes and superseded actions discard pending samples.

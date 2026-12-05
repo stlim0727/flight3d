@@ -4,7 +4,7 @@ import { UnifiedWorld } from './world/UnifiedWorld.js';
 import { FlightUiPlanner } from './ui/FlightUiPlanner.js';
 import { LandmarkPins } from './ui/LandmarkPins.js';
 import { StartupProgressView } from './ui/StartupProgressView.js';
-import { compileVisibleScene } from './core/sceneShaderWarmup.js';
+import { compileVisibleScene, QualityShaderWarmup } from './core/sceneShaderWarmup.js';
 import { FlightPerformanceMonitor, FlightGpuTimer } from './core/FlightPerformanceMonitor.js';
 import { FrameTransitionMonitor } from './core/FrameTransitionMonitor.js';
 import { longTaskSummary } from './core/inputLatency.js';
@@ -272,6 +272,14 @@ class FlightSimulator {
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.frameTransitions.cancel();
+    });
+    this.qualityShaderWarmup = new QualityShaderWarmup({
+      compile: () => compileVisibleScene(this.renderer, this.scene, this.camera),
+      onSettled: ({ heldMs, timedOut }) => {
+        this.lastQualityShaderWarmup = { heldMs, timedOut };
+        const pending = this.frameTransitions.pending;
+        if (pending?.kind === 'quality-change') Object.assign(pending.context, { shaderHoldMs: heldMs, shaderHoldTimedOut: timedOut });
+      },
     });
 
     // 1. Scene, Camera, Renderer
@@ -2107,6 +2115,11 @@ class FlightSimulator {
     this.multiplayer?.update();
 
     // 8. Render 3D Scene
+    // After a quality change, hold the draw while its new programs link off the main thread.
+    if (this.hasRenderedFirstFrame && !this.renderDiagnostics?.active && this.qualityShaderWarmup.holdFrame()) {
+      this.updateCrashDebrief(frameDelta);
+      return;
+    }
     const measuredRender = measureFlight || !this.hasRenderedFirstFrame || Boolean(this.frameTransitions?.pending);
     const renderStart = measuredRender ? performance.now() : 0;
     if (!this.hasRenderedFirstFrame) inputLatency?.mark('startup-render-start');

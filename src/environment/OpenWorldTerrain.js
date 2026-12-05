@@ -16,7 +16,8 @@ import { EARTH_RADIUS_M } from './AerialPerspective.js';
 import { RENDER_QUALITY, resolveRenderQuality } from '../config/renderQuality.js';
 import { authorityZonesFromBounds, createAuthorityZones, zoneDistance } from '@stlim0727/flightsim-core/terrain/AuthorityZones.js';
 import {
-  createTerrainDetailUniforms, installTerrainDetail, terrainDetailAnchors, yieldToStreamedImagery,
+  TERRAIN_MATERIAL_DETAIL_LEVELS, createTerrainDetailUniforms, installTerrainDetail, terrainDetailAnchors,
+  terrainMaterialDetailLevel, yieldToStreamedImagery,
 } from './terrainDetailShader.js';
 
 export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
@@ -144,32 +145,37 @@ function projectedTilePixels(mesh, camera, viewportHeight) {
   return Math.min(viewportHeight * 2, tileSphere.radius * camera.projectionMatrix.elements[5] * viewportHeight / depth);
 }
 
+/** Shader defines of a streamed tile material for a render quality preset. */
+export function terrainMaterialDefines(quality) {
+  const resolved = resolveRenderQuality(quality);
+  return {
+    QUALITY_ULTRALOW: resolved === 'ultraLow' ? 1 : 0,
+    QUALITY_PERFORMANCE: resolved === 'performance' ? 1 : 0,
+    TERRAIN_MATERIAL_DETAIL: terrainMaterialDetailLevel(RENDER_QUALITY[resolved].terrainMaterialDetail),
+  };
+}
+
+const detailNames = Object.fromEntries(Object.entries(TERRAIN_MATERIAL_DETAIL_LEVELS).map(([name, level]) => [level, name]));
+
 export function applyTerrainMaterialQuality(material, quality) {
-  const isUltraLow = quality === 'ultraLow';
-  const isPerformance = quality === 'performance';
-  const nextUl = isUltraLow ? 1 : 0;
-  const nextPerf = isPerformance ? 1 : 0;
+  const next = terrainMaterialDefines(quality);
   if (!material.defines) material.defines = {};
-  if (material.defines.QUALITY_ULTRALOW !== nextUl || material.defines.QUALITY_PERFORMANCE !== nextPerf) {
-    material.defines.QUALITY_ULTRALOW = nextUl;
-    material.defines.QUALITY_PERFORMANCE = nextPerf;
+  if (Object.entries(next).some(([name, value]) => material.defines[name] !== value)) {
+    Object.assign(material.defines, next);
     material.needsUpdate = true;
   }
 }
 
 function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null) {
-  const isUltraLow = quality === 'ultraLow';
-  const isPerformance = quality === 'performance';
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  material.defines = {
-    QUALITY_ULTRALOW: isUltraLow ? 1 : 0,
-    QUALITY_PERFORMANCE: isPerformance ? 1 : 0,
-  };
+  material.defines = terrainMaterialDefines(quality);
+  // One program per imagery path and ground-layer detail; presets that share both share it.
   material.customProgramCacheKey = () => (
     material.defines?.QUALITY_ULTRALOW === 1 ? 'open-world-terrain-ultralow'
       : material.defines?.QUALITY_PERFORMANCE === 1 ? 'open-world-terrain-performance'
         : 'open-world-terrain-standard'
-  ) + (seaPalette ? '-sea-palette' : '');
+  ) + `-${detailNames[material.defines?.TERRAIN_MATERIAL_DETAIL] ?? 'off'}`
+    + (seaPalette ? '-sea-palette' : '');
   material.onBeforeCompile = shader => {
     shader.uniforms.terrainBaseMap = detail.base;
     shader.uniforms.terrainDetailEdges = detail.edges;

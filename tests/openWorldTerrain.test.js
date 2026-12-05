@@ -947,7 +947,15 @@ test('terrain material applies shader fast paths and disables shadow writes for 
   assert.equal(world.renderQuality, 'high');
   assert.equal(mockMesh.material.defines.QUALITY_ULTRALOW, 0);
   assert.equal(mockMesh.material.defines.QUALITY_PERFORMANCE, 0);
+  assert.equal(mockMesh.material.defines.TERRAIN_MATERIAL_DETAIL, 3);
   assert.equal(mockMesh.receiveShadow, true);
+
+  // high → balanced changes only the ground-layer detail, which still needs a new program.
+  mockMesh.material.needsUpdate = false;
+  world.setImageryQuality('balanced');
+  assert.equal(mockMesh.material.defines.QUALITY_PERFORMANCE, 0);
+  assert.equal(mockMesh.material.defines.TERRAIN_MATERIAL_DETAIL, 2);
+  assert.equal(mockMesh.material.needsUpdate, true);
 
   // Direct helper test
   const testMat = { defines: { QUALITY_ULTRALOW: 0, QUALITY_PERFORMANCE: 0 }, needsUpdate: false };
@@ -977,16 +985,24 @@ test('terrain material cache key updates across presets and patches performance 
 
   const entry = openWorld.tiles.get(`${x}/${y}`);
   const material = entry.mesh.material;
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-pair');
+
+  // high and balanced share the imagery path but not the ground-layer detail (#1320).
+  openWorld.setImageryQuality('high');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-hex');
 
   openWorld.setImageryQuality('performance');
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-performance');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-performance-single');
 
   openWorld.setImageryQuality('ultraLow');
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-ultralow');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-ultralow-off');
 
   openWorld.setImageryQuality('balanced');
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-pair');
+  const version = material.version;
+  openWorld.setImageryQuality('high');
+  assert.equal(material.version, version + 1, 'switching high ↔ balanced recompiles the tile material');
+  openWorld.setImageryQuality('balanced');
 
   const shader = {
     vertexShader: ShaderLib.lambert.vertexShader,
