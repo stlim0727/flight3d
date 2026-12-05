@@ -19,6 +19,7 @@ export const SUPPORTED_PACK_MODES = Object.freeze(['exclusive', 'additive']);
 export const SUPPORTED_LOBBY_LAYOUTS = Object.freeze(['theater']);
 export const SUPPORTED_HUD_PRESETS = Object.freeze(['ww2-prop', 'default']);
 export const SUPPORTED_GUNSIGHTS = Object.freeze(['reflector-mk8', 'reflector', 'none']);
+export const MAX_AA_MOUNTS = 64;
 
 export const BUILTIN_AIRCRAFT_IDS = new Set(['B738', 'F16', 'C172']);
 
@@ -715,8 +716,8 @@ function validateVesselDeclaration(vessel, errors) {
       errors.push('vessel.antiAir must be an object');
     } else {
       const mounts = antiAir.mounts ?? [antiAir];
-      if (!Array.isArray(mounts) || mounts.length === 0 || mounts.length > 8) {
-        errors.push('vessel.antiAir.mounts must have 1-8 mounts');
+      if (!Array.isArray(mounts) || mounts.length === 0 || mounts.length > MAX_AA_MOUNTS) {
+        errors.push(`vessel.antiAir.mounts must have 1-${MAX_AA_MOUNTS} mounts`);
       } else {
         mounts.forEach((mount, index) => {
           const where = `vessel.antiAir.mounts[${index}]`;
@@ -726,6 +727,10 @@ function validateVesselDeclaration(vessel, errors) {
           }
           const gun = mount?.gun ?? antiAir.gun ?? {};
           if (!gun || typeof gun !== 'object' || Array.isArray(gun)) errors.push(`${where}.gun must be an object`);
+          const barrels = gun.barrels ?? mount?.barrels ?? antiAir.barrels;
+          if (barrels !== undefined && (!Number.isSafeInteger(barrels) || barrels < 1 || barrels > 4)) {
+            errors.push(`${where}.barrels must be an integer between 1 and 4`);
+          }
           if (antiAir.faction !== undefined && !['friendly', 'hostile', 'neutral'].includes(antiAir.faction)) {
             errors.push('vessel.antiAir.faction must be friendly, hostile or neutral');
           }

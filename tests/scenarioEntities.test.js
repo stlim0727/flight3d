@@ -56,6 +56,14 @@ test('entity commands require registered capabilities and a declared model ID', 
   assert.equal(validateScriptCommand({ entities: [badPose] }, capabilities).ok, false);
 });
 
+test('entity commands allow a full carrier battery of mount poses', () => {
+  const operations = Array.from({ length: 44 }, (_, index) => ({
+    op: 'setPose', id: `marker-${index}`, pose: origin, lerpSec: 0.1,
+  }));
+  assert.equal(validateScriptCommand({ entities: operations }, capabilities, [asset]).ok, true);
+  assert.equal(validateScriptCommand({ entities: [...operations, ...operations.slice(0, 21)] }, capabilities, [asset]).ok, false);
+});
+
 test('the loader verifies actual GLB bytes and rejects external resources and scene cycles', async () => {
   const buffer = triangleGlb();
   const verified = { ...asset, sha256: hash(buffer) };

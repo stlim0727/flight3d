@@ -12,6 +12,7 @@ const DEFAULTS = Object.freeze({
   rangeM: 3000,
   burstIntervalSec: 0.6,
   roundsPerBurst: 3,
+  barrels: 1,
   damagePerHit: 0.045,
   minimumAltitudeM: 20,
   maximumAltitudeM: 4000,
@@ -54,9 +55,14 @@ export function configureAntiAirBatteries(vessels) {
       const gun = mount.gun ?? config.gun ?? {};
       const spec = {};
       for (const [key, fallback] of Object.entries(DEFAULTS)) spec[key] = pick(gun, mount, config, key, fallback);
-      const gunSpec = buildGunSpec([{
+      const barrels = Math.max(1, Math.min(4, Math.round(spec.barrels)));
+      const barrelSpacingM = barrels >= 4 ? 0.7 : 0.5;
+      const barrelOffsets = Array.from({ length: barrels }, (_, index) => barrels === 1
+        ? [0, 0, 0]
+        : [(index - (barrels - 1) / 2) * barrelSpacingM, 0, 0]);
+      const gunSpec = buildGunSpec(barrelOffsets.map(muzzleOffset => ({
         capacity: 1_000_000,
-        roundsPerSecond: spec.roundsPerSecond,
+        roundsPerSecond: spec.roundsPerSecond / barrels,
         muzzleVelocityMps: spec.muzzleVelocityMps,
         gravityScale: spec.gravityScale,
         projectileMassKg: spec.projectileMassKg,
@@ -68,13 +74,14 @@ export function configureAntiAirBatteries(vessels) {
         damageRangeM: spec.hitRadiusM,
         damagePerHit: spec.damagePerHit,
         gunRangeM: spec.rangeM,
-        muzzleOffset: [0, 0, 0],
-      }]);
+        muzzleOffset,
+      })));
       const seed = pick(gun, mount, config, 'seed', 0);
       return {
         id: `${vessel.id}-aa-${index + 1}`,
         faction: mount.faction ?? config.faction ?? vessel.faction,
         mount: { x: mount.x ?? mount.offset?.[0] ?? 0, y: mount.y ?? mount.offset?.[1] ?? 0, z: mount.z ?? mount.offset?.[2] ?? 0 },
+        barrels,
         ...spec,
         gunSpec,
         gun: new VulcanCannon(gunSpec),
