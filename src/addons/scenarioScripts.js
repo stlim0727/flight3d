@@ -120,6 +120,7 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
       ...(item.antiAir?.length ? { antiAir: item.antiAir.map(battery => ({
         id: battery.id,
         mount: { ...battery.mount },
+        aim: battery.aim ? { ...battery.aim } : null,
         lastBurst: battery.lastBurst ? { ...battery.lastBurst } : null,
       })) } : {}),
     }));

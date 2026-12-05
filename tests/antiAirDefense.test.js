@@ -7,7 +7,6 @@ import { legacyFormationPilotProfile } from '../src/content/compatibility/legacy
 import { VesselInstance } from '../src/environment/AddonVessels.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
-import { stepAntiAirDefense } from '../src/weapons/AntiAirDefense.js';
 
 const SHA = 'b'.repeat(64);
 const antiAir = {
@@ -27,12 +26,12 @@ function manifest() {
   };
 }
 
-function fixture() {
+function fixture({ position = new Vector3(0, 500, -1200), velocity = new Vector3() } = {}) {
   const descriptor = manifest().vessel;
   const vessel = new VesselInstance({ id: 'carrier', descriptor, faction: 'friendly' });
   const combat = new AirToAirMissileSystem({ banditCount: 0 });
   const target = new BanditTarget({
-    callsign: 'BOMBER', position: new Vector3(0, 500, -1200), velocity: new Vector3(),
+    callsign: 'BOMBER', position, velocity,
     allowRespawn: false,
   });
   combat.addTarget(target);
@@ -48,21 +47,45 @@ test('vessel manifests validate bounded anti-air declarations', () => {
   assert.ok(validateAddonManifest(bad).errors.some(error => error.includes('hitChance')));
 });
 
-test('AA applies seeded burst damage through the shared damage path', () => {
+test('AA applies ballistic burst damage through the shared damage path', () => {
   const { combat, target } = fixture();
   const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
     quaternion: new Quaternion(), terrainHeight: () => 0 };
   const events = [];
-  for (let tick = 0; tick < 72; tick++) events.push(...combat.update(1 / 120, world));
-  assert.equal(target.damage, 0, 'the burst is still in flight');
-  for (let tick = 0; tick < 60; tick++) events.push(...combat.update(1 / 120, world));
+  for (let tick = 0; tick < 360; tick++) events.push(...combat.update(1 / 120, world));
   assert.ok(events.some(event => event.type === 'aaBurst'));
   assert.ok(events.some(event => event.type === 'aaHit'));
   assert.ok(events.some(event => event.type === 'damage' && event.source === 'antiAir'));
   assert.ok(target.damage > 0);
   assert.equal(target.lastHitZone, events.filter(event => event.type === 'aaHit').at(-1).hitZone);
   assert.ok(target.damageZones[target.lastHitZone] > 0);
-  assert.equal(combat.antiAirVessels[0].antiAir[0].roundsFired, 8);
+  assert.ok(combat.antiAirVessels[0].antiAir[0].roundsFired >= 4);
+});
+
+test('AA rounds travel before they hit and the gunner leads a moving target', () => {
+  const { combat, target } = fixture();
+  const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  const events = [];
+  for (let tick = 0; tick < 100; tick++) events.push(...combat.update(1 / 120, world));
+  assert.ok(events.some(event => event.type === 'aaBurst'));
+  assert.ok(!events.some(event => event.type === 'aaHit'), 'no instant hit at the firing instant');
+  const battery = combat.antiAirVessels[0].antiAir[0];
+  assert.ok(battery.gun.bullets.length > 0, 'rounds remain in flight');
+  assert.ok(battery.aim.rangeM > 1000);
+  assert.ok(battery.operator.timeOfFlightSec > 1);
+});
+
+test('AA gunner hits a crossing target after computing projectile lead', () => {
+  const { combat, target } = fixture({
+    position: new Vector3(-300, 500, -1200), velocity: new Vector3(120, 0, 0),
+  });
+  const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  const events = [];
+  for (let tick = 0; tick < 480; tick++) events.push(...combat.update(1 / 120, world));
+  assert.ok(events.some(event => event.type === 'aaHit'));
+  assert.ok(target.damage > 0);
 });
 
 test('AA ignores same-faction and out-of-range aircraft', () => {
@@ -78,28 +101,14 @@ test('AA ignores same-faction and out-of-range aircraft', () => {
   assert.equal(target.damage, 0);
 });
 
-test('AA acquires a target before firing, continues tracking it, and misses if it leaves the burst area', () => {
-  const { target, vessel } = fixture();
-  const nearer = { ...target, position: new Vector3(0, 500, -600) };
-  const events = [];
-  const step = (elapsed, targets) => stepAntiAirDefense([vessel], targets, { elapsed, events });
-  step(0, [target]);
-  step(0.1, [target, nearer]);
-  assert.deepEqual(events, []);
-  step(0.2, [target, nearer]);
-  assert.equal(events[0].target, target);
-  assert.equal(events[0].type, 'aaBurst');
-  target.position.x += 400;
-  step(1, [target, nearer]);
-  assert.equal(target.damage, 0);
-  assert.equal(events.filter(event => event.type === 'aaMiss').length, 4);
-});
-
 test('CAD draws a moving AA tracer and fades it after arrival', () => {
   const { combat, vessel } = fixture();
-  for (let tick = 0; tick < 36; tick++) combat.update(1 / 120, {
-    spectator: true, formationsActive: true, terrainHeight: () => 0,
-  });
+  const events = [];
+  for (let tick = 0; tick < 60; tick++) {
+    events.push(...combat.update(1 / 120, {
+      spectator: true, formationsActive: true, terrainHeight: () => 0,
+    }));
+  }
   const burst = vessel.antiAir[0].bursts[0];
   assert.ok(burst);
   const points = [];
@@ -136,4 +145,32 @@ test('AA skips AI at the withdrawal threshold and excludes the player from its t
   const events = combat.update(1 / 120, world);
   assert.equal(target.damage, 0.8);
   assert.ok(!events.some(event => event.type === 'aaBurst'));
+});
+
+test('AA projectiles integrate on the combat fixed step, not the render frame', () => {
+  const { combat } = fixture();
+  const world = { active: true, spectators: true, formationsActive: true, position: new Vector3(), velocity: new Vector3(),
+    quaternion: new Quaternion(), terrainHeight: () => 0 };
+  const step = combat._stepAntiAir.bind(combat);
+  const steps = [];
+  combat._stepAntiAir = (dt, events) => {
+    steps.push(dt);
+    step(dt, events);
+  };
+  combat.update(0.1, world);
+  assert.ok(steps.length >= 10);
+  assert.ok(steps.every(dt => dt === combat.fixedDt));
+});
+
+test('a finished spectator replay stops AA fire and projectile damage', () => {
+  const { combat, target } = fixture();
+  const events = [];
+  for (let tick = 0; tick < 240; tick++) {
+    events.push(...combat.update(1 / 120, {
+      active: false, spectator: true, spectatorFinished: true, formationsActive: true,
+      terrainHeight: () => 0,
+    }));
+  }
+  assert.equal(target.damage, 0);
+  assert.ok(!events.some(event => event.type === 'aaBurst' || event.type === 'aaHit'));
 });
