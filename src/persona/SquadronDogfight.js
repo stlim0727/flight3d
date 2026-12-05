@@ -73,6 +73,9 @@ export class SquadronDogfightPilot {
     this.separationTurn = null;
     this.shotUntil = 0;
     this.nextBurst = 0;
+    this.firstPassContact = null;
+    this.firstPassUntil = -Infinity;
+    this.firstPassStartedAt = null;
     this.extendUntil = 0;
     this.sightError = null;
     this.sightSince = -Infinity;
@@ -329,6 +332,17 @@ export class SquadronDogfightPilot {
           altitude = Math.max(350, contact.position.y + contact.velocity.y * 2 - climbRate * 5);
         }
       }
+      const firingLine = this.firstPassSight(self, sight, time);
+      if (firingLine) {
+        const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
+        const pitchError = Math.atan2(firingLine.y, Math.hypot(firingLine.x, firingLine.z))
+          - Math.asin(clamp(forward.y, -1, 1));
+        const verticalSpeed = self.velocity.y + 2 * pitchError * self.velocity.length();
+        this.firstPassStartedAt ??= time;
+        heading = headingOf(firingLine);
+        // Convert the vertical-speed request to the flight model’s altitude command.
+        altitude = self.position.y + verticalSpeed / 0.18;
+      }
       return {
         heading,
         altitude,
@@ -397,11 +411,29 @@ export class SquadronDogfightPilot {
     };
   }
 
+  firstPassSight(self, sight, time) {
+    const rangeM = this.profile.gunnery?.firstPassRangeM;
+    const contact = this.contact;
+    if (!rangeM || !this.fresh || !sight?.inRange || !contact
+      || sight.key !== contact.key || sight.rangeM > rangeM) return null;
+    if (this.nextBurst === 0 && time - (this.firstPassStartedAt ?? time) > 5) return null;
+    // After firing, keep aligning briefly for the same target while pursuing from astern.
+    if (this.nextBurst > 0 && (this.firstPassContact !== contact.key || time > this.firstPassUntil)) return null;
+    const line = contact.position.clone().sub(self.position);
+    if (line.angleTo(contact.velocity) > degToRad(30) || contact.velocity.dot(self.velocity) <= 0) return null;
+    return sight.point.clone().sub(self.position);
+  }
+
   trigger(self, aircraft, aim, time, sight = null) {
     const settings = gunnery(this.profile);
     this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
     if (!this.fresh || !aim || aim.length() > settings.maxFireRangeM) return false;
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
+    const firstPass = this.nextBurst === 0 && this.firstPassSight(self, sight, time);
+    if (firstPass && forward.angleTo(firstPass) > degToRad(1)) {
+      this.fireDecision = 'off-pipper';
+      return false;
+    }
     if (!sight || !sight.inRange) {
       if (forward.angleTo(aim) > degToRad(4)) {
         this.fireDecision = 'off-boresight';
@@ -436,6 +468,10 @@ export class SquadronDogfightPilot {
       return true;
     }
     if (time >= this.nextBurst) {
+      if (firstPass) {
+        this.firstPassContact = this.contact.key;
+        this.firstPassUntil = time + 2.85;
+      }
       this.shotUntil = time + 0.24;
       this.nextBurst = time + 0.95;
       this.burst = {

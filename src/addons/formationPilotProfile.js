@@ -28,5 +28,7 @@ function fitsRanges(value, ranges) {
 export function isFormationPilotProfile(profile) {
   return fitsRanges(profile, PROFILE_RANGES)
     && profile.reactionSec.startleMaximum >= profile.reactionSec.nominal
+    && (profile.gunnery?.firstPassRangeM === undefined
+      || fitsRanges(profile.gunnery, { firstPassRangeM: [100, 650] }))
     && (profile.guidance.extension === undefined || fitsRanges(profile.guidance.extension, EXTENSION_RANGES));
 }
