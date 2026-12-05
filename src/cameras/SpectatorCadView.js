@@ -2,6 +2,7 @@ import { MathUtils, Quaternion, Vector3 } from 'three';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
 import { trafficShape } from '../physics/squadronTraffic.js';
 import { bindText, t } from '../i18n/index.js';
+import { AA_TRACER_FADE_SEC } from '../weapons/AntiAirDefense.js';
 
 const { clamp, degToRad } = MathUtils;
 const VIEWS = { isometric: [0.55, 0.66], top: [0, Math.PI / 2], side: [0, 0] };
@@ -9,7 +10,7 @@ const COLORS = { friendly: '#6bf3df', hostile: '#fb9b7c', vessel: '#c6dbe9', rou
 const AIRCRAFT = [[0, -.55], [-.5, .11], [-.15, .05], [-.23, .46], [0, .4], [.23, .46], [.15, .05], [.5, .11]];
 const VESSEL = [[0, -.53], [-.5, -.32], [-.5, .46], [.5, .46], [.5, -.32]];
 const UP = new Vector3(0, 1, 0);
-const AA_PATH_DURATION = 0.6;
+const AA_TRACER_LENGTH_SEC = 0.035;
 
 function dimensions(config) {
   const shape = trafficShape(config);
@@ -337,12 +338,19 @@ export class SpectatorCadView {
   drawAntiAirPaths(vessels, elapsed) {
     for (const vessel of vessels) {
       for (const battery of vessel.antiAir ?? []) {
-        if (!battery.burstPath || !battery.lastBurst) continue;
-        const age = elapsed - battery.lastBurst.timeSec;
-        if (age < 0 || age >= AA_PATH_DURATION) continue;
-        const { from, to } = battery.burstPath;
-        this.ctx.globalAlpha = 1 - age / AA_PATH_DURATION;
-        line(this.ctx, [this.project(from.x, from.y, from.z), this.project(to.x, to.y, to.z)], COLORS.round);
+        for (const { from, to, launchedSec, arrivalSec } of battery.bursts ?? []) {
+          if (elapsed <= launchedSec || elapsed >= arrivalSec + AA_TRACER_FADE_SEC) continue;
+          const duration = arrivalSec - launchedSec;
+          const head = clamp((elapsed - launchedSec) / duration, 0, 1);
+          const tail = clamp(head - AA_TRACER_LENGTH_SEC / duration, 0, 1);
+          const project = progress => this.project(
+            MathUtils.lerp(from.x, to.x, progress),
+            MathUtils.lerp(from.y, to.y, progress) + 12 * duration * duration * progress * (1 - progress),
+            MathUtils.lerp(from.z, to.z, progress),
+          );
+          this.ctx.globalAlpha = 1 - Math.max(0, elapsed - arrivalSec) / AA_TRACER_FADE_SEC;
+          line(this.ctx, [project(tail), project(head)], COLORS.round);
+        }
       }
     }
     this.ctx.globalAlpha = 1;
