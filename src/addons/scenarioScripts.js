@@ -13,7 +13,7 @@ import { validateFlightUiPanelCommand } from './flightUiControllerProtocol.js';
 export const SCENARIO_SCRIPT_KIND = 'scenario-script';
 export const SCENARIO_SCRIPT_ABI_VERSION = 1;
 export const MAX_SCENARIO_SCRIPT_SOURCE_BYTES = 16 * 1024;
-export const MAX_SCENARIO_SCRIPT_MESSAGE_BYTES = 16 * 1024;
+export const MAX_SCENARIO_SCRIPT_MESSAGE_BYTES = 64 * 1024;
 export const MAX_SCENARIO_SCRIPTS = 4;
 export const MAX_WORLD_TRACKS = 8;
 export const SCRIPT_STEP_HZ = 10;
