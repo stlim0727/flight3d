@@ -56,6 +56,7 @@ import { HudView } from './ui/HudView.js';
 import { AirToAirMissileSystem } from './weapons/AirToAirMissileSystem.js';
 import { buildGunSpec, M61A1_VULCAN } from './weapons/VulcanCannon.js';
 import { CannonCombatView } from './weapons/CannonCombatView.js';
+import { AntiAirTracerView } from './weapons/AntiAirTracerView.js';
 import { MissileCombatView } from './weapons/MissileCombatView.js';
 import { presentCombatEvent } from './weapons/combatPresentation.js';
 import { RearmSystem } from './systems/RearmSystem.js';
@@ -490,6 +491,7 @@ class FlightSimulator {
       resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
+    this.antiAirTracerView = new AntiAirTracerView(this.scene);
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioDriver = createAddonScenarioDriver(this);
@@ -1985,6 +1987,7 @@ class FlightSimulator {
     this.missileCombatView.syncPlayerDamage?.(combatDt, this.isCrashed ? null : this.playerLocalizedDamage,
       this.position, this.quaternion);
     this.cannonCombatView.sync(combatDt);
+    this.antiAirTracerView.sync(this.missileCombat.antiAirVessels);
     this.syncGunAudio();
     if (!this.replayDirector?.active) {
       this.audioCoordinator.syncCombatAudio(this.missileCombat, this.camera, combatDt <= 0);
