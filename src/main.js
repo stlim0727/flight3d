@@ -491,7 +491,7 @@ class FlightSimulator {
       resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
-    this.antiAirTracerView = new AntiAirTracerView(this.scene);
+    this.antiAirTracerView = new AntiAirTracerView(this.scene, this.renderer);
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioDriver = createAddonScenarioDriver(this);

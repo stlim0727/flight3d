@@ -4,7 +4,8 @@ import { tracerDotTexture } from './CannonCombatView.js';
 const CAPACITY = 2048;
 
 export class AntiAirTracerView {
-  constructor(scene) {
+  constructor(scene, renderer = null) {
+    this.renderer = renderer;
     this.positions = new Float32Array(CAPACITY * 3);
     const geometry = new THREE.BufferGeometry();
     const attribute = new THREE.BufferAttribute(this.positions, 3);
@@ -15,21 +16,23 @@ export class AntiAirTracerView {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tracerMap: { value: tracerDotTexture() },
-        tracerColor: { value: new THREE.Color(0xffc06a) },
-        tracerOpacity: { value: 0.55 },
-        nearScale: { value: 600 },
-        minPixels: { value: 4 },
-        maxPixels: { value: 10 },
+        tracerColor: { value: new THREE.Color(0xffcf87) },
+        tracerOpacity: { value: 0.7 },
+        nearScale: { value: 750 },
+        minPixels: { value: 5 },
+        maxPixels: { value: 12 },
+        pixelRatio: { value: renderer?.getPixelRatio?.() ?? 1 },
       },
       vertexShader: `
         uniform float nearScale;
         uniform float minPixels;
         uniform float maxPixels;
+        uniform float pixelRatio;
         void main() {
           vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * viewPosition;
           float distance = max(-viewPosition.z, 1.0);
-          gl_PointSize = clamp(nearScale / distance, minPixels, maxPixels);
+          gl_PointSize = clamp(nearScale / distance, minPixels, maxPixels) * pixelRatio;
         }
       `,
       fragmentShader: `
@@ -37,9 +40,12 @@ export class AntiAirTracerView {
         uniform vec3 tracerColor;
         uniform float tracerOpacity;
         void main() {
-          float alpha = texture2D(tracerMap, gl_PointCoord).a * tracerOpacity;
+          vec4 texel = texture2D(tracerMap, gl_PointCoord);
+          float alpha = texel.a * tracerOpacity;
           if (alpha < 0.01) discard;
-          gl_FragColor = vec4(tracerColor, alpha);
+          gl_FragColor = vec4(tracerColor * texel.rgb, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
       transparent: true,
@@ -53,6 +59,7 @@ export class AntiAirTracerView {
   }
 
   sync(antiAirVessels = []) {
+    if (this.renderer) this.material.uniforms.pixelRatio.value = this.renderer.getPixelRatio();
     let count = 0;
     for (const vessel of antiAirVessels ?? []) {
       for (const battery of vessel.antiAir ?? []) {

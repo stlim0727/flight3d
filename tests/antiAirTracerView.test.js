@@ -7,10 +7,11 @@ test('AA tracer view mirrors in-flight rounds with distance-clamped sizing', () 
   const scene = new Scene();
   const view = new AntiAirTracerView(scene);
   assert.equal(scene.children[0].name, 'AntiAirTracers');
-  assert.equal(view.material.uniforms.nearScale.value, 600);
-  assert.equal(view.material.uniforms.minPixels.value, 4);
-  assert.equal(view.material.uniforms.maxPixels.value, 10);
-  assert.equal(view.material.uniforms.tracerOpacity.value, 0.55);
+  assert.equal(view.material.uniforms.nearScale.value, 750);
+  assert.equal(view.material.uniforms.minPixels.value, 5);
+  assert.equal(view.material.uniforms.maxPixels.value, 12);
+  assert.equal(view.material.uniforms.tracerOpacity.value, 0.7);
+  assert.equal(view.material.uniforms.pixelRatio.value, 1);
 
   const vessels = [
     {
@@ -29,4 +30,16 @@ test('AA tracer view mirrors in-flight rounds with distance-clamped sizing', () 
   assert.equal(view.geometry.drawRange.count, 0);
   view.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test('AA tracer view follows renderer pixel ratio', () => {
+  const scene = new Scene();
+  const renderer = { getPixelRatio: () => 1.5 };
+  const view = new AntiAirTracerView(scene, renderer);
+  assert.equal(view.material.uniforms.pixelRatio.value, 1.5);
+
+  renderer.getPixelRatio = () => 2;
+  view.sync([]);
+  assert.equal(view.material.uniforms.pixelRatio.value, 2);
+  view.dispose();
 });
