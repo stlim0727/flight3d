@@ -295,6 +295,7 @@ export class AirToAirMissileSystem {
     countermeasurePolicy = 'burst',
     banditCount = DEFAULT_BANDIT_COUNT,
     banditPilot = decideBandit,
+    hellcatGuidance = null,
   } = {}) {
     this.stations = stations;
     this.specs = specs;
@@ -304,6 +305,7 @@ export class AirToAirMissileSystem {
     this.banditRwr = banditRwr;
     this.banditCount = banditCount;
     this.banditPilot = banditPilot;
+    this.hellcatGuidance = hellcatGuidance;
     this.evasionSkill = combatSkill('evasion', evasionSkill).id;
     this.countermeasurePolicy = combatSkill('countermeasure', countermeasurePolicy).id;
     this.cannon = new VulcanCannon();
@@ -1102,8 +1104,11 @@ export class AirToAirMissileSystem {
       pilot.separationTurn = separation
         && { otherKey: separation.otherKey, direction: separation.direction, vertical: separation.vertical };
       const regroup = !separation && !pilot.bomber && this.raid && pilot.raidRegroup(self, visibleLeader, time);
-      const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = separation || regroup
-        || pilot.guidance(self, visibleLeader, time, this._sightFor(target));
+      const guidance = separation || regroup || pilot.guidance(self, visibleLeader, time, this._sightFor(target));
+      const override = !separation && !regroup && self.canFight !== false && !pilot.bomber
+        && self.faction === 'friendly' && target.aircraftId === 'f6f-hellcat'
+        ? this.hellcatGuidance?.({ self, pilot, guidance, time, sample }) : null;
+      const { heading, altitude, speed, bankLimit, rollRateLimit, aim } = { ...guidance, ...override };
       if (separation) pilot.mode = 'separate';
       const control = pilot.profile.control;
       const terrain = world.terrainHeight?.(self.position.x, self.position.z) ?? 0;
@@ -1120,8 +1125,9 @@ export class AirToAirMissileSystem {
           + vibration, axis === 'throttle' ? 0 : -1, 1);
       }
       target.dogfightCommand = { controls: command, equipment: null };
-      const trigger = !separation && pilot.trigger(self, aircraft, aim, time, this._sightFor(target));
+      const trigger = !separation && override?.holdFire !== true && pilot.trigger(self, aircraft, aim, time, this._sightFor(target));
       if (!trigger) pilot.shotUntil = time;
+      if (override?.holdFire === true) pilot.fireDecision = 'hold-fire';
       let trace = this.dogfightDiagnostics.get(self.key);
       if (!trace) {
         trace = { key: self.key, aircraftId: target.aircraftId, callsign: target.callsign,
