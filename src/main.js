@@ -1763,6 +1763,7 @@ class FlightSimulator {
     });
     return this.cadView.render(this.missileCombat, this.addonVessels?.vessels, {
       player,
+      aircraft: spectating?.getViewpoints?.().filter(target => target.view?.kind === 'raid-aircraft') ?? [],
       elapsed: spectating ? this.missileCombat.elapsed : this.totalSimTime,
     });
   }

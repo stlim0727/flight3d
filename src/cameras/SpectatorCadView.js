@@ -78,7 +78,10 @@ export class SpectatorCadView {
     for (const name of Object.keys(VIEWS)) {
       this.viewButtons[name] = button(this.controls, name, () => this.setView(name), this.bindings);
     }
-    button(this.controls, 'fit', () => { this.needsFit = true; }, this.bindings);
+    button(this.controls, 'fit', () => {
+      this.focused = null;
+      this.needsFit = true;
+    }, this.bindings);
     button(this.controls, 'zoomIn', () => this.adjustZoom(1.25), this.bindings);
     button(this.controls, 'zoomOut', () => this.adjustZoom(0.8), this.bindings);
     this.trailButton = button(this.controls, 'trails', () => {
@@ -339,7 +342,7 @@ export class SpectatorCadView {
     this.label(`${Math.round(distance)} m`, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 4], COLORS.round);
   }
 
-  render(combat, vessels = [], { player = null, elapsed = combat?.elapsed ?? 0 } = {}) {
+  render(combat, vessels = [], { player = null, aircraft = [], elapsed = combat?.elapsed ?? 0 } = {}) {
     if (!this.active) return false;
     const { canvas, ctx } = this;
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -359,6 +362,7 @@ export class SpectatorCadView {
     this.player = player;
     if (elapsed < this.lastTrailTime) this.reset();
     const targets = (combat?.targets ?? []).filter(target => target.alive);
+    targets.push(...aircraft);
     if (player) targets.push(player);
     const objects = [...vessels, ...targets];
     if (this.needsFit) {

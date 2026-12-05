@@ -565,10 +565,12 @@ test('the shared CAD camera shows the player in ordinary demos and hides it whil
       callsign: 'PLAYER', aircraftId: 'C172', faction: 'friendly',
       position: sim.position, quaternion: sim.quaternion, dogfightCannon: sim.missileCombat.cannon,
     },
-    elapsed: 20,
+    elapsed: 20, aircraft: [],
   }]);
-  assert.equal(render.call(sim, {}), true);
-  assert.deepEqual(rendered[1][2], { player: null, elapsed: 6 });
+  const attacker = { view: { kind: 'raid-aircraft' }, aircraftId: 'd3a1-val' };
+  const tower = { view: { kind: 'vessel' } };
+  assert.equal(render.call(sim, { getViewpoints: () => [attacker, tower] }), true);
+  assert.deepEqual(rendered[1][2], { player: null, aircraft: [attacker], elapsed: 6 });
   sim.gameFlow.state = 'paused';
   assert.equal(render.call(sim, null), true);
   sim.gameFlow.state = 'lobby';
