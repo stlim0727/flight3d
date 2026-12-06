@@ -253,3 +253,56 @@ test('scenario contact markers show in 3D spectator cameras and disappear in CAD
     globalThis.devicePixelRatio = originalPixelRatio;
   }
 });
+
+test('minimal tower markers group nearby aircraft, hide distant contacts, and reveal a tapped callsign', () => {
+  const target = (callsign, faction, x, z = -300) => ({
+    callsign, faction, position: new Vector3(x, 0, z), alive: true,
+  });
+  const lead = target('LEAD', 'friendly', 0);
+  const targets = [
+    lead, target('WING', 'friendly', 2), target('RAIDER', 'hostile', 50), target('DISTANT', 'hostile', 0, -10000),
+  ];
+  const styles = {
+    friendly: { color: '#60a5fa', aircraft: 'corners', vessel: 'rectangle' },
+    hostile: { color: '#ff6b57', aircraft: 'diamond' },
+  };
+  const strokes = [];
+  const labels = [];
+  const ctx = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    stroke() { strokes.push([this.lineWidth, this.globalAlpha]); },
+    fillText(label) { labels.push(label); },
+  };
+  const tower = { fixedView: true, view: { vesselId: 'enterprise' } };
+  const sim = {
+    camera: new PerspectiveCamera(70, 390 / 640),
+    squadronSpectator: { followed: tower, contactMarkerMode: 'minimal' },
+    gameFlow: { state: 'flight' },
+    addonScenarioRunner: { scenario: {} },
+    activeHudConfig: () => ({ contactMarkers: styles }),
+    missileCombat: { targets },
+    addonVessels: { vessels: [{ id: 'enterprise', faction: 'friendly', position: new Vector3(0, 0, -200) }] },
+  };
+  const hud = Object.assign(Object.create(HudView.prototype), {
+    sim, ctx, root: { hidden: false, getBoundingClientRect: () => ({ left: 10, top: 20 }) },
+    _hudInverse: new Quaternion(), _hudPoint: new Vector3(), _vesselMarkerPoint: new Vector3(),
+  });
+
+  hud.drawScenarioContacts(390, 640, styles);
+  assert.deepEqual(strokes, [[1, 0.6], [1, 0.6]]);
+  assert.deepEqual(labels, ['2']);
+  assert.equal(hud.inspectScenarioContact(205, 340), true);
+  assert.equal(sim.squadronSpectator.followed, tower);
+
+  labels.length = 0;
+  hud.drawScenarioContacts(390, 640, styles);
+  assert.deepEqual(labels, ['LEAD  0.2 NM']);
+  assert.equal(hud.inspectScenarioContact(380, 600), true);
+  assert.equal(hud.inspectedContact, null);
+
+  sim.squadronSpectator.contactMarkerMode = 'off';
+  assert.equal(hud.scenarioContactStyles(), null);
+  assert.equal(hud.inspectScenarioContact(205, 340), false);
+  sim.squadronSpectator.contactMarkerMode = 'full';
+  assert.equal(hud.scenarioContactStyles(), styles);
+});

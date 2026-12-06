@@ -8,19 +8,19 @@ test('AA tracer view mirrors in-flight rounds as stretched ellipses', () => {
   const view = new AntiAirTracerView(scene);
   assert.equal(scene.children.length, 1);
   assert.equal(scene.children[0].name, 'AntiAirTracers');
-  assert.equal(view.material.uniforms.nearScale.value, 6000);
-  assert.equal(view.material.uniforms.minPixels.value, 4);
-  assert.equal(view.material.uniforms.maxPixels.value, 24);
-  assert.equal(view.material.uniforms.widthMin.value, 3);
-  assert.equal(view.material.uniforms.widthMax.value, 7);
+  assert.equal(view.material.uniforms.nearScale.value, 2000);
+  assert.equal(view.material.uniforms.minPixels.value, 2);
+  assert.equal(view.material.uniforms.maxPixels.value, 18);
+  assert.equal(view.material.uniforms.widthMin.value, 1);
+  assert.equal(view.material.uniforms.widthMax.value, 2.5);
   assert.equal(view.material.uniforms.trailSeconds.value, AA_TRAIL_SECONDS);
-  assert.equal(view.material.uniforms.tracerOpacity.value, 0.85);
+  assert.equal(view.material.uniforms.tracerOpacity.value, 0.58);
   assert.equal(view.material.uniforms.pixelRatio.value, 1);
   assert.equal(view.material.blending, NormalBlending);
   assert.match(view.material.vertexShader, /logdepthbuf_vertex/);
   assert.match(view.material.fragmentShader, /logdepthbuf_fragment/);
   assert.match(view.material.fragmentShader, /vHalfLength/);
-  assert.match(view.material.fragmentShader, /across \/ max\(vRadius/);
+  assert.match(view.material.fragmentShader, /across \/ max\(vRadius \* taper/);
 
   const vessels = [
     {

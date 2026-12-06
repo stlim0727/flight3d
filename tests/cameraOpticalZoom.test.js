@@ -127,6 +127,45 @@ describe('CameraSystem optical zoom', () => {
     assert.ok(Math.abs(camera.fov - zoomedFov) < 1e-9, 'the frame picks up the zoomed field of view');
   });
 
+  it('routes mouse and touch look to the fixed carrier tower and keeps its eye aboard', () => {
+    const { cam, camera } = withMode(CameraSystem.MODES.CHASE);
+    const tower = aircraftAt(12, 46, -8);
+    const updateTower = () => cam.update(1 / 60, tower, {}, null, true);
+    updateTower();
+    const centered = camera.quaternion.clone();
+    assert.equal(cam.getViewName(), 'CARRIER TOWER');
+    assert.equal(cam.isPovModified(), false);
+
+    cam.isDragging = true;
+    cam.applyDragDelta(60, 24, false);
+    updateTower();
+    assert.notEqual(cam.towerLookYaw, 0);
+    assert.notEqual(cam.towerLookPitch, 0);
+    assert.equal(cam.chaseYaw, 0);
+    assert.ok(camera.quaternion.angleTo(centered) > 0.05);
+    const mouseView = camera.quaternion.clone();
+
+    cam.applyTouchDragDelta(-40, 0);
+    tower.position.x += 15;
+    updateTower();
+    assert.ok(camera.quaternion.angleTo(mouseView) > 0.05);
+    assert.deepEqual(camera.position.toArray(), tower.position.toArray());
+    assert.equal(cam.isPovModified(), true);
+
+    cam.isDragging = false;
+    const offset = Math.abs(cam.towerLookYaw);
+    updateTower();
+    assert.ok(Math.abs(cam.towerLookYaw) < offset);
+    cam.resetPov();
+    updateTower();
+    assert.ok(camera.quaternion.angleTo(centered) < 1e-6);
+
+    cam.update(1 / 60, tower, {});
+    cam.applyDragDelta(60, 0, false);
+    assert.notEqual(cam.chaseYaw, 0);
+    assert.equal(cam.towerLookYaw, 0);
+  });
+
   it('leaves the base field of view untouched at 1x and scales the half-angle tangent by the magnification', () => {
     const { cam, camera } = withMode(CameraSystem.MODES.COCKPIT);
     assert.ok(Math.abs(cam.applyBaseFov(60) - 60) < 1e-9, '1x reproduces the cockpit base FOV');

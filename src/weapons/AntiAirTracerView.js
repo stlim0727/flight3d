@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const CAPACITY = 2048;
-export const AA_TRAIL_SECONDS = 0.05;
+export const AA_TRAIL_SECONDS = 0.035;
 
 export class AntiAirTracerView {
   constructor(scene, renderer = null) {
@@ -20,12 +20,12 @@ export class AntiAirTracerView {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tracerColor: { value: new THREE.Color(0xffcf87) },
-        tracerOpacity: { value: 0.85 },
-        nearScale: { value: 6000 },
-        minPixels: { value: 4 },
-        maxPixels: { value: 24 },
-        widthMin: { value: 3 },
-        widthMax: { value: 7 },
+        tracerOpacity: { value: 0.58 },
+        nearScale: { value: 2000 },
+        minPixels: { value: 2 },
+        maxPixels: { value: 18 },
+        widthMin: { value: 1 },
+        widthMax: { value: 2.5 },
         trailSeconds: { value: AA_TRAIL_SECONDS },
         pixelRatio: { value: renderer?.getPixelRatio?.() ?? 1 },
         resolution: { value: new THREE.Vector2(1, 1) },
@@ -78,13 +78,14 @@ export class AntiAirTracerView {
           vec2 axis = normalize(vAxis);
           float along = dot(centered, axis);
           float across = dot(centered, vec2(-axis.y, axis.x));
+          float head = smoothstep(-vHalfLength, vHalfLength, along);
+          float taper = mix(0.28, 1.0, head);
           float radial = length(vec2(
             along / max(vHalfLength, 0.001),
-            across / max(vRadius, 0.001)
+            across / max(vRadius * taper, 0.001)
           ));
           float alpha = 1.0 - smoothstep(0.78, 1.0, radial);
-          float head = smoothstep(-vHalfLength, vHalfLength, along);
-          alpha *= tracerOpacity * mix(0.35, 1.0, head);
+          alpha *= tracerOpacity * mix(0.14, 1.0, head);
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(tracerColor, alpha);
           #include <logdepthbuf_fragment>

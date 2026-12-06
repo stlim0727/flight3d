@@ -5,7 +5,12 @@ const UP = new Vector3(0, 1, 0);
 export function createScenarioEffects(scene) {
   const pools = {
     puff: { limit: 64, slots: [], geometry: new SphereGeometry(1, 8, 6) },
-    beam: { limit: 64, slots: [], geometry: new CylinderGeometry(1, 1, 1, 6, 1, true) },
+    beam: {
+      limit: 64,
+      slots: [],
+      geometry: new CylinderGeometry(1, 1, 1, 6, 1, true),
+      tracerGeometry: new CylinderGeometry(1, 0.12, 1, 6, 1, true),
+    },
     decal: { limit: 16, slots: [], geometry: new RingGeometry(0.7, 1, 24).rotateX(-Math.PI / 2) },
   };
 
@@ -31,6 +36,7 @@ export function createScenarioEffects(scene) {
     mesh.position.copy(spec.position);
     mesh.scale.setScalar(spec.sizeM);
     if (spec.kind === 'beam') {
+      mesh.geometry = spec.trailM === undefined ? pool.geometry : pool.tracerGeometry;
       const axis = new Vector3().copy(spec.end).sub(mesh.position);
       const distance = axis.length();
       axis.normalize();
@@ -39,6 +45,8 @@ export function createScenarioEffects(scene) {
         mesh.position.addScaledVector(axis, distance / 2);
         mesh.scale.y = distance;
       } else {
+        mesh.scale.x *= 1 / 3;
+        mesh.scale.z *= 1 / 3;
         slot.origin = spec.position;
         slot.axis = axis;
         slot.distance = distance;
@@ -67,7 +75,7 @@ export function createScenarioEffects(scene) {
             const length = Math.min(head, slot.trailM);
             slot.mesh.position.copy(slot.origin).addScaledVector(slot.axis, head - length / 2);
             slot.mesh.scale.y = length;
-            slot.mesh.material.opacity = 0.85 * Math.min(1, (1 - progress) * 5);
+            slot.mesh.material.opacity = 0.6 * (1 - progress);
           }
           if (kind === 'puff') slot.mesh.scale.setScalar(slot.size * (1 + progress));
         }
@@ -79,13 +87,14 @@ export function createScenarioEffects(scene) {
       }
     },
     dispose() {
-      for (const { geometry, slots } of Object.values(pools)) {
+      for (const { geometry, tracerGeometry, slots } of Object.values(pools)) {
         for (const { mesh } of slots) {
           mesh.removeFromParent();
           mesh.material.dispose();
         }
         slots.length = 0;
         geometry.dispose();
+        tracerGeometry?.dispose();
       }
     },
   };

@@ -62,6 +62,7 @@ export class HudView {
 
   update() {
     const sim = this.sim;
+    this.scenarioContactHits = null;
     const flow = sim.gameFlow?.state;
     if (sim.cadView?.active && (flow === FLOW.FLIGHT || flow === FLOW.PAUSED)) {
       this.root.hidden = true;
@@ -102,6 +103,7 @@ export class HudView {
   scenarioContactStyles() {
     const sim = this.sim;
     if (!sim.addonScenarioRunner?.scenario || sim.gameFlow?.state !== FLOW.FLIGHT
+      || sim.squadronSpectator?.contactMarkerMode === 'off'
       || sim.startingFlight || sim.replayDirector?.active) return null;
     return sim.activeHudConfig?.()?.contactMarkers ?? null;
   }
@@ -109,42 +111,96 @@ export class HudView {
   drawScenarioContacts(width, height, styles, selectedTarget) {
     if (!width || !height) return;
     const { ctx, sim } = this;
+    const spectator = sim.squadronSpectator;
+    const minimal = spectator?.contactMarkerMode === 'minimal';
+    const tower = minimal && spectator.followed?.fixedView ? spectator.followed : null;
+    if (this.inspectedContact?.tower !== tower) this.inspectedContact = null;
     const scale = Math.min(1, width / 1100);
-    const size = Math.max(9, 13 * scale);
+    const size = minimal ? Math.max(4, 6 * scale) : Math.max(9, 13 * scale);
     const font = Math.max(10, 12 * scale);
+    const markers = [];
     ctx.save();
     ctx.font = `600 ${font}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = minimal ? 1 : 1.5;
     ctx.shadowColor = '#0c1014';
-    ctx.shadowBlur = 4;
+    ctx.shadowBlur = minimal ? 1 : 4;
 
-    const drawMarker = (position, faction, label, kind) => {
+    const drawMarker = ({ x, y, color, shape, label, count = 1 }) => {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = minimal && !label ? 0.6 : 1;
+      strokeContactSymbol(ctx, x, y, size, shape);
+      if (label) ctx.fillText(label, x, y - size - font);
+      else if (count > 1) {
+        ctx.textAlign = 'left';
+        ctx.fillText(String(count), x + size + 3, y);
+        ctx.textAlign = 'center';
+      }
+    };
+    const addMarker = (position, faction, label, kind, aircraft = null) => {
       if (!Object.hasOwn(styles, faction)) return;
       const { color, [kind]: shape } = styles[faction];
       if (!shape) return;
-      const screen = this.projectWorld(position, width, height);
-      const { x, y } = screen;
-      if (screen.behind || x < 0 || x > width || y < 0 || y > height) return;
+      const { x, y, behind } = this.projectWorld(position, width, height);
+      if (behind || x < 0 || x > width || y < 0 || y > height) return;
 
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      strokeContactSymbol(ctx, x, y, size, shape);
+      const selected = aircraft && (aircraft === spectator?.followed || aircraft === this.inspectedContact?.aircraft);
       const range = sim.camera.position.distanceTo(position) / 1852;
-      ctx.fillText(`${label}  ${range.toFixed(1)} NM`, x, y - size - font);
+      if (minimal && !selected && range > 5) return;
+      const text = !minimal || selected ? `${label}  ${range.toFixed(1)} NM` : '';
+      if (!minimal) {
+        drawMarker({ x, y, color, shape, label: text });
+        return;
+      }
+
+      const grouped = kind === 'aircraft' && !selected && markers.find(marker =>
+        marker.kind === kind && marker.faction === faction && !marker.label
+        && Math.hypot(marker.x - x, marker.y - y) <= size * 3);
+      if (grouped) grouped.count++;
+      else markers.push({ x, y, color, shape, label: text, kind, faction, aircraft, count: 1 });
     };
 
     for (const aircraft of sim.missileCombat?.targets ?? []) {
       if (!aircraft.alive || aircraft === selectedTarget) continue;
-      drawMarker(aircraft.position, aircraft.faction, aircraft.callsign, 'aircraft');
+      addMarker(aircraft.position, aircraft.faction, aircraft.callsign, 'aircraft', aircraft);
     }
     for (const vessel of sim.addonVessels?.vessels ?? []) {
+      if (minimal && vessel.id === spectator?.followed?.view?.vesselId) continue;
       const position = this._vesselMarkerPoint.copy(vessel.position);
       position.y += vessel.descriptor?.flightDeck?.heightM ?? 0;
-      drawMarker(position, vessel.faction, vessel.descriptor?.name ?? vessel.id, 'vessel');
+      addMarker(position, vessel.faction, vessel.descriptor?.name ?? vessel.id, 'vessel');
     }
+    for (const marker of markers) if (!marker.label) drawMarker(marker);
+    for (const marker of markers) if (marker.label) drawMarker(marker);
+    if (tower) this.scenarioContactHits = markers;
     ctx.restore();
+  }
+
+  inspectScenarioContact(clientX, clientY) {
+    const spectator = this.sim.squadronSpectator;
+    const tower = spectator?.followed;
+    if (!tower?.fixedView || spectator.contactMarkerMode !== 'minimal'
+      || this.root.hidden || !this.scenarioContactHits) return false;
+
+    const bounds = this.root.getBoundingClientRect();
+    const x = clientX - bounds.left;
+    const y = clientY - bounds.top;
+    let nearest = null;
+    let distance = 20;
+    for (const marker of this.scenarioContactHits) {
+      if (!marker.aircraft?.alive) continue;
+      const candidate = Math.hypot(marker.x - x, marker.y - y);
+      if (candidate < distance) {
+        nearest = marker.aircraft;
+        distance = candidate;
+      }
+    }
+    this.inspectedContact = nearest && nearest !== this.inspectedContact?.aircraft
+      ? { tower, aircraft: nearest }
+      : null;
+    return true;
   }
 
   /** Live armed-aircraft state, or the recorded combat state while a replay owns the scene. */

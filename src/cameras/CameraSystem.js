@@ -62,6 +62,9 @@ export class CameraSystem {
     if (Math.abs(deltaDist) > 0) this.holdForManualLook(true);
     if (this.usesOpticalZoom()) this.zoomOpticalBy(Math.exp(deltaDist * 0.0035), true);
   }
+  get lookMode() {
+    return this.fixedSpectatorViewActive ? CameraSystem.MODES.TOWER : this.mode;
+  }
   usesOpticalZoom() {
     return [CameraSystem.MODES.HUD, CameraSystem.MODES.COCKPIT, CameraSystem.MODES.TOWER, CameraSystem.MODES.CHASE, CameraSystem.MODES.DRONE].includes(this.mode);
   }
@@ -84,7 +87,7 @@ export class CameraSystem {
   applyDragDelta(dx, dy, isTouch = (this.activeTouchId !== null)) {
     this.povChangedByDrag = true;
     this.povChangedByHat = false;
-    this.applyMouseDelta(this.mode === CameraSystem.MODES.GEAR ? dx : -dx, -dy, isTouch);
+    this.applyMouseDelta(this.lookMode === CameraSystem.MODES.GEAR ? dx : -dx, -dy, isTouch);
   }
   applyTouchDragDelta(dx, dy) { this.applyDragDelta(dx, dy, true); }
   applyMouseDelta(dx, dy, isTouch = (this.activeTouchId !== null)) { applyMouseDelta(this, dx, dy, isTouch); }
