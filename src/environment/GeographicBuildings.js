@@ -311,7 +311,6 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
       const gable = style.roofShape === 'gabled' && complete && !holes.length
         ? buildGeographicGable(outer, roof, style.heightM) : null;
       const eave = gable?.eave ?? roof;
-      if (colliders) colliders.push({ rings: rings.map(ring => ring.map(({ x, y }) => [x, y])), low, roof, gable });
       const bucket = splitByTier ? buckets[tier] : buckets[0];
       bucket.count++;
       const { positions, facadeUvs, tint } = bucket;

@@ -144,6 +144,31 @@ test('holes, concavity, near-square and tile-cut outlines keep horizontal roofs'
   }
 });
 
+test('each rendered footprint yields exactly one collider', () => {
+  const rect = [[50, 50], [350, 50], [350, 150], [50, 150]];
+  for (const [properties, rings, gabled] of [
+    [{}, [rect], false],
+    [{ roof_shape: 'gabled' }, [rotated], true],
+  ]) {
+    const colliders = [];
+    const geometry = buildGeographicBuildingTile(buildingTile(1, properties, null, rings),
+      equatorTile, metreProjection, { getHeight: () => 20 }, undefined, colliders);
+    assert.equal(colliders.length, 1);
+    assert.equal(colliders[0].gable != null, gabled);
+    geometry.dispose();
+  }
+});
+
+test('footprints whose flat roof fails to triangulate yield no mesh and no collider', () => {
+  // A hole covering the whole outer ring leaves earcut nothing to triangulate.
+  const square = [[50, 50], [350, 50], [350, 350], [50, 350]];
+  const colliders = [];
+  const geometry = buildGeographicBuildingTile(buildingTile(1, {}, null, [square, square.toReversed()]),
+    equatorTile, metreProjection, { getHeight: () => 20 }, undefined, colliders);
+  assert.equal(geometry, null);
+  assert.deepEqual(colliders, []);
+});
+
 test('sparse Songdo overview uses matching detail height and tints only upward faces', async () => {
   const tile = wgs84ToTile(37.39, 126.642, 12);
   // Pinned Overture feature with a 55 m z14 height, omitted from z12.
