@@ -66,18 +66,33 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
   const positions = [];
   const detailKeys = [];
   const footprintOffsets = [];
+  // Proxies tall enough to be the major tier, whose detail mesh has no range limit.
+  const majorProxies = [];
   const boxes = [];
   const detailScale = 2 ** (zoom - overviewZoom);
+  // One proxy per cell. Offer the tallest feature first, so a tower is not
+  // replaced by a low podium that happens to come first in the tile.
+  const candidates = [];
+  const cellOrder = new Map();
   for (let i = 0; i < (layer?.length ?? 0); i++) {
     const feature = layer.feature(i);
     if (feature.type !== 3 || feature.properties.is_underground) continue;
-    const [west, north, east, south] = feature.bbox();
+    const bbox = feature.bbox();
+    const [west, north, east, south] = bbox;
     const x = (west + east) / (2 * feature.extent);
     const y = (north + south) / (2 * feature.extent);
     if (x < 0 || x >= 1 || y < 0 || y >= 1) continue;
     const cell = `${Math.floor(x * 96)}/${Math.floor(y * 96)}`;
-    if (occupied.has(cell)) continue;
+    if (!cellOrder.has(cell)) cellOrder.set(cell, cellOrder.size);
     const { latitude, longitude } = tileToWgs84(tile.x + x, tile.y + y, overviewZoom);
+    const properties = overviewProperties[feature.id];
+    const style = resolveBuildingStyle({ latitude, longitude, id: feature.id,
+      properties: properties ? { ...properties, ...feature.properties } : feature.properties });
+    candidates.push({ feature, bbox, x, y, cell, latitude, longitude, style });
+  }
+  candidates.sort((a, b) => cellOrder.get(a.cell) - cellOrder.get(b.cell) || b.style.heightM - a.style.heightM);
+  for (const { feature, bbox: [west, north, east, south], x, y, cell, latitude, longitude, style } of candidates) {
+    if (occupied.has(cell)) continue;
     const [localX, localZ] = project(latitude, longitude);
     if (Number.isFinite(terrain.size) && Math.max(Math.abs(localX), Math.abs(localZ)) > terrain.size / 2) continue;
     const height = terrain.getHeight(localX, localZ);
@@ -88,6 +103,7 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
     detailKeys.push(`${Math.floor((tile.x + x) * detailScale)}/${Math.floor((tile.y + y) * detailScale)}`);
 
     footprintOffsets.push(-1);
+    majorProxies.push(0);
     if (!Number.isFinite(height) || height <= 0 || terrain.isWater?.(localX, localZ)) continue;
     const { latitude: nwLat, longitude: nwLon } = tileToWgs84(
       tile.x + west / feature.extent, tile.y + north / feature.extent, overviewZoom,
@@ -110,9 +126,7 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
     const base = Math.min(height, ...corners.map(point => terrain.getHeight(point.x, point.y)));
     if (!Number.isFinite(base)) continue;
     footprintOffsets[footprintOffsets.length - 1] = boxes.length;
-    const properties = overviewProperties[feature.id];
-    const style = resolveBuildingStyle({ latitude, longitude, id: feature.id,
-      properties: properties ? { ...properties, ...feature.properties } : feature.properties });
+    majorProxies[majorProxies.length - 1] = Number(style.heightM >= BUILDING_DETAIL_TIERS[0].minHeight);
     boxes.push({ x: localX, z: localZ, base, width, depth, top: height + style.heightM, roofColor: style.roofColor });
   }
   if (!positions.length) return null;
@@ -120,7 +134,7 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
   lights.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   lights.setAttribute('color', new THREE.BufferAttribute(new Float32Array(detailKeys.length * 4).fill(1), 4));
   lights.attributes.color.setUsage(THREE.DynamicDrawUsage);
-  return { lights, silhouettes: buildSilhouettes(boxes), detailKeys, footprintOffsets };
+  return { lights, silhouettes: buildSilhouettes(boxes), detailKeys, footprintOffsets, majorProxies };
 }
 
 const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -640,7 +654,7 @@ export class GeographicBuildings {
 
     for (const tile of this.overviewTiles.values()) {
       if (!tile) continue;
-      const { points, silhouettes, detailKeys, footprintOffsets } = tile;
+      const { points, silhouettes, detailKeys, footprintOffsets, majorProxies } = tile;
       points.visible = this.lightMaterial.opacity > 0;
       if (silhouettes) silhouettes.visible = this.silhouetteMaterial.opacity > 0;
       const { position, color } = points.geometry.attributes;
@@ -648,7 +662,8 @@ export class GeographicBuildings {
       let changed = false;
       let silhouettesChanged = false;
       for (let i = 0; i < position.count; i++) {
-        const detailVisible = hasVisibleDetail(this.tiles.get(detailKeys[i]));
+        const detail = this.tiles.get(detailKeys[i]);
+        const detailVisible = hasVisibleDetail(detail);
         const index = i * 4 + 3;
         const previous = color.array[index];
         let alpha = 1;
@@ -662,15 +677,20 @@ export class GeographicBuildings {
           alpha = Math.abs(target - previous) < 0.002 ? target
             : THREE.MathUtils.damp(previous, target, 4, elapsed);
         }
-        if (alpha === previous) continue;
-        color.array[index] = alpha;
-        changed = true;
-        const footprint = footprintOffsets[i];
-        if (footprint >= 0) {
-          const start = footprint * boxVertexCount;
-          for (let v = start; v < start + boxVertexCount; v++) silhouetteColors.setW(v, alpha);
-          silhouettesChanged = true;
+        if (alpha !== previous) {
+          color.array[index] = alpha;
+          changed = true;
         }
+        const footprint = footprintOffsets[i];
+        if (footprint < 0) continue;
+        // Medium and minor detail stops at 2.2 km and hands over to the proxy.
+        // Major detail stays drawn while its tile is loaded, so a proxy over it
+        // would only dither across its windows. Both change in the same update.
+        const proxyAlpha = majorProxies?.[i] && detail?.tiers?.[0]?.visible ? 0 : alpha;
+        const start = footprint * boxVertexCount;
+        if (silhouetteColors.getW(start) === Math.fround(proxyAlpha)) continue;
+        for (let v = start; v < start + boxVertexCount; v++) silhouetteColors.setW(v, proxyAlpha);
+        silhouettesChanged = true;
       }
       if (changed) color.needsUpdate = true;
       if (silhouettesChanged) silhouetteColors.needsUpdate = true;
@@ -712,7 +732,8 @@ export class GeographicBuildings {
         silhouettes.visible = this.silhouetteMaterial.opacity > 0;
         this.group.add(silhouettes);
       }
-      this.overviewTiles.set(tile.key, { points, silhouettes, detailKeys: overview.detailKeys, footprintOffsets: overview.footprintOffsets });
+      this.overviewTiles.set(tile.key, { points, silhouettes, detailKeys: overview.detailKeys,
+        footprintOffsets: overview.footprintOffsets, majorProxies: overview.majorProxies });
     } catch {
       if (!controller.signal.aborted) this.overviewRetryAt = performance.now() + 5000;
     } finally {
