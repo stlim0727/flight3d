@@ -505,7 +505,7 @@ export class GeographicBuildings {
       });
       material.onBeforeCompile = cityWallFacadeUvShader;
       material.customProgramCacheKey = () => (alphaHash
-        ? 'geo-city-metric-facade-alphahash-v2' : 'geo-city-metric-facade-v2');
+        ? 'geo-city-metric-facade-alphahash-v3' : 'geo-city-metric-facade-v3');
       return material;
     };
     this.material = makeTierMaterial(false);
