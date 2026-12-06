@@ -141,3 +141,19 @@ test('the shader warmup root links the impact mark program', () => {
   assert.ok(marks[0].material.polygonOffset && marks[0].material.transparent);
   system.dispose();
 });
+
+test('a slow bomb impact still produces a detonation and water effects use the contact height', () => {
+  const system = explosionSystem();
+  const velocity = new THREE.Vector3(2, -5, 0);
+  system.spawnExplosion({ type: 'TERRAIN', point: new THREE.Vector3(0, 2, 0) }, velocity);
+  assert.equal(system.fireballs.length, 0);
+  system.spawnExplosion({ type: 'TERRAIN', point: new THREE.Vector3(0, 2, 0) }, velocity,
+    { detonation: true });
+  assert.ok(system.fireballs.length > 0);
+
+  system.spawnExplosion({ type: 'WATER', point: new THREE.Vector3(0, 12, 0) }, velocity,
+    { detonation: true });
+  assert.ok(system.waterPlumes.length > 0);
+  assert.ok(system.shockwaves.at(-1).mesh.position.y > 12);
+  assert.equal(system.persistentWaterWreckages?.length ?? 0, 0);
+});

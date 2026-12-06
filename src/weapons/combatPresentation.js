@@ -52,7 +52,7 @@ export function presentCombatEvent(event, context = {}) {
     view?.spawnExplosion?.(explosionSystem, { ...event, position, velocity });
     const cameraPos = camera?.position;
     const distance = cameraPos?.distanceTo ? cameraPos.distanceTo(position) : 0;
-    audio?.playRemoteExplosion?.(distance, Boolean(event.surface));
+    audio?.playRemoteExplosion?.(distance, Boolean(kind === 'bombImpact' ? event.water : event.surface));
     return kind;
   }
 

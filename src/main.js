@@ -524,6 +524,15 @@ class FlightSimulator {
       };
     });
     this._combatTerrainHeight = (x, z) => this.currentTerrain?.getHeight(x, z) ?? 0;
+    this._bombWaterHeight = (x, z) => {
+      const terrain = this.currentTerrain;
+      const mappedLevel = terrain?.getWaterLevel?.(x, z);
+      const oceanLevel = this.water?.mesh?.visible ? this.water.waterLevel : null;
+      const level = mappedLevel ?? oceanLevel;
+      if (!Number.isFinite(level)) return null;
+      const isWater = terrain?.isWater?.(x, z) ?? this._combatTerrainHeight(x, z) <= level;
+      return isWater ? level : null;
+    };
     this.tireSmokeSystem = new TireSmokeSystem(this.scene, this.currentTerrain, { deferTextures: true });
 
     // Step 2 streams one index-backed destination into the persistent world.
@@ -1768,6 +1777,7 @@ class FlightSimulator {
       quaternion: this.quaternion,
       onGround: Boolean(this.telemetry?.onGround),
       terrainHeight: this._combatTerrainHeight,
+      bombWaterHeight: this._bombWaterHeight,
     };
   }
 

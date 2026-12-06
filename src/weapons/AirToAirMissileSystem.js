@@ -586,10 +586,12 @@ export class AirToAirMissileSystem {
   _stepBombs(dt, world, events) {
     for (let i = this.bombs.length - 1; i >= 0; i--) {
       const bomb = this.bombs[i];
-      const position = bomb.step(dt, world?.terrainHeight);
+      const position = bomb.step(dt, world?.terrainHeight, world?.bombWaterHeight);
       if (!position) continue;
       this.bombs.splice(i, 1);
-      events.push({ type: 'bombImpact', position, velocity: bomb.velocity, surface: true });
+      const waterHeight = world?.bombWaterHeight?.(position.x, position.z);
+      const water = Number.isFinite(waterHeight) && position.y === waterHeight;
+      events.push({ type: 'bombImpact', position, velocity: bomb.velocity, surface: true, water });
     }
   }
 
