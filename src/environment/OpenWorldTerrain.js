@@ -128,6 +128,9 @@ const defaultAnisotropy = 8;
 const detailHoldMs = 1000;
 const detailFadeMs = 350;
 const detailEdgeWidth = 0.035;
+// Fraction of a tile over which wet detail imagery meets its base colour at an edge
+// shared with another detail level (#1372); about 3.9 km of a zoom-11 tile at Incheon.
+const wetEdgeWidth = '0.25';
 const imageryNeighbors = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 const tileSphere = new THREE.Sphere();
 const grainEye = new THREE.Vector3();
@@ -232,19 +235,22 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
 uniform vec3 terrainSeaColor;
 ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
 ` + shader.fragmentShader;
+    // Tint wet tiles after base/detail imagery is blended: zoom levels are captured at
+    // different tides, so tinting only the base let detail tiles leave straight seams at sea.
+    const seaTint = seaPalette ? `if (vTerrainWet > 0.5) {
+            diffuseColor.rgb = mix(diffuseColor.rgb, terrainSeaColor.rgb, 0.82);
+          }` : '';
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       #include <map_fragment>
-      ${seaPalette ? `if (vTerrainWet > 0.5) {
-        diffuseColor.rgb = mix(diffuseColor.rgb, terrainSeaColor.rgb, 0.82);
-      }` : ''}
       #ifdef USE_MAP
         #if defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1
           if (terrainDetailBlend > 0.0) {
-            diffuseColor = mix(diffuseColor, texture2D(terrainDetailMap, vMapUv), terrainDetailBlend);
+            diffuseColor = mix(diffuseColor, terrainDetailTexel(vMapUv, vTerrainWet), terrainDetailBlend);
           }
+          ${seaTint}
         #elif defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1
           if (terrainDetailBlend > 0.0) {
-            diffuseColor = mix(diffuseColor, texture2D(terrainDetailMap, vMapUv), terrainDetailBlend);
+            diffuseColor = mix(diffuseColor, terrainDetailTexel(vMapUv, vTerrainWet), terrainDetailBlend);
             vec4 edgeDistances = vec4(vMapUv.x, 1.0 - vMapUv.y, 1.0 - vMapUv.x, vMapUv.y);
             vec4 proximity = 1.0 - smoothstep(0.0, ${detailEdgeWidth}, edgeDistances);
             float centerX = 1.0 - proximity.x - proximity.z;
@@ -258,11 +264,12 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
               diffuseColor = mix(diffuseColor, textureGrad(terrainBaseMap, vMapUv, uvDx, uvDy), edgeBlend);
             }
           }
+          ${seaTint}
           // Fast contrast boost with 2 MADs instead of transcendental pow(x, 1.08)
           diffuseColor.rgb = diffuseColor.rgb * (diffuseColor.rgb * 0.16 + 0.88);
         #else
           if (terrainDetailBlend > 0.0) {
-            diffuseColor = mix(diffuseColor, texture2D(terrainDetailMap, vMapUv), terrainDetailBlend);
+            diffuseColor = mix(diffuseColor, terrainDetailTexel(vMapUv, vTerrainWet), terrainDetailBlend);
             vec4 edgeDistances = vec4(vMapUv.x, 1.0 - vMapUv.y, 1.0 - vMapUv.x, vMapUv.y);
             vec4 proximity = 1.0 - smoothstep(0.0, ${detailEdgeWidth}, edgeDistances);
             float centerX = 1.0 - proximity.x - proximity.z;
@@ -276,11 +283,14 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
               diffuseColor = mix(diffuseColor, textureGrad(terrainBaseMap, vMapUv, uvDx, uvDy), edgeBlend);
             }
           }
+          ${seaTint}
           // Restore natural micro-contrast and chroma of baked satellite imagery.
           float satLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = mix(vec3(satLuma), diffuseColor.rgb, 1.14);
           diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.08));
         #endif
+      #else
+        ${seaTint}
       #endif
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
@@ -303,6 +313,38 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
         uniform float terrainDistanceFade;
         varying vec3 vTerrainViewPosition;
       #endif
+      // Imagery zoom levels are captured on different days and tides, so at sea a
+      // detail tile beside a coarser one met it in a straight line (#1372). Wet ground
+      // keeps its own detail colour inside the tile, but toward an edge shared with
+      // another detail level it takes the base tile's local colour, which both sides
+      // reach at the edge. The band is wide because sea is seen at grazing angles.
+      // Both colours are averaged over one footprint of two base texels or one pixel,
+      // and the texture is a bounded ratio: a tide line inside the detail image would
+      // otherwise leave a dark undershoot as wide as that footprint.
+      float terrainWetEdgeBlend(vec2 uv) {
+        vec4 edgeDistances = vec4(uv.x, 1.0 - uv.y, 1.0 - uv.x, uv.y);
+        vec4 proximity = 1.0 - smoothstep(0.0, ${wetEdgeWidth}, edgeDistances);
+        float centerX = 1.0 - proximity.x - proximity.z;
+        float centerY = 1.0 - proximity.y - proximity.w;
+        return clamp(dot(terrainDetailEdges, proximity * vec4(centerY, centerX, centerY, centerX))
+          + dot(terrainDetailCorners, proximity * proximity.yzwx), 0.0, 1.0);
+      }
+      vec4 terrainDetailTexel(vec2 uv, float wet) {
+        vec4 detail = texture2D(terrainDetailMap, uv);
+        vec2 uvDx = dFdx(uv);
+        vec2 uvDy = dFdy(uv);
+        float harmonize = min(max(wet, 0.0), 1.0) * terrainWetEdgeBlend(uv);
+        if (harmonize > 0.0) {
+          float baseTexels = float(textureSize(terrainBaseMap, 0).x);
+          float detailLod = log2(max(float(textureSize(terrainDetailMap, 0).x) / baseTexels, 1.0));
+          float baseLod = log2(max(max(length(uvDx), length(uvDy)) * baseTexels, 1.0)) + 1.0;
+          vec3 baseMean = textureLod(terrainBaseMap, uv, baseLod).rgb;
+          vec3 detailMean = textureLod(terrainDetailMap, uv, baseLod + detailLod).rgb;
+          vec3 texture = clamp(detail.rgb / max(detailMean, vec3(0.004)), vec3(0.8), vec3(1.25));
+          detail.rgb = mix(detail.rgb, baseMean * texture, harmonize);
+        }
+        return detail;
+      }
     ` + shader.fragmentShader;
     if (grain) installTerrainDetail(shader, grain);
   };
