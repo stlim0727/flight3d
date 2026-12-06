@@ -1,22 +1,26 @@
 import { Color } from 'three';
 
 // Inclusive WGS84 PoC bounds. Heights are visual estimates in metres.
+// facade: window bay width and untagged floor-to-floor height, in metres.
+export const DEFAULT_FACADE = Object.freeze({ bayM: 3.75, floorM: 3 });
 const neutral = [['#aaa7a1', 3], ['#888b89', 2]];
 const regions = [
   {
     bounds: [126.61, 37.36, 126.68, 37.42], // Songdo
     general: { height: [6, 15], colors: neutral, shape: 'flat' },
     uses: {
-      apartments: { height: [48, 96], colors: neutral, shape: 'flat' },
-      warehouse: { height: [5, 12], colors: [['#8597a3', 3], ['#a6a6a2', 2]], shape: 'flat' },
+      apartments: { height: [48, 96], colors: neutral, shape: 'flat', facade: { bayM: 3.3, floorM: 2.9 } },
+      warehouse: { height: [5, 12], colors: [['#8597a3', 3], ['#a6a6a2', 2]], shape: 'flat',
+        facade: { bayM: 6, floorM: 4.5 } },
     },
   },
   {
     bounds: [126.919, 33.454, 126.94, 33.476], // Seongsan-ri village, Jeju
     inferSmallGables: true,
-    general: { height: [4, 10], colors: neutral, shape: 'flat' },
+    general: { height: [4, 10], colors: neutral, shape: 'flat', facade: { bayM: 3.4, floorM: 3 } },
     uses: {
-      house: { height: [3.2, 7], colors: [['#427aaf', 4], ['#56835d', 4], ['#bb7049', 2]], shape: 'gabled' },
+      house: { height: [3.2, 7], colors: [['#427aaf', 4], ['#56835d', 4], ['#bb7049', 2]], shape: 'gabled',
+        facade: { bayM: 3, floorM: 2.7 } },
     },
   },
 ];
@@ -60,10 +64,11 @@ export function resolveBuildingStyle({ latitude, longitude, id, properties = {},
   const profile = region && (use ? region.uses[use] : region.general);
   const key = id ?? properties.id;
   const seed = key == null || key === '' ? `geo:${latitude},${longitude}` : `id:${key}`;
-  const { height, num_floors: floors, roof_shape: shape } = properties;
+  const { height, num_floors: tagFloors, roof_shape: shape } = properties;
+  const floors = Number.isFinite(tagFloors) && tagFloors > 0 && tagFloors <= 300 ? tagFloors : null;
   let heightM;
   if (Number.isFinite(height) && height > 0 && height <= 1500) heightM = height;
-  else if (Number.isFinite(floors) && floors > 0 && floors <= 300) heightM = floors * 3.2;
+  else if (floors) heightM = floors * 3.2;
   else if (profile) {
     const [min, max] = profile.height;
     heightM = min + fraction(seed + '/height') * (max - min);
@@ -76,5 +81,8 @@ export function resolveBuildingStyle({ latitude, longitude, id, properties = {},
     heightM,
     roofColor: mappedColor(properties.roof_color) ?? (profile ? weightedColor(profile.colors, fraction(seed + '/color')) : null),
     roofShape: shapes.has(shape) ? shape : (smallVillageBuilding ? 'gabled' : profile?.shape ?? 'flat'),
+    // A valid tag is kept even when an explicit height wins, so walls can show it.
+    floors,
+    facade: profile?.facade ?? DEFAULT_FACADE,
   };
 }

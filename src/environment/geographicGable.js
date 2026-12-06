@@ -32,6 +32,8 @@ export function buildGeographicGable(ring, ridge, heightM) {
     eave,
     slopes: [face(a, b, right), face(a, right, left), face(left, right, c), face(left, c, d)],
     ends: [face(b, c, right), face(d, a, left)],
+    // Ring edge under each end, so its facade continues the wall below.
+    endEdges: [(first + 1) % 4, (first + 3) % 4],
   };
 }
 

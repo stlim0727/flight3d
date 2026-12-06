@@ -73,7 +73,18 @@ function box(width, height, depth, bottom, facadeTile) {
 // Keep window bays close to human scale even when a normalized archetype is
 // instanced as a 25 m block or a 150 m tower. Rooftops retain their original UVs.
 export function cityFacadeUvShader(shader) {
+  patchFacadeShader(shader, false);
+}
+
+// Streamed footprints carry cityFacadeMetric: (window bays along the wall,
+// floors above the highest ground point), measured when the mesh is built.
+export function cityWallFacadeUvShader(shader) {
+  patchFacadeShader(shader, true);
+}
+
+function patchFacadeShader(shader, wallMetric) {
   shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
+    ${wallMetric ? 'attribute vec2 cityFacadeMetric;' : ''}
     varying vec3 vCityMetricPosition;
     varying vec3 vCityFaceNormal;`);
   shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -81,18 +92,23 @@ export function cityFacadeUvShader(shader) {
     #ifdef USE_INSTANCING
       cityScale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
     #endif
-    vCityMetricPosition = position * cityScale;
+    vCityMetricPosition = ${wallMetric ? 'vec3(cityFacadeMetric, 0.0)' : 'position * cityScale'};
     vCityFaceNormal = normal;`);
+  // The atlas has 5 1/3 bays per tile: approximately 3.75 m wide, 3 m
+  // floor-to-floor. Measured walls repeat exactly 5 bays (120 of 128 px) so
+  // floor and bay lines stay on the 24 px window grid. Both keep a gutter
+  // against filtering into adjacent tiles.
+  const facadeCell = wallMetric
+    ? 'return (tile * 128.0 + 2.0 + fract(vCityMetricPosition.xy / 5.0) * 120.0) / 256.0;'
+    : `vec2 metric = vec2(abs(vCityFaceNormal.z) > 0.5 ? vCityMetricPosition.x : vCityMetricPosition.z, vCityMetricPosition.y);
+      return (tile + 0.01 + fract(metric / vec2(20.0, 16.0)) * 0.98) * 0.5;`;
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
     varying vec3 vCityMetricPosition;
     varying vec3 vCityFaceNormal;
     vec2 cityFacadeUv(vec2 atlasUv) {
       if (abs(vCityFaceNormal.y) > 0.5) return atlasUv;
       vec2 tile = floor(atlasUv * 2.0);
-      vec2 metric = vec2(abs(vCityFaceNormal.z) > 0.5 ? vCityMetricPosition.x : vCityMetricPosition.z, vCityMetricPosition.y);
-      // The atlas has 5 1/3 bays per tile: approximately 3.75 m wide,
-      // 3 m floor-to-floor. The gutter avoids filtering into adjacent tiles.
-      return (tile + 0.01 + fract(metric / vec2(20.0, 16.0)) * 0.98) * 0.5;
+      ${facadeCell}
     }`);
   shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
     THREE.ShaderChunk.map_fragment.replaceAll('vMapUv', 'cityFacadeUv(vMapUv)'));

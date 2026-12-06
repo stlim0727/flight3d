@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { nightLightLevel } from './AirportNightLighting.js';
-import { cityFacadeUvShader, cityRoofAtlasRgb, createCityFacadeAtlas } from './CityBuildingAssets.js';
+import { cityRoofAtlasRgb, cityWallFacadeUvShader, createCityFacadeAtlas } from './CityBuildingAssets.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
@@ -245,7 +245,20 @@ function tilePolygons(feature) {
 }
 
 function createGeometryBucket() {
-  return { positions: [], facadeUvs: [], tint: [], count: 0 };
+  return { positions: [], facadeUvs: [], facadeMetric: [], tint: [], count: 0 };
+}
+
+// A valid floor tag sets the spacing when it gives a plausible storey; other
+// buildings keep their profile's untagged floor height.
+export function facadeFloorHeight({ floors, facade }, wallM) {
+  const tagged = floors ? wallM / floors : NaN;
+  return tagged >= 2 && tagged <= 6 ? tagged : facade.floorM;
+}
+
+function ringStarts(ring) {
+  const starts = [0];
+  for (let j = 1; j < ring.length; j++) starts.push(starts[j - 1] + ring[j - 1].distanceTo(ring[j]));
+  return starts;
 }
 
 function finalizeGeometryBucket(bucket) {
@@ -253,6 +266,7 @@ function finalizeGeometryBucket(bucket) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.facadeUvs, 2));
+  geometry.setAttribute('cityFacadeMetric', new THREE.Float32BufferAttribute(bucket.facadeMetric, 2));
   const colors = bucket.tint.length === bucket.positions.length
     ? bucket.tint : new Array(bucket.positions.length).fill(1);
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -313,20 +327,35 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
       const eave = gable?.eave ?? roof;
       const bucket = splitByTier ? buckets[tier] : buckets[0];
       bucket.count++;
-      const { positions, facadeUvs, tint } = bucket;
+      const { positions, facadeUvs, facadeMetric, tint } = bucket;
       const overrideColor = override?.material?.baseColor ? new THREE.Color(override.material.baseColor) : null;
       const wallColor = overrideColor ?? white;
       const roofColor = overrideColor ?? (style.roofColor ? roofTint(style.roofColor, roofAtlasColor) : white);
       const facadeTile = Math.floor(Math.abs(center.x) / 83 + Math.abs(center.y) / 47) % 3;
       const facadeUv = [(facadeTile % 2 + 0.5) / 2, (Math.floor(facadeTile / 2) + 0.5) / 2];
+      // Window bays along each ring's perimeter, so the spacing is the same at
+      // any wall heading. Floors count up from the highest ground point so they
+      // stay level on a slope.
+      const { bayM } = style.facade;
+      const floorM = facadeFloorHeight(style, eave - high);
+      const perimeters = rings.map(ringStarts);
+      const facadeUnits = (ringIndex, j, x, y, z) => {
+        const ring = rings[ringIndex];
+        const a = ring[j];
+        const b = ring[(j + 1) % ring.length];
+        const length = a.distanceTo(b) || 1;
+        const along = ((x - a.x) * (b.x - a.x) + (z - a.y) * (b.y - a.y)) / length;
+        return [(perimeters[ringIndex][j] + along) / bayM, (y - high) / floorM];
+      };
       if (gable) {
         for (const faces of [gable.slopes, gable.ends]) {
           const isRoof = faces === gable.slopes;
           const color = isRoof ? roofColor : wallColor;
-          for (const { a, b, c } of faces) {
+          for (const [f, { a, b, c }] of faces.entries()) {
             for (const { x, y, z } of [a, b, c]) {
               positions.push(x, y, z);
               facadeUvs.push(...(isRoof ? roofAtlasUv(x, z) : facadeUv));
+              facadeMetric.push(...(isRoof ? [0, 0] : facadeUnits(0, gable.endEdges[f], x, y, z)));
               tint.push(color.r, color.g, color.b);
             }
           }
@@ -340,19 +369,22 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
             const point = points[index];
             positions.push(point.x, roof, point.y);
             facadeUvs.push(...roofAtlasUv(point.x, point.y));
+            facadeMetric.push(0, 0);
             tint.push(roofColor.r, roofColor.g, roofColor.b);
           }
         }
       }
       if (colliders) colliders.push({ rings: rings.map(ring => ring.map(({ x, y }) => [x, y])), low, roof, gable });
-      for (const ring of rings) {
+      for (const [r, ring] of rings.entries()) {
         for (let j = 0; j < ring.length; j++) {
           const a = ring[j];
           const b = ring[(j + 1) % ring.length];
-          positions.push(a.x, low, a.y, b.x, low, b.y, a.x, eave, a.y,
-            b.x, low, b.y, b.x, eave, b.y, a.x, eave, a.y);
+          const wall = [a.x, low, a.y, b.x, low, b.y, a.x, eave, a.y,
+            b.x, low, b.y, b.x, eave, b.y, a.x, eave, a.y];
+          positions.push(...wall);
           facadeUvs.push(...facadeUv, ...facadeUv, ...facadeUv,
             ...facadeUv, ...facadeUv, ...facadeUv);
+          for (let v = 0; v < 18; v += 3) facadeMetric.push(...facadeUnits(r, j, wall[v], wall[v + 1], wall[v + 2]));
           for (let v = 0; v < 6; v++) tint.push(wallColor.r, wallColor.g, wallColor.b);
         }
       }
@@ -471,9 +503,9 @@ export class GeographicBuildings {
         emissive: 0xffffff, emissiveIntensity: 0, side: THREE.DoubleSide, vertexColors: true,
         ...(alphaHash ? { alphaHash: true, opacity: 1 } : {}),
       });
-      material.onBeforeCompile = cityFacadeUvShader;
+      material.onBeforeCompile = cityWallFacadeUvShader;
       material.customProgramCacheKey = () => (alphaHash
-        ? 'geo-city-metric-facade-alphahash-v1' : 'geo-city-metric-facade-v1');
+        ? 'geo-city-metric-facade-alphahash-v2' : 'geo-city-metric-facade-v2');
       return material;
     };
     this.material = makeTierMaterial(false);
