@@ -117,7 +117,8 @@ test('a player with a bomb can release once per sortie and the bomb meets the te
   assert.deepEqual(bomb.position, start);
   assert.deepEqual(bomb.velocity, world.velocity);
   assert.notEqual(bomb.velocity, world.velocity);
-  assert.equal(combat.update(0, world)[0].type, 'bombRelease');
+  const [release] = combat.update(0, world);
+  assert.equal(release.type, 'bombRelease');
   assert.deepEqual(bomb.position, start);
   assert.deepEqual(combat.update(0.1, world), []);
   assert.ok(bomb.position.z < start.z);
@@ -130,6 +131,8 @@ test('a player with a bomb can release once per sortie and the bomb meets the te
   assert.equal(events.length, 1);
   const [impact] = events;
   assert.equal(impact.type, 'bombImpact');
+  assert.equal(impact.bombId, release.bombId);
+  assert.ok(impact.timeSec > release.timeSec);
   assert.equal(impact.water, false);
   assert.equal(impact.position.y, world.terrainHeight(impact.position.x, impact.position.z));
   assert.ok(impact.position.z < start.z);

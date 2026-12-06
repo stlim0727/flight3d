@@ -313,6 +313,7 @@ export class AirToAirMissileSystem {
     this.loaded = stations.map(() => true);
     this.missiles = [];
     this.bombs = [];
+    this.nextBombId = 1;
     this.playerBombReleased = false;
     this.chaffClouds = [];
     this.flares = [];
@@ -355,6 +356,7 @@ export class AirToAirMissileSystem {
   reset() {
     this.loaded.fill(true);
     this.bombs.length = 0;
+    this.nextBombId = 1;
     this.playerBombReleased = false;
     this.missiles.length = 0;
     this.chaffClouds.length = 0;
@@ -571,8 +573,9 @@ export class AirToAirMissileSystem {
 
   _releaseBomb(aircraft, spec, source, targetRef, events) {
     const bomb = new BombFlight(aircraft, spec);
+    bomb.id = this.nextBombId++;
     this.bombs.push(bomb);
-    events.push({ type: 'bombRelease', source, targetRef, position: bomb.position.clone(), timeSec: this.elapsed });
+    events.push({ type: 'bombRelease', bombId: bomb.id, source, targetRef, position: bomb.position.clone(), timeSec: this.elapsed });
   }
 
   _advanceBombs(dt, world) {
@@ -591,7 +594,7 @@ export class AirToAirMissileSystem {
       this.bombs.splice(i, 1);
       const waterHeight = world?.bombWaterHeight?.(position.x, position.z);
       const water = Number.isFinite(waterHeight) && position.y === waterHeight;
-      events.push({ type: 'bombImpact', position, velocity: bomb.velocity, surface: true, water });
+      events.push({ type: 'bombImpact', bombId: bomb.id, position, velocity: bomb.velocity, surface: true, water, timeSec: this.elapsed });
     }
   }
 
