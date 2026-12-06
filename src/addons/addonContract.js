@@ -1435,6 +1435,9 @@ function validateCatalogPack(pack, catalogIds, errors) {
       errors.push('pack.hud.engineReadout must be turbine or propeller');
     }
     if (hud.contactMarkers !== undefined) validateContactMarkers(hud.contactMarkers, errors);
+    if (hud.contactMarkerMode !== undefined && !['minimal', 'full'].includes(hud.contactMarkerMode)) {
+      errors.push('pack.hud.contactMarkerMode must be minimal or full');
+    }
     for (const flag of ['showRwr', 'showMissiles', 'showAutopilot', 'showObjectives', 'showVesselsOnCompass']) {
       if (hud[flag] !== undefined && typeof hud[flag] !== 'boolean') {
         errors.push(`pack.hud.${flag} must be a boolean`);

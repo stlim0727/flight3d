@@ -167,6 +167,12 @@ test('spectator follows scenario entities and vessel viewpoints without enabling
     const spectator = sim.squadronSpectator;
     assert.equal(spectator.followed, fighter);
     assert.equal(spectator.contactMarkerMode, 'full');
+    sim.activeHudConfig = () => ({ contactMarkerMode: 'minimal' });
+    assert.equal(spectator.contactMarkerMode, 'minimal');
+    spectator.contactMarkerOverride = 'full';
+    assert.equal(spectator.contactMarkerMode, 'full');
+    spectator.contactMarkerOverride = null;
+    delete sim.activeHudConfig;
     assert.equal(spectator.canTakeControl(), true);
     await flush();
     driver.update(0.1);

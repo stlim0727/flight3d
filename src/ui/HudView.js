@@ -100,10 +100,15 @@ export class HudView {
     }
   }
 
+  get scenarioContactMarkerMode() {
+    return this.sim.squadronSpectator?.contactMarkerMode
+      ?? this.sim.activeHudConfig?.()?.contactMarkerMode ?? 'full';
+  }
+
   scenarioContactStyles() {
     const sim = this.sim;
     if (!sim.addonScenarioRunner?.scenario || sim.gameFlow?.state !== FLOW.FLIGHT
-      || sim.squadronSpectator?.contactMarkerMode === 'off'
+      || this.scenarioContactMarkerMode === 'off'
       || sim.startingFlight || sim.replayDirector?.active) return null;
     return sim.activeHudConfig?.()?.contactMarkers ?? null;
   }
@@ -112,9 +117,9 @@ export class HudView {
     if (!width || !height) return;
     const { ctx, sim } = this;
     const spectator = sim.squadronSpectator;
-    const minimal = spectator?.contactMarkerMode === 'minimal';
-    const tower = minimal && spectator.followed?.fixedView ? spectator.followed : null;
-    if (this.inspectedContact?.tower !== tower) this.inspectedContact = null;
+    const minimal = this.scenarioContactMarkerMode === 'minimal';
+    const view = spectator?.followed ?? sim.addonScenarioRunner?.scenario;
+    if (this.inspectedContact?.view !== view) this.inspectedContact = null;
     const scale = Math.min(1, width / 1100);
     const size = minimal ? Math.max(4, 6 * scale) : Math.max(9, 13 * scale);
     const font = Math.max(10, 12 * scale);
@@ -146,7 +151,7 @@ export class HudView {
       const { x, y, behind } = this.projectWorld(position, width, height);
       if (behind || x < 0 || x > width || y < 0 || y > height) return;
 
-      const selected = aircraft && (aircraft === spectator?.followed || aircraft === this.inspectedContact?.aircraft);
+      const selected = aircraft && aircraft === this.inspectedContact?.aircraft;
       const range = sim.camera.position.distanceTo(position) / 1852;
       if (minimal && !selected && range > 5) return;
       const text = !minimal || selected ? `${label}  ${range.toFixed(1)} NM` : '';
@@ -163,7 +168,7 @@ export class HudView {
     };
 
     for (const aircraft of sim.missileCombat?.targets ?? []) {
-      if (!aircraft.alive || aircraft === selectedTarget) continue;
+      if (!aircraft.alive || aircraft === selectedTarget || (minimal && aircraft === spectator?.followed)) continue;
       addMarker(aircraft.position, aircraft.faction, aircraft.callsign, 'aircraft', aircraft);
     }
     for (const vessel of sim.addonVessels?.vessels ?? []) {
@@ -174,22 +179,22 @@ export class HudView {
     }
     for (const marker of markers) if (!marker.label) drawMarker(marker);
     for (const marker of markers) if (marker.label) drawMarker(marker);
-    if (tower) this.scenarioContactHits = markers;
+    if (minimal) this.scenarioContactHits = { view, markers };
     ctx.restore();
   }
 
   inspectScenarioContact(clientX, clientY) {
-    const spectator = this.sim.squadronSpectator;
-    const tower = spectator?.followed;
-    if (!tower?.fixedView || spectator.contactMarkerMode !== 'minimal'
-      || this.root.hidden || !this.scenarioContactHits) return false;
+    const sim = this.sim;
+    const view = sim.squadronSpectator?.followed ?? sim.addonScenarioRunner?.scenario;
+    const hits = this.scenarioContactHits;
+    if (this.scenarioContactMarkerMode !== 'minimal' || this.root.hidden || !hits || hits.view !== view) return false;
 
     const bounds = this.root.getBoundingClientRect();
     const x = clientX - bounds.left;
     const y = clientY - bounds.top;
     let nearest = null;
     let distance = 20;
-    for (const marker of this.scenarioContactHits) {
+    for (const marker of hits.markers) {
       if (!marker.aircraft?.alive) continue;
       const candidate = Math.hypot(marker.x - x, marker.y - y);
       if (candidate < distance) {
@@ -197,10 +202,9 @@ export class HudView {
         distance = candidate;
       }
     }
-    this.inspectedContact = nearest && nearest !== this.inspectedContact?.aircraft
-      ? { tower, aircraft: nearest }
-      : null;
-    return true;
+    const previous = this.inspectedContact;
+    this.inspectedContact = nearest && nearest !== previous?.aircraft ? { view, aircraft: nearest } : null;
+    return Boolean(nearest || previous || sim.squadronSpectator?.followed?.fixedView);
   }
 
   /** Live armed-aircraft state, or the recorded combat state while a replay owns the scene. */

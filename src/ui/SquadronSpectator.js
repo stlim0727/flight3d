@@ -253,7 +253,8 @@ export class SquadronSpectator {
   }
 
   get contactMarkerMode() {
-    return this.contactMarkerOverride ?? (this.followed?.fixedView ? 'minimal' : 'full');
+    return this.contactMarkerOverride ?? this.sim.activeHudConfig?.()?.contactMarkerMode
+      ?? (this.followed?.fixedView ? 'minimal' : 'full');
   }
 
   _contactMarkerLabel() {
