@@ -254,7 +254,7 @@ test('scenario contact markers show in 3D spectator cameras and disappear in CAD
   }
 });
 
-test('minimal tower markers group nearby aircraft, hide distant contacts, and reveal a tapped callsign', () => {
+test('minimal markers group nearby aircraft and allow inspection in tower, chase, and player views', () => {
   const target = (callsign, faction, x, z = -300) => ({
     callsign, faction, position: new Vector3(x, 0, z), alive: true,
   });
@@ -269,7 +269,7 @@ test('minimal tower markers group nearby aircraft, hide distant contacts, and re
   const strokes = [];
   const labels = [];
   const ctx = {
-    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, rect() {},
     stroke() { strokes.push([this.lineWidth, this.globalAlpha]); },
     fillText(label) { labels.push(label); },
   };
@@ -279,7 +279,7 @@ test('minimal tower markers group nearby aircraft, hide distant contacts, and re
     squadronSpectator: { followed: tower, contactMarkerMode: 'minimal' },
     gameFlow: { state: 'flight' },
     addonScenarioRunner: { scenario: {} },
-    activeHudConfig: () => ({ contactMarkers: styles }),
+    activeHudConfig: () => ({ contactMarkers: styles, contactMarkerMode: 'minimal' }),
     missileCombat: { targets },
     addonVessels: { vessels: [{ id: 'enterprise', faction: 'friendly', position: new Vector3(0, 0, -200) }] },
   };
@@ -305,4 +305,20 @@ test('minimal tower markers group nearby aircraft, hide distant contacts, and re
   assert.equal(hud.inspectScenarioContact(205, 340), false);
   sim.squadronSpectator.contactMarkerMode = 'full';
   assert.equal(hud.scenarioContactStyles(), styles);
+
+  sim.squadronSpectator.followed = lead;
+  sim.squadronSpectator.contactMarkerMode = 'minimal';
+  labels.length = 0;
+  hud.drawScenarioContacts(390, 640, styles);
+  assert.deepEqual(labels, [], 'the followed aircraft is already identified in the spectator panel');
+  assert.equal(hud.inspectScenarioContact(205, 340), true);
+  hud.drawScenarioContacts(390, 640, styles);
+  assert.deepEqual(labels, ['WING  0.2 NM']);
+  assert.equal(sim.squadronSpectator.followed, lead);
+
+  delete sim.squadronSpectator;
+  labels.length = 0;
+  hud.drawScenarioContacts(390, 640, styles);
+  assert.deepEqual(labels, ['2']);
+  assert.equal(hud.inspectScenarioContact(380, 600), false, 'empty taps leave regular player controls available');
 });
