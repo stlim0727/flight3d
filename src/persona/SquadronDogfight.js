@@ -9,6 +9,7 @@ const CONTACT_PREDICTION_SEC = 3;
 export const WITHDRAW_DAMAGE = 0.8;
 const TRACK_VELOCITY_SMOOTHING = 0.1;
 const PURSUIT_STANDOFF_M = 400;
+const PREDICTIVE_BURST_SEC = 0.14;
 const ESCORT_SCREEN_M = 1000;
 const SEARCH_SWEEP_RAD = degToRad(55);
 const GUNNERY = {
@@ -463,7 +464,7 @@ export class SquadronDogfightPilot {
     const upRate = (sight.upM - last.sight.upM) / dt;
     const closing = -(sight.rightM * rightRate + sight.upM * upRate);
     if (closing <= 0) return false;
-    const forecastSec = Math.min(DOGFIGHT_SAMPLE_SEC, closing / (rightRate ** 2 + upRate ** 2));
+    const forecastSec = Math.min(PREDICTIVE_BURST_SEC, closing / (rightRate ** 2 + upRate ** 2));
     const missM = Math.hypot(sight.rightM + rightRate * forecastSec, sight.upM + upRate * forecastSec);
     return missM <= settings.acceptanceM
       && radToDeg(Math.atan2(missM, sight.forwardM)) <= settings.acceptanceDeg;
@@ -528,7 +529,7 @@ export class SquadronDogfightPilot {
         this.firstPassContact = this.contact.key;
         this.firstPassUntil = time + 2.85;
       }
-      this.shotUntil = time + (predictive ? 0.14 : 0.24);
+      this.shotUntil = time + (predictive ? PREDICTIVE_BURST_SEC : 0.24);
       this.nextBurst = time + 0.95;
       this.burst = {
         key: this.contact?.key, readyAt: this.nextBurst,

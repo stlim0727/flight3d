@@ -384,9 +384,13 @@ test('predictive bursts supplement alignment only while the sight is closing', (
     const wingman = makePlane(3, 'friendly', -100);
     assert.equal(closing.trigger(self, [self, enemy, wingman], aim, 1.2, sight(6)), false);
     assert.equal(closing.fireDecision, 'friendly-in-line');
-    assert.equal(closing.trigger(self, [self, enemy], aim, 1.4, sight(5.4)), true);
+    assert.equal(closing.trigger(self, [self, enemy], aim, 1.4, sight(5.3)), true);
     assert.equal(closing.fireDecision, 'predictive-burst-started');
     assert.ok(Math.abs(closing.shotUntil - 1.54) < 1e-9);
+
+    const tooLate = createPilot();
+    tooLate.trigger(self, [self, enemy], aim, 1, sight(7));
+    assert.equal(tooLate.trigger(self, [self, enemy], aim, 1.2, sight(6)), false);
 
     const diverging = createPilot();
     diverging.trigger(self, [self, enemy], aim, 1, sight(6));
