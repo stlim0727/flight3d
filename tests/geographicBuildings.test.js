@@ -3,12 +3,13 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { PbfWriter } from 'pbf';
 import { wgs84ToTile } from '../src/geospatial/TileCoordinateSystem.js';
-import { cityRoofAtlasRgb } from '../src/environment/CityBuildingAssets.js';
+import { cityFacadeUvShader, cityRoofAtlasRgb, cityWallFacadeUvShader } from '../src/environment/CityBuildingAssets.js';
 import {
   BUILDING_DETAIL_TIERS,
   buildGeographicBuildingTiers,
   buildGeographicBuildingTile,
   classifyBuildingTier,
+  facadeFloorHeight,
   geographicBuildingHeight,
   GeographicBuildings,
   maxBuildingTierForAgl,
@@ -202,6 +203,121 @@ test('facade UVs select atlas tiles and roofs use the roof tile', () => {
     assert.ok([0.25, 0.75].includes(uv.getY(i)), `facade v ${i}`);
   }
   geometry.dispose();
+});
+
+// Each wall triangle pair: horizontal bay count must equal its real length
+// over the bay width, whatever the heading; floors count from the high ground.
+function wallFacadeSpans(geometry) {
+  const { position, normal, cityFacadeMetric: metric } = geometry.attributes;
+  const spans = [];
+  for (let i = 0; i < position.count; i += 3) {
+    if (Math.abs(normal.getY(i)) > 0.5) continue;
+    for (let j = i; j < i + 3; j++) {
+      for (let k = j + 1; k < i + 3; k++) {
+        const horizontal = Math.hypot(position.getX(k) - position.getX(j), position.getZ(k) - position.getZ(j));
+        spans.push({ horizontal, bays: Math.abs(metric.getX(k) - metric.getX(j)),
+          rise: position.getY(k) - position.getY(j), floors: metric.getY(k) - metric.getY(j) });
+      }
+    }
+  }
+  return spans;
+}
+
+test('wall facade bays follow real wall length at any heading', () => {
+  const base = [[0, 0], [400, 0], [400, 100], [0, 100]];
+  const turn = degrees => base.map(([x, y]) => {
+    const angle = degrees * Math.PI / 180;
+    return [Math.round(1800 + x * Math.cos(angle) - y * Math.sin(angle)),
+      Math.round(1800 + x * Math.sin(angle) + y * Math.cos(angle))];
+  });
+  const totals = [];
+  for (const degrees of [0, 45, 90]) {
+    const geometry = buildGeographicBuildingTile(buildingTile(9, {}, null, [turn(degrees)]),
+      equatorTile, metreProjection, { getHeight: () => 44 });
+    const spans = wallFacadeSpans(geometry);
+    assert.ok(spans.length > 0);
+    for (const { horizontal, bays } of spans) assert.ok(Math.abs(bays * 3.75 - horizontal) < 1e-3);
+    const { cityFacadeMetric: metric } = geometry.attributes;
+    let max = 0;
+    for (let i = 0; i < metric.count; i++) max = Math.max(max, metric.getX(i));
+    totals.push(max);
+    geometry.dispose();
+  }
+  // Same perimeter, same bay count, within tile-grid rounding of the rotation.
+  for (const total of totals) assert.ok(Math.abs(total - totals[0]) / totals[0] < 0.01, totals.join());
+});
+
+test('a long wall gets proportionally more bays than a short one', () => {
+  const geometry = buildGeographicBuildingTile(buildingTile(9, {}, null, [[[0, 0], [400, 0], [400, 100], [0, 100]]]),
+    equatorTile, metreProjection, { getHeight: () => 44 });
+  const bays = wallFacadeSpans(geometry).filter(span => span.horizontal > 1).map(span => span.bays);
+  const long = Math.max(...bays);
+  const short = Math.min(...bays);
+  assert.ok(Math.abs(long / short - 4) < 0.02, `${long} / ${short}`);
+  geometry.dispose();
+});
+
+test('tagged floors set the floor spacing and untagged buildings keep the default', () => {
+  const floorsOf = properties => {
+    const geometry = buildGeographicBuildingTile(buildingTile(9, properties), equatorTile, metreProjection,
+      { getHeight: x => 44 + x / 100 });
+    const { position, cityFacadeMetric: metric } = geometry.attributes;
+    let top = -Infinity;
+    for (let i = 0; i < position.count; i++) top = Math.max(top, metric.getY(i));
+    const rises = wallFacadeSpans(geometry).filter(span => Math.abs(span.rise) > 1);
+    for (const { rise, floors } of rises) assert.ok(Math.abs(rise / floors - rises[0].rise / rises[0].floors) < 1e-6);
+    geometry.dispose();
+    return { top, floorM: rises[0].rise / rises[0].floors };
+  };
+  assert.deepEqual(floorsOf({ height: 12, num_floors: 4 }), { top: 4, floorM: 3 });
+  const twoFloors = floorsOf({ height: 12, num_floors: 2 });
+  assert.ok(Math.abs(twoFloors.floorM - 6) < 1e-6 && Math.abs(twoFloors.top - 2) < 1e-6);
+  const untagged = floorsOf({ height: 12 });
+  assert.ok(Math.abs(untagged.floorM - 3) < 1e-6 && Math.abs(untagged.top - 4) < 1e-6);
+  // Implausible storeys fall back instead of stretching or squashing windows.
+  assert.ok(Math.abs(floorsOf({ height: 12, num_floors: 1 }).floorM - 3) < 1e-6);
+  assert.ok(Math.abs(floorsOf({ height: 12, num_floors: 30 }).floorM - 3) < 1e-6);
+  assert.equal(facadeFloorHeight({ floors: null, facade: { floorM: 2.7 } }, 8), 2.7);
+});
+
+test('gable end facades continue the wall below them', () => {
+  const geometry = buildGeographicBuildingTile(buildingTile(42, { roof_shape: 'gabled', height: 9 }, null, [rotated]),
+    equatorTile, metreProjection, { getHeight: () => 20 });
+  const { position, normal, cityFacadeMetric: metric } = geometry.attributes;
+  const ends = [];
+  const walls = [];
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(normal.getY(i)) > 0.5) continue;
+    const vertex = { p: new THREE.Vector3().fromBufferAttribute(position, i), u: metric.getX(i), v: metric.getY(i) };
+    (i < 12 + 6 ? ends : walls).push(vertex);
+  }
+  assert.equal(ends.length, 6);
+  for (const { p, u, v } of ends.filter(({ p }) => p.y < 28.9)) {
+    const below = walls.filter(wall => wall.p.distanceTo(p) < 1e-4);
+    assert.ok(below.length > 0);
+    assert.ok(below.some(wall => Math.abs(wall.u - u) < 1e-4 && Math.abs(wall.v - v) < 1e-4));
+  }
+  geometry.dispose();
+});
+
+test('only streamed walls read measured facade coordinates; hand-placed city is unchanged', () => {
+  const patch = hook => {
+    const shader = { vertexShader: '#include <common>\n#include <begin_vertex>',
+      fragmentShader: '#include <common>\n#include <map_fragment>\n#include <emissivemap_fragment>' };
+    hook(shader);
+    return shader;
+  };
+  const city = patch(cityFacadeUvShader);
+  const walls = patch(cityWallFacadeUvShader);
+  assert.doesNotMatch(city.vertexShader, /cityFacadeMetric/);
+  assert.match(city.fragmentShader, /fract\(metric \/ vec2\(20\.0, 16\.0\)\)/);
+  assert.match(walls.vertexShader, /attribute vec2 cityFacadeMetric;/);
+  assert.match(walls.fragmentShader, /fract\(vCityMetricPosition\.xy \/ 5\.0\) \* 120\.0/);
+  // Daytime and night windows share one coordinate function.
+  for (const { fragmentShader } of [city, walls]) {
+    assert.match(fragmentShader, /cityFacadeUv\(vMapUv\)/);
+    assert.match(fragmentShader, /cityFacadeUv\(vEmissiveMapUv\)/);
+  }
 });
 
 test('streamed buildings share the facade atlas and dispose it', () => {
