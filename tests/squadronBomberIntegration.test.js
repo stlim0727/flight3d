@@ -69,6 +69,9 @@ test('a pilot release emits an event and feeds a matching raid attacker', () => 
   assert.equal(combat.raid.tokens[0].kind, 'payload');
   combat._stepBomberRelease(events);
   assert.equal(events.length, 1);
+  assert.equal(combat.removeTarget(target, { playerTakeover: true }), true);
+  assert.equal(combat.playerBombReleased, true);
+  assert.equal(combat.bombs.length, 1);
 });
 
 test('a mixed fighter and bomber formation updates without dogfight tracking the bomber', () => {

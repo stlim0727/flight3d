@@ -461,6 +461,7 @@ export class AirToAirMissileSystem {
     if (index < 0) return false;
     if (playerTakeover) {
       this.playerTrafficId = target.id;
+      this.playerBombReleased = target.bomber?.releasedAt != null || target.addonPilot?.releasedAt != null;
       this.raidPlayer = { groupId: target.groupId, callsign: target.callsign };
     }
     const previouslySelected = this.targets[this.selectedTargetIndex] ?? null;
