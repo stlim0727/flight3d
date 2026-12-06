@@ -7,6 +7,7 @@ bounded particle counts; emitted dust and fragments inherit world momentum.
 - Water uses ballistic spray and a soft, expanding surface ring at sea level.
   Spray stretches during ascent, falls under gravity, and fades at the surface.
   Water emits no fire, flash light, glowing fragments or persistent black smoke.
+  Lasting white water is described under [crash aftermath](#crash-aftermath-1301).
 - Terrain uses brown dust; structures use grey dust. Dust slows and settles.
   Solid impacts emit small, non-additive fragments, with a short heat flash and
   limited fire at high speed. No horizontal shockwave floats at building height.
@@ -271,3 +272,48 @@ delay is fully resolved by step 1.
 This is a bounded visual breakup approximation, not a structural solver: region
 boundaries have open cut faces, and debris uses approximate terrain contact radii.
 It does not simulate collisions between fragments or with buildings after impact.
+
+## Crash aftermath (#1301)
+
+`CrashAftermath` (`src/effects/CrashAftermath.js`) keeps what a local crash
+leaves in the scene after the burst. Phase 1 (#1380) covers white water and
+skid trails; secondary contacts, snow, fuel ignition and the replay/remote
+lifecycle are later phases. Calibration follows Rolandjg/fableflight `crash.rs`
+(`Foam`, `piece_splash`).
+
+- **Clock and seed.** `triggerCrash` starts it at the impact; `stepPhysics`
+  advances it right after the debris, on the same post-impact fixed steps, and
+  it samples each piece once per step. A seeded generator (impact point and
+  simulation time) replaces `Math.random`, so one 10 s deterministic request
+  leaves the same marks as ten 1 s requests, and paused physics holds them.
+- **Surface.** The impact is classed water, runway (`isOnRunway` of the
+  current airport), terrain (trees included) or structure; an air burst leaves
+  nothing. Each trail segment is classed again under its midpoint.
+- **White water.** A ditching lays two patches: (5 + 3.5 p)·s m where it went
+  in (150 s) and (4 + 2 p)·s m ahead along the slide (110 s), with p the
+  impact power (speed / 65 m/s, 0.7–2.2) and s the aircraft size next to a
+  light single (debris radius / 10 m, 1–3). Each piece entering the sea adds
+  a patch of 1.3 × its size plus a quarter of its sink rate (50 s + 3 s per
+  m/s, ≤ 110 s); wreckage still driving through the water leaves a patch every
+  4 m + its size. Patches fade in over 0.25 s, spread toward 1 + growth times
+  their radius with a 10 s time constant, and fade as 0.7 (1 − age/life)^0.8.
+  The foam texture is lace, so overlapping patches still show the sea.
+  A local crash therefore no longer uses the fixed 30 s foam emitter; remote
+  and replayed crashes still do (`spawnExplosion` option `persistentFoam`).
+- **Skid trails.** A piece whose contact sphere is on the ground and moving
+  faster than 1.5 m/s horizontally lays a segment every 4 m + its size, 0.8 ×
+  its size wide (0.5–6 m): a dark earth gouge on terrain, soot-black streaks
+  on a runway. A hop longer than three spacings starts a new trail instead of a
+  furrow through the air. Corners are draped on the terrain; segments last
+  180 s and fade over the last 30 s.
+- **Rendering and budget.** Foam and trails are two unlit, vertex-faded quad
+  batches (one draw call each, at most 24 patches and 64 segments, the oldest
+  giving way), with the shared `applyLogDepthOffset` bias. The startup
+  explosion warmup links the program.
+- **Reset.** `clearCrashState` clears it: no patches, segments or piece memory
+  remain and nothing advances until the next crash. The existing 30 s smoke
+  and debris persistence after a reset is unchanged (phase 4, #1383).
+
+`node --test tests/crashAftermath.test.js` checks surface classes, foam and
+trails still visible at 20 s, split-request determinism, caps, reset, the
+local/remote foam hand-off and the warmup program.
