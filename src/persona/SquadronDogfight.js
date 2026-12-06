@@ -320,8 +320,7 @@ export class SquadronDogfightPilot {
       let altitude = self.position.y + (horizontalRange < settings.trackRangeM
         ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0));
       const sightFollowSecure = time - this.solutionSince >= settings.sightFollowSecureSec;
-      const sightFollowRange = !settings.predictiveBurst || sight?.rangeM >= 200;
-      if (this.mode === 'gun-track' && error && sightFollowSecure && sightFollowRange && sight.rangeM <= settings.trackRangeM) {
+      if (this.mode === 'gun-track' && error && sightFollowSecure && sight.rangeM <= settings.trackRangeM) {
         const sightCorrectionM = clamp(Math.hypot(error.rightM, error.upM), 0, settings.maxSightCorrectionM);
         const sightRange = Math.max(50, sight.rangeM);
         const correctionSign = settings.ballisticFireGate ? 1 : -1;
@@ -455,7 +454,7 @@ export class SquadronDogfightPilot {
     this.lastFireAlignment = { sight, time };
     if (!last || last.sight.key !== sight.key || time <= last.time
       || time - last.time > DOGFIGHT_SAMPLE_SEC + 0.01 || time < this.nextBurst
-      || time < this.shotUntil || sight.rangeM < 200 || sight.forwardM <= 0
+      || time < this.shotUntil || sight.forwardM <= 0
       || time - (this.contact?.first ?? time) < settings.stableSec
       || sight.missM <= settings.acceptanceM
       || sight.missM > Math.min(12, sight.rangeM * 0.04)) return false;
