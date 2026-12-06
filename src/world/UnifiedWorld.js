@@ -462,6 +462,19 @@ export class UnifiedWorld {
     return terrain?.getWaterLevel?.(lx, lz) ?? 0;
   }
 
+  /**
+   * Mapped water for geographic layers: the streamed water mask of the surface
+   * under the point, else that surface's own answer. Undefined when nothing
+   * maps the point, so callers can fall back to the DEM.
+   */
+  isWater(x, z) {
+    const hit = this.regionAt(x, z);
+    const terrain = hit?.region.terrain ?? this.anchorTerrain;
+    const lx = hit ? hit.x : x;
+    const lz = hit ? hit.z : z;
+    return terrain?.openWorld?.waterMaskAt?.(lx, lz) ?? terrain?.isWater?.(lx, lz);
+  }
+
   isOnRunway(x, z) {
     const hit = this.regionAt(x, z);
     return Boolean(hit?.region.airport?.isOnRunway?.(hit.x, hit.z));

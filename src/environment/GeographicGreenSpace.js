@@ -10,6 +10,8 @@ import { JEJU_ORIGIN } from '../geospatial/CorridorCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { RENDER_QUALITY, resolveRenderQuality } from '../config/renderQuality.js';
+import { isGeographicLand } from './geographicLand.js';
+import { OPEN_WORLD_RENDER_MIN_Y } from './OpenWorldTerrain.js';
 
 // Parks are absent from the z11 parent tile the water loader reads, so green
 // space has its own z13 tile selection over the already-downloaded base archive.
@@ -141,12 +143,14 @@ export function buildGeographicGreenTile(data, tile, project, terrain, exclude =
   const uvs = [];
   const triangles = [];
   const color = new THREE.Color();
-  const masked = (x, z, height) => !(height > 0) || terrain.isWater?.(x, z) || exclude(x, z)
+  const masked = (x, z, height) => !isGeographicLand(terrain, x, z, height) || exclude(x, z)
     || (Number.isFinite(terrain.size) && Math.max(Math.abs(x), Math.abs(z)) > terrain.size / 2);
 
   const addVertex = (x, z, u, v) => {
     const height = terrain.getHeight(x, z);
-    positions.push(x, height + surfaceOffset, z);
+    // Streamed terrain renders no lower than its sea floor, which sea-level land shares.
+    const ground = terrain.openWorld && Number.isFinite(height) ? Math.max(OPEN_WORLD_RENDER_MIN_Y, height) : height;
+    positions.push(x, ground + surfaceOffset, z);
     colors.push(color.r, color.g, color.b);
     uvs.push(u, v);
     return { x, z, u, v, height, masked: masked(x, z, height), index: positions.length / 3 - 1 };

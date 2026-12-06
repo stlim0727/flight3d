@@ -389,3 +389,15 @@ test('GeographicRoads cache key tracks quality changes and groundNoise only shor
 
   roads.dispose();
 });
+
+test('sea-level land keeps roads while mapped sea and unmasked 0 m stay empty', () => {
+  const data = segmentTile([{ properties: { class: 'primary' }, points: [[100, 100], [300, 100]] }]);
+  const land = { getHeight: () => 0, isWater: () => false, openWorld: {} };
+  const geometry = buildGeographicRoadTile(data, tile, project, land);
+  assert.ok(geometry, 'unmapped-water land at 0 m keeps its road');
+  geometry.computeBoundingBox();
+  assert.ok(geometry.boundingBox.min.y > 1.05, 'road rides above the streamed terrain floor');
+  geometry.dispose();
+  assert.equal(buildGeographicRoadTile(data, tile, project, { ...land, isWater: () => true }), null);
+  assert.equal(buildGeographicRoadTile(data, tile, project, { getHeight: () => 0 }), null);
+});

@@ -221,3 +221,16 @@ test('lower quality presets skip streamed park and green-space rendering', () =>
   assert.equal(mesh.children.length, 1);
   sim.geographicGreenLayer.dispose();
 });
+
+test('sea-level land keeps parks above the streamed terrain floor while mapped sea stays bare', () => {
+  const park = () => tileData({ land_use: [{ properties: { class: 'park' }, points: square }] });
+  const land = { getHeight: () => 0, isWater: () => false, openWorld: {} };
+  const geometry = buildGeographicGreenTile(park(), tile, project, land);
+  assert.ok(geometry, 'unmapped-water land at 0 m keeps its park');
+  geometry.computeBoundingBox();
+  // OpenWorldTerrain renders no lower than 1.05 m, so the park sits on that floor.
+  assert.ok(Math.abs(geometry.boundingBox.min.y - 1.25) < 1e-6, String(geometry.boundingBox.min.y));
+  geometry.dispose();
+  assert.equal(buildGeographicGreenTile(park(), tile, project, { ...land, isWater: () => true }), null);
+  assert.equal(buildGeographicGreenTile(park(), tile, project, { getHeight: () => 0 }), null);
+});
