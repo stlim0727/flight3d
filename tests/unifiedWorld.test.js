@@ -685,3 +685,16 @@ test('setCustomOrigin invalidates remembered destination offsets from the previo
   assert.equal(fromLax.target, 'unknown');
   assert.equal(fromLax.distanceM, null);
 });
+
+test('outside regions water comes from the streamed mask before the anchor surface', () => {
+  const { world, incheon } = makeWorld();
+  assert.equal(world.isWater(1e6, 1e6), undefined, 'nothing maps the point');
+  incheon.terrain.isWater = () => true;
+  assert.equal(world.isWater(1e6, 1e6), true, 'anchor surface answers without a mask');
+  incheon.terrain.openWorld = { waterMaskAt: () => false };
+  assert.equal(world.isWater(1e6, 1e6), false, 'mapped land overrides the anchor sea-level guess');
+  const seen = [];
+  incheon.terrain.openWorld.waterMaskAt = (x, z) => { seen.push([x, z]); return undefined; };
+  assert.equal(world.isWater(1e6, 1e6), true);
+  assert.deepEqual(seen, [[1e6, 1e6]]);
+});

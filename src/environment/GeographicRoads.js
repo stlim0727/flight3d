@@ -12,6 +12,7 @@ import { JEJU_ORIGIN } from '../geospatial/CorridorCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { OPEN_WORLD_RENDER_MIN_Y } from './OpenWorldTerrain.js';
+import { isGeographicLand } from './geographicLand.js';
 
 // Overture's z13 segment tiles carry the major road network; z14 adds footways,
 // steps and service roads that belong to a later, closer detail pass.
@@ -190,7 +191,7 @@ export function buildGeographicRoadTile(data, tile, project, terrain, exclude = 
     return terrain.openWorld && Number.isFinite(h) ? Math.max(OPEN_WORLD_RENDER_MIN_Y, h) : h;
   };
   const usable = (point, deck) => Number.isFinite(point.x) && Number.isFinite(point.z)
-    && (deck || ((point.rawHeight ?? point.height) > 0 && !terrain.isWater?.(point.x, point.z)))
+    && (deck || isGeographicLand(terrain, point.x, point.z, point.rawHeight ?? point.height))
     && !exclude(point.x, point.z)
     && !(Number.isFinite(terrain.size) && Math.max(Math.abs(point.x), Math.abs(point.z)) > terrain.size / 2);
 

@@ -932,3 +932,24 @@ test('overview silhouettes are not solid; detail meshes and colliders arrive tog
   assert.ok(entry.tiers.some(mesh => mesh?.visible));
   layer.dispose();
 });
+
+test('sea-level reclaimed land keeps buildings and colliders while mapped sea stays empty', () => {
+  // Posco Tower, central Songdo: the streamed DEM reads 0 m over land reclaimed after its survey.
+  const tile = wgs84ToTile(37.389265, 126.644202, 14);
+  const project = (lat, lon) => [(lon - 126.644202) * 88000, (37.389265 - lat) * 111000];
+  const data = buildingTile(31, { class: 'office', height: 305 });
+  const land = [];
+  const geometry = buildGeographicBuildingTile(data, tile, project,
+    { getHeight: () => 0, isWater: () => false }, undefined, land);
+  assert.ok(geometry, 'unmapped-water land at 0 m builds');
+  assert.equal(land.length, 1);
+  assert.equal(land[0].low, 0);
+  assert.equal(land[0].roof, 305);
+  geometry.dispose();
+  const sea = [];
+  assert.equal(buildGeographicBuildingTile(data, tile, project,
+    { getHeight: () => 0, isWater: () => true }, undefined, sea), null);
+  assert.equal(sea.length, 0, 'mapped sea gets no collider');
+  // Without a water mask the DEM alone still treats 0 m as sea.
+  assert.equal(buildGeographicBuildingTile(data, tile, project, { getHeight: () => 0 }), null);
+});
