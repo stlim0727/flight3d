@@ -382,7 +382,15 @@ export class TouchFlightControls {
     const show = Boolean(visible);
     const hasMissiles = capabilities.hasMissiles !== false;
     const hasGuns = capabilities.hasGuns !== false;
-    if (this.fireBtn) this.fireBtn.hidden = !show || !hasMissiles;
+    if (this.fireBtn) {
+      const useBomb = !hasMissiles && capabilities.hasBomb === true;
+      const key = useBomb ? 'weapons.bomb.drop' : 'weapons.fire';
+      this.fireBtn.hidden = !show || (!hasMissiles && !useBomb);
+      this.fireBtn.dataset.i18n = key;
+      this.fireBtn.dataset.i18nTitle = `${key}.tip`;
+      this.fireBtn.textContent = t(key);
+      this.fireBtn.title = t(`${key}.tip`);
+    }
     if (this.gunBtn) this.gunBtn.hidden = !show || !hasGuns;
     if (this.targetBtn) this.targetBtn.hidden = !show || !hasMissiles;
     if (!show || !hasGuns) this.controls?.setGunTrigger?.(false);

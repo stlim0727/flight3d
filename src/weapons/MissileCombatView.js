@@ -521,6 +521,7 @@ export class MissileCombatView {
     this.resolveAircraftDescriptor = resolveAircraftDescriptor;
     this.targetViews = new Map();
     this.missileViews = new Map();
+    this.bombViews = new Map();
     this.flareViews = new Map();
     this.chaffViews = new Map();
     this.detachedWrecks = [];
@@ -529,6 +530,7 @@ export class MissileCombatView {
   }
 
   sync(dt) {
+    this._syncBombs(this.system.bombs ?? []);
     if (!this._missileModelsPreloaded && typeof window !== 'undefined'
       && ((this.system.missiles?.length ?? 0) > 0 || (this.system.targets?.length ?? 0) > 0)) {
       this._missileModelsPreloaded = true;
@@ -1030,6 +1032,29 @@ export class MissileCombatView {
     return false;
   }
 
+  _syncBombs(bombs) {
+    for (const bomb of bombs) {
+      let mesh = this.bombViews.get(bomb);
+      if (!mesh) {
+        const geometry = new THREE.CapsuleGeometry(0.18, 0.8, 4, 8);
+        geometry.rotateX(-Math.PI / 2);
+        mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x4a503b }));
+        this.scene.add(mesh);
+        this.bombViews.set(bomb, mesh);
+      }
+      mesh.position.copy(bomb.position);
+      const direction = bomb.velocity.lengthSq() > 0.01 ? bomb.velocity : bomb.forward;
+      mesh.quaternion.setFromUnitVectors(FORWARD, scratchDirection.copy(direction).normalize());
+    }
+    for (const [bomb, mesh] of this.bombViews) {
+      if (bombs.includes(bomb)) continue;
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      this.bombViews.delete(bomb);
+    }
+  }
+
   spawnExplosion(explosionSystem, event) {
     if (explosionSystem) this.explosionSystem = explosionSystem;
     if (!explosionSystem || !event?.position) return;
@@ -1037,8 +1062,8 @@ export class MissileCombatView {
     const isKill = Boolean(event.target);
     explosionSystem.spawnExplosion({
       point: event.position,
-      type: 'AIR',
-      name: 'MISSILE DETONATION',
+      type: event.type === 'bombImpact' ? 'TERRAIN' : 'AIR',
+      name: event.type === 'bombImpact' ? 'BOMB IMPACT' : 'MISSILE DETONATION',
       speedKnots: velocity.length() * 1.94384,
     }, velocity, {
       exaggerated: isKill,
@@ -1063,6 +1088,7 @@ export class MissileCombatView {
   }
 
   clear() {
+    this._syncBombs([]);
     this.playerSmoke?.dispose();
     this.playerSmoke = null;
     for (const view of this.targetViews.values()) {

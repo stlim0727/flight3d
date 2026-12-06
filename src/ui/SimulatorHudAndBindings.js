@@ -54,8 +54,8 @@ class SimulatorHudAndBindingsMethods {
     };
 
     this.controls.onFireMissile = (source) => {
-      const fired = this.fireMissile();
-      if (source === 'hotas') {
+      const fired = this.firePrimaryStore();
+      if (source === 'hotas' && this.aircraftHasMissiles()) {
         const diag = this.controls.hotas?.getDiagnostics();
         this.analytics?.trackEvent?.('joystick_missile_attempted', {
           fired, button: diag?.config?.combatButtons?.missile ?? -1,
@@ -226,6 +226,12 @@ class SimulatorHudAndBindingsMethods {
     const elRegion = document.getElementById('hud-region');
     const elPapi = document.getElementById('hud-papi');
     const elPapiItem = elPapi?.closest('[data-hud="papi"]');
+    const bomb = this.aircraftBomb?.();
+    const elBomb = document.getElementById('hud-bomb');
+    if (elBomb) {
+      elBomb.closest('[data-hud="bomb"]').hidden = !bomb;
+      if (bomb) elBomb.textContent = this.missileCombat?.playerBombReleased ? '0' : '1';
+    }
     const elAmmo = document.getElementById('hud-ammo');
     const elAmmoItem = elAmmo?.closest('[data-hud="ammo"]');
     const elKills = document.getElementById('hud-kills');
@@ -386,7 +392,9 @@ class SimulatorHudAndBindingsMethods {
       reverserSupported: this.engines.reverseThrustEfficiency > 0,
     });
     this.hudView.update();
-    this.touchControls?.setCombatVisible?.(this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'), {
+    const showTouchCombat = Boolean(bomb) || (this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'));
+    this.touchControls?.setCombatVisible?.(showTouchCombat, {
+      hasBomb: Boolean(bomb),
       hasMissiles: this.aircraftHasMissiles?.() ?? (this.currentAircraftId === 'F16'),
       hasGuns: this.aircraftHasGuns?.() ?? (this.currentAircraftId === 'F16'),
     });
