@@ -464,6 +464,58 @@ test('protects runway safety areas from streamed footprints and probe collisions
   overlapping.dispose();
 });
 
+test('an overview cell keeps its tallest building, not the first one in the tile', async () => {
+  // A low podium listed first and a 120 m tower share one of the 96 x 96 cells.
+  const writer = new PbfWriter();
+  writer.writeMessage(3, (_, layer) => {
+    layer.writeStringField(1, 'building');
+    layer.writeVarintField(15, 2);
+    layer.writeVarintField(5, 4096);
+    layer.writeStringField(3, 'height');
+    layer.writeMessage(4, (_, value) => value.writeDoubleField(3, 120), null);
+    layer.writeMessage(2, (_, feature) => {
+      feature.writeVarintField(1, 1);
+      feature.writeVarintField(3, 3);
+      feature.writePackedVarint(4, squareGeometryCommands(1010, 1010, 60));
+    }, null);
+    layer.writeMessage(2, (_, feature) => {
+      feature.writeVarintField(1, 2);
+      feature.writePackedVarint(2, [0, 0]);
+      feature.writeVarintField(3, 3);
+      feature.writePackedVarint(4, squareGeometryCommands(1030, 1030, 20));
+    }, null);
+  }, null);
+  const data = writer.finish();
+  const layer = new GeographicBuildings({ terrain: { getHeight: () => 44 }, project: metreProjection,
+    archive: { getZxy: async () => ({ data }) } });
+  await layer.loadOverviewTile({ x: 2048, y: 2048, key: 'cell' });
+  const { points, silhouettes } = layer.overviewTiles.get('cell');
+  assert.equal(points.geometry.attributes.position.count, 1);
+  silhouettes.geometry.computeBoundingBox();
+  assert.equal(silhouettes.geometry.boundingBox.max.y, 44 + 120);
+  layer.dispose();
+});
+
+test('a major-height proxy yields to its drawn detail at any range; lights and lower proxies keep the distance fade', async () => {
+  for (const [height, expected] of [[120, 0], [9, 1]]) {
+    const data = buildingTile(7, { height });
+    const layer = new GeographicBuildings({ origin: { latitude: 0, longitude: 0 }, project: metreProjection,
+      terrain: { getHeight: () => 44 }, archive: { getZxy: async () => ({ data }) } });
+    await layer.loadOverviewTile({ x: 2048, y: 2048, key: '2048/2048' });
+    await layer.load({ x: 8192, y: 8192, key: '8192/8192' });
+    const { points, silhouettes } = layer.overviewTiles.get('2048/2048');
+    const proxy = () => silhouettes.geometry.attributes.color.getW(0);
+    const camera = new THREE.Vector3(0, 3000, 5000);
+    layer.updateOverview(camera, 0, 1);
+    assert.equal(proxy(), expected, `${height} m proxy beside drawn detail`);
+    assert.equal(points.geometry.attributes.color.getW(0), 1, `${height} m light`);
+    layer.tiles.get('8192/8192').tiers[0].visible = false;
+    layer.updateOverview(camera, 0, 1);
+    assert.equal(proxy(), 1, `${height} m proxy once detail is hidden`);
+    layer.dispose();
+  }
+});
+
 test('shares overview tiles between daytime silhouettes and night lights', async () => {
   const { Vector3 } = await import('three');
   const zooms = [];
