@@ -15,6 +15,14 @@ import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { EARTH_RADIUS_M } from './AerialPerspective.js';
 import { RENDER_QUALITY, resolveRenderQuality } from '../config/renderQuality.js';
 import { authorityZonesFromBounds, createAuthorityZones, zoneDistance } from '@stlim0727/flightsim-core/terrain/AuthorityZones.js';
+import {
+  TERRAIN_MATERIAL_DETAIL_LEVELS, createTerrainDetailUniforms, installTerrainDetail, terrainDetailAnchors,
+  terrainMaterialDetailLevel, yieldToStreamedImagery,
+} from './terrainDetailShader.js';
+import {
+  NO_ANCHOR_HOLE, PATCH_BAND_CELLS, PATCH_RECENTER_CELLS, advanceBuild, buildPatchTileGeometry, clipSide, clipToTile,
+  excludeSourceRect, installAnchorPatchHole, silhouettePatchRect, silhouettePatchSteps,
+} from './terrainSilhouettePatch.js';
 
 export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
 
@@ -122,6 +130,7 @@ const detailFadeMs = 350;
 const detailEdgeWidth = 0.035;
 const imageryNeighbors = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 const tileSphere = new THREE.Sphere();
+const grainEye = new THREE.Vector3();
 const viewCenter = new THREE.Vector3();
 
 export function isExampleTileUrl(url) {
@@ -140,32 +149,37 @@ function projectedTilePixels(mesh, camera, viewportHeight) {
   return Math.min(viewportHeight * 2, tileSphere.radius * camera.projectionMatrix.elements[5] * viewportHeight / depth);
 }
 
+/** Shader defines of a streamed tile material for a render quality preset. */
+export function terrainMaterialDefines(quality) {
+  const resolved = resolveRenderQuality(quality);
+  return {
+    QUALITY_ULTRALOW: resolved === 'ultraLow' ? 1 : 0,
+    QUALITY_PERFORMANCE: resolved === 'performance' ? 1 : 0,
+    TERRAIN_MATERIAL_DETAIL: terrainMaterialDetailLevel(RENDER_QUALITY[resolved].terrainMaterialDetail),
+  };
+}
+
+const detailNames = Object.fromEntries(Object.entries(TERRAIN_MATERIAL_DETAIL_LEVELS).map(([name, level]) => [level, name]));
+
 export function applyTerrainMaterialQuality(material, quality) {
-  const isUltraLow = quality === 'ultraLow';
-  const isPerformance = quality === 'performance';
-  const nextUl = isUltraLow ? 1 : 0;
-  const nextPerf = isPerformance ? 1 : 0;
+  const next = terrainMaterialDefines(quality);
   if (!material.defines) material.defines = {};
-  if (material.defines.QUALITY_ULTRALOW !== nextUl || material.defines.QUALITY_PERFORMANCE !== nextPerf) {
-    material.defines.QUALITY_ULTRALOW = nextUl;
-    material.defines.QUALITY_PERFORMANCE = nextPerf;
+  if (Object.entries(next).some(([name, value]) => material.defines[name] !== value)) {
+    Object.assign(material.defines, next);
     material.needsUpdate = true;
   }
 }
 
-function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null) {
-  const isUltraLow = quality === 'ultraLow';
-  const isPerformance = quality === 'performance';
+function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  material.defines = {
-    QUALITY_ULTRALOW: isUltraLow ? 1 : 0,
-    QUALITY_PERFORMANCE: isPerformance ? 1 : 0,
-  };
+  material.defines = terrainMaterialDefines(quality);
+  // One program per imagery path and ground-layer detail; presets that share both share it.
   material.customProgramCacheKey = () => (
     material.defines?.QUALITY_ULTRALOW === 1 ? 'open-world-terrain-ultralow'
       : material.defines?.QUALITY_PERFORMANCE === 1 ? 'open-world-terrain-performance'
         : 'open-world-terrain-standard'
-  ) + (seaPalette ? '-sea-palette' : '');
+  ) + `-${detailNames[material.defines?.TERRAIN_MATERIAL_DETAIL] ?? 'off'}`
+    + (seaPalette ? '-sea-palette' : '');
   material.onBeforeCompile = shader => {
     shader.uniforms.terrainBaseMap = detail.base;
     shader.uniforms.terrainDetailEdges = detail.edges;
@@ -290,6 +304,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
         varying vec3 vTerrainViewPosition;
       #endif
     ` + shader.fragmentShader;
+    if (grain) installTerrainDetail(shader, grain);
   };
   return material;
 }
@@ -365,22 +380,6 @@ function installFarTerrainShader(material, opacity) {
   };
 }
 
-function clipSide(polygon, axis, limit, direction) {
-  const clipped = [];
-  let a = polygon.at(-1);
-  for (const b of polygon) {
-    const da = (a[axis] - limit) * direction;
-    const db = (b[axis] - limit) * direction;
-    if ((da >= 0) !== (db >= 0)) {
-      const weight = da / (da - db);
-      clipped.push(a.map((value, index) => THREE.MathUtils.lerp(value, b[index], weight)));
-    }
-    if (db >= 0) clipped.push(b);
-    a = b;
-  }
-  return clipped;
-}
-
 function subtractRectangle(polygon, [west, north, east, south]) {
   const bounds = [[0, west, -1], [0, east, 1], [2, north, -1], [2, south, 1]];
   const outside = [];
@@ -451,34 +450,40 @@ function projectLocalImagery(sources, coordinate) {
 
 // Keep the local DEM and terrace triangles, with the same Mercator UVs as
 // the surrounding tile. Both meshes share that tile's imagery and LOD.
+// userData keeps each output triangle's source-triangle centroid, so the
+// near-camera silhouette patch can take over whole source triangles.
 export function buildLocalImageryGeometry(sources, x, y) {
-  const positions = [], normals = [], uvs = [], indices = [];
-  const bounds = [[3, x, 1], [3, x + 1, -1], [4, y, 1], [4, y + 1, -1]];
+  const positions = [], normals = [], uvs = [], indices = [], centroids = [];
   for (const { vertices, triangles } of sources) {
     for (let i = 0; i < triangles.length; i += 3) {
-      let polygon = [vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]]];
-      for (const [axis, limit, side] of bounds) {
-        if (!polygon.length) break;
-        if (polygon.some(vertex => (vertex[axis] - limit) * side < 0)) {
-          polygon = clipSide(polygon, axis, limit, side);
-        }
-      }
+      const source = [vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]]];
+      const polygon = clipToTile(source, x, y);
       if (polygon.length < 3) continue;
+      const cx = (source[0][0] + source[1][0] + source[2][0]) / 3;
+      const cz = (source[0][2] + source[1][2] + source[2][2]) / 3;
       const first = positions.length / 3;
       for (const [px, py, pz, u, v, nx, ny, nz] of polygon) {
         positions.push(px, py, pz);
         uvs.push(u - x, y + 1 - v);
         normals.push(nx, ny, nz);
       }
-      for (let j = 1; j < polygon.length - 1; j++) indices.push(first, first + j, first + j + 1);
+      for (let j = 1; j < polygon.length - 1; j++) {
+        indices.push(first, first + j, first + j + 1);
+        centroids.push(cx, cz);
+      }
     }
   }
   if (!indices.length) return null;
   const geometry = new THREE.BufferGeometry();
-  geometry.setIndex(indices);
+  const fullIndex = new Uint32Array(indices);
+  // excludeSourceRect rewrites this copy in place, so recentring the patch
+  // updates one GPU index buffer instead of allocating a new one per tile.
+  geometry.setIndex(new THREE.BufferAttribute(fullIndex.slice(), 1));
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.userData.fullIndex = fullIndex;
+  geometry.userData.sourceCentroids = new Float32Array(centroids);
   return geometry;
 }
 
@@ -710,6 +715,13 @@ export class OpenWorldTerrain {
       ultraDetailTileLimit: imageryBudget?.ultraDetailTileLimit ?? ultraDetailTileLimit,
       anisotropy: imageryBudget?.anisotropy ?? defaultAnisotropy,
     };
+    this.grain = createTerrainDetailUniforms();
+    // Lukla's anchor draws the same triangles as the streamed localMesh; let the
+    // streamed surface (sharper imagery, ground layers) win wherever it has loaded.
+    // The anchor gets no layers: under a logarithmic depth buffer it is shaded even
+    // where the streamed surface hides it, so its shader must stay cheap.
+    // The surface handed in may be the UnifiedWorld, which exposes Lukla's anchor as `mesh`.
+    if (localSurface?.mesh?.isMesh) yieldToStreamedImagery(localSurface.mesh.material);
     this.group = new THREE.Group();
     this.group.name = 'Streaming open-world terrain';
     this.tiles = new Map();
@@ -735,7 +747,26 @@ export class OpenWorldTerrain {
         : [localSurface.geometry, localSurface.localTerraceGeometry].filter(Boolean);
       this.localImagery = projectLocalImagery(sources,
         (x, z) => this.coordinate(x, z));
+      // A raster anchor (Lukla) can be refined near the camera (#1321): the
+      // patch replaces its grid triangles and carries its other sources along.
+      const renderHeight = localSurface.renderHeight;
+      if (typeof renderHeight === 'function' && localSurface.geometry?.attributes?.normal
+        && localSurface.size > 0 && localSurface.segments > 0) {
+        this.patchSurface = {
+          size: localSurface.size,
+          segments: localSurface.segments,
+          geometry: localSurface.geometry,
+          renderHeight: renderHeight.bind(localSurface),
+          extraSources: this.localImagery.filter((_, i) => sources[i] !== localSurface.geometry),
+        };
+        this.anchorHole = localSurface.mesh?.isMesh ? installAnchorPatchHole(localSurface.mesh.material) : null;
+      }
     }
+    this.silhouettePatchM = RENDER_QUALITY[this.renderQuality].terrainSilhouettePatchM ?? 0;
+    this.silhouettePatch = null;
+    this.patchJob = null;
+    // Milliseconds per frame spent building the next silhouette patch.
+    this.patchBudgetMs = 4;
   }
 
   get tileZoom() { return zoom; }
@@ -932,6 +963,7 @@ export class OpenWorldTerrain {
     const qualityChanged = this.renderQuality !== resolvedQuality;
     this.renderQuality = resolvedQuality;
     const preset = RENDER_QUALITY[resolvedQuality];
+    this.silhouettePatchM = preset.terrainSilhouettePatchM ?? 0;
     const anisotropy = Math.max(1, Math.min(preset.terrainAnisotropy ?? defaultAnisotropy, maxAnisotropy || defaultAnisotropy));
     const next = {
       detailTileLimit: preset.terrainDetailTiles ?? detailTileLimit,
@@ -958,6 +990,7 @@ export class OpenWorldTerrain {
           applyTerrainMaterialQuality(entry.localMesh.material, resolvedQuality);
           entry.localMesh.receiveShadow = resolvedQuality !== 'ultraLow';
         }
+        if (entry.patchMesh) entry.patchMesh.receiveShadow = resolvedQuality !== 'ultraLow';
       }
     }
     if (anisotropyChanged) {
@@ -1008,6 +1041,8 @@ export class OpenWorldTerrain {
       for (const [key, controller] of this.pending) if (!keys.has(key)) controller.abort();
       for (const key of this.retry.keys()) if (!keys.has(key)) this.retry.delete(key);
     }
+    this.updateGrainAnchor(position, camera);
+    this.updateSilhouettePatch(position, camera);
     this.updateImageryDetail(camera, viewportHeight);
     this.updateTileResources();
     const now = performance.now();
@@ -1018,6 +1053,131 @@ export class OpenWorldTerrain {
     }
     this.updateFarTerrain(position, camera, now);
     this.distanceFade.value = reducedGeometry ? 1 : this.farTiles.size ? this.farOpacity.value : 0;
+  }
+
+  /** Keep ground-layer coordinates small near the eye without moving the pattern. */
+  updateGrainAnchor(position, camera) {
+    const eye = grainEye;
+    if (camera?.matrixWorld) {
+      camera.updateWorldMatrix?.(true, false);
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      this.group.updateWorldMatrix(true, false);
+      this.group.worldToLocal(eye);
+    } else {
+      eye.set(position.x, position.y, position.z);
+    }
+    terrainDetailAnchors(eye.x, eye.z, this.grain.terrainDetailAnchor.value);
+  }
+
+  /**
+   * Near-camera silhouette patch on a raster anchor (#1321). Runs after
+   * updateGrainAnchor, whose terrain-local eye it reuses.
+   */
+  updateSilhouettePatch() {
+    const surface = this.patchSurface;
+    if (!surface) return;
+    const halfM = this.silhouettePatchM;
+    const current = this.silhouettePatch;
+    const step = surface.size / surface.segments;
+    const gx = (grainEye.x + surface.size / 2) / step;
+    const gz = (grainEye.z + surface.size / 2) / step;
+    const stays = current && current.halfM === halfM
+      && Math.abs(gx - current.rect.cx) <= PATCH_RECENTER_CELLS && Math.abs(gz - current.rect.cz) <= PATCH_RECENTER_CELLS;
+    if (!stays) {
+      const rect = halfM > 0 ? silhouettePatchRect(surface, grainEye.x, grainEye.z, halfM) : null;
+      if (!rect) {
+        this.silhouettePatch = null;
+        this.patchJob = null;
+      } else if (current?.rect.key === rect.key && current.halfM === halfM) {
+        current.rect = rect;
+        this.patchJob = null;
+      } else if (this.patchJob?.rect.key !== rect.key && !this.patchJobCovers(gx, gz, halfM)) {
+        // Build the next patch a few milliseconds per frame; the current one stays until it is done.
+        this.patchJob = {
+          rect, halfM, buildMs: 0,
+          steps: silhouettePatchSteps(surface, rect, (x, z) => this.coordinate(x, z), this.patchTiles(rect)),
+        };
+      }
+    }
+    const job = this.patchJob;
+    if (job) {
+      const started = performance.now();
+      const result = advanceBuild(job.steps, this.patchBudgetMs);
+      job.buildMs += performance.now() - started;
+      if (result.done) {
+        const tileKeys = [...result.value.geometries.keys()];
+        this.silhouettePatch = { ...result.value, tileKeys, halfM: job.halfM, buildMs: job.buildMs };
+        this.patchJob = null;
+      }
+    }
+    this.syncSilhouettePatchTiles();
+  }
+
+  /**
+   * Whether the patch being built still refines the eye at anchor grid (gx, gz).
+   * A fast aircraft crosses the recentre distance before a build ends; starting
+   * over each time would never finish one, so the job runs on until the eye
+   * nears its morph band.
+   */
+  patchJobCovers(gx, gz, halfM) {
+    const job = this.patchJob;
+    if (!job || job.halfM !== halfM) return false;
+    const reach = job.rect.halfCells - PATCH_BAND_CELLS;
+    return Math.abs(gx - job.rect.cx) <= reach && Math.abs(gz - job.rect.cz) <= reach;
+  }
+
+  /** Mercator tiles under a patch rectangle, as [x, y] pairs. */
+  patchTiles({ minX, minZ, maxX, maxZ }) {
+    const a = this.coordinate(minX, minZ);
+    const b = this.coordinate(maxX, maxZ);
+    const tiles = [];
+    for (let ty = Math.min(a.y, b.y); ty <= Math.max(a.y, b.y); ty++) {
+      for (let tx = Math.min(a.x, b.x); tx <= Math.max(a.x, b.x); tx++) tiles.push([wrapX(tx), ty]);
+    }
+    return tiles;
+  }
+
+  /** Swap each tile's anchor triangles inside the patch for patch triangles. */
+  syncSilhouettePatchTiles() {
+    const patch = this.silhouettePatch;
+    for (const [tileKey, entry] of this.tiles) {
+      const key = patch?.tileKeys.includes(tileKey) ? patch.rect.key : null;
+      if (!entry.localMesh || (entry.patchKey ?? null) === key) continue;
+      if (entry.patchMesh) {
+        entry.patchMesh.removeFromParent();
+        entry.patchMesh.geometry.dispose();
+        entry.patchMesh = null;
+      }
+      excludeSourceRect(entry.localMesh.geometry, key === null ? null : patch.rect);
+      if (key !== null) {
+        // Tiles that loaded after the build started get their share now.
+        let geometry = patch.geometries.get(tileKey);
+        if (geometry === undefined) {
+          const [x, y] = tileKey.split('/').map(Number);
+          geometry = buildPatchTileGeometry(patch.grid, x, y, patch.extra);
+        }
+        patch.geometries.delete(tileKey);
+        if (geometry) {
+          const mesh = new THREE.Mesh(geometry, entry.localMesh.material);
+          mesh.name = 'Near-camera terrain silhouette patch';
+          mesh.receiveShadow = entry.localMesh.receiveShadow;
+          mesh.visible = entry.localMesh.visible;
+          entry.mesh.add(mesh);
+          entry.patchMesh = mesh;
+        }
+      }
+      entry.patchKey = key;
+    }
+    if (!this.anchorHole) return;
+    // The anchor yields inside the patch only once every tile under it draws
+    // the patch; until then it is the visible fallback there.
+    const ready = Boolean(patch) && patch.tileKeys.every(tileKey => {
+      const entry = this.tiles.get(tileKey);
+      return Boolean(entry?.patchKey === patch.rect.key && entry.localMesh?.visible);
+    });
+    // Inset 1 m so the anchor still fills any rasterization gap at the patch edge.
+    if (ready) this.anchorHole.value.set(patch.rect.minX + 1, patch.rect.minZ + 1, patch.rect.maxX - 1, patch.rect.maxZ - 1);
+    else this.anchorHole.value.set(...NO_ANCHOR_HOLE);
   }
 
   updateFarTerrain(position, camera, now) {
@@ -1369,6 +1529,7 @@ export class OpenWorldTerrain {
     material.vertexColors = !map;
     material.needsUpdate = true;
     if (entry.localMesh) entry.localMesh.visible = Boolean(map);
+    if (entry.patchMesh) entry.patchMesh.visible = Boolean(map);
   }
 
   async getImagery(level, x, y) {
@@ -1488,7 +1649,7 @@ export class OpenWorldTerrain {
         edges: { value: new THREE.Vector4(1, 1, 1, 1) },
         corners: { value: new THREE.Vector4(1, 1, 1, 1) },
       };
-      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette);
+      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette, this.grain);
       if (local) applyFarSunShadow(material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
@@ -1572,12 +1733,13 @@ export class OpenWorldTerrain {
     this.releaseEntry(entry);
   }
 
-  releaseEntry({ mesh, localMesh, fullGeometry, reducedGeometry, baseMap, detailMap, previousDetailMap, waterRequest }) {
+  releaseEntry({ mesh, localMesh, patchMesh, fullGeometry, reducedGeometry, baseMap, detailMap, previousDetailMap, waterRequest }) {
     waterRequest?.abort();
     mesh.removeFromParent();
     (fullGeometry ?? mesh.geometry).dispose();
     reducedGeometry?.dispose();
     localMesh?.geometry.dispose();
+    patchMesh?.geometry.dispose();
     baseMap?.dispose();
     detailMap?.dispose();
     previousDetailMap?.dispose();
@@ -1600,6 +1762,9 @@ export class OpenWorldTerrain {
     this.imageryCache.dispose();
     this.fallbackImageryCache?.dispose();
     this.rasters.clear();
+    this.anchorHole?.value.set(...NO_ANCHOR_HOLE);
+    this.silhouettePatch = null;
+    this.patchJob = null;
     this.group.removeFromParent();
   }
 }

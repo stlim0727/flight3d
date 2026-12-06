@@ -27,6 +27,44 @@ A quality change rebuilds the terrain and sea geometry synchronously and lets th
 foliage layer rebuild its road meshes against the new grid. The sea keeps a fixed
 200 m camera snap step at every tier.
 
+## Terrain ground-layer detail
+
+Streamed terrain's [ground layers](terrain-detail.md) are gated per preset by
+`terrainMaterialDetail`, compiled into the tile shader as `TERRAIN_MATERIAL_DETAIL`:
+
+| Preset | `terrainMaterialDetail` | Taps per layer (2 layers) | Normals | Rock side projections |
+| --- | --- | --- | --- | --- |
+| high | `hex` | 3 (hex tiling) | yes | yes |
+| balanced | `pair` | 2 (rotated, mixed by noise) | yes | no |
+| performance | `single` | 1 (rotated) | no | no |
+| ultraLow | `off` | 0 | no | no |
+
+Each preset compiles one tile program per imagery path and ground-layer level
+(`open-world-terrain-standard-hex`, `-standard-pair`, `-performance-single`,
+`-ultralow-off`, plus the `-sea-palette` and far-sun-shadow variants a region
+already had). Startup still warms only the current preset's programs, so startup
+compile work does not grow; `high` and `balanced` no longer share a program.
+
+**Budget.** GPU time added by the ground layers, over the same views with no
+layers (stage 0 of #1298), may be at most 15 % of the frame on `high`, 10 % on
+`balanced` and 7.5 % on `performance`; `ultraLow` runs no layer code. Measure with
+`scripts/capture-terrain-detail-baseline.mjs` (see
+[terrain-detail.md](terrain-detail.md#stage-3-per-preset-gating-1320) for results).
+On the Intel Arc 140V at 1600 × 900 the layers add 6–9 % on `balanced`, 4–9 %
+on `performance` and 8–16 % on `high`. Two views exceed the budget and are accepted
+for now: `high` on `snowline` (16.0 %) and `performance` on `approach-1km` (8.9 %).
+Neither costs more than before the gating.
+
+**Quality changes.** A preset change swaps shader defines, and the next draw would
+link every new program on the main thread: up to 3.6 s for the streamed-terrain
+programs on ANGLE D3D11. The simulator now holds the scene draw instead
+(`QualityShaderWarmup` in `src/core/sceneShaderWarmup.js`): the first frame after
+the change starts `compileVisibleScene`, which links through
+`KHR_parallel_shader_compile`, and draws resume once it settles or after
+`QUALITY_SHADER_HOLD_MS` (4 s). The last frame stays on screen and the simulation,
+HUD and input keep running. The `quality-change` `frame_transition` event reports
+the hold as `shaderHoldMs`.
+
 The drawing ratio is the minimum of device DPR, the preset DPR cap, and
 `sqrt(maxPixels / (CSS width * CSS height))`. Startup, manual quality changes,
 and viewport resizing use the same calculation. CSS canvas size and DOM HUD
