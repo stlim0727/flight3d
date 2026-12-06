@@ -1,0 +1,68 @@
+{
+ "label": "before",
+ "gpu": "ANGLE (Intel, Intel(R) Arc(TM) 140V GPU (8GB) (0x000064A0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "poses": {
+  "posco": {
+   "greenOverWater": 0,
+   "collidersOverWater": 0,
+   "region": null,
+   "grid": [
+    "0.0? 0.0? 0.0? 0.0? 8.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.2?",
+    "0.0? 0.0? 0.0? 0.0? 8.6?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?"
+   ],
+   "colliders": 2142,
+   "collidersWithin617m": 1,
+   "maxRoofWithin617m": 12.80115967752509,
+   "greenTriangles": 32049,
+   "roadTriangles": 13632,
+   "tallest": {
+    "x": 569.46360398173,
+    "z": 200.76244862825354,
+    "low": 0,
+    "roof": 12.80115967752509
+   },
+   "collisionAtTallest": true
+  },
+  "posco-view": {
+   "greenOverWater": 0,
+   "collidersOverWater": 0,
+   "region": null,
+   "grid": [
+    "0.0? 0.0? 0.0? 0.0? 3.2?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?"
+   ],
+   "colliders": 569,
+   "collidersWithin617m": 0,
+   "maxRoofWithin617m": null,
+   "greenTriangles": 20943,
+   "roadTriangles": 13632,
+   "tallest": null,
+   "collisionAtTallest": false
+  },
+  "sea": {
+   "greenOverWater": 0,
+   "collidersOverWater": 0,
+   "region": null,
+   "grid": [
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?",
+    "0.0? 0.0? 0.0? 0.0? 0.0?"
+   ],
+   "colliders": 0,
+   "collidersWithin617m": 0,
+   "maxRoofWithin617m": null,
+   "greenTriangles": 306,
+   "roadTriangles": 288,
+   "tallest": null,
+   "collisionAtTallest": false
+  }
+ }
+}
