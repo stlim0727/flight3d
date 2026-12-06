@@ -821,6 +821,7 @@ export class AirToAirMissileSystem {
         target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
           pos.y, speedMps, pos.clone().sub(slots[0].position));
         target.dogfight.intercept = formation.role === 'intercept';
+        target.dogfight.escort = formation.role === 'escort';
         // Single-aircraft formations have no second slot to distribute assignments.
         if ((formation.count ?? 4) === 1) target.dogfight.assignmentIndex = key - 1;
         target.pilotPerception = new PilotPerception({ mission: 'bandit', sensorSeed: noiseSeed });
@@ -1108,7 +1109,7 @@ export class AirToAirMissileSystem {
       if (target.addonPilot?.strike) {
         interceptContacts.push({
           key: target.dogfightKey, alive: true, faction: target.faction,
-          position: target.position,
+          position: target.position, velocity: target.velocity,
           strikePending: target.addonPilot.releasedAt === null,
         });
       }
@@ -1156,8 +1157,11 @@ export class AirToAirMissileSystem {
       const separation = pilot.bomber ? null : separationGuidance(self, traffic, pilot.separationTurn);
       pilot.separationTurn = separation
         && { otherKey: separation.otherKey, direction: separation.direction, vertical: separation.vertical };
-      const regroup = !separation && !pilot.bomber && this.raid && pilot.raidRegroup(self, visibleLeader, time);
-      const guidance = separation || regroup || pilot.guidance(self, visibleLeader, time, this._sightFor(target));
+      const strike = pilot.escort && interceptContacts.find(other => other.faction === self.faction
+        && other.strikePending && other.position.distanceTo(self.position) <= opticalRangeM);
+      const regroup = !separation && !strike && !pilot.bomber && this.raid
+        && pilot.raidRegroup(self, visibleLeader, time);
+      const guidance = separation || regroup || pilot.guidance(self, visibleLeader, time, this._sightFor(target), strike);
       const override = !separation && !regroup && self.canFight !== false && !pilot.bomber
         && self.faction === 'friendly' && target.aircraftId === 'f6f-hellcat'
         ? this.hellcatGuidance?.({ self, pilot, guidance, time, sample }) : null;

@@ -5,6 +5,7 @@ import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/ai
 import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { AirToAirMissileSystem } from '../src/weapons/AirToAirMissileSystem.js';
+import { VulcanCannon } from '../src/weapons/VulcanCannon.js';
 
 const formation = {
   id: 'd3a-strike', faction: 'hostile', aircraftId: 'd3a1-val', count: 1, pattern: 'finger-four',
@@ -88,6 +89,43 @@ test('a mixed fighter and bomber formation updates without dogfight tracking the
   assert.equal(bomber.bomber.contact, null);
   assert.equal(bomber.bomber.fresh, false);
   assert.ok(fighter.alive);
+});
+
+test('an escort screens a pending strike, engages a visible defender and resumes cover', () => {
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: legacyFormationPilotProfile(formation) });
+  const escortFormation = {
+    ...formation, id: 'escort', aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight', role: 'escort',
+  };
+  const [escort] = combat.spawnFormation({
+    ...escortFormation, pilotProfile: legacyFormationPilotProfile(escortFormation),
+  });
+  escort.position.z = -1800;
+  escort.dogfightCannon = new VulcanCannon();
+  const world = { active: false, spectator: true, formationsActive: true, terrainHeight: () => 0 };
+  combat.update(1 / 120, world);
+  assert.equal(escort.dogfight.mode, 'escort');
+  assert.ok(Math.abs(escort.dogfight.guidance({
+    position: escort.position, iasKnots: 195,
+  }, null, 0, null, bomber).heading) > 3, 'turns back when ahead of the screen');
+
+  const defender = {
+    key: -1, faction: 'friendly', alive: true, position: new Vector3(0, 1800, -3000),
+    velocity: new Vector3(0, 0, 100),
+  };
+  const self = { faction: 'hostile', position: escort.position, velocity: escort.velocity, heading: 0, iasKnots: 195 };
+  for (let sample = 0; sample <= 6; sample++) {
+    escort.dogfight.observe(self, [defender], sample * 0.2, sample);
+  }
+  escort.dogfight.guidance(self, null, 1.2, null, bomber);
+  assert.equal(escort.dogfight.mode, 'engage');
+  assert.equal(escort.dogfight.contact.key, defender.key);
+  escort.dogfight.observe(self, [], 1.4, 7);
+  escort.dogfight.guidance(self, null, 1.4, null, bomber);
+  assert.equal(escort.dogfight.mode, 'escort');
+  bomber.bomber.releasedAt = 1.4;
+  combat.update(0.2, world);
+  assert.notEqual(escort.dogfight.mode, 'escort');
 });
 
 test('a player with a bomb can release once per sortie and the bomb meets the terrain', t => {
