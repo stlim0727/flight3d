@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { PbfWriter } from 'pbf';
 import { wgs84ToTile } from '../src/geospatial/TileCoordinateSystem.js';
-import { cityFacadeUvShader, cityRoofAtlasRgb, cityWallFacadeUvShader } from '../src/environment/CityBuildingAssets.js';
+import { cityFacadeUvShader, cityRoofAtlasRgb, cityWallFacadeUvShader, createCityBuildingAssets } from '../src/environment/CityBuildingAssets.js';
 import {
   BUILDING_DETAIL_TIERS,
   buildGeographicBuildingTiers,
@@ -335,14 +335,29 @@ test('only streamed walls read measured facade coordinates; hand-placed city is 
   const city = patch(cityFacadeUvShader);
   const walls = patch(cityWallFacadeUvShader);
   assert.doesNotMatch(city.vertexShader, /cityFacadeMetric/);
-  assert.match(city.fragmentShader, /fract\(metric \/ vec2\(20\.0, 16\.0\)\)/);
+  assert.match(city.fragmentShader, /vCityMetricPosition\.y\) \/ vec2\(20\.0, 16\.0\)/);
   assert.match(walls.vertexShader, /attribute vec2 cityFacadeMetric;/);
-  assert.match(walls.fragmentShader, /fract\(vCityMetricPosition\.xy \/ 5\.0\) \* 120\.0/);
-  // Daytime and night windows share one coordinate function.
+  assert.match(walls.fragmentShader, /repeatCoord = vCityMetricPosition\.xy \/ 5\.0/);
+  assert.match(walls.fragmentShader, /cellScale = vec2\(120\.0 \/ 256\.0\)/);
   for (const { fragmentShader } of [city, walls]) {
-    assert.match(fragmentShader, /cityFacadeUv\(vMapUv\)/);
-    assert.match(fragmentShader, /cityFacadeUv\(vEmissiveMapUv\)/);
+    // Daytime and night windows share one sampler wrapper.
+    assert.match(fragmentShader, /cityFacadeTexel\( map, vMapUv \)/);
+    assert.match(fragmentShader, /cityFacadeTexel\( emissiveMap, vEmissiveMapUv \)/);
+    assert.doesNotMatch(fragmentShader, /texture2D\( (map|emissiveMap),/);
+    // Mip selection follows the continuous repeat coordinate, not the fract() wrap.
+    assert.match(fragmentShader, /dFdx\(repeatCoord\) \* cellScale/);
+    assert.match(fragmentShader, /textureGrad\(facadeMap, uv,/);
   }
+});
+
+test('facade programs carry the textureGrad cache keys', () => {
+  const city = createCityBuildingAssets();
+  assert.match(city.nearMaterial.customProgramCacheKey(), /^city-metric-facade-v2(\||$)/);
+  const layer = new GeographicBuildings({
+    archive: { getZxy: async () => null }, terrain: { getHeight: () => 0 }, project: () => [0, 0],
+  });
+  assert.deepEqual(layer.tierMaterials.map(material => material.customProgramCacheKey()),
+    ['geo-city-metric-facade-v3', 'geo-city-metric-facade-alphahash-v3', 'geo-city-metric-facade-alphahash-v3']);
 });
 
 test('streamed buildings share the facade atlas and dispose it', () => {

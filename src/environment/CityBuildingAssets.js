@@ -98,22 +98,41 @@ function patchFacadeShader(shader, wallMetric) {
   // floor-to-floor. Measured walls repeat exactly 5 bays (120 of 128 px) so
   // floor and bay lines stay on the 24 px window grid. Both keep a gutter
   // against filtering into adjacent tiles.
-  const facadeCell = wallMetric
-    ? 'return (tile * 128.0 + 2.0 + fract(vCityMetricPosition.xy / 5.0) * 120.0) / 256.0;'
-    : `vec2 metric = vec2(abs(vCityFaceNormal.z) > 0.5 ? vCityMetricPosition.x : vCityMetricPosition.z, vCityMetricPosition.y);
-      return (tile + 0.01 + fract(metric / vec2(20.0, 16.0)) * 0.98) * 0.5;`;
+  const facadeRepeat = wallMetric
+    ? `vec2 repeatCoord = vCityMetricPosition.xy / 5.0;
+      vec2 cellOrigin = (tile * 128.0 + 2.0) / 256.0;
+      const vec2 cellScale = vec2(120.0 / 256.0);`
+    : `vec2 repeatCoord = vec2(abs(vCityFaceNormal.z) > 0.5 ? vCityMetricPosition.x : vCityMetricPosition.z,
+        vCityMetricPosition.y) / vec2(20.0, 16.0);
+      vec2 cellOrigin = (tile + 0.01) * 0.5;
+      const vec2 cellScale = vec2(0.49);`;
+  // fract() jumps 1 -> 0 at every repeat, so implicit derivatives spike and a
+  // pixel quad straddling the wrap falls to the smallest mip: a dotted seam.
+  // Gradients from the continuous repeat coordinate keep the mip steady.
+  // Derivatives are taken before any per-pixel selection (uniform control flow).
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
     varying vec3 vCityMetricPosition;
     varying vec3 vCityFaceNormal;
-    vec2 cityFacadeUv(vec2 atlasUv) {
-      if (abs(vCityFaceNormal.y) > 0.5) return atlasUv;
+    vec4 cityFacadeTexel(sampler2D facadeMap, vec2 atlasUv) {
       vec2 tile = floor(atlasUv * 2.0);
-      ${facadeCell}
+      ${facadeRepeat}
+      vec2 atlasDx = dFdx(atlasUv), atlasDy = dFdy(atlasUv);
+      vec2 cellDx = dFdx(repeatCoord) * cellScale, cellDy = dFdy(repeatCoord) * cellScale;
+      bool roof = abs(vCityFaceNormal.y) > 0.5;
+      vec2 uv = roof ? atlasUv : cellOrigin + fract(repeatCoord) * cellScale;
+      return textureGrad(facadeMap, uv, roof ? atlasDx : cellDx, roof ? atlasDy : cellDy);
     }`);
   shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-    THREE.ShaderChunk.map_fragment.replaceAll('vMapUv', 'cityFacadeUv(vMapUv)'));
+    replaceFacadeSample(THREE.ShaderChunk.map_fragment, 'texture2D( map, vMapUv )',
+      'cityFacadeTexel( map, vMapUv )'));
   shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
-    THREE.ShaderChunk.emissivemap_fragment.replaceAll('vEmissiveMapUv', 'cityFacadeUv(vEmissiveMapUv)'));
+    replaceFacadeSample(THREE.ShaderChunk.emissivemap_fragment, 'texture2D( emissiveMap, vEmissiveMapUv )',
+      'cityFacadeTexel( emissiveMap, vEmissiveMapUv )'));
+}
+
+function replaceFacadeSample(chunk, sample, facadeSample) {
+  if (!chunk.includes(sample)) throw new Error(`Facade shader chunk no longer samples ${sample}`);
+  return chunk.replace(sample, facadeSample);
 }
 
 function offsetBox(width, height, depth, bottom, tile, x = 0, z = 0) {
@@ -143,7 +162,7 @@ export function createCityBuildingAssets() {
     metalness: 0.15
   });
   nearMaterial.onBeforeCompile = cityFacadeUvShader;
-  nearMaterial.customProgramCacheKey = () => 'city-metric-facade-v1';
+  nearMaterial.customProgramCacheKey = () => 'city-metric-facade-v2';
   const farMaterial = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8, metalness: 0.1 });
   const parts = [
     // Office: street podium, stepped glazed tower, crown and service enclosure.
