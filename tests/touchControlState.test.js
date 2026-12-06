@@ -177,7 +177,7 @@ describe('Simultaneous gyro tilt and touch drag', () => {
 describe('Combat weapon controls', () => {
   it('shows only the weapons the aircraft actually carries', () => {
     const controls = Object.create(TouchFlightControls.prototype);
-    controls.fireBtn = { hidden: true };
+    controls.fireBtn = { hidden: true, dataset: {} };
     controls.gunBtn = { hidden: true };
     controls.targetBtn = { hidden: true };
     let gunTriggerReset = 0;
@@ -188,10 +188,16 @@ describe('Combat weapon controls', () => {
     assert.equal(controls.gunBtn.hidden, false);
     assert.equal(controls.targetBtn.hidden, true);
 
+    controls.setCombatVisible(true, { hasMissiles: false, hasGuns: true, hasBomb: true });
+    assert.equal(controls.fireBtn.hidden, false);
+    assert.equal(controls.fireBtn.dataset.i18n, 'weapons.bomb.drop');
+    assert.equal(controls.targetBtn.hidden, true);
+
     controls.setCombatVisible(true, { hasMissiles: true, hasGuns: false });
     assert.equal(controls.fireBtn.hidden, false);
     assert.equal(controls.gunBtn.hidden, true);
     assert.equal(gunTriggerReset, 1);
+    assert.equal(controls.fireBtn.dataset.i18n, 'weapons.fire');
 
     controls.setCombatVisible(true, { hasMissiles: true, hasGuns: true });
     assert.equal(controls.fireBtn.hidden, false);

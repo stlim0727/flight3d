@@ -932,6 +932,21 @@ export class OpenWorldTerrain {
     return this.sample(x, z, { unblended: true })?.height;
   }
 
+  /**
+   * Mapped water at a point from the tile's water mask alone, without the DEM's
+   * sea-level fallback: true or false where the mask is loaded, undefined where
+   * no mask covers the point (no tile, a failed fetch, or an empty archive tile).
+   */
+  waterMaskAt(x, z) {
+    if (this.protects(x, z)) return undefined;
+    const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
+    const water = this.tiles.get(keyOf(wrapX(tx), ty))?.water;
+    if (!water) return undefined;
+    const row = Math.min(samples - 1, Math.floor(fy * samples));
+    const col = Math.min(samples - 1, Math.floor(fx * samples));
+    return water[(row * samples + col) * 4 + 3] >= 128;
+  }
+
   readyAt(x, z) {
     if (this.protects(x, z)) return true;
     const { x: tx, y: ty } = this.coordinate(x, z);

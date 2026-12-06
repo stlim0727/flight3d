@@ -1715,6 +1715,10 @@ class FlightSimulator {
     return this.aircraftHasGuns() || this.aircraftHasMissiles();
   }
 
+  aircraftBomb() {
+    return resolveAircraftConfig(this.currentAircraftId)?.weapons?.bomb ?? null;
+  }
+
   aircraftHasMissiles() {
     if (this.currentAircraftId === 'F16') return true;
     const config = resolveAircraftConfig(this.currentAircraftId);
@@ -1723,9 +1727,12 @@ class FlightSimulator {
 
   /** Combat exists in a live, human-flown armed sortie; pausing freezes it. */
   combatActive() {
+    return this.aircraftHasCombatWeapons() && this.airborneWeaponsAllowed();
+  }
+
+  airborneWeaponsAllowed() {
     const inSortie = this.gameFlow?.state === FLOW.FLIGHT || this.gameFlow?.state === FLOW.PAUSED;
     return !this.squadronSpectator
-      && this.aircraftHasCombatWeapons()
       && inSortie
       && !regionalCruise(this.lastPresetType)
       && !this.demoDirector?.isActive
@@ -1742,6 +1749,8 @@ class FlightSimulator {
   combatWorld() {
     return {
       active: this.combatActive(),
+      playerBombsActive: this.gameFlow?.state === FLOW.FLIGHT && this.airborneWeaponsAllowed(),
+      bombsDisabled: Boolean(this.replayDirector?.active),
       spectator: Boolean(this.squadronSpectator),
       spectatorFinished: this.squadronSpectator?.finished,
       formationPilotVessels: this.addonVessels?.vessels,
@@ -1781,6 +1790,15 @@ class FlightSimulator {
 
   syncMissileLoadout() {
     if (this.missileCombat) this.aircraft?.setMissileLoadout?.(this.missileCombat.loaded);
+  }
+
+  firePrimaryStore() {
+    if (this.aircraftHasMissiles()) return this.fireMissile();
+    const bomb = this.aircraftBomb();
+    if (!bomb || this.controls.aircraftControlsDisabled || this.controls.inputBlocked) return false;
+    const released = this.missileCombat?.releasePlayerBomb(this.combatWorld()) ?? false;
+    if (released) this.showToast(() => t('weapons.bomb.released', { label: bomb.label }));
+    return released;
   }
 
   fireMissile() {

@@ -1058,3 +1058,26 @@ test('loadImageryDetail starts blend at 0 when no previous detailMap exists', as
     world.dispose();
   }
 });
+
+test('water mask lookup ignores the DEM sea-level fallback and reports unknown tiles', () => {
+  const protectedAreas = [[-30, -30, 30, 30]];
+  const world = new OpenWorldTerrain({ origin, protectedAreas });
+  const water = new Uint8ClampedArray(256 ** 2 * 4);
+  const wetU = 0.54, wetV = 0.41;
+  water[(Math.floor(wetV * 256) * 256 + Math.floor(wetU * 256)) * 4 + 3] = 255;
+  const at = (u, v) => {
+    const { latitude, longitude } = tileToWgs84(x + u, y + v, 11);
+    return world.project(latitude, longitude);
+  };
+  assert.equal(world.waterMaskAt(...at(wetU, wetV)), undefined, 'no tile loaded');
+  world.tiles.set(`${x}/${y}`, { water });
+  assert.equal(world.waterMaskAt(...at(wetU, wetV)), true);
+  assert.equal(world.waterMaskAt(...at(0.2, 0.2)), false, 'mapped land, whatever the DEM height');
+  world.tiles.set(`${x}/${y}`, { water: null });
+  assert.equal(world.waterMaskAt(...at(0.2, 0.2)), undefined, 'no archive tile');
+  world.tiles.set(`${x}/${y}`, { water: undefined });
+  assert.equal(world.waterMaskAt(...at(0.2, 0.2)), undefined, 'failed fetch awaiting retry');
+  assert.equal(world.waterMaskAt(0, 0), undefined, 'protected airport surface');
+  world.tiles.clear();
+  world.dispose();
+});

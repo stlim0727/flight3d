@@ -13,6 +13,7 @@ import { extractBuildingLandmarks } from '../geospatial/overtureLandmarks.js';
 import { buildingArchiveUrl } from '../geospatial/buildingArchive.js';
 import { resolveBuildingStyle } from '../geospatial/regionalBuildingStyle.js';
 import { buildGeographicGable, intersectsGable } from './geographicGable.js';
+import { isGeographicLand } from './geographicLand.js';
 import overviewProperties from '../config/regionalOverviewProperties.json' with { type: 'json' };
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
@@ -104,7 +105,7 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
 
     footprintOffsets.push(-1);
     majorProxies.push(0);
-    if (!Number.isFinite(height) || height <= 0 || terrain.isWater?.(localX, localZ)) continue;
+    if (!isGeographicLand(terrain, localX, localZ, height)) continue;
     const { latitude: nwLat, longitude: nwLon } = tileToWgs84(
       tile.x + west / feature.extent, tile.y + north / feature.extent, overviewZoom,
     );
@@ -326,12 +327,12 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
       const center = outer.reduce((sum, point) => sum.add(point), new THREE.Vector2()).divideScalar(outer.length);
       const override = findBuildingOverride(overrides, feature, tileCenter, tile);
       if (override?.collision === 'suppress') continue;
-      if (exclude(center.x, center.y, outer) || terrain.isWater?.(center.x, center.y)
+      if (exclude(center.x, center.y, outer)
         || (Number.isFinite(terrain.size) && Math.max(Math.abs(center.x), Math.abs(center.y)) > terrain.size / 2)) continue;
       const samples = outer.map(point => terrain.getHeight(point.x, point.y));
       const low = Math.min(...samples);
       const high = Math.max(...samples);
-      if (!Number.isFinite(low) || !Number.isFinite(high) || high <= 0) continue;
+      if (!Number.isFinite(low) || !isGeographicLand(terrain, center.x, center.y, high)) continue;
       const style = resolveBuildingStyle({ ...location, id: feature.id, properties: feature.properties, footprintAreaM2 });
       const tier = classifyBuildingTier(style.heightM, footprintAreaM2);
       if (tier < minTier || tier > maxTier) continue;

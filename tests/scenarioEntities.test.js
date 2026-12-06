@@ -166,6 +166,7 @@ test('spectator follows scenario entities and vessel viewpoints without enabling
   try {
     const spectator = sim.squadronSpectator;
     assert.equal(spectator.followed, fighter);
+    assert.equal(spectator.contactMarkerMode, 'full');
     assert.equal(spectator.canTakeControl(), true);
     await flush();
     driver.update(0.1);
@@ -174,6 +175,10 @@ test('spectator follows scenario entities and vessel viewpoints without enabling
     assert.equal(spectator.canTakeControl(), false);
     assert.equal(spectator.cycleFollowed().callsign, 'Tower');
     assert.equal(spectator.followed.fixedView, true);
+    assert.equal(spectator.contactMarkerMode, 'minimal');
+    spectator.contactMarkerOverride = 'off';
+    assert.equal(spectator.contactMarkerMode, 'off');
+    spectator.contactMarkerOverride = null;
     assert.equal(spectator.canTakeControl(), false);
     assert.deepEqual(spectator.refresh(sim.missileCombat).position.toArray(), [38, 41, 60]);
     vessel.position.x += 20;

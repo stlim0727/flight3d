@@ -2,6 +2,8 @@ import { Object3D } from 'three';
 import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
 import { spectatorCombatState } from '../addons/scenarioEncounter.js';
 
+const CONTACT_MARKER_MODES = ['minimal', 'full', 'off'];
+
 function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
   const raw = match?.id ?? match?.aircraftId;
@@ -43,6 +45,7 @@ export class SquadronSpectator {
     this.actionButtons = [];
     this.folded = false;
     this.card = null;
+    this.contactMarkerOverride = null;
 
     this.panelDescriptor = {
       id: 'spectator-controls',
@@ -116,6 +119,19 @@ export class SquadronSpectator {
         }
         const nextLabel = this.descriptor?.spectatorViews?.length ? 'spectator.action.nextView' : 'spectator.action.next';
         const nextBtn = button(nextLabel, () => this.cycleFollowed());
+        let markerButton = null;
+        if (this.sim.activeHudConfig?.()?.contactMarkers) {
+          markerButton = doc.createElement('button');
+          markerButton.type = 'button';
+          markerButton.className = 'btn';
+          unbinds.push(bindText(markerButton, () => this._contactMarkerLabel()));
+          markerButton.addEventListener('click', () => {
+            const index = CONTACT_MARKER_MODES.indexOf(this.contactMarkerMode);
+            this.contactMarkerOverride = CONTACT_MARKER_MODES[(index + 1) % CONTACT_MARKER_MODES.length];
+            this._syncContactMarkerButton();
+          });
+          actions.append(markerButton);
+        }
         const actionBtn = button('spectator.action.placeholder', () => {
           const action = this._actions?.[0];
           if (action && !action.disabled) this.onAction?.(action);
@@ -134,6 +150,7 @@ export class SquadronSpectator {
         this.status = status;
         this.followLabel = followLabel;
         this.targetSelect = pick;
+        this.contactMarkerButton = markerButton;
         this._targetKey = null;
         this._syncTargetList();
         this.takeControlBtn = takeControlBtn;
@@ -151,6 +168,7 @@ export class SquadronSpectator {
           this.status = null;
           this.followLabel = null;
           this.targetSelect = null;
+          this.contactMarkerButton = null;
           this.takeControlBtn = null;
           this.next = null;
           this.fold = null;
@@ -234,8 +252,24 @@ export class SquadronSpectator {
     return name;
   }
 
+  get contactMarkerMode() {
+    return this.contactMarkerOverride ?? (this.followed?.fixedView ? 'minimal' : 'full');
+  }
+
+  _contactMarkerLabel() {
+    return t(`spectator.markers.${this.contactMarkerMode}`);
+  }
+
+  _syncContactMarkerButton() {
+    const button = this.contactMarkerButton;
+    if (!button) return;
+    const label = this._contactMarkerLabel();
+    if (button.textContent !== label) button.textContent = label;
+  }
+
   /** Rebuild the follow list when followable targets or locale change and keep selection in sync. */
   _syncTargetList(targets = this.getFollowableTargets()) {
+    this._syncContactMarkerButton();
     const select = this.targetSelect;
     if (!select) return;
     const key = `${getLanguage()}|${targets.map((target, index) => this._targetLabel(target, index)).join('|')}`;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
+import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { AirToAirMissileSystem } from '../src/weapons/AirToAirMissileSystem.js';
@@ -51,7 +52,7 @@ test('a pilot release emits an event and feeds a matching raid attacker', () => 
   target.bomber.target.set(0, 0, -4000);
   target.position.set(0, 250, -3600);
   target.quaternion.set(0, 0, 0, 1);
-  formation.strikeTarget.id = 'd3a-1';
+  target.bomber.strike = { ...target.bomber.strike, id: 'd3a-1' };
   combat.raid = {
     status: 'active', turn: 0, rules: { vesselId: 'ship' }, log: [],
     attackers: [{ id: 'd3a-1', payload: true, phase: 'committed' }],
@@ -61,11 +62,16 @@ test('a pilot release emits an event and feeds a matching raid attacker', () => 
   combat._stepBomberRelease(events);
   assert.equal(events.length, 1);
   assert.equal(events[0].type, 'bombRelease');
+  assert.equal(combat.bombs.length, 1);
+  assert.deepEqual(combat.bombs[0].velocity, target.velocity);
   assert.equal(combat.raid.attackers[0].payload, false);
   assert.equal(combat.raid.attackers[0].phase, 'leaving');
   assert.equal(combat.raid.tokens[0].kind, 'payload');
   combat._stepBomberRelease(events);
   assert.equal(events.length, 1);
+  assert.equal(combat.removeTarget(target, { playerTakeover: true }), true);
+  assert.equal(combat.playerBombReleased, true);
+  assert.equal(combat.bombs.length, 1);
 });
 
 test('a mixed fighter and bomber formation updates without dogfight tracking the bomber', () => {
@@ -82,4 +88,54 @@ test('a mixed fighter and bomber formation updates without dogfight tracking the
   assert.equal(bomber.bomber.contact, null);
   assert.equal(bomber.bomber.fresh, false);
   assert.ok(fighter.alive);
+});
+
+test('a player with a bomb can release once per sortie and the bomb meets the terrain', t => {
+  const id = 'test-bomb-aircraft';
+  const mount = [0, -1.2, 0];
+  registerAddonAircraft([{ id, config: { weapons: { bomb: { id: 'centerline', label: 'Bomb', mount } } } }]);
+  t.after(() => unregisterAddonAircraft(id));
+  const combat = new AirToAirMissileSystem({ banditCount: 0 });
+  const world = {
+    active: false,
+    playerBombsActive: true,
+    playerAircraftId: id,
+    position: new Vector3(2, 100, 3),
+    velocity: new Vector3(25, -4, -75),
+    quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 4),
+    onGround: true,
+    terrainHeight: (x, z) => 20 - z * 0.03,
+  };
+  assert.equal(combat.releasePlayerBomb(world), false);
+  world.onGround = false;
+  assert.equal(combat.releasePlayerBomb({ ...world, playerBombsActive: false }), false);
+  assert.equal(combat.releasePlayerBomb(world), true);
+  assert.equal(combat.releasePlayerBomb(world), false);
+
+  const [bomb] = combat.bombs;
+  const start = new Vector3(...mount).applyQuaternion(world.quaternion).add(world.position);
+  assert.deepEqual(bomb.position, start);
+  assert.deepEqual(bomb.velocity, world.velocity);
+  assert.notEqual(bomb.velocity, world.velocity);
+  assert.equal(combat.update(0, world)[0].type, 'bombRelease');
+  assert.deepEqual(bomb.position, start);
+  assert.deepEqual(combat.update(0.1, world), []);
+  assert.ok(bomb.position.z < start.z);
+  assert.ok(bomb.velocity.y < world.velocity.y);
+  assert.ok(bomb.velocity.x < world.velocity.x);
+
+  const events = [];
+  for (let i = 0; i < 60; i++) events.push(...combat.update(0.1, world));
+  assert.equal(combat.bombs.length, 0);
+  assert.equal(events.length, 1);
+  const [impact] = events;
+  assert.equal(impact.type, 'bombImpact');
+  assert.equal(impact.position.y, world.terrainHeight(impact.position.x, impact.position.z));
+  assert.ok(impact.position.z < start.z);
+  assert.equal(combat.releasePlayerBomb(world), false);
+  combat.reset();
+  assert.equal(combat.releasePlayerBomb(world), true);
+  combat.reset();
+  assert.equal(combat.bombs.length, 0);
+  assert.deepEqual(combat.update(0, world), []);
 });

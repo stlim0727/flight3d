@@ -99,18 +99,24 @@ test('traveling beams grow from the origin, move along the path, and release the
   effects.emit('aa', tracer);
   const [mesh] = scene.children;
   assert.equal(mesh.scale.y, 0);
+  assert.equal(mesh.scale.x, tracer.sizeM / 3);
+  assert.ok(mesh.geometry.parameters.radiusBottom < mesh.geometry.parameters.radiusTop);
   effects.update(0.1);
   assert.equal(mesh.position.z, -0.5);
   assert.equal(mesh.scale.y, 1);
+  const initialOpacity = mesh.material.opacity;
   effects.update(0.4);
   assert.equal(mesh.position.z, -4);
   assert.equal(mesh.scale.y, 2);
+  assert.ok(mesh.material.opacity < initialOpacity);
   effects.update(0.5);
   assert.equal(mesh.visible, false);
   effects.emit('aa', beam);
   effects.update(0.1);
   assert.equal(mesh.position.z, -5);
   assert.equal(mesh.scale.y, 10);
+  assert.equal(mesh.scale.x, beam.sizeM);
+  assert.equal(mesh.geometry.parameters.radiusBottom, mesh.geometry.parameters.radiusTop);
   effects.dispose();
 });
 

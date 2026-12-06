@@ -1,3 +1,4 @@
+import { BombFlight } from './BombFlight.js';
 import { advanceWingLoss, applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage, damageRoll, localizedFireDamage } from '../physics/localizedCombatDamage.js';
 import { decideBandit } from '../pilot/BanditPilot.js';
 import { PilotPerception } from '../pilot/PilotPerception.js';
@@ -311,6 +312,8 @@ export class AirToAirMissileSystem {
     this.cannon = new VulcanCannon();
     this.loaded = stations.map(() => true);
     this.missiles = [];
+    this.bombs = [];
+    this.playerBombReleased = false;
     this.chaffClouds = [];
     this.flares = [];
     this.targets = [];
@@ -351,6 +354,8 @@ export class AirToAirMissileSystem {
 
   reset() {
     this.loaded.fill(true);
+    this.bombs.length = 0;
+    this.playerBombReleased = false;
     this.missiles.length = 0;
     this.chaffClouds.length = 0;
     this.flares.length = 0;
@@ -456,6 +461,7 @@ export class AirToAirMissileSystem {
     if (index < 0) return false;
     if (playerTakeover) {
       this.playerTrafficId = target.id;
+      this.playerBombReleased = target.bomber?.releasedAt != null || target.addonPilot?.releasedAt != null;
       this.raidPlayer = { groupId: target.groupId, callsign: target.callsign };
     }
     const previouslySelected = this.targets[this.selectedTargetIndex] ?? null;
@@ -510,6 +516,7 @@ export class AirToAirMissileSystem {
         if (dt > 0) {
           this.accumulator += dt;
           while (this.accumulator >= this.fixedDt) {
+            this._stepBombs(this.fixedDt, world, this._events);
             this._stepFormations(this.fixedDt, world, this._events);
             this._stepAntiAir(this.fixedDt, this._events);
             this.accumulator -= this.fixedDt;
@@ -524,7 +531,11 @@ export class AirToAirMissileSystem {
       this.chaffClouds.length = 0;
       this.flares.length = 0;
       this.cannon.clearBullets();
-      this.accumulator = 0;
+      if (this.bombs.length && !world?.bombsDisabled) this._advanceBombs(dt, world);
+      else {
+        this.bombs.length = 0;
+        this.accumulator = 0;
+      }
       return this._events.splice(0);
     }
 
@@ -537,6 +548,7 @@ export class AirToAirMissileSystem {
     this._ensureTargets(world);
     this.accumulator += dt;
     while (this.accumulator >= this.fixedDt) {
+      this._stepBombs(this.fixedDt, world, this._events);
       this._step(this.fixedDt, world, this._events);
       this.accumulator -= this.fixedDt;
     }
@@ -547,6 +559,38 @@ export class AirToAirMissileSystem {
       incoming: this.missiles.filter(missile => missile.targetIsPlayer && missile.alive),
     });
     return this._events.splice(0);
+  }
+
+  releasePlayerBomb(world) {
+    const spec = resolveAircraftConfig(world?.playerAircraftId)?.weapons?.bomb;
+    if (!spec || !world.playerBombsActive || world.onGround || this.playerBombReleased) return false;
+    this.playerBombReleased = true;
+    this._releaseBomb(world, spec, 'player', null, this._events);
+    return true;
+  }
+
+  _releaseBomb(aircraft, spec, source, targetRef, events) {
+    const bomb = new BombFlight(aircraft, spec);
+    this.bombs.push(bomb);
+    events.push({ type: 'bombRelease', source, targetRef, position: bomb.position.clone(), timeSec: this.elapsed });
+  }
+
+  _advanceBombs(dt, world) {
+    this.accumulator += dt;
+    while (this.accumulator >= this.fixedDt) {
+      this._stepBombs(this.fixedDt, world, this._events);
+      this.accumulator -= this.fixedDt;
+    }
+  }
+
+  _stepBombs(dt, world, events) {
+    for (let i = this.bombs.length - 1; i >= 0; i--) {
+      const bomb = this.bombs[i];
+      const position = bomb.step(dt, world?.terrainHeight);
+      if (!position) continue;
+      this.bombs.splice(i, 1);
+      events.push({ type: 'bombImpact', position, velocity: bomb.velocity, surface: true });
+    }
   }
 
   fire(world = this.world) {
@@ -847,8 +891,8 @@ export class AirToAirMissileSystem {
         || target.flight.pilotPhysiology.isGLOC || target.position.y <= pilot.reference.y) continue;
       pilot.releasedAt = this.elapsed;
       pilot.mode = 'egress';
-      events.push({ type: 'bombRelease', source: target, targetRef: pilot.strike,
-        position: target.position.clone(), timeSec: this.elapsed });
+      this._releaseBomb(target, resolveAircraftConfig(target.aircraftId)?.weapons?.bomb,
+        target, pilot.strike, events);
     }
   }
 
@@ -859,8 +903,8 @@ export class AirToAirMissileSystem {
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(target.quaternion);
       const self = { position: target.position, heading: Math.atan2(forward.x, -forward.z), key: target.dogfightKey };
       if (!pilot.releaseDecision(self, this.elapsed)) continue;
-      events.push({ type: 'bombRelease', source: target, targetRef: pilot.strike,
-        position: target.position.clone(), timeSec: this.elapsed });
+      this._releaseBomb(target, resolveAircraftConfig(target.aircraftId)?.weapons?.bomb,
+        target, pilot.strike, events);
       const attacker = this.raid?.attackers?.find(item => item.id === pilot.strike?.id);
       if (attacker?.payload && this.raid.status === 'active') {
         attacker.payload = false;
@@ -1331,6 +1375,7 @@ export class AirToAirMissileSystem {
     this._stepAircraftContacts(dt, world, events);
     this._stepDogfightGuns(dt, world, events);
     this._stepAddonPilotRelease(events);
+    this._stepBomberRelease(events);
     this._advanceRaid(dt, world);
 
     for (const flare of this.flares) {
