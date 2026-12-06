@@ -50,10 +50,12 @@ layers (stage 0 of #1298), may be at most 15 % of the frame on `high`, 10 % on
 `balanced` and 7.5 % on `performance`; `ultraLow` runs no layer code. Measure with
 `scripts/capture-terrain-detail-baseline.mjs` (see
 [terrain-detail.md](terrain-detail.md#stage-3-per-preset-gating-1320) for results).
-On the Intel Arc 140V at 1600 × 900 the layers add 6–9 % on `balanced`, 4–9 %
-on `performance` and 8–16 % on `high`. Two views exceed the budget and are accepted
-for now: `high` on `snowline` (16.0 %) and `performance` on `approach-1km` (8.9 %).
-Neither costs more than before the gating.
+On the Intel Arc 140V at 1600 × 900 the finished #1298 branch, against `main`
+without it and with the near-camera silhouette patch on, adds −11 to +4 % on
+`balanced`, −7 to +9 % on `high` and +6 to +10 % on `performance`
+([final integration cost](terrain-detail.md#final-integration-cost-2026-12-06)).
+`performance` exceeds its budget on four of six views (+7.7 to +9.5 %, about
++1.2 ms); this is accepted for now.
 
 **Quality changes.** A preset change swaps shader defines, and the next draw would
 link every new program on the main thread: up to 3.6 s for the streamed-terrain

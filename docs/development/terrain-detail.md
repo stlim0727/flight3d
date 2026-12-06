@@ -287,6 +287,60 @@ GPU time of `renderScene()`, medians in ms:
   also happens on stage 0: something outside the visible scene (not the terrain
   layers) still links on the first draw.
 
+## Final integration cost (2026-12-06)
+
+Measured for the merge into `main` (PR #1358). Each stage above was measured
+against a different reference, so this compares the finished branch with the
+branch it merges into: `origin/main` at `25424b3f` (the merge base, no terrain
+detail) against the integration branch at `68808e95` (stages 0–4, #1359 and
+`main` merged in). Both builds served side by side, the HEAD harness pointed at
+each in turn, captured in alternating order (main, HEAD, HEAD, main). Same
+hardware as before: Intel Arc 140V, ANGLE D3D11, 1600×900, DPR 1. Rows near or
+over the budget got two more alternating rounds. No run had console errors, page
+exceptions or disjoint GPU timer results.
+
+GPU time of `renderScene()`, medians in ms (mean over rounds):
+
+| View | Preset | `main` | Final | Δ | Δ % | Rounds |
+|---|---|---|---|---|---|---|
+| approach-3km | high | 21.8 | 23.5 | +1.7 | +7.8 % | 4 |
+| approach-1km | high | 23.8 | 24.2 | +0.4 | +1.6 % | 2 |
+| approach-300m | high | 27.9 | 26.7 | −1.2 | −4.3 % | 2 |
+| runway-aligned | high | 29.9 | 27.7 | −2.2 | −7.4 % | 2 |
+| ridge-silhouette | high | 22.0 | 22.5 | +0.5 | +2.4 % | 2 |
+| snowline | high | 22.8 | 24.8 | +2.0 | +8.7 % | 4 |
+| approach-3km | balanced | 21.8 | 22.7 | +0.9 | +4.2 % | 2 |
+| approach-1km | balanced | 23.6 | 22.6 | −1.0 | −4.1 % | 2 |
+| approach-300m | balanced | 27.7 | 25.4 | −2.3 | −8.4 % | 2 |
+| runway-aligned | balanced | 29.4 | 26.3 | −3.1 | −10.7 % | 2 |
+| ridge-silhouette | balanced | 21.6 | 21.5 | −0.1 | −0.3 % | 2 |
+| snowline | balanced | 22.7 | 23.0 | +0.3 | +1.3 % | 2 |
+| approach-3km | performance | 14.1 | 15.4 | +1.3 | **+9.2 %** | 4 |
+| approach-1km | performance | 14.7 | 15.8 | +1.1 | **+7.7 %** | 4 |
+| approach-300m | performance | 17.5 | 18.8 | +1.3 | +7.5 % | 4 |
+| runway-aligned | performance | 18.7 | 19.9 | +1.2 | +6.2 % | 4 |
+| ridge-silhouette | performance | 14.3 | 15.4 | +1.1 | **+7.9 %** | 4 |
+| snowline | performance | 14.3 | 15.7 | +1.4 | **+9.5 %** | 4 |
+| approach-3km | ultraLow | 9.8 | 10.0 | +0.2 | +2.1 % | 2 |
+| approach-1km | ultraLow | 10.7 | 10.2 | −0.5 | −5.0 % | 2 |
+| approach-300m | ultraLow | 13.6 | 12.3 | −1.3 | −9.5 % | 2 |
+| runway-aligned | ultraLow | 15.1 | 13.8 | −1.3 | −8.4 % | 2 |
+| ridge-silhouette | ultraLow | 10.4 | 9.7 | −0.7 | −6.5 % | 2 |
+| snowline | ultraLow | 10.0 | 9.4 | −0.6 | −5.9 % | 2 |
+
+- **`high` and `balanced` hold the budget** (15 % and 10 %) on every view, with
+  the silhouette patch on. Close-range views get cheaper than `main`: the anchor
+  discard inside the patch removes shading of the hidden anchor, which log depth
+  otherwise pays for (stage 4). Triangles rise from 440–570k to 600–860k.
+- **`high`/`snowline`:** the single 39.8 ms reading from stage 4 did not repeat;
+  four rounds give +1.5 to +2.7 ms.
+- **`performance` exceeds its 7.5 % budget on four views** (+7.7 to +9.5 %,
+  +1.1 to +1.4 ms), consistently in every round. The patch is off on this preset
+  and the triangle counts match `main`, so the cost is the single-tap layers.
+  Stage 3 recorded one such view (+8.9 % on `approach-1km`); against `main`
+  more views cross the line.
+- **`ultraLow`** is the same or faster, from the removed anchor noise (stage 2).
+
 ## Limitations
 
 - One integrated GPU at device pixel ratio 1, as for the baseline.
@@ -302,7 +356,8 @@ GPU time of `renderScene()`, medians in ms:
   anti-tiling.
 - On `performance` the single rotated tap still shows a diagonal grid of repeats
   from 200–300 m, as it did in stages 1 and 2.
-- `high` (`snowline`) and `performance` (`approach-1km`) each exceed the stage 3
-  budget on one view; see stage 3 results.
+- Against `main`, `performance` exceeds its 7.5 % budget on four of six views
+  (+7.7 to +9.5 %, +1.1 to +1.4 ms); see final integration cost. `high` and
+  `balanced` hold their budgets.
 - Switching to `ultraLow` still stalls 0.9–1.4 s on a program outside the visible
   scene, as it did before the layers.
