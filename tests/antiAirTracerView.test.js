@@ -10,9 +10,9 @@ test('AA tracer view mirrors in-flight rounds as stretched ellipses', () => {
   assert.equal(scene.children[0].name, 'AntiAirTracers');
   assert.equal(view.material.uniforms.nearScale.value, 6000);
   assert.equal(view.material.uniforms.minPixels.value, 4);
-  assert.equal(view.material.uniforms.maxPixels.value, 32);
+  assert.equal(view.material.uniforms.maxPixels.value, 24);
   assert.equal(view.material.uniforms.widthMin.value, 3);
-  assert.equal(view.material.uniforms.widthMax.value, 9);
+  assert.equal(view.material.uniforms.widthMax.value, 7);
   assert.equal(view.material.uniforms.trailSeconds.value, AA_TRAIL_SECONDS);
   assert.equal(view.material.uniforms.tracerOpacity.value, 0.85);
   assert.equal(view.material.uniforms.pixelRatio.value, 1);
