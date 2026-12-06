@@ -1,5 +1,8 @@
 import { addDamage } from './combatDamage.js';
 
+// AA damage already accounts for near-miss distance and aircraft durability.
+const AA_DAMAGE_FOR_FULL_IGNITION_CHANCE = 0.1;
+
 // Add-on combat zones use the manifest's requested body-space thresholds.
 export function classifyLocalizedHit({ x, y, z }) {
   if (x < -1.2) return 'wingL';
@@ -28,7 +31,10 @@ export function applyLocalizedHit(state, zone, amount, roll, { player = false, s
   state.zones[zone] = addDamage(state.zones[zone], damage * 1.35);
   state.hitCount++;
   if (zone === 'cockpit') state.cockpitHits++;
-  if (!state.burning && zone === 'fuselage' && roll < state.fuelFireChance) {
+  const fuelFireChance = source === 'antiAir'
+    ? state.fuelFireChance * Math.min(1, damage / AA_DAMAGE_FOR_FULL_IGNITION_CHANCE)
+    : state.fuelFireChance;
+  if (!state.burning && zone === 'fuselage' && roll < fuelFireChance) {
     state.burning = true;
     state.ignitionSource = source;
   }
