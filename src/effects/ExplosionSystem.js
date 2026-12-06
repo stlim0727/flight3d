@@ -265,9 +265,11 @@ export class ExplosionSystem {
     const energy = THREE.MathUtils.clamp(speed * speed / (90 * 90), 0.04, 1.5);
     const spread = Math.sqrt(energy);
     if (isWater) {
-      pos.y = 0.08; // Collision probes can already be below the sea surface.
+      // A bomb's contact point already sits on the sampled water surface.
+      pos.y = options.detonation ? pos.y + 0.08 : 0.08;
       this.spawnShockwave(pos, true, spread);
       this.spawnWaterGeyser(pos, Math.ceil(35 + 35 * spread), velocity, spread);
+      if (options.detonation) return;
       const waterWreckage = {
         pos: pos.clone(),
         timer: 0,
@@ -296,7 +298,7 @@ export class ExplosionSystem {
     const smokeStart = this.smokePuffs.length;
     const debrisStart = this.debrisParticles.length;
     const cometStart = this.cometDebris.length;
-    const baseHeat = THREE.MathUtils.smoothstep(speed, 55, 120);
+    const baseHeat = options.detonation ? 1 : THREE.MathUtils.smoothstep(speed, 55, 120);
     const heat = baseHeat > 0 ? Math.min(1.6, baseHeat * intensity) : 0;
     const flashHeat = normal ? Math.max(heat, CONTACT_FLASH_MIN * spread) : heat;
     if (flashHeat > 0) {

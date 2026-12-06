@@ -13,16 +13,17 @@ export class BombFlight {
   }
 
   /** Step in world meters and seconds. Return the first surface contact. */
-  step(dt, terrainHeight) {
+  step(dt, terrainHeight, waterHeight) {
     const start = this.position.clone();
-    const height = (x, z) => terrainHeight?.(x, z) ?? 0;
+    const height = (x, z) => Math.max(terrainHeight?.(x, z) ?? 0, waterHeight?.(x, z) ?? -Infinity);
     const clearance = point => point.y - height(point.x, point.z);
+    const initialVelocity = this.velocity.clone();
     // Gravity at the midpoint of the drag update gives a continuous,
     // unpowered descent. The drag coefficient is shared gameplay tuning.
     this.velocity.y -= GRAVITY * dt * 0.5;
     this.velocity.multiplyScalar(1 / (1 + GAME_DRAG_PER_METER * this.velocity.length() * dt));
     this.velocity.y -= GRAVITY * dt * 0.5;
-    this.position.addScaledVector(this.velocity, dt);
+    this.position.addScaledVector(initialVelocity, dt * 0.5).addScaledVector(this.velocity, dt * 0.5);
     if (clearance(this.position) > 0) return null;
 
     const end = this.position.clone();
@@ -39,6 +40,7 @@ export class BombFlight {
     }
     this.position.lerpVectors(start, end, high);
     this.position.y = height(this.position.x, this.position.z);
+    this.velocity.lerp(initialVelocity, 1 - high);
     return this.position;
   }
 }

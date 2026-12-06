@@ -1036,9 +1036,20 @@ export class MissileCombatView {
     for (const bomb of bombs) {
       let mesh = this.bombViews.get(bomb);
       if (!mesh) {
-        const geometry = new THREE.CapsuleGeometry(0.18, 0.8, 4, 8);
-        geometry.rotateX(-Math.PI / 2);
-        mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x4a503b }));
+        const profile = [
+          [0, -0.57], [0.08, -0.51], [0.16, -0.38], [0.18, -0.16],
+          [0.18, 0.13], [0.12, 0.33], [0.06, 0.56], [0, 0.56],
+        ].map(([radius, axis]) => new THREE.Vector2(radius, axis));
+        const geometry = new THREE.LatheGeometry(profile, 12).rotateX(Math.PI / 2);
+        const material = new THREE.MeshStandardMaterial({ color: 0x494d49, roughness: 0.85 });
+        mesh = new THREE.Mesh(geometry, material);
+        const fins = new THREE.BoxGeometry(0.39, 0.025, 0.24);
+        for (const roll of [0, Math.PI / 2]) {
+          const fin = new THREE.Mesh(roll === 0 ? fins : fins.clone(), material);
+          fin.position.z = 0.43;
+          fin.rotation.z = roll;
+          mesh.add(fin);
+        }
         this.scene.add(mesh);
         this.bombViews.set(bomb, mesh);
       }
@@ -1049,7 +1060,7 @@ export class MissileCombatView {
     for (const [bomb, mesh] of this.bombViews) {
       if (bombs.includes(bomb)) continue;
       this.scene.remove(mesh);
-      mesh.geometry.dispose();
+      disposeGeometry(mesh);
       mesh.material.dispose();
       this.bombViews.delete(bomb);
     }
@@ -1060,12 +1071,14 @@ export class MissileCombatView {
     if (!explosionSystem || !event?.position) return;
     const velocity = event.velocity || new THREE.Vector3();
     const isKill = Boolean(event.target);
+    const bombImpact = event.type === 'bombImpact';
     explosionSystem.spawnExplosion({
       point: event.position,
-      type: event.type === 'bombImpact' ? 'TERRAIN' : 'AIR',
-      name: event.type === 'bombImpact' ? 'BOMB IMPACT' : 'MISSILE DETONATION',
+      type: bombImpact ? (event.water ? 'WATER' : 'TERRAIN') : 'AIR',
+      name: bombImpact ? 'BOMB IMPACT' : 'MISSILE DETONATION',
       speedKnots: velocity.length() * 1.94384,
     }, velocity, {
+      detonation: bombImpact,
       exaggerated: isKill,
       intensity: isKill ? 1.5 : 1.1,
     });
