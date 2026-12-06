@@ -27,6 +27,7 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
       controlBindings: { azimuth: 'F6F_Propellor_20', rudder: 'F6F_Rudder_13' },
       weapons: {
         missiles: false,
+        bomb: { id: 'centerline', label: 'Centerline bomb', mount: [0, -1.2, 0] },
         guns: [{
           id: 'm2-browning-6x',
           caliberMm: 12.7,
@@ -45,10 +46,12 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
   const badWeapons = structuredClone(validAircraft);
   badWeapons.aircraft.weapons.guns[0].tracerColor = 'red';
   badWeapons.aircraft.weapons.guns[0].muzzleOffsets = [];
+  badWeapons.aircraft.weapons.bomb.mount = [0, 1e9, 0];
   const badRes = validateAddonManifest(badWeapons);
   assert.equal(badRes.ok, false);
   assert.ok(badRes.errors.some(e => e.includes('tracerColor')));
   assert.ok(badRes.errors.some(e => e.includes('muzzleOffsets')));
+  assert.ok(badRes.errors.some(e => e.includes('bomb.mount')));
 
   const validScenario = {
     schemaVersion: 1,

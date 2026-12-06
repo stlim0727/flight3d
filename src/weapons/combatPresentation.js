@@ -46,7 +46,7 @@ export function presentCombatEvent(event, context = {}) {
     return kind;
   }
 
-  if (kind === 'detonation') {
+  if (kind === 'detonation' || kind === 'bombImpact') {
     const position = resolveVector(event.position, event.x, event.y, event.z);
     const velocity = resolveVector(event.velocity, event.vx, event.vy, event.vz);
     view?.spawnExplosion?.(explosionSystem, { ...event, position, velocity });

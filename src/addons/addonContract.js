@@ -570,6 +570,21 @@ function validateAircraftWeapons(weapons, errors) {
   if (weapons.rwr !== undefined && typeof weapons.rwr !== 'boolean') {
     errors.push('aircraft.weapons.rwr must be a boolean');
   }
+  if (weapons.bomb !== undefined) {
+    const bomb = weapons.bomb;
+    if (!bomb || typeof bomb !== 'object' || Array.isArray(bomb)) {
+      errors.push('aircraft.weapons.bomb must be an object');
+    } else {
+      if (typeof bomb.id !== 'string' || !IDENTIFIER.test(bomb.id)) errors.push('aircraft.weapons.bomb.id is invalid');
+      if (typeof bomb.label !== 'string' || !bomb.label.trim() || bomb.label.length > 64) {
+        errors.push('aircraft.weapons.bomb.label must be a non-empty string of at most 64 characters');
+      }
+      if (!Array.isArray(bomb.mount) || bomb.mount.length !== 3
+        || !bomb.mount.every(value => Number.isFinite(value) && Math.abs(value) <= 20)) {
+        errors.push('aircraft.weapons.bomb.mount must be a bounded [x, y, z] offset in meters');
+      }
+    }
+  }
   if (weapons.guns !== undefined) {
     if (!Array.isArray(weapons.guns) || weapons.guns.length === 0) {
       errors.push('aircraft.weapons.guns must be a non-empty array');
