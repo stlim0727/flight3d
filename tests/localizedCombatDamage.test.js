@@ -125,6 +125,19 @@ test('fuel ignition is target-specific and burns at 2.5% per second', () => {
   assert.equal(kill.ignitionSource, 'gun');
 });
 
+test('AA fuselage ignition scales with damage and caps at the aircraft chance', () => {
+  const hit = (amount, roll, source = 'antiAir') => {
+    const state = createLocalizedDamage({ damageMultiplier: 2, fuelFireChance: 0.3 });
+    applyLocalizedHit(state, 'fuselage', amount, roll, { source });
+    return state.ignitionSource;
+  };
+  assert.equal(hit(0.001, 0.01), null);
+  assert.equal(hit(0.001, 0.005), 'antiAir');
+  assert.equal(hit(0.05, 0.29), 'antiAir');
+  assert.equal(hit(0.2, 0.31), null);
+  assert.equal(hit(0.001, 0.01, 'gun'), 'gun');
+});
+
 test('first player cockpit hit injures and buffers shootdown, second incapacitates', () => {
   withAircraft(1.4, () => {
     const player = { currentAircraftId: aircraftId, playerDamage: 0.98,
