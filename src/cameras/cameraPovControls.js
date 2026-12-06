@@ -17,7 +17,7 @@ export function isPovModified(cs) {
     return Math.abs(normalizeAngle(cs.chaseYaw)) > 0.001 || Math.abs(cs.chasePitch) > 0.001 || Math.abs(cs.opticalZoom - cs.opticalZoomMin) > 0.01;
   }
   const defaultPitch = cs.aircraftLookPitch ?? -0.25;
-  switch (cs.mode) {
+  switch (cs.lookMode) {
     case cs.constructor.MODES.HUD:
     case cs.constructor.MODES.COCKPIT:
       return Math.abs(normalizeAngle(cs.lookYaw)) > 0.001 || Math.abs(cs.lookPitch - defaultPitch) > 0.001;
@@ -45,7 +45,7 @@ export function getPovIndicatorAngle(cs) {
   let deltaPitch = 0;
   const defaultPitch = cs.aircraftLookPitch ?? -0.25;
 
-  switch (cs.mode) {
+  switch (cs.lookMode) {
     case cs.constructor.MODES.HUD:
     case cs.constructor.MODES.COCKPIT:
       deltaYaw = normalizeAngle(cs.lookYaw);
@@ -127,7 +127,7 @@ export function applyHatLook(cs, dirX, dirY, dt) {
     return;
   }
 
-  switch (cs.mode) {
+  switch (cs.lookMode) {
     case cs.constructor.MODES.HUD:
     case cs.constructor.MODES.COCKPIT: {
       const targetYaw = -dirX * (cs.hatGlanceYaw ?? 1.35) * diagScale;
@@ -178,7 +178,7 @@ export function updatePovReturn(cs, dt) {
     cs.constructor.MODES.WING,
     cs.constructor.MODES.GEAR
   ];
-  if (!povModes.includes(cs.mode) && !cs.fixedSpectatorViewActive) return;
+  if (!povModes.includes(cs.lookMode) && !cs.fixedSpectatorViewActive) return;
 
   const defaultPitch = cs.aircraftLookPitch ?? -0.25;
   const returnSpeed = cs.povChangedByHat
@@ -203,7 +203,7 @@ export function updatePovReturn(cs, dt) {
     return (Math.abs(normalizeAngle(target - next)) < 0.001) ? target : next;
   };
 
-  switch (cs.mode) {
+  switch (cs.lookMode) {
     case cs.constructor.MODES.HUD:
     case cs.constructor.MODES.COCKPIT: {
       cs.lookYaw = stepTowardAngle(cs.lookYaw, 0);
@@ -238,10 +238,10 @@ export function updatePovReturn(cs, dt) {
     }
     cs.povChangedByDrag = false;
     cs.povChangedByHat = false;
-    if (cs.mode === cs.constructor.MODES.CHASE) cs.chaseYaw = 0;
-    else if (cs.mode === cs.constructor.MODES.COCKPIT) cs.lookYaw = 0;
-    else if (cs.mode === cs.constructor.MODES.WING) cs.wingLookYaw = 0;
-    else if (cs.mode === cs.constructor.MODES.TOWER) cs.towerLookYaw = 0;
+    if (cs.lookMode === cs.constructor.MODES.CHASE) cs.chaseYaw = 0;
+    else if (cs.lookMode === cs.constructor.MODES.COCKPIT) cs.lookYaw = 0;
+    else if (cs.lookMode === cs.constructor.MODES.WING) cs.wingLookYaw = 0;
+    else if (cs.lookMode === cs.constructor.MODES.TOWER) cs.towerLookYaw = 0;
   }
 
   cs.updatePovButtonState();

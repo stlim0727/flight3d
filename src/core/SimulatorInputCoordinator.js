@@ -133,6 +133,7 @@ export class SimulatorInputCoordinator {
    */
   handleGazeCanvasClick(sim, clientX, clientY) {
     if (sim.gameFlow?.state === 'lobby' || sim.gameFlow?.isPaused?.()) return;
+    if (sim.hudView?.inspectScenarioContact?.(clientX, clientY)) return;
     const rect = sim.renderer?.domElement?.getBoundingClientRect?.();
     if (!rect) return;
     const replayCombat = sim.replayDirector?.combatState();

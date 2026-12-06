@@ -10,11 +10,12 @@ export function getViewName(cs) {
       default: return 'CRASH VIEW';
     }
   }
+  if (cs.fixedSpectatorViewActive) return 'CARRIER TOWER';
   switch (cs.mode) {
     case cs.constructor.MODES.COCKPIT: return 'COCKPIT (CAPTAIN)';
     case cs.constructor.MODES.CHASE: return 'CHASE (EXTERIOR)';
     case cs.constructor.MODES.WING: return 'WING VIEW';
-    case cs.constructor.MODES.TOWER: return cs.fixedSpectatorViewActive ? 'CARRIER TOWER' : 'AIRPORT TOWER';
+    case cs.constructor.MODES.TOWER: return 'AIRPORT TOWER';
     case cs.constructor.MODES.FLYBY: return 'CINEMATIC FLYBY';
     case cs.constructor.MODES.GEAR: return 'GEAR CAM (BELLY)';
     case cs.constructor.MODES.DRONE: return 'DRONE (ORBIT VIEW)';

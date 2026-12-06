@@ -44,7 +44,7 @@ export function applyMouseDelta(cs, dx, dy, isTouch = (cs.activeTouchId !== null
     return;
   }
   const sensitivity = isTouch ? cs.touchGazeSensitivity : cs.gazeSensitivity;
-  switch (cs.mode) {
+  switch (cs.lookMode) {
     case cs.constructor.MODES.HUD:
     case cs.constructor.MODES.COCKPIT:
       cs.lookYaw -= dx * sensitivity;
