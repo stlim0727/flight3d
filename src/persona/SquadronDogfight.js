@@ -9,6 +9,7 @@ const CONTACT_PREDICTION_SEC = 3;
 export const WITHDRAW_DAMAGE = 0.8;
 const TRACK_VELOCITY_SMOOTHING = 0.1;
 const PURSUIT_STANDOFF_M = 400;
+const ESCORT_SCREEN_M = 1000;
 const SEARCH_SWEEP_RAD = degToRad(55);
 const GUNNERY = {
   trackRangeM: 650,
@@ -262,7 +263,7 @@ export class SquadronDogfightPilot {
     return this.formationGuidance(self, leader);
   }
 
-  guidance(self, leader, time, sight = null) {
+  guidance(self, leader, time, sight = null, strike = null) {
     this.updateCalls(time);
     const contact = this.fresh ? this.contact : null;
     const { guidance, stallSpeedKnots, control } = this.profile;
@@ -358,6 +359,20 @@ export class SquadronDogfightPilot {
         speed: speedDemand,
         bankLimit,
         aim,
+      };
+    }
+    if (strike) {
+      this.mode = 'escort';
+      const forward = strike.velocity.clone().setY(0).normalize();
+      const slot = this.offset.clone().applyAxisAngle(UP, this.course - headingOf(forward));
+      const station = strike.position.clone().addScaledVector(forward, ESCORT_SCREEN_M).add(slot);
+      const velocity = station.clone().sub(self.position).setY(0).multiplyScalar(0.12)
+        .add(strike.velocity).setY(0);
+      return {
+        heading: velocity.lengthSq() > 1 ? headingOf(velocity) : headingOf(forward),
+        altitude: this.altitude,
+        speed: clamp(velocity.length(), stall * guidance.cruiseStallFactor, this.speed + 28),
+        bankLimit,
       };
     }
     const call = this.call;
