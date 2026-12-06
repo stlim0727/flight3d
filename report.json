@@ -1,0 +1,928 @@
+{
+  "started": "2026-12-06T05:46:03.552Z",
+  "ranges": [
+    80,
+    160,
+    320,
+    640,
+    1280,
+    2560,
+    5120
+  ],
+  "samples": [
+    {
+      "name": "songdo",
+      "latitude": 37.3882,
+      "longitude": 126.65464,
+      "pick": "tallest",
+      "building": {
+        "cx": 621.4659301409556,
+        "cz": 297.30106879392264,
+        "heightM": 169.6,
+        "area": 1116,
+        "tier": 0,
+        "gable": false,
+        "wallM": 31.1,
+        "latitude": 37.385521,
+        "longitude": 126.661657
+      },
+      "rows": [
+        {
+          "label": "songdo-day-80",
+          "range": 80,
+          "slantM": 64,
+          "cameraAglM": 38,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 11.02,
+          "outlinePx": [
+            575,
+            720
+          ],
+          "patchPx": [
+            107,
+            484
+          ],
+          "meanLum": 132.7,
+          "contrast": 51.85,
+          "shimmer": 4.99,
+          "flicker": 0.15,
+          "maxFrameStep": 0.34,
+          "calls": 64,
+          "triangles": 481161,
+          "time": "day",
+          "settleMs": 3104,
+          "medianMs": 26.9,
+          "p95Ms": 43.4
+        },
+        {
+          "label": "songdo-night-80",
+          "range": 80,
+          "slantM": 64,
+          "cameraAglM": 38,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 11.02,
+          "outlinePx": [
+            575,
+            720
+          ],
+          "patchPx": [
+            107,
+            484
+          ],
+          "meanLum": 31.1,
+          "contrast": 69.75,
+          "shimmer": 3.5,
+          "flicker": 0.19,
+          "maxFrameStep": 0.3,
+          "calls": 66,
+          "triangles": 471073,
+          "time": "night",
+          "settleMs": 3104,
+          "medianMs": 26.9,
+          "p95Ms": 43.4
+        },
+        {
+          "label": "songdo-day-160",
+          "range": 160,
+          "slantM": 142,
+          "cameraAglM": 47,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 4.959,
+          "outlinePx": [
+            261,
+            606
+          ],
+          "patchPx": [
+            54,
+            205
+          ],
+          "meanLum": 135.4,
+          "contrast": 46.73,
+          "shimmer": 8.14,
+          "flicker": 0.28,
+          "maxFrameStep": 0.77,
+          "calls": 65,
+          "triangles": 481173,
+          "time": "day",
+          "settleMs": 3132,
+          "medianMs": 25.2,
+          "p95Ms": 41.7
+        },
+        {
+          "label": "songdo-night-160",
+          "range": 160,
+          "slantM": 142,
+          "cameraAglM": 47,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 4.959,
+          "outlinePx": [
+            261,
+            606
+          ],
+          "patchPx": [
+            54,
+            205
+          ],
+          "meanLum": 34.3,
+          "contrast": 69.94,
+          "shimmer": 6.75,
+          "flicker": 0.29,
+          "maxFrameStep": 0.92,
+          "calls": 67,
+          "triangles": 471477,
+          "time": "night",
+          "settleMs": 3132,
+          "medianMs": 25.2,
+          "p95Ms": 41.7
+        },
+        {
+          "label": "songdo-day-320",
+          "range": 320,
+          "slantM": 302,
+          "cameraAglM": 64,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 2.336,
+          "outlinePx": [
+            134,
+            421
+          ],
+          "patchPx": [
+            27,
+            93
+          ],
+          "meanLum": 137,
+          "contrast": 39.07,
+          "shimmer": 13.61,
+          "flicker": 0.6,
+          "maxFrameStep": 1.26,
+          "calls": 63,
+          "triangles": 448393,
+          "time": "day",
+          "settleMs": 3145,
+          "medianMs": 29.8,
+          "p95Ms": 47.8
+        },
+        {
+          "label": "songdo-night-320",
+          "range": 320,
+          "slantM": 302,
+          "cameraAglM": 64,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 2.336,
+          "outlinePx": [
+            134,
+            421
+          ],
+          "patchPx": [
+            27,
+            93
+          ],
+          "meanLum": 39.8,
+          "contrast": 69.63,
+          "shimmer": 14.19,
+          "flicker": 0.37,
+          "maxFrameStep": 1.24,
+          "calls": 65,
+          "triangles": 438921,
+          "time": "night",
+          "settleMs": 3145,
+          "medianMs": 29.8,
+          "p95Ms": 47.8
+        },
+        {
+          "label": "songdo-day-640",
+          "range": 640,
+          "slantM": 624,
+          "cameraAglM": 97,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 1.133,
+          "outlinePx": [
+            69,
+            201
+          ],
+          "patchPx": [
+            12,
+            45
+          ],
+          "meanLum": 144.1,
+          "contrast": 16.27,
+          "shimmer": 9.33,
+          "flicker": 0.29,
+          "maxFrameStep": 0.44,
+          "calls": 61,
+          "triangles": 448323,
+          "time": "day",
+          "settleMs": 3279,
+          "medianMs": 27.2,
+          "p95Ms": 43.1
+        },
+        {
+          "label": "songdo-night-640",
+          "range": 640,
+          "slantM": 624,
+          "cameraAglM": 97,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 1.133,
+          "outlinePx": [
+            69,
+            201
+          ],
+          "patchPx": [
+            12,
+            45
+          ],
+          "meanLum": 56.6,
+          "contrast": 57.41,
+          "shimmer": 30.23,
+          "flicker": 0.2,
+          "maxFrameStep": 0.26,
+          "calls": 64,
+          "triangles": 435883,
+          "time": "night",
+          "settleMs": 3279,
+          "medianMs": 27.2,
+          "p95Ms": 43.1
+        },
+        {
+          "label": "songdo-day-1280",
+          "range": 1280,
+          "slantM": 1267,
+          "cameraAglM": 165,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 0.558,
+          "outlinePx": [
+            36,
+            100
+          ],
+          "patchPx": [
+            6,
+            22
+          ],
+          "meanLum": 147.5,
+          "contrast": 7.67,
+          "shimmer": 8.45,
+          "flicker": 0.07,
+          "maxFrameStep": 0.27,
+          "calls": 68,
+          "triangles": 465083,
+          "time": "day",
+          "settleMs": 3076,
+          "medianMs": 31.7,
+          "p95Ms": 45.2
+        },
+        {
+          "label": "songdo-night-1280",
+          "range": 1280,
+          "slantM": 1267,
+          "cameraAglM": 165,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 0.558,
+          "outlinePx": [
+            36,
+            100
+          ],
+          "patchPx": [
+            6,
+            22
+          ],
+          "meanLum": 65.9,
+          "contrast": 36.5,
+          "shimmer": 44.13,
+          "flicker": 0.13,
+          "maxFrameStep": 0.52,
+          "calls": 70,
+          "triangles": 433687,
+          "time": "night",
+          "settleMs": 3076,
+          "medianMs": 31.7,
+          "p95Ms": 45.2
+        },
+        {
+          "label": "songdo-day-2560",
+          "range": 2560,
+          "slantM": 2554,
+          "cameraAglM": 299,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 0.277,
+          "outlinePx": [
+            21,
+            52
+          ],
+          "patchPx": [
+            2,
+            10
+          ],
+          "meanLum": 153.4,
+          "contrast": 3.23,
+          "shimmer": 4.7,
+          "flicker": 0.02,
+          "maxFrameStep": 0.06,
+          "calls": 58,
+          "triangles": 432030,
+          "time": "day",
+          "settleMs": 4128,
+          "medianMs": 41.5,
+          "p95Ms": 66.5
+        },
+        {
+          "label": "songdo-night-2560",
+          "range": 2560,
+          "slantM": 2554,
+          "cameraAglM": 299,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 0.277,
+          "outlinePx": [
+            21,
+            52
+          ],
+          "patchPx": [
+            2,
+            10
+          ],
+          "meanLum": 64.1,
+          "contrast": 18.49,
+          "shimmer": 27.58,
+          "flicker": 0.04,
+          "maxFrameStep": 0.08,
+          "calls": 59,
+          "triangles": 423690,
+          "time": "night",
+          "settleMs": 4128,
+          "medianMs": 41.5,
+          "p95Ms": 66.5
+        },
+        {
+          "label": "songdo-day-5120",
+          "range": 5120,
+          "slantM": 5128,
+          "cameraAglM": 568,
+          "detailLoaded": false,
+          "tierDrawn": false,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 9,
+          "pxPerM": 0.138,
+          "outlinePx": [
+            13,
+            29
+          ],
+          "patchPx": [
+            0,
+            4
+          ],
+          "meanLum": 0,
+          "contrast": 0,
+          "shimmer": 0,
+          "flicker": 0,
+          "maxFrameStep": 0,
+          "calls": 71,
+          "triangles": 538099,
+          "time": "day",
+          "settleMs": 3586,
+          "medianMs": 25.1,
+          "p95Ms": 44
+        },
+        {
+          "label": "songdo-night-5120",
+          "range": 5120,
+          "slantM": 5128,
+          "cameraAglM": 568,
+          "detailLoaded": false,
+          "tierDrawn": false,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 0.138,
+          "outlinePx": [
+            13,
+            29
+          ],
+          "patchPx": [
+            0,
+            4
+          ],
+          "meanLum": 0,
+          "contrast": 0,
+          "shimmer": 0,
+          "flicker": 0,
+          "maxFrameStep": 0,
+          "calls": 74,
+          "triangles": 510327,
+          "time": "night",
+          "settleMs": 3586,
+          "medianMs": 25.1,
+          "p95Ms": 44
+        }
+      ]
+    },
+    {
+      "name": "seongsan",
+      "latitude": 33.460995,
+      "longitude": 126.932201,
+      "pick": "origin",
+      "building": {
+        "cx": -0.005721043409906645,
+        "cz": 0.0315779995839815,
+        "heightM": 8.7,
+        "area": 56,
+        "tier": 2,
+        "gable": true,
+        "wallM": 9.7,
+        "latitude": 33.460995,
+        "longitude": 126.932201
+      },
+      "rows": [
+        {
+          "label": "seongsan-day-80",
+          "range": 80,
+          "slantM": 85,
+          "cameraAglM": 38,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 6,
+          "pxPerM": 8.309,
+          "outlinePx": [
+            95,
+            94
+          ],
+          "patchPx": [
+            39,
+            40
+          ],
+          "meanLum": 172.6,
+          "contrast": 69.65,
+          "shimmer": 2.39,
+          "flicker": 0.68,
+          "maxFrameStep": 2.37,
+          "calls": 35,
+          "triangles": 418680,
+          "time": "day",
+          "settleMs": 3113,
+          "medianMs": 33.1,
+          "p95Ms": 59.4
+        },
+        {
+          "label": "seongsan-night-80",
+          "range": 80,
+          "slantM": 85,
+          "cameraAglM": 38,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 8.309,
+          "outlinePx": [
+            95,
+            94
+          ],
+          "patchPx": [
+            39,
+            40
+          ],
+          "meanLum": 17.5,
+          "contrast": 50.8,
+          "shimmer": 1.53,
+          "flicker": 0.56,
+          "maxFrameStep": 1.63,
+          "calls": 37,
+          "triangles": 427544,
+          "time": "night",
+          "settleMs": 3113,
+          "medianMs": 33.1,
+          "p95Ms": 59.4
+        },
+        {
+          "label": "seongsan-day-160",
+          "range": 160,
+          "slantM": 163,
+          "cameraAglM": 47,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 6,
+          "pxPerM": 4.344,
+          "outlinePx": [
+            52,
+            50
+          ],
+          "patchPx": [
+            20,
+            20
+          ],
+          "meanLum": 163,
+          "contrast": 76.96,
+          "shimmer": 9.26,
+          "flicker": 0.86,
+          "maxFrameStep": 2.5,
+          "calls": 51,
+          "triangles": 418382,
+          "time": "day",
+          "settleMs": 3616,
+          "medianMs": 23.1,
+          "p95Ms": 45.7
+        },
+        {
+          "label": "seongsan-night-160",
+          "range": 160,
+          "slantM": 163,
+          "cameraAglM": 47,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 4.344,
+          "outlinePx": [
+            52,
+            50
+          ],
+          "patchPx": [
+            20,
+            20
+          ],
+          "meanLum": 8.7,
+          "contrast": 28.19,
+          "shimmer": 4.81,
+          "flicker": 0.92,
+          "maxFrameStep": 2.84,
+          "calls": 53,
+          "triangles": 426798,
+          "time": "night",
+          "settleMs": 3616,
+          "medianMs": 23.1,
+          "p95Ms": 45.7
+        },
+        {
+          "label": "seongsan-day-320",
+          "range": 320,
+          "slantM": 322,
+          "cameraAglM": 64,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 6,
+          "pxPerM": 2.193,
+          "outlinePx": [
+            29,
+            27
+          ],
+          "patchPx": [
+            10,
+            10
+          ],
+          "meanLum": 131.1,
+          "contrast": 70.22,
+          "shimmer": 16.35,
+          "flicker": 1.86,
+          "maxFrameStep": 6.29,
+          "calls": 53,
+          "triangles": 418431,
+          "time": "day",
+          "settleMs": 3081,
+          "medianMs": 24.9,
+          "p95Ms": 43
+        },
+        {
+          "label": "seongsan-night-320",
+          "range": 320,
+          "slantM": 322,
+          "cameraAglM": 64,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 2.193,
+          "outlinePx": [
+            29,
+            27
+          ],
+          "patchPx": [
+            10,
+            10
+          ],
+          "meanLum": 33.8,
+          "contrast": 57.38,
+          "shimmer": 24.93,
+          "flicker": 0.92,
+          "maxFrameStep": 1.83,
+          "calls": 55,
+          "triangles": 426679,
+          "time": "night",
+          "settleMs": 3081,
+          "medianMs": 24.9,
+          "p95Ms": 43
+        },
+        {
+          "label": "seongsan-day-640",
+          "range": 640,
+          "slantM": 643,
+          "cameraAglM": 97,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 6,
+          "pxPerM": 1.098,
+          "outlinePx": [
+            17,
+            16
+          ],
+          "patchPx": [
+            4,
+            4
+          ],
+          "meanLum": 103.8,
+          "contrast": 47.38,
+          "shimmer": 25.62,
+          "flicker": 0.9,
+          "maxFrameStep": 3.02,
+          "calls": 55,
+          "triangles": 418455,
+          "time": "day",
+          "settleMs": 3085,
+          "medianMs": 31.1,
+          "p95Ms": 42.7
+        },
+        {
+          "label": "seongsan-night-640",
+          "range": 640,
+          "slantM": 643,
+          "cameraAglM": 97,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 1.098,
+          "outlinePx": [
+            17,
+            16
+          ],
+          "patchPx": [
+            4,
+            4
+          ],
+          "meanLum": 52.6,
+          "contrast": 39.19,
+          "shimmer": 37.38,
+          "flicker": 0.66,
+          "maxFrameStep": 1.69,
+          "calls": 57,
+          "triangles": 427711,
+          "time": "night",
+          "settleMs": 3085,
+          "medianMs": 31.1,
+          "p95Ms": 42.7
+        },
+        {
+          "label": "seongsan-day-1280",
+          "range": 1280,
+          "slantM": 1287,
+          "cameraAglM": 165,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 6,
+          "pxPerM": 0.549,
+          "outlinePx": [
+            11,
+            10
+          ],
+          "patchPx": [
+            2,
+            2
+          ],
+          "meanLum": 99.8,
+          "contrast": 24.51,
+          "shimmer": 26.24,
+          "flicker": 0.11,
+          "maxFrameStep": 0.23,
+          "calls": 56,
+          "triangles": 419873,
+          "time": "day",
+          "settleMs": 3318,
+          "medianMs": 24.9,
+          "p95Ms": 66.5
+        },
+        {
+          "label": "seongsan-night-1280",
+          "range": 1280,
+          "slantM": 1287,
+          "cameraAglM": 165,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 0.549,
+          "outlinePx": [
+            11,
+            10
+          ],
+          "patchPx": [
+            2,
+            2
+          ],
+          "meanLum": 76.6,
+          "contrast": 22.84,
+          "shimmer": 35.12,
+          "flicker": 0.09,
+          "maxFrameStep": 0.29,
+          "calls": 58,
+          "triangles": 428905,
+          "time": "night",
+          "settleMs": 3318,
+          "medianMs": 24.9,
+          "p95Ms": 66.5
+        },
+        {
+          "label": "seongsan-day-2560",
+          "range": 2560,
+          "slantM": 2574,
+          "cameraAglM": 299,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 6,
+          "pxPerM": 0.275,
+          "outlinePx": [
+            8,
+            7
+          ],
+          "patchPx": [
+            0,
+            0
+          ],
+          "meanLum": 0,
+          "contrast": 0,
+          "shimmer": 0,
+          "flicker": 0,
+          "maxFrameStep": 0,
+          "calls": 65,
+          "triangles": 452189,
+          "time": "day",
+          "settleMs": 3135,
+          "medianMs": 33.6,
+          "p95Ms": 67.4
+        },
+        {
+          "label": "seongsan-night-2560",
+          "range": 2560,
+          "slantM": 2574,
+          "cameraAglM": 299,
+          "detailLoaded": true,
+          "tierDrawn": true,
+          "tierOpacity": 1,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 0.275,
+          "outlinePx": [
+            8,
+            7
+          ],
+          "patchPx": [
+            0,
+            0
+          ],
+          "meanLum": 0,
+          "contrast": 0,
+          "shimmer": 0,
+          "flicker": 0,
+          "maxFrameStep": 0,
+          "calls": 67,
+          "triangles": 464077,
+          "time": "night",
+          "settleMs": 3135,
+          "medianMs": 33.6,
+          "p95Ms": 67.4
+        },
+        {
+          "label": "seongsan-day-5120",
+          "range": 5120,
+          "slantM": 5148,
+          "cameraAglM": 568,
+          "detailLoaded": false,
+          "tierDrawn": false,
+          "tierOpacity": 0.12,
+          "silhouetteOpacity": 1,
+          "visibleSilhouetteTiles": 5,
+          "pxPerM": 0.137,
+          "outlinePx": [
+            6,
+            6
+          ],
+          "patchPx": [
+            0,
+            0
+          ],
+          "meanLum": 0,
+          "contrast": 0,
+          "shimmer": 0,
+          "flicker": 0,
+          "maxFrameStep": 0,
+          "calls": 62,
+          "triangles": 376731,
+          "time": "day",
+          "settleMs": 7383,
+          "medianMs": 31.1,
+          "p95Ms": 68.6
+        },
+        {
+          "label": "seongsan-night-5120",
+          "range": 5120,
+          "slantM": 5148,
+          "cameraAglM": 568,
+          "detailLoaded": false,
+          "tierDrawn": false,
+          "tierOpacity": 0.12,
+          "silhouetteOpacity": 0,
+          "visibleSilhouetteTiles": 0,
+          "pxPerM": 0.137,
+          "outlinePx": [
+            6,
+            6
+          ],
+          "patchPx": [
+            0,
+            0
+          ],
+          "meanLum": 0,
+          "contrast": 0,
+          "shimmer": 0,
+          "flicker": 0,
+          "maxFrameStep": 0,
+          "calls": 64,
+          "triangles": 377491,
+          "time": "night",
+          "settleMs": 7383,
+          "medianMs": 31.1,
+          "p95Ms": 68.6
+        }
+      ]
+    }
+  ],
+  "renderer": {
+    "renderer": "ANGLE (Intel, Intel(R) Arc(TM) 140V GPU (8GB) (0x000064A0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "quality": "balanced",
+    "size": [
+      1280,
+      720
+    ]
+  }
+}
