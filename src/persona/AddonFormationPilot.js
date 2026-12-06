@@ -60,6 +60,7 @@ export class AddonFormationPilot {
           position: xyz(position), velocity: xyz(velocity), angularVelocity: xyz(flight.angularVelocity),
           heading: -y, pitch: x, bank: -z, alpha: flight.aero.alpha, beta: flight.aero.beta,
           quaternion: { ...xyz(quaternion), w: quaternion.w },
+          fireDetected: Boolean(target.localizedDamage?.burning),
           clearanceM: position.y - (world.terrainHeight?.(position.x, position.z) ?? 0),
         },
         reference: this.reference ? {
