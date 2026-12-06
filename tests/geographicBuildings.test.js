@@ -759,3 +759,176 @@ test('lazily upgrades building tiers on descent without refetching and hides min
   assert.equal(entry.tiers[2].visible, false);
   layer.dispose();
 });
+
+function rectangleGeometryCommands(x, y, width, depth) {
+  return [
+    9, encodeZigZag(x), encodeZigZag(y),
+    (3 << 3) | 2,
+    encodeZigZag(width), encodeZigZag(0),
+    encodeZigZag(0), encodeZigZag(depth),
+    encodeZigZag(-width), encodeZigZag(0),
+    15,
+  ];
+}
+
+// One building per detail tier: a flat-roofed 40 m tower, a 15 m block and a
+// 6 m mapped-gable house, the two pilot-area roof forms in miniature.
+function lodSampleTile() {
+  const writer = new PbfWriter();
+  writer.writeMessage(3, (_, layer) => {
+    layer.writeStringField(1, 'building');
+    layer.writeVarintField(15, 2);
+    layer.writeVarintField(5, 4096);
+    layer.writeStringField(3, 'height');
+    layer.writeStringField(3, 'roof_shape');
+    for (const height of [40, 15, 6]) layer.writeMessage(4, (_, value) => value.writeDoubleField(3, height), null);
+    layer.writeMessage(4, (_, value) => value.writeStringField(1, 'gabled'), null);
+    const features = [
+      [[0, 0], squareGeometryCommands(100, 100, 40)],
+      [[0, 1], squareGeometryCommands(400, 100, 26)],
+      [[0, 2, 1, 3], rectangleGeometryCommands(700, 100, 24, 12)],
+    ];
+    for (const [id, [tags, geometry]] of features.entries()) {
+      layer.writeMessage(2, (_, feature) => {
+        feature.writeVarintField(1, id + 1);
+        feature.writePackedVarint(2, tags);
+        feature.writeVarintField(3, 3);
+        feature.writePackedVarint(4, geometry);
+      }, null);
+    }
+  }, null);
+  return writer.finish();
+}
+
+test('each tier is collidable before the aircraft can descend to its tallest roof', () => {
+  for (let t = 1; t < BUILDING_DETAIL_TIERS.length; t++) {
+    // A building lands in tier t only when it is lower than tier t - 1's minimum height.
+    assert.ok(BUILDING_DETAIL_TIERS[t].prefetchAgl > BUILDING_DETAIL_TIERS[t - 1].minHeight);
+    assert.ok(BUILDING_DETAIL_TIERS[t].prefetchAgl >= BUILDING_DETAIL_TIERS[t].maxAgl);
+  }
+});
+
+test('collision follows the rendered roofs and walls through every LOD transition', async () => {
+  const ground = 44;
+  const tile = { x: 8192, y: 8192 };
+  const key = '8192/8192';
+  const data = lodSampleTile();
+  const terrain = { getHeight: () => ground };
+  const reference = buildGeographicBuildingTiers(data, tile, metreProjection, terrain);
+  assert.deepEqual(reference.counts, [1, 1, 1]);
+  const footprints = reference.geometries.map(geometry => {
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox.clone();
+    geometry.dispose();
+    return box;
+  });
+  const layer = new GeographicBuildings({
+    origin: { latitude: 0, longitude: 0 },
+    project: metreProjection,
+    terrain,
+    archive: { getZxy: async (zoom, x, y) => zoom === 14 && x === tile.x && y === tile.y ? { data } : undefined },
+  });
+  const hits = (pos, radius) => Boolean(layer.checkCollision([{ pos, radius }]));
+  const raycaster = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
+  const renderedTop = (entry, x, z) => {
+    raycaster.set(new THREE.Vector3(x, 10000, z), down);
+    const [hit] = raycaster.intersectObjects(entry.tiers.filter(Boolean), false);
+    return hit?.point.y ?? null;
+  };
+  const interior = box => [0.2, 0.5, 0.8].flatMap(u => [0.2, 0.5, 0.8].map(v => [
+    THREE.MathUtils.lerp(box.min.x + 1, box.max.x - 1, u),
+    THREE.MathUtils.lerp(box.min.z + 1, box.max.z - 1, v),
+  ]));
+  const wallProbes = box => {
+    const midX = (box.min.x + box.max.x) / 2;
+    const midZ = (box.min.z + box.max.z) / 2;
+    return offset => [
+      [box.min.x - offset, midZ], [box.max.x + offset, midZ],
+      [midX, box.min.z - offset], [midX, box.max.z + offset],
+    ];
+  };
+  const colliderCount = entry => new Set([...entry.collisionCells.values()].flat()).size;
+
+  const stages = [
+    { agl: 3048, built: [0] },
+    { agl: 1350, built: [0, 1] },
+    { agl: 525, built: [0, 1, 2] },
+    { agl: 20, built: [0, 1, 2] },
+  ];
+  for (const [index, { agl, built }] of stages.entries()) {
+    const aircraft = new THREE.Vector3(100, ground + agl, 100);
+    layer.update(aircraft, aircraft, 1, 1 / 60);
+    if (index === 0) {
+      await new Promise(resolve => setImmediate(resolve));
+      layer.update(aircraft, aircraft, 1, 1 / 60);
+    }
+    const entry = layer.tiles.get(key);
+    assert.equal(colliderCount(entry), built.length, `${agl} m AGL: one collider per built building`);
+    for (const [t, box] of footprints.entries()) {
+      const label = `${agl} m AGL, tier ${t}`;
+      const wall = wallProbes(box);
+      if (!built.includes(t)) {
+        // Neither drawn nor solid: the probe passes where the building will appear.
+        assert.equal(entry.tiers[t], null, label);
+        for (const [x, z] of interior(box)) assert.equal(hits(new THREE.Vector3(x, ground + 2, z), 0.5), false, label);
+        continue;
+      }
+      assert.ok(entry.tiers[t]?.visible && layer.tierMaterials[t].opacity > 0, `${label}: drawn`);
+      let lowestTop = Infinity;
+      for (const [x, z] of interior(box)) {
+        const top = renderedTop(entry, x, z);
+        assert.ok(top > ground, `${label}: roof drawn at ${x},${z}`);
+        lowestTop = Math.min(lowestTop, top);
+        assert.equal(hits(new THREE.Vector3(x, top - 0.6, z), 0.25), true, `${label}: below roof`);
+        assert.equal(hits(new THREE.Vector3(x, top + 0.6, z), 0.25), false, `${label}: above roof`);
+      }
+      const wallY = (ground + lowestTop) / 2;
+      for (const [x, z] of wall(0.3)) assert.equal(hits(new THREE.Vector3(x, wallY, z), 0.5), true, `${label}: wall`);
+      for (const [x, z] of wall(2)) assert.equal(hits(new THREE.Vector3(x, wallY, z), 0.5), false, `${label}: clear`);
+    }
+  }
+  // The gabled house collides along its slopes, not across the box above its eaves.
+  const entry = layer.tiles.get(key);
+  const house = footprints[2];
+  const gable = [...entry.collisionCells.values()].flat().find(collider => collider.gable)?.gable;
+  assert.ok(gable, 'minor house keeps its mapped gable');
+  const corner = new THREE.Vector3(house.min.x + 0.3, house.max.y - 0.3, house.min.z + 0.3);
+  assert.ok(corner.y > gable.eave);
+  assert.equal(renderedTop(entry, corner.x, corner.z) < corner.y, true);
+  assert.equal(hits(corner, 0.1), false);
+  layer.dispose();
+});
+
+test('overview silhouettes are not solid; detail meshes and colliders arrive together', async () => {
+  const ground = 44;
+  let finishDetail;
+  const data = buildingTile();
+  const layer = new GeographicBuildings({
+    origin: { latitude: 0, longitude: 0 },
+    project: metreProjection,
+    terrain: { getHeight: () => ground },
+    archive: { getZxy: (zoom, x, y) => {
+      if (zoom === 12) return Promise.resolve(x === 2048 && y === 2048 ? { data } : undefined);
+      if (x === 8192 && y === 8192) return new Promise(resolve => { finishDetail = resolve; });
+      return Promise.resolve(undefined);
+    } },
+  });
+  const high = new THREE.Vector3(85, 5000, 140);
+  layer.update(high);
+  await new Promise(resolve => setImmediate(resolve));
+  const silhouettes = layer.overviewTiles.get('2048/2048').silhouettes;
+  const low = new THREE.Vector3(85, ground + 6, 140);
+  layer.update(low);
+  assert.ok(silhouettes.visible && silhouettes.geometry.attributes.color.getW(0) === 1);
+  assert.equal(layer.tiles.has('8192/8192'), false);
+  assert.equal(layer.checkCollision([{ pos: low, radius: 1 }]), null, 'a silhouette alone does not collide');
+  finishDetail({ data });
+  await new Promise(resolve => setImmediate(resolve));
+  const entry = layer.tiles.get('8192/8192');
+  assert.ok(entry.tiers.some(Boolean));
+  assert.ok(layer.checkCollision([{ pos: low, radius: 1 }]), 'collider is live as soon as the mesh exists');
+  layer.update(low);
+  assert.ok(entry.tiers.some(mesh => mesh?.visible));
+  layer.dispose();
+});
