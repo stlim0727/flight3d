@@ -522,7 +522,8 @@ export class PhysicsIntegratorMethods {
     });
 
     // 1. Spawn Visual Explosion Particles, Fireball, Smoke & Dynamic Light Flash
-    this.explosionSystem.spawnExplosion(crashResult, impactVelocity);
+    this.explosionSystem.spawnExplosion(crashResult, impactVelocity,
+      this.crashAftermath ? { persistentFoam: false } : undefined);
 
     // 2. Procedural Audio: detonation plus the struck surface (tree crunch,
     // structural snap, water slap/spray/hiss), scaled by the same impact speed.
@@ -532,6 +533,13 @@ export class PhysicsIntegratorMethods {
     this.aircraft.triggerCrashVisuals(crashResult.type);
     this.aircraftBreakup.spawn(this.aircraft, impactVelocity);
     this.cameraSystem.beginCrashView(this.aircraftBreakup);
+    // Foam and skid trails that outlast the burst; stepped with the debris.
+    this.crashAftermath?.begin(crashResult, impactVelocity, {
+      time: this.totalSimTime ?? 0,
+      waterLevel: this.water?.mesh?.visible ? this.water.waterLevel : null,
+      scale: (this.aircraftBreakup?.radius ?? 10) / 10,
+      isOnRunway: (x, z) => Boolean(this.currentAirport?.isOnRunway?.(x, z)),
+    });
 
     // 4. Catastrophic Camera Trauma Shake
     this.cameraSystem.addTrauma(1.0);
@@ -561,6 +569,7 @@ export class PhysicsIntegratorMethods {
     this.aircraftDentsPending = false;
     if (this.telemetry) this.telemetry.obstacleContact = null;
     this.explosionSystem?.clear?.({ preservePersistent: true });
+    this.crashAftermath?.clear();
     this.aircraftBreakup?.aircraft?.resetCrashVisuals?.();
     this.aircraftBreakup?.clear?.({ persist: true, duration: 30 });
     this.cameraSystem?.endCrashView?.();

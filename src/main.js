@@ -14,6 +14,7 @@ import { createSimulatorFlightStart, recoverSimulatorFlightStart } from './core/
 import { MultiplayerController } from './multiplayer/MultiplayerController.js';
 import { FlightWarnings } from './systems/FlightWarnings.js';
 import { AircraftBreakup } from './effects/AircraftBreakup.js';
+import { CrashAftermath } from './effects/CrashAftermath.js';
 import { AirframeDents } from './aircraft/airframeDents.js';
 import { t, bindText, initLocalization } from './i18n/index.js';
 import * as THREE from 'three';
@@ -488,6 +489,7 @@ class FlightSimulator {
     this.collisionDetector.setTerrainOverrideProvider(() => this.terrainProviderOverride);
     this.explosionSystem = new ExplosionSystem(this.scene, this.currentTerrain, { deferTextures: true });
     this.aircraftBreakup = new AircraftBreakup(this.scene);
+    this.crashAftermath = new CrashAftermath(this.scene);
     this.aircraftDents = new AirframeDents();
     this.missileCombat = new AirToAirMissileSystem();
     this.missileCombatView = new MissileCombatView(this.scene, this.missileCombat, {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createEffectAtlas, createFlipbookMaterial, effectAtlasFromData, updateFlipbook } from './EffectFlipbook.js';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
+import { createAftermathWarmupMesh } from './CrashAftermath.js';
 
 // Idle flash lights stay visible at zero intensity. Three includes the visible
 // point-light count in every material program key, so hiding them on impact
@@ -210,6 +211,8 @@ export class ExplosionSystem {
       root.add(new THREE.Mesh(geometry, this.createShockwaveMaterial(isWater)));
     }
     root.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.createImpactMarkMaterial()));
+    // Crash aftermath foam and trails (`CrashAftermath`) share one decal program.
+    root.add(createAftermathWarmupMesh());
     this.shaderWarmupRoot = root;
     return root;
   }
@@ -269,7 +272,8 @@ export class ExplosionSystem {
       pos.y = options.detonation ? pos.y + 0.08 : 0.08;
       this.spawnShockwave(pos, true, spread);
       this.spawnWaterGeyser(pos, Math.ceil(35 + 35 * spread), velocity, spread);
-      if (options.detonation) return;
+      // A local crash hands its lasting white water to `CrashAftermath`.
+      if (options.detonation || options.persistentFoam === false) return;
       const waterWreckage = {
         pos: pos.clone(),
         timer: 0,

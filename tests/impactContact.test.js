@@ -139,6 +139,8 @@ test('the shader warmup root links the impact mark program', () => {
   const marks = root.children.filter(node => node.isMesh && node.material.map === system.markTexture);
   assert.equal(marks.length, 1);
   assert.ok(marks[0].material.polygonOffset && marks[0].material.transparent);
+  // Crash aftermath foam and skid trails (#1380) use one vertex-faded decal program.
+  assert.ok(root.getObjectByName('CrashAftermathWarmup')?.material.vertexColors);
   system.dispose();
 });
 

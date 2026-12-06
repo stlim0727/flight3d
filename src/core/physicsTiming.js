@@ -28,8 +28,12 @@ export function stepPhysics(simulation) {
   // A collision at the end of this tick creates debris; only subsequent ticks
   // advance it. Both deterministic stepping and rendered frames share this clock.
   if (wasCrashed && simulation.isCrashed) {
-    simulation.aircraftBreakup?.update(simulation.physicsDt, simulation.currentTerrain,
-      simulation.water?.mesh.visible ? simulation.water.waterLevel : null);
+    const waterLevel = simulation.water?.mesh.visible ? simulation.water.waterLevel : null;
+    simulation.aircraftBreakup?.update(simulation.physicsDt, simulation.currentTerrain, waterLevel);
+    // Aftermath samples the debris once per fixed step, so its marks do not
+    // depend on how a deterministic request is split.
+    simulation.crashAftermath?.update(simulation.physicsDt, simulation.aircraftBreakup?.pieces,
+      simulation.currentTerrain, waterLevel);
   }
   simulation.devRunner?.afterPhysics(simulation.physicsDt);
 }
