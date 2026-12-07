@@ -340,16 +340,23 @@ export function createAddonScenarioDriver(sim, {
     if (scenarioDescriptor.spectator) {
       sim.squadronSpectator?.dispose();
       const raid = sim.missileCombat?.raid;
+      const raidLabelPrefix = raid?.rules?.attackerLabel ?? raid?.rules?.attackerAircraftId ?? 'Raider';
+      const raidScriptId = raid?.rules?.scriptId ?? scenarioDescriptor.scripts?.[0]?.id ?? null;
       const raidViews = raid?.rules.approachTurns ? raid.attackers.map(attacker => ({
-        kind: 'raid-aircraft', attacker, label: `D3A ${attacker.index + 1}`,
+        kind: 'raid-aircraft',
+        attacker,
+        label: attacker.label ?? `${raidLabelPrefix} ${attacker.index + 1}`,
       })) : [];
       const configuredViews = (scenarioDescriptor.spectatorViews ?? []).filter(view => !raidViews.some(raidView =>
-        view.kind === 'script-entity' && view.scriptId === 'carrier-defense' && view.entityId === raidView.attacker.id));
+        view.kind === 'script-entity' && (!raidScriptId || view.scriptId === raidScriptId) && view.entityId === raidView.attacker.id));
       const viewpoints = [...raidViews, ...configuredViews].map(view => ({
         view,
         callsign: view.label,
         viewOnly: true,
-        ...(view.kind === 'raid-aircraft' && { aircraftId: 'd3a1-val', faction: 'hostile' }),
+        ...(view.kind === 'raid-aircraft' && {
+          aircraftId: view.attacker.aircraftId ?? raid?.rules?.attackerAircraftId ?? null,
+          faction: view.attacker.faction ?? raid?.rules?.attackerFaction ?? 'hostile',
+        }),
         fixedView: view.kind === 'vessel',
         alive: false,
         position: new Vector3(),
@@ -367,7 +374,7 @@ export function createAddonScenarioDriver(sim, {
               target.quaternion.copy(anchor.quaternion);
             }
           } else if (view.kind === 'raid-aircraft') {
-            const anchor = scriptEntities?.getAnchor?.('addon-script:carrier-defense', view.attacker.id);
+            const anchor = raidScriptId ? scriptEntities?.getAnchor?.(`addon-script:${raidScriptId}`, view.attacker.id) : null;
             const vessel = sim.addonVessels?.vessels?.find(item => item.id === raid.rules.vesselId);
             if (anchor) {
               target.position.copy(anchor.position);

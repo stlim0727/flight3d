@@ -3,13 +3,32 @@ import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
-import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { AirToAirMissileSystem } from '../src/weapons/AirToAirMissileSystem.js';
 import { VulcanCannon } from '../src/weapons/VulcanCannon.js';
 
+const bomberPilotProfile = {
+  aircraftId: 'd3a1-val',
+  pilotKind: 'bomber',
+  stallSpeedKnots: 72,
+  control: { bankLimitDeg: 50, loadLimitG: 5, pitchRateLimitDegS: 15, smoothSeconds: 0.22, vibrationRms: 0.02 },
+  dive: {
+    startRangeM: [700, 5200], releaseRangeM: [200, 900],
+    releaseAltitudeM: [100, 450], minimumAltitudeM: [80, 300],
+    diveAngleDeg: [15, 60], speedStallFactor: [1.2, 2.4],
+  },
+};
+const escortPilotProfile = {
+  aircraftId: 'a6m2-zero',
+  stallSpeedKnots: 78,
+  reactionSec: { nominal: 0.4, startleMaximum: 1 },
+  perception: { opticalRangeM: 5500, opticalBearingErrorDeg: 2, contactTtlSec: 1.4 },
+  control: { bankLimitDeg: 65, loadLimitG: 6.5, pitchRateLimitDegS: 19, smoothSeconds: 0.18, vibrationRms: 0.035 },
+  guidance: { pursuitSpeedOffsetMps: -8, searchSpeedOffsetMps: -8, cruiseStallFactor: 1.65, closingStallFactor: 1.65 },
+};
+
 const formation = {
   id: 'd3a-strike', faction: 'hostile', aircraftId: 'd3a1-val', count: 1, pattern: 'finger-four',
-  pilotPersonaId: 'd3a1-val-bomber', pilotKind: 'bomber', role: 'cap',
+  pilotKind: 'bomber', pilotProfile: bomberPilotProfile, role: 'cap',
   strikeTarget: { kind: 'world', x: 0, y: 0, z: -4000 },
   start: { latitude: 28, longitude: -177, altitudeM: 1800, headingDeg: 0, speedKnots: 140 },
 };
@@ -29,7 +48,7 @@ const manifest = {
 
 test('a D3A bomber formation validates with a bounded strike reference', () => {
   assert.equal(validateAddonManifest(manifest).ok, true);
-  assert.equal(legacyFormationPilotProfile(formation).pilotKind, 'bomber');
+  assert.equal(formation.pilotProfile.pilotKind, 'bomber');
   const bad = structuredClone(manifest);
   bad.scenario.formations[0].strikeTarget = { kind: 'vessel', id: 'not valid' };
   assert.ok(validateAddonManifest(bad).errors.some(error => error.includes('strikeTarget')));
@@ -37,8 +56,7 @@ test('a D3A bomber formation validates with a bounded strike reference', () => {
 
 test('spawnFormation selects a bomber pilot and never gives it a gun', () => {
   const combat = new AirToAirMissileSystem({ banditCount: 0 });
-  const profile = legacyFormationPilotProfile(formation);
-  const [target] = combat.spawnFormation({ ...formation, pilotProfile: profile });
+  const [target] = combat.spawnFormation({ ...formation, pilotProfile: bomberPilotProfile });
   assert.ok(target.bomber);
   assert.equal(target.dogfight, target.bomber);
   assert.equal(target.dogfightCannon, undefined);
@@ -48,8 +66,7 @@ test('spawnFormation selects a bomber pilot and never gives it a gun', () => {
 
 test('a pilot release emits an event and feeds a matching raid attacker', () => {
   const combat = new AirToAirMissileSystem({ banditCount: 0 });
-  const profile = legacyFormationPilotProfile(formation);
-  const [target] = combat.spawnFormation({ ...formation, pilotProfile: profile });
+  const [target] = combat.spawnFormation({ ...formation, pilotProfile: bomberPilotProfile });
   target.bomber.target.set(0, 0, -4000);
   target.position.set(0, 250, -3600);
   target.quaternion.set(0, 0, 0, 1);
@@ -77,8 +94,7 @@ test('a pilot release emits an event and feeds a matching raid attacker', () => 
 
 test('a mixed fighter and bomber formation updates without dogfight tracking the bomber', () => {
   const combat = new AirToAirMissileSystem({ banditCount: 0 });
-  const bomberProfile = legacyFormationPilotProfile(formation);
-  const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: bomberProfile });
+  const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: bomberPilotProfile });
   const [fighter] = combat.spawnFormation({
     id: 'fighter', faction: 'friendly', aircraftId: 'F16', count: 1, pattern: 'finger-four',
     start: { latitude: 28, longitude: -177, altitudeM: 1800, headingDeg: 0, speedKnots: 140 },
@@ -93,13 +109,11 @@ test('a mixed fighter and bomber formation updates without dogfight tracking the
 
 test('an escort screens a pending strike, engages a visible defender and resumes cover', () => {
   const combat = new AirToAirMissileSystem({ banditCount: 0 });
-  const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: legacyFormationPilotProfile(formation) });
+  const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: bomberPilotProfile });
   const escortFormation = {
-    ...formation, id: 'escort', aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight', pilotKind: 'dogfight', role: 'escort',
+    ...formation, id: 'escort', aircraftId: 'a6m2-zero', pilotKind: 'dogfight', pilotProfile: escortPilotProfile, role: 'escort',
   };
-  const [escort] = combat.spawnFormation({
-    ...escortFormation, pilotProfile: legacyFormationPilotProfile(escortFormation),
-  });
+  const [escort] = combat.spawnFormation(escortFormation);
   escort.position.z = -1800;
   escort.dogfightCannon = new VulcanCannon();
   const world = { active: false, spectator: true, formationsActive: true, terrainHeight: () => 0 };

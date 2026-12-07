@@ -77,6 +77,13 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
           count: 4,
           pattern: 'finger-four',
           role: 'escort',
+          pilotProfile: {
+            stallSpeedKnots: 84,
+            reactionSec: { nominal: 0.5, startleMaximum: 1.2 },
+            perception: { opticalRangeM: 5000, opticalBearingErrorDeg: 3, contactTtlSec: 1.2 },
+            control: { bankLimitDeg: 60, loadLimitG: 7, pitchRateLimitDegS: 20, smoothSeconds: 0.2, vibrationRms: 0.04 },
+            guidance: { pursuitSpeedOffsetMps: 12, searchSpeedOffsetMps: 0, cruiseStallFactor: 0, closingStallFactor: 1.8 },
+          },
           start: { latitude: 28.2, longitude: -177.3, altitudeM: 1800, headingDeg: 270, speedKnots: 190 },
         },
         {
@@ -86,6 +93,13 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
           count: 4,
           pattern: 'v-formation',
           role: 'intercept',
+          pilotProfile: {
+            stallSpeedKnots: 78,
+            reactionSec: { nominal: 0.4, startleMaximum: 1 },
+            perception: { opticalRangeM: 5500, opticalBearingErrorDeg: 2, contactTtlSec: 1.4 },
+            control: { bankLimitDeg: 65, loadLimitG: 6.5, pitchRateLimitDegS: 19, smoothSeconds: 0.18, vibrationRms: 0.035 },
+            guidance: { pursuitSpeedOffsetMps: -8, searchSpeedOffsetMps: -8, cruiseStallFactor: 1.65, closingStallFactor: 1.65 },
+          },
           start: { latitude: 28.25, longitude: -177.4, altitudeM: 2000, headingDeg: 90, speedKnots: 180 },
         },
       ],
@@ -104,7 +118,6 @@ test('addonContract validates aircraft.weapons and scenario.formations', () => {
   };
   formations[0].aircraftId = 'C172';
   formations[0].pilotProfile = pilotProfile;
-  formations[1].pilotPersonaId = 'a6m2-dogfight';
   const descriptor = scenarioPackFromProfile({
     pins: [{ id: validScenario.id, version: validScenario.version, manifest: validScenario }],
   }, validScenario.id);

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
-import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { VesselInstance } from '../src/environment/AddonVessels.js';
 import { AirToAirMissileSystem, BanditTarget } from '../src/weapons/AirToAirMissileSystem.js';
 import { SpectatorCadView } from '../src/cameras/SpectatorCadView.js';
