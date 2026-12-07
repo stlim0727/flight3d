@@ -3,6 +3,7 @@ import { regionalCruise } from './config/regionalCruises.js';
 import { ExternalAirportStreamer } from './world/ExternalAirportStreamer.js';
 import { UnifiedWorld } from './world/UnifiedWorld.js';
 import { FlightUiPlanner } from './ui/FlightUiPlanner.js';
+import { refreshMissionDialogueAction, showMissionDialogue } from './ui/missionDialogue.js';
 import { LandmarkPins } from './ui/LandmarkPins.js';
 import { StartupProgressView } from './ui/StartupProgressView.js';
 import { compileVisibleScene, QualityShaderWarmup } from './core/sceneShaderWarmup.js';
@@ -996,11 +997,35 @@ class FlightSimulator {
       installPilotArena(this);
     }
     const urlSeed = Number(new URLSearchParams(location.search).get('seed'));
-    return this.pilotMissionStarter.start({
+    const record = await this.pilotMissionStarter.start({
       missionId, addonScenarioId: descriptor.packId, pilotKind: 'ai', environmentProfile: 'calm-debug-v1',
       seed: Number.isSafeInteger(seed) ? seed : (Number.isSafeInteger(urlSeed) && urlSeed >= 0 ? urlSeed : 7),
       playback,
     });
+    refreshMissionDialogueAction(this.demoDirector ?? {});
+    return record;
+  }
+
+  takeControlOfPilotArena() {
+    const runner = this.pilotArena;
+    if (!runner || (!runner.active && !runner.preparing) || runner.record?.pilotKind === 'human') return false;
+    const stopped = this.pilotMissionStarter?.requestManualControl?.('player-takeover') ?? false;
+    if (!stopped) runner.stop('player-takeover');
+    if (this.pendingAddonScenarioPilot?.recovery) this.pendingAddonScenarioPilot = null;
+    this.inputCoordinator?.updateInputBlocked?.(this);
+    this.syncFlowUi?.();
+    const scenario = this.addonScenarioRunner?.scenario ?? null;
+    if (scenario && !this.squadronSpectator && this.demoDirector) {
+      showMissionDialogue(this.demoDirector, {
+        title: scenario.title ?? scenario.id,
+        description: scenario.briefing ?? '',
+        primaryAction: null,
+      });
+    } else {
+      refreshMissionDialogueAction(this.demoDirector ?? {});
+    }
+    this.showToast?.(t('manual.control.engaged'));
+    return true;
   }
 
   /**

@@ -18,6 +18,7 @@ import { bindPilotPanelInput } from './pilotPanelInput.js';
 import { formatPilotScoreData, scoreBannerMarkup, scoreOverlayMarkup, koreanReason } from './pilotScoreView.js';
 import { trackPilotModeChange, trackMissionEnd, trackScoreSubmitted } from '../analytics/posthog.js';
 import { hasActiveModal } from './SimulatorHudAndBindings.js';
+import { refreshMissionDialogueAction } from './missionDialogue.js';
 
 /** Opt-in local pilot lab. No remote upload and no security sandbox claims. */
 export function installPilotArena(sim) {
@@ -288,6 +289,7 @@ export function installPilotArena(sim) {
     // One rendered frame per 0.2 simulated seconds keeps this a fast local lab.
     yieldFrame: () => new Promise(resolve => requestAnimationFrame(resolve)),
     onUpdate: record => {
+      refreshMissionDialogueAction(sim.demoDirector ?? {});
       const active = runner.active;
       const isHuman = record.pilotKind === 'human';
       const pilotTag = isHuman ? '사람' : 'AI';

@@ -515,15 +515,16 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     if (reason !== 'trapped') core.clearVesselDeckSurface(sim, deckProvider);
     deckProvider = null;
     const trapped = reason === 'trapped';
+    const keepFlightState = trapped || reason === 'player-takeover';
     if (acquired) {
       sim.controls.clearVirtualInputs();
       sim.controls.virtualBrakes = null;
       sim.controls.brakes = 0;
-      sim.controls.setAircraftControlsDisabled(trapped ? false : savedFlags.disabled);
-      sim.controls.inputBlocked = trapped ? false : savedFlags.blocked;
+      sim.controls.setAircraftControlsDisabled(keepFlightState ? false : savedFlags.disabled);
+      sim.controls.inputBlocked = keepFlightState ? false : savedFlags.blocked;
       if (sim.touchControls) {
-        sim.touchControls.throttleActive = trapped ? false : savedFlags.touchThrottleActive;
-        sim.touchControls.throttlePointerId = trapped ? null : savedFlags.touchThrottlePointerId;
+        sim.touchControls.throttleActive = keepFlightState ? false : savedFlags.touchThrottleActive;
+        sim.touchControls.throttlePointerId = keepFlightState ? null : savedFlags.touchThrottlePointerId;
       }
       if (trapped) {
         sim.controls.setParkingBrake(false);
@@ -534,7 +535,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       acquired = false;
       savedFlags = null;
     }
-    restoreEnvironment({ trapped });
+    restoreEnvironment({ trapped: keepFlightState });
     sim.syncFlowUi?.();
     return Promise.all([endBehavior, endEffects]);
   }

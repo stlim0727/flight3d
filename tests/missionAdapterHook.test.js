@@ -322,3 +322,28 @@ test('nested deck providers restore the scenario provider on release', () => {
   clearVesselDeckSurface(sim, scenarioProvider);
   assert.equal(sim.terrainProviderOverride, null);
 });
+
+test('CarrierRecoveryAdapter player takeover unlocks controls and preserves approach state', async () => {
+  const { sim, adapter } = carrierRecoveryFixture();
+  sim.controls.setAircraftControlsDisabled = disabled => { sim.controls.aircraftControlsDisabled = disabled; };
+  sim.gear.gearState = 0;
+  sim.gear.targetGearState = 0;
+  sim.aero.flapsIndex = 0;
+  sim.controls.pitchTrim = 0;
+  sim.controls.throttle = 0.85;
+  await adapter.prepare();
+  const approachThrottle = sim.controls.throttle;
+  const approachTrim = sim.controls.pitchTrim;
+  const approachFlaps = sim.aero.flapsIndex;
+  adapter.acquire();
+  assert.equal(sim.controls.aircraftControlsDisabled, true);
+  assert.equal(sim.controls.inputBlocked, true);
+
+  await adapter.release('player-takeover');
+  assert.equal(sim.controls.aircraftControlsDisabled, false);
+  assert.equal(sim.controls.inputBlocked, false);
+  assert.equal(sim.gear.gearState, 1);
+  assert.equal(sim.aero.flapsIndex, approachFlaps);
+  assert.equal(sim.controls.pitchTrim, approachTrim);
+  assert.equal(sim.controls.throttle, approachThrottle);
+});
