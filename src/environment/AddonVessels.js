@@ -335,7 +335,7 @@ export class AddonVesselLayer {
         const height = sim.position.y - vessel.position.y - deck.heightM;
         if (range >= 0 && range < 60 && height >= 0 && height < 30
           && Math.abs(lx - (deck.offsetX ?? 0)) < deck.widthM / 2) {
-          this.arrestment = { vessel, aircraftId: sim.currentAircraftId, wire: null, previous: null };
+          this.arrestment = { vessel, aircraftId: sim.currentAircraftId, wire: null, previous: null, stopped: false };
           break;
         }
       }
@@ -359,6 +359,10 @@ export class AddonVesselLayer {
     if (state.wire === null && grounded) state.wire = crossedArrestingWire(deck, state.previous, current);
     state.previous = current;
     if (state.wire === null) return;
+    if (state.stopped && sim.controls?.throttle > 0.85) {
+      this.arrestment = null;
+      return;
+    }
     if (!grounded && sim.position.y - surface.heightM > (sim.gear.cgGroundHeightM ?? 1.3) + 1.5) {
       this.arrestment = null;
       return;
@@ -370,6 +374,7 @@ export class AddonVesselLayer {
     const factor = speed > 0 ? Math.max(0, 1 - (deck.arrestorZone.decelMps2 ?? 18) * dt / speed) : 0;
     sim.linearVelocity.x = x + vx * factor;
     sim.linearVelocity.z = z + vz * factor;
+    if (factor === 0) state.stopped = true;
   }
 
   wireEngaged(vesselId) {
