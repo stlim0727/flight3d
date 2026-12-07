@@ -206,6 +206,21 @@ export function gatherFeedbackDiagnostics(sim) {
     placeLabel: held?.metadata?.placeLabel ?? sim.activeMapPlace?.label ?? null,
     airportCode: held?.metadata?.airportCode ?? sim.activeMapPlace?.code ?? null,
     scenario: held?.metadata?.scenario ?? sim.lastPresetType ?? null,
+    seed: finite(held?.metadata?.seed ?? sim.missileCombat?.pilotSeed
+      ?? sim.addonScenarioRunner?.scenario?.objectives?.find(objective => Number.isFinite(objective?.seed))?.seed),
+    demo: {
+      profile: held?.metadata?.demoProfile ?? sim.lobby?.demoProfile ?? null,
+      demoDirectorActive: Boolean(sim.demoDirector?.active),
+      spectatorActive: Boolean(sim.squadronSpectator?.active),
+    },
+    addonScenario: sim.addonScenarioRunner?.scenario ? {
+      packId: sim.addonScenarioRunner.scenario.packId ?? null,
+      id: sim.addonScenarioRunner.scenario.id ?? null,
+      title: sim.addonScenarioRunner.scenario.title ?? null,
+      kind: sim.addonScenarioRunner.scenario.kind ?? null,
+      active: Boolean(sim.addonScenarioRunner.active),
+      elapsedSec: finite(sim.addonScenarioRunner.elapsedSec),
+    } : null,
     flightDurationSec: finite(held?.durationSec ?? recorder?.elapsed),
     gForce: finite(telemetry.gForce),
     peakG: finite(peak?.gForce),
