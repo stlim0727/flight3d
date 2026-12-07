@@ -26,6 +26,19 @@ test('a fruitless raid pursuit rejoins for one turn and can reacquire its assign
   assert.equal(pilot.raidRegroup(self, null, 32), null);
 });
 
+test('intercept fighters are exempt from the raid regroup timer', () => {
+  const pilot = makePilot();
+  const self = { ...makePlane(1, 'friendly', 0), canFight: true };
+  pilot.intercept = true;
+  pilot.fresh = true;
+  pilot.contact = { key: 2 };
+  // Past the 12 s chase threshold that would normally trigger a rejoin.
+  assert.equal(pilot.raidRegroup(self, null, 15), null);
+  assert.equal(pilot.raidRegroup(self, null, 19), null);
+  assert.equal(pilot.mode, 'formation', 'no rejoin mode is entered');
+  assert.equal(pilot.regroupUntil ?? 0, 0, 'no regroup timer is armed');
+});
+
 test('visual tracks need acquisition time, expire, and are reacquired without hidden target data', () => {
   const pilot = makePilot();
   const self = makePlane(1, 'friendly', 0);
