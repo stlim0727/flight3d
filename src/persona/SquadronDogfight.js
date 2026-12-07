@@ -6,6 +6,7 @@ const headingOf = v => Math.atan2(v.x, -v.z);
 export const DOGFIGHT_SAMPLE_SEC = 0.2;
 const LOOKOUT_HALF_ANGLE = degToRad(115);
 const CONTACT_PREDICTION_SEC = 3;
+const MERGE_PREDICTION_SEC = 15;
 export const WITHDRAW_DAMAGE = 0.8;
 const TRACK_VELOCITY_SMOOTHING = 0.1;
 const PURSUIT_STANDOFF_M = 400;
@@ -305,7 +306,7 @@ export class SquadronDogfightPilot {
       const relative = contact.position.clone().sub(self.position);
       const relativeVelocity = contact.velocity.clone().sub(self.velocity);
       const flightTime = Math.min(contact.range / 700, 0.8);
-      const aim = relative.addScaledVector(relativeVelocity, flightTime);
+      const aim = relative.clone().addScaledVector(relativeVelocity, flightTime);
       aim.y += 4.9 * flightTime ** 2;
       const horizontalRange = Math.hypot(aim.x, aim.z);
       const pursuitSpeed = Math.max(stall * guidance.cruiseStallFactor, this.speed + guidance.pursuitSpeedOffsetMps);
@@ -328,6 +329,22 @@ export class SquadronDogfightPilot {
         heading += headingCorrection * settings.sightHeadingGain;
         altitude += clamp(correctionSign * error.upM, -settings.maxSightCorrectionM, settings.maxSightCorrectionM)
           * settings.sightAltitudeGain * (sightCorrectionM / settings.maxSightCorrectionM);
+      }
+      const crossing = self.velocity.x * contact.velocity.x + self.velocity.z * contact.velocity.z < 0;
+      const contactRange = Math.max(1, Math.hypot(relative.x, relative.z));
+      const horizontalClosure = -(relative.x * relativeVelocity.x + relative.z * relativeVelocity.z) / contactRange;
+      if (crossing && horizontalClosure > 35 && horizontalRange > settings.trackRangeM) {
+        // Predict the contact at gun-tracking range and fade into the short-range firing solution.
+        const leadTime = Math.min(MERGE_PREDICTION_SEC, (horizontalRange - settings.trackRangeM) / horizontalClosure);
+        const intercept = relative.clone().addScaledVector(contact.velocity, leadTime);
+        const blend = clamp(leadTime / 3, 0, 1);
+        const lateralSpeed = Math.abs(relative.x * contact.velocity.z - relative.z * contact.velocity.x) / contactRange;
+        const headingWeight = clamp((horizontalRange - 3000) / 1000, 0, 1)
+          * clamp((lateralSpeed - 10) / 15, 0, 1);
+        const altitudeWeight = blend * clamp((Math.abs(relative.y) - 150) / 100, 0, 1);
+        heading += wrap(headingOf(intercept) - heading) * headingWeight;
+        const verticalError = intercept.y - self.velocity.y * Math.min(leadTime, 5);
+        altitude = MathUtils.lerp(altitude, self.position.y + clamp(verticalError, -250, 250), altitudeWeight);
       }
       if (this.intercept && this.profile.aircraftId === 'f6f-hellcat' && contact.strikePending) {
         const age = clamp(time - contact.seen, 0, CONTACT_PREDICTION_SEC);

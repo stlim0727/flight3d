@@ -297,6 +297,31 @@ test('Hellcat interceptors start leveling before crossing a pending strike', () 
   assert.ok(pilot.guidance(self, null, 1).altitude > self.position.y);
 });
 
+test('Zeros and Hellcats lead oncoming climbs and turns before switching to gun alignment', () => {
+  const zero = legacyFormationPilotProfile({ aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight' });
+  for (const fighter of [zero, profile]) {
+    const pilot = new SquadronDogfightPilot(fighter, 0, 37, 0, 1800, 100, new Vector3());
+    pilot.intercept = fighter === profile;
+    const self = makePlane(1, 'friendly', 0);
+    const target = makePlane(2, 'hostile', -4200);
+    target.position.y = 1550;
+    target.velocity.set(25, 27, 90);
+    pilot.fresh = true;
+    pilot.contact = { ...target, range: 4200, seen: 1, strikePending: true };
+
+    const inbound = pilot.guidance(self, null, 1);
+    assert.ok(inbound.heading > 0.1, 'the heading leads the crossing target');
+    assert.ok(inbound.altitude > self.position.y, 'the target is expected to cross above the fighter');
+
+    target.position.z = -500;
+    pilot.contact.range = 500;
+    pilot.contact.strikePending = false;
+    const close = pilot.guidance(self, null, 1.2);
+    assert.ok(close.heading < 0.06, 'nearby guidance uses short gun lead');
+    assert.ok(close.altitude < self.position.y);
+  }
+});
+
 test('opt-in first-pass alignment waits for the pipper, then expires after the first burst', () => {
   const pilot = new SquadronDogfightPilot({
     ...profile, gunnery: { firstPassRangeM: 550 },
