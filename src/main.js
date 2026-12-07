@@ -144,6 +144,10 @@ import {
 import { openFeedbackDialog } from './analytics/FeedbackDialog.js';
 import { startUncleanExitTracker } from './analytics/uncleanExitTracker.js';
 
+const PACK_REGISTRY_PATH = 'pack-registry.json';
+const PACK_REGISTRY_SHA256 = '9ce2e409b1d7ed4e8f9f069526a8c2411672ceefe2782e784497a8f7f1ef23e0';
+
+
 // Expose THREE globally for test harness and browser console debugging
 if (typeof window !== 'undefined') {
   window.THREE = THREE;
@@ -236,6 +240,8 @@ class FlightSimulator {
     this.packController = new PackModeController({
       addonApiVersion: ADDON_API_VERSION,
       verifyAsset: createCachedAssetVerifier(),
+      packRegistryUrl: new URL(PACK_REGISTRY_PATH, document.baseURI).href,
+      packRegistrySha256: PACK_REGISTRY_SHA256,
       commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
       onStateChange: () => {
         this.theaterLobby?.render?.();

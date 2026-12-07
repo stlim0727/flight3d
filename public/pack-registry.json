@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "packs": [
+    {
+      "id": "pacific-war-1942",
+      "alias": "pacific",
+      "title": "Pacific War 1942",
+      "repo": "stlim0727/flight3d-pacific-war",
+      "catalogUrl": "https://stlim0727.github.io/flight3d-pacific-war/catalog.json",
+      "behaviorApprovalsUrl": "https://stlim0727.github.io/flight3d-pacific-war/behavior-approvals.json",
+      "mode": "exclusive"
+    }
+  ]
+}
