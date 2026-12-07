@@ -2,6 +2,12 @@
   "name": "flight3d",
   "version": "1.0.0",
   "type": "module",
+  "exports": {
+    "./addon-contract": "./src/public/addon-contract.js",
+    "./addon-runtime": "./src/public/addon-runtime.js",
+    "./headless-addon": "./src/public/headless-addon.js",
+    "./addon-testing": "./src/public/addon-testing.js"
+  },
   "scripts": {
     "build:lod": "node scripts/decimate-glb-assets.mjs",
     "build:textures": "node scripts/optimize-glb-textures.mjs",

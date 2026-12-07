@@ -14,6 +14,7 @@ export async function loadScenarioFlightUiController(descriptor, {
   fetchImpl,
   cryptoImpl,
   createWorker,
+  approvalUrls,
 } = {}) {
   if (!descriptor || descriptor.abiVersion !== FLIGHT_UI_CONTROLLER_ABI_VERSION
     || descriptor.kind !== FLIGHT_UI_CONTROLLER_KIND
@@ -26,6 +27,7 @@ export async function loadScenarioFlightUiController(descriptor, {
     createWorker,
     fetchImpl,
     cryptoImpl,
+    approvalUrls,
   });
 }
 
