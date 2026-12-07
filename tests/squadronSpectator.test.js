@@ -450,6 +450,8 @@ test('spectator CSS scopes hiding away from #hud-overlay and configures #flight-
   const hiddenItems = layoutCss.match(/body\.squadron-spectating\s+:is\([^)]*\)/)?.[0] ?? '';
   assert.doesNotMatch(hiddenItems, /\.flight-toolbar|#camera-strip/,
     'spectator mode reuses the existing camera toolbar and mute control');
+  assert.doesNotMatch(hiddenItems, /\.demo-pill-btn/,
+    'a minimized spectator mission banner remains reopenable');
 });
 
 test('spectator mode keeps the flight toolbar registered with the viewport planner', async () => {

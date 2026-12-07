@@ -522,12 +522,14 @@ export function createAddonScenarioDriver(sim, {
       } else if (event.type === 'complete') {
         showMissionDialogue(sim.demoDirector ?? {}, {
           badgeKey: 'mission.dialogue.complete',
+          preservePrimaryAction: Boolean(sim.squadronSpectator),
           title,
           description: sim.missileCombat?.raid?.report() ?? t('mission.dialogue.complete.detail'),
         });
       } else if (event.type === 'fail') {
         showMissionDialogue(sim.demoDirector ?? {}, {
           badgeKey: 'mission.dialogue.failed',
+          preservePrimaryAction: Boolean(sim.squadronSpectator),
           title,
           description: sim.missileCombat?.raid?.report() ?? t('mission.dialogue.failed.detail'),
         });
