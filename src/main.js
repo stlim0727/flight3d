@@ -1257,6 +1257,7 @@ class FlightSimulator {
 
   /** Follow the device's local clock again: forget the saved time and let demos script theirs. */
   useDeviceTimeOfDay() {
+    if (this.multiplayer?.locked) return;
     this.demoDirector?.clearUserTimeOfDayChange();
     this.pendingPackTimeOfDay = null;
     forgetSimulatorPreference('timeOfDay');

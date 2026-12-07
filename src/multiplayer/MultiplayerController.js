@@ -565,7 +565,7 @@ export class MultiplayerController {
     document.getElementById('mp-mute').setAttribute('aria-pressed', String(this.audio.muted));
     // Room configuration stays immutable even when the flight menu is reopened.
     if (active) {
-      for (const el of document.querySelectorAll('#lobby-panel-scenario button, #lobby-panel-scenario select, #btn-fly')) {
+      for (const el of document.querySelectorAll('#lobby-panel-scenario button, #lobby-panel-scenario select, #lobby-panel-settings select, #btn-fly')) {
         if (!this.soloControls.has(el)) this.soloControls.set(el, el.disabled);
         el.disabled = true;
       }
