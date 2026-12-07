@@ -302,6 +302,7 @@ test('Zeros and Hellcats lead oncoming climbs and turns before switching to gun 
   for (const fighter of [zero, profile]) {
     const pilot = new SquadronDogfightPilot(fighter, 0, 37, 0, 1800, 100, new Vector3());
     pilot.intercept = fighter === profile;
+    pilot.escort = fighter === zero;
     const self = makePlane(1, 'friendly', 0);
     const target = makePlane(2, 'hostile', -4200);
     target.position.y = 1550;

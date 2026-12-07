@@ -333,7 +333,7 @@ export class SquadronDogfightPilot {
       const crossing = self.velocity.x * contact.velocity.x + self.velocity.z * contact.velocity.z < 0;
       const contactRange = Math.max(1, Math.hypot(relative.x, relative.z));
       const horizontalClosure = -(relative.x * relativeVelocity.x + relative.z * relativeVelocity.z) / contactRange;
-      if (crossing && horizontalClosure > 35 && horizontalRange > settings.trackRangeM) {
+      if ((this.escort || this.intercept) && crossing && horizontalClosure > 35 && horizontalRange > settings.trackRangeM) {
         // Predict the contact at gun-tracking range and fade into the short-range firing solution.
         const leadTime = Math.min(MERGE_PREDICTION_SEC, (horizontalRange - settings.trackRangeM) / horizontalClosure);
         const intercept = relative.clone().addScaledVector(contact.velocity, leadTime);
