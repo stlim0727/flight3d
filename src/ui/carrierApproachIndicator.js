@@ -69,8 +69,7 @@ export function drawCarrierApproachCue(canvas, cue, seconds) {
   if (!ctx) return;
   ctx.clearRect(0, 0, 64, 40);
   if (cue.kind === 'chakkan') {
-    const separation = cue.state === 'roger' ? 3
-      : Math.sign(cue.separation) * Math.min(10, Math.max(4, Math.abs(cue.separation) * 110));
+    const separation = Math.max(-10, Math.min(10, cue.separation * 180));
     for (const [color, y, stagger] of [['#ff6262', 20 + separation, 0], ['#60f5d0', 20 - separation, 3]]) {
       ctx.fillStyle = color;
       for (let index = 0; index < 4; index++) {
