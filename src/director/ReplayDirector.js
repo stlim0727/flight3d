@@ -11,6 +11,12 @@ import { isScenarioAvailable } from '../config/scenarioRegistry.js';
 import { CARRIER_EFFECTS_KIND } from '../arena/carrierBehaviorProtocol.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { FLOW } from '../ui/GameFlowController.js';
+import { stageCrashScene } from '../core/crashScene.js';
+import { advanceCrashScene, clampFrameDelta } from '../core/physicsTiming.js';
+import { SIM_CONFIG } from '../config/simConfig.js';
+
+// A staged crash advances on the simulator's fixed physics step, as it did live.
+const CRASH_STEP = SIM_CONFIG.physics.fixedDt;
 
 /** A recorded [x, y, z] as a vector of the template's type, or null when absent or malformed. */
 function recordedVector(value, template) {
@@ -326,10 +332,11 @@ export class ReplayDirector {
     this._applyCombatLoadout();
     // Replay owns the rendered pose too: physics interpolation has no steps to blend.
     this.sim.renderPose.reset(this.sim.position, this.sim.quaternion);
-    // Physics is not stepping, so the staged wreckage advances on the frame clock instead.
+    // Physics is not stepping, so the staged crash scene advances here, on the
+    // same fixed step as live: however the frames fall, the wreckage, marks and
+    // contacts match a live crash after as long (#1383).
     if (!this.roomEffects && this._crashStaged && Number.isFinite(dt) && dt > 0) {
-      const sim = this.sim;
-      sim.aircraftBreakup?.update(dt, sim.currentTerrain, sim.water?.mesh?.visible ? sim.water.waterLevel : null);
+      this.advanceCrash(dt);
     }
   }
 
@@ -582,23 +589,50 @@ export class ReplayDirector {
     }
     const sim = this.sim;
     this._crashStaged = true;
-    const velocity = this._impactVelocity(crash);
+    this._crashClock = 0;
+    // A marker from #1383 on carries the impact velocity and the pose the
+    // airframe broke up at; older ones derive them from the track's end.
+    const velocity = recordedVector(crash.velocity, sim.position) ?? this._impactVelocity(crash);
+    const position = recordedVector(crash.wreckPose?.position, sim.position);
+    const quaternion = Array.isArray(crash.wreckPose?.quaternion) && crash.wreckPose.quaternion.length === 4
+      && crash.wreckPose.quaternion.every(Number.isFinite) ? crash.wreckPose.quaternion : null;
     // The breakup slices the airframe where it is drawn, so draw it at the impact pose first.
-    sim.aircraft.group.position.copy(sim.position);
-    sim.aircraft.group.quaternion.copy(sim.quaternion);
+    sim.aircraft.group.position.copy(position && quaternion ? position : sim.position);
+    if (position && quaternion) sim.aircraft.group.quaternion.fromArray(quaternion);
+    else sim.aircraft.group.quaternion.copy(sim.quaternion);
     sim.aircraft.group.updateMatrixWorld(true);
     // Tracks recorded before #1295 carry no contact; they keep the aircraft origin.
     const point = recordedVector(crash.point, sim.position) ?? sim.position.clone();
     const normal = crash.point ? recordedVector(crash.normal, sim.position) : null;
-    sim.explosionSystem?.spawnExplosion({ type: crash.type, point, normal,
-      speedKnots: crash.speedKnots ?? 0 }, velocity);
+    // Seed, fuel and ignition replay the live outcome; without them (older
+    // tracks) the seed comes from the marker and the burst keeps its legacy
+    // 30 s smoke.
+    stageCrashScene(sim, {
+      type: crash.type, point, normal, speedKnots: crash.speedKnots ?? 0,
+      ...(Number.isInteger(crash.seed) ? { seed: crash.seed } : {}),
+      ...(Number.isFinite(crash.fuel) ? { fuel: crash.fuel } : {}),
+      ...(typeof crash.ignited === 'boolean' ? { ignited: crash.ignited } : {}),
+    }, velocity, { time: crash.timeSec });
     // Distance-scaled like a live impact; playExplosion() would latch the audio
     // into its crashed state and mute the replay's own engine mix.
     const camera = sim.camera?.position;
     sim.audio?.playRemoteExplosion?.(camera ? camera.distanceTo(sim.position) : 0,
       crash.type === 'WATER');
-    sim.aircraft.triggerCrashVisuals?.(crash.type);
-    sim.aircraftBreakup?.spawn(sim.aircraft, velocity);
+  }
+
+  /**
+   * Advances a staged crash by `dt` seconds of frame time in fixed physics
+   * steps. Secondary contacts show their dust and splashes; their knocks stay
+   * silent so the replay's own audio mix is not latched.
+   */
+  advanceCrash(dt) {
+    const sim = this.sim;
+    this._crashClock = (this._crashClock ?? 0) + clampFrameDelta(dt);
+    const present = cues => cues.forEach(cue => sim.explosionSystem?.spawnDebrisContact?.(cue));
+    while (this._crashClock >= CRASH_STEP - 1e-12) {
+      this._crashClock -= CRASH_STEP;
+      advanceCrashScene(sim, present, CRASH_STEP);
+    }
   }
 
   _clearCrash() {
@@ -606,8 +640,10 @@ export class ReplayDirector {
     this._crashStaged = false;
     const sim = this.sim;
     sim.explosionSystem?.clear?.();
+    sim.crashAftermath?.clear?.();
     sim.aircraft.resetCrashVisuals?.();
     sim.aircraftBreakup?.clear?.();
+    this._crashClock = 0;
   }
 
   /** Direction from the last recorded motion before impact, magnitude from the impact speed. */

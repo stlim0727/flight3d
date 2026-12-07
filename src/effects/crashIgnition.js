@@ -53,11 +53,12 @@ export function fireSize(wingspan) {
 
 /**
  * The ignition outcome of a crash. `time` is the simulation time of the
- * impact: with the impact point it seeds the draw, as for `CrashAftermath`.
+ * impact: with the impact point it seeds the draw, as for `CrashAftermath`
+ * (`seed`, when given, is that seed already computed).
  * Air bursts are left to the caller (`ignited: null`): they have no ground
  * wreck to burn.
  */
-export function resolveCrashIgnition(crashResult, velocity, { fuel = 0, tankHit = false, time = 0 } = {}) {
+export function resolveCrashIgnition(crashResult, velocity, { fuel = 0, tankHit = false, time = 0, seed = null } = {}) {
   const share = clamp01(Number.isFinite(fuel) ? fuel : 0);
   const type = crashResult?.type;
   if (!type || type === 'AIR') return { fuel: share, steep: 0, chance: 0, ignited: null };
@@ -69,7 +70,7 @@ export function resolveCrashIgnition(crashResult, velocity, { fuel = 0, tankHit 
   let ignited = false;
   if (!water && share > IGNITION_MIN_FUEL) {
     if (BUILDING_TYPES.has(type)) ignited = true;
-    else ignited = seededRandom(aftermathSeed(crashResult.point, time) ^ IGNITION_SALT)() < chance;
+    else ignited = seededRandom((Number.isInteger(seed) ? seed : aftermathSeed(crashResult.point, time)) ^ IGNITION_SALT)() < chance;
   }
   return { fuel: share, steep, chance, ignited };
 }

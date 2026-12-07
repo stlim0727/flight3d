@@ -289,6 +289,7 @@ export class ExplosionSystem {
       if (options.detonation || options.persistentFoam === false) return;
       const waterWreckage = {
         pos: pos.clone(),
+        remote: options.remote === true,
         timer: 0,
         duration: 30.0,
         foamInterval: 0.35,
@@ -388,6 +389,7 @@ export class ExplosionSystem {
         fire,
         size: fire ? THREE.MathUtils.clamp(options.fireSize ?? 1, 1, 2.5) : 1,
         anchor: null,
+        remote: options.remote === true,
         isWater: false
       };
       this.persistentWreckages.push(groundWreckage);
@@ -1234,20 +1236,23 @@ export class ExplosionSystem {
     this.shaderWarmupRoot = null;
   }
 
-  clear({ preservePersistent = false } = {}) {
+  /**
+   * Removes every particle, flash and mark. Wreck smoke, fire and foam go too,
+   * except, with `keepRemote`, those of remote aircraft (#1383): a remote
+   * wreck smokes on for its 30 s through the local pilot's reset.
+   */
+  clear({ keepRemote = false } = {}) {
     for (const f of this.fireballs) {
       this.group.remove(f.sprite);
       f.sprite.material.dispose();
     }
     this.fireballs = [];
 
-    if (!preservePersistent) {
-      for (const s of this.smokePuffs) {
-        this.group.remove(s.sprite);
-        s.sprite.material.dispose();
-      }
-      this.smokePuffs = [];
+    for (const s of this.smokePuffs) {
+      this.group.remove(s.sprite);
+      s.sprite.material.dispose();
     }
+    this.smokePuffs = [];
 
     for (const d of this.debrisParticles) {
       this.group.remove(d.sprite);
@@ -1267,13 +1272,11 @@ export class ExplosionSystem {
     }
     this.cometTailParticles = [];
 
-    if (!preservePersistent) {
-      for (const w of this.waterPlumes) {
-        this.group.remove(w.sprite);
-        w.sprite.material.dispose();
-      }
-      this.waterPlumes = [];
+    for (const w of this.waterPlumes) {
+      this.group.remove(w.sprite);
+      w.sprite.material.dispose();
     }
+    this.waterPlumes = [];
 
     for (const sw of this.shockwaves) {
       this.group.remove(sw.mesh);
@@ -1294,10 +1297,9 @@ export class ExplosionSystem {
       item.life = item.maxLife;
     }
 
-    if (!preservePersistent) {
-      this.persistentWreckage = null;
-      this.persistentWreckages = [];
-      this.persistentWaterWreckages = [];
-    }
+    const kept = w => keepRemote && w.remote === true;
+    this.persistentWreckages = (this.persistentWreckages ?? []).filter(kept);
+    this.persistentWaterWreckages = (this.persistentWaterWreckages ?? []).filter(kept);
+    this.persistentWreckage = this.persistentWreckages.at(-1) ?? null;
   }
 }

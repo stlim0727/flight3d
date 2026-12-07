@@ -190,7 +190,7 @@ function crashSim({ fuelKg, burning = false, wingspan = 10, followed = [] }) {
       followWreckage: object => followed.push(object),
     },
     audio: { playExplosion: (...args) => calls.push(['audio', ...args]) },
-    aircraft: { triggerCrashVisuals() {} },
+    aircraft: { triggerCrashVisuals() {}, group: new THREE.Group() },
     aircraftBreakup: { radius: 25, spawn() {}, mainPiece: { object: 'fuselage' } },
     cameraSystem: { beginCrashView() {}, addTrauma() {} },
     autopilot: { disengage() {} },

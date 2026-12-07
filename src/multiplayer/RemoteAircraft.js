@@ -83,7 +83,7 @@ export class RemoteAircraft {
           point: pos,
           type: crashType,
           speedKnots: vel.length() * 1.94384,
-        }, vel);
+        }, vel, { remote: true });
 
         if (this.audio) {
           const dist = localPosition ? pos.distanceTo(localPosition) : undefined;

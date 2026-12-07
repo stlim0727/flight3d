@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { AFTERMATH_LIMITS, CrashAftermath, SNOW_COVER_MIN, classifyImpactSurface } from '../src/effects/CrashAftermath.js';
+import { AFTERMATH_LIMITS, CrashAftermath, SNOW_COVER_MIN, aftermathSeed, classifyImpactSurface } from '../src/effects/CrashAftermath.js';
 import { AircraftBreakup, DEBRIS_CONTACT_COOLDOWN, DEBRIS_CONTACT_MIN_CLOSING } from '../src/effects/AircraftBreakup.js';
 import { valleySnowCover } from '../src/environment/GeneratedValleyTerrain.js';
 import { ExplosionSystem } from '../src/effects/ExplosionSystem.js';
@@ -217,7 +217,7 @@ test('triggerCrash starts the aftermath at the impact with the visible sea and r
     telemetry: {},
     explosionSystem: { spawnExplosion: (...args) => calls.push(['explosion', ...args]) },
     audio: { playExplosion() {} },
-    aircraft: { triggerCrashVisuals() {} },
+    aircraft: { triggerCrashVisuals() {}, group: new THREE.Group() },
     aircraftBreakup: { radius: 25, spawn() {} },
     cameraSystem: { beginCrashView() {}, addTrauma() {} },
     autopilot: { disengage() {} },
@@ -235,7 +235,8 @@ test('triggerCrash starts the aftermath at the impact with the visible sea and r
   assert.equal(result.fuel, 0);
   const [, crash, , options] = calls.find(c => c[0] === 'aftermath');
   assert.equal(crash, result);
-  assert.equal(options.time, 42);
+  assert.equal(options.seed, aftermathSeed(result.point, 42), 'seeded from the impact point and time');
+  assert.equal(result.seed, options.seed, 'the crash record keeps the seed for replay');
   assert.equal(options.waterLevel, 0.4);
   assert.equal(options.scale, 2.5);
   assert.equal(options.isOnRunway(5, 0), true);

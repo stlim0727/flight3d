@@ -17,6 +17,11 @@ function finiteVector(v, scale) {
   return values.every(Number.isFinite) ? values.map(n => Math.round(n * scale) / scale) : null;
 }
 
+/** Unrounded finite array of `length` numbers, or null: the crash scene replays exactly from these. */
+function exactArray(value, length) {
+  return Array.isArray(value) && value.length === length && value.every(Number.isFinite) ? [...value] : null;
+}
+
 export class ReplayRecorder {
   constructor({ maxTrackBytes, maxBase64Bytes } = {}) {
     this.maxTrackBytes = Number.isFinite(maxTrackBytes)
@@ -433,6 +438,19 @@ export class ReplayRecorder {
     const normal = finiteVector(crashResult.normal, 1000);
     if (point) this.metadata.crash.point = point;
     if (point && normal) this.metadata.crash.normal = normal;
+    // What the live crash scene was staged from (#1383): its seed, the fuel and
+    // ignition outcome, the impact velocity and the pose the airframe broke up
+    // at. Playback rebuilds the same burst, breakup and aftermath from them.
+    // Tracks without them replay with the legacy defaults.
+    const crash = this.metadata.crash;
+    if (Number.isInteger(crashResult.seed)) crash.seed = crashResult.seed >>> 0;
+    if (Number.isFinite(crashResult.fuel)) crash.fuel = Math.round(crashResult.fuel * 1e4) / 1e4;
+    if (typeof crashResult.ignited === 'boolean') crash.ignited = crashResult.ignited;
+    const velocity = exactArray(crashResult.impactVelocity, 3);
+    if (velocity) crash.velocity = velocity;
+    const position = exactArray(crashResult.wreckPose?.position, 3);
+    const quaternion = exactArray(crashResult.wreckPose?.quaternion, 4);
+    if (position && quaternion) crash.wreckPose = { position, quaternion };
     this._measureMetadata();
   }
 
