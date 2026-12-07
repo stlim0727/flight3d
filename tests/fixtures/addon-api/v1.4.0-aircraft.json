@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "conformance/aircraft/api-1-4-0",
+  "publisher": "conformance",
+  "version": "1.0.0",
+  "addonApiRange": { "min": "1.4.0", "maxExclusive": "2.0.0" },
+  "dependencies": [],
+  "license": "CC-BY-4.0",
+  "attribution": "Conformance v1.4.0 Aircraft",
+  "aircraft": {
+    "id": "conformance-fighter",
+    "gunsight": "reflector-mk8",
+    "physics": {
+      "profile": "rigid-body-v1",
+      "massKg": 4200,
+      "fuelCapacityKg": 650,
+      "wingAreaM2": 30,
+      "wingspanM": 13,
+      "lengthM": 10
+    },
+    "model": {
+      "url": "https://packs.example/conformance/aircraft/1.0.0/model.glb",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "controlBindings": { "elevator": "elev", "rudder": "rudder" }
+  },
+  "assets": [
+    {
+      "url": "https://packs.example/conformance/aircraft/1.0.0/model.glb",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}

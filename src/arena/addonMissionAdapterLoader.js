@@ -1,3 +1,4 @@
+import { ADDON_API_VERSION } from '../addons/addonContract.js';
 import { aircraftPackFromProfile } from '../addons/aircraftPackBinding.js';
 import { pinnedAddonScenarioList } from '../addons/scenarioPackBinding.js';
 
@@ -8,7 +9,7 @@ export function addonMissionRequest(pack, missionId, scenarioId) {
       && item.recovery === missionId);
   if (!scenario) return null;
   const profile = pack?.profile;
-  const coreVersion = profile?.coreVersion ?? '1.8.0';
+  const coreVersion = profile?.coreVersion ?? ADDON_API_VERSION;
   const placementId = scenario.objectives?.find(item => item.type === 'land-on-vessel')?.vesselId;
   const placement = scenario.vessels?.find(item => item.id === placementId);
   const aircraftDescriptor = pack.aircrafts?.find(item => item.packId === scenario.aircraftPackId)

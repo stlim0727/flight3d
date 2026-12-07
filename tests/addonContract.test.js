@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
+  ADDON_API_VERSION,
   ADDON_SCHEMA_VERSION,
   compareVersions,
   normalizeCatalogUrls,
@@ -12,8 +14,9 @@ import {
   validateAddonManifest,
   validateCatalog,
 } from '../src/addons/addonContract.js';
+import { PackModeController } from '../src/addons/packModeController.js';
 
-const coreVersion = '1.8.0';
+const coreVersion = ADDON_API_VERSION;
 const schemaHash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function fixture(name = 'sample-bay') {
@@ -22,7 +25,7 @@ function fixture(name = 'sample-bay') {
     id: `demo/region/${name}`,
     publisher: 'demo',
     version: '1.2.0',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: 'Demo publisher',
@@ -63,7 +66,7 @@ function vesselFixture(mounts = [{ offset: [0, 16.5, -45] }]) {
     id: 'demo/vessel/carrier',
     publisher: 'demo',
     version: '1.0.0',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: 'Demo publisher',
@@ -83,7 +86,7 @@ test('validates a region fixture and rejects bad datums and core ranges', () => 
   assert.equal(validateAddonManifest(fixture(), { coreVersion }).ok, true);
   const bad = fixture();
   bad.region.verticalDatum = '';
-  bad.coreRange.maxExclusive = '1.5.0';
+  bad.addonApiRange.maxExclusive = '1.5.0';
   const result = validateAddonManifest(bad, { coreVersion });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some(message => message.includes('verticalDatum')));
@@ -201,12 +204,12 @@ test('SemVer precedence treats prereleases below their release and ignores build
   assert.equal(compareVersions('1.0.0-alpha.2', '1.0.0-alpha.10'), -1);
 });
 
-test('coreRange is validated even without a target core version', () => {
+test('addonApiRange is validated even without a target core version', () => {
   const missing = fixture();
-  delete missing.coreRange;
+  delete missing.addonApiRange;
   assert.equal(validateAddonManifest(missing).ok, false);
   const invalid = fixture();
-  invalid.coreRange = { min: 'garbage', maxExclusive: 'also-invalid' };
+  invalid.addonApiRange = { min: 'garbage', maxExclusive: 'also-invalid' };
   assert.equal(validateAddonManifest(invalid).ok, false);
 });
 
@@ -237,7 +240,7 @@ test('aircraft model yawOffsetDeg is validated for finite bounded values', () =>
     id: 'demo/aircraft/yaw-test',
     publisher: 'demo',
     version: '1.0.0',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: 'Demo publisher',
@@ -277,4 +280,35 @@ test('vessel anti-air declarations support a full carrier outfit and bounded bar
   const badBarrels = structuredClone(manifest);
   badBarrels.vessel.antiAir.mounts[0].gun.barrels = 5;
   assert.ok(validateAddonManifest(badBarrels, { coreVersion }).errors.some(message => message.includes('barrels')));
+});
+
+test('ADDON_API_VERSION is independent of package.json and wired into PackModeController', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(ADDON_API_VERSION, '1.8.0');
+  assert.notEqual(ADDON_API_VERSION, pkg.version);
+  const controller = new PackModeController();
+  assert.equal(controller.addonApiVersion, ADDON_API_VERSION);
+  assert.equal(controller.coreVersion, ADDON_API_VERSION);
+});
+
+test('legacy coreRange is rejected without permanent alias', () => {
+  const legacy = fixture();
+  legacy.coreRange = legacy.addonApiRange;
+  delete legacy.addonApiRange;
+  const result = validateAddonManifest(legacy, { addonApiVersion: ADDON_API_VERSION });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some(message => message.includes('addonApiRange')));
+});
+
+test('versioned addon API conformance fixtures validate against ADDON_API_VERSION', () => {
+  const loadFixture = name => JSON.parse(
+    readFileSync(new URL(`./fixtures/addon-api/${name}`, import.meta.url), 'utf8'),
+  );
+  for (const name of ['v1.0.0-region.json', 'v1.4.0-aircraft.json', 'v1.8.0-scenario.json']) {
+    const doc = loadFixture(name);
+    assert.equal(validateAddonManifest(doc, { addonApiVersion: ADDON_API_VERSION }).ok, true, `${name} should pass at ${ADDON_API_VERSION}`);
+  }
+  const future = loadFixture('v2.0.0-future.json');
+  assert.equal(validateAddonManifest(future, { addonApiVersion: ADDON_API_VERSION }).ok, false);
+  assert.equal(validateAddonManifest(future, { addonApiVersion: '2.0.0' }).ok, true);
 });

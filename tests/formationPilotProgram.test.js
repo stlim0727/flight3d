@@ -34,7 +34,7 @@ function fixture(guest = source) {
   const start = { frame: 'wgs84', latitude: 0, longitude: 0, headingDeg: 0, altitudeM: 1000 };
   const manifest = {
     schemaVersion: 1, id: 'test/scenario/formations', publisher: 'test', version: '1.0.0',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' }, dependencies: [],
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' }, dependencies: [],
     license: 'CC0-1.0', attribution: 'Test',
     scenario: {
       id: 'formations', kind: 'challenge', start, events: [], requiredAddons: [],

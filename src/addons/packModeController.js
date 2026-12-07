@@ -1,3 +1,4 @@
+import { ADDON_API_VERSION } from './addonContract.js';
 import {
   loadAddonCatalog,
   pinnedAddonAircraftList,
@@ -43,7 +44,8 @@ export class PackModeController {
   constructor({
     storage,
     fetchImpl = globalThis.fetch,
-    coreVersion = '1.4.0',
+    addonApiVersion = ADDON_API_VERSION,
+    coreVersion = addonApiVersion,
     registeredPacks = DEFAULT_EXCLUSIVE_PACKS,
     verifyAsset = null,
     loadDefaultBaseCatalog = null,
@@ -55,6 +57,7 @@ export class PackModeController {
   } = {}) {
     this.storage = storage;
     this.fetchImpl = fetchImpl;
+    this.addonApiVersion = coreVersion;
     this.coreVersion = coreVersion;
     this.registeredPacks = registeredPacks;
     this.verifyAsset = verifyAsset;

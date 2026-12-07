@@ -1,4 +1,4 @@
-import { normalizeCatalogUrls, resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
+import { ADDON_API_VERSION, normalizeCatalogUrls, resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
 import { profileShareParams, readProfileShareParams, regionPackFromProfile } from './regionPackBinding.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
 import { pinnedAddonScenarioList, scenarioPackFromProfile } from './scenarioPackBinding.js';
@@ -94,7 +94,7 @@ export async function resolveSharedAddonPack(search, { coreVersion, fetchImpl = 
     const checksum = await sha256Hex(manifestBytes);
     const expected = params.get('addonSha256');
     if (expected && expected !== checksum) throw new Error('pinned addon checksum mismatch');
-    const effectiveCore = coreVersion ?? '1.0.0';
+    const effectiveCore = coreVersion ?? ADDON_API_VERSION;
     const result = validateAddonManifest(manifest, { coreVersion: effectiveCore });
     if (!result.ok) throw new Error(`invalid pinned addon: ${result.errors.join('; ')}`);
     const profile = {

@@ -155,8 +155,8 @@ test('scaffolding creates a starter addon with catalog and CI workflow', () => {
   assert.equal(result.ok, true);
   assert.deepEqual(Object.keys(result.files).sort(), ['.github/workflows/validate-addon.yml', 'README.md', 'addon.json', 'catalog.json']);
   assert.equal(result.files['addon.json'].id, 'demo/region/santorini-sky');
-  assert.equal(result.files['addon.json'].coreRange.min, '1.8.0');
-  assert.match(result.files['.github/workflows/validate-addon.yml'], /validate addon\.json --core 1\.8\.0/);
+  assert.equal(result.files['addon.json'].addonApiRange.min, '1.8.0');
+  assert.match(result.files['.github/workflows/validate-addon.yml'], /validate addon\.json --api-version 1\.8\.0/);
 });
 
 test('scaffolding rejects invalid identifiers and kinds', () => {

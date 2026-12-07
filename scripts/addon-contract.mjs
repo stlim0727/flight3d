@@ -1,14 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { normalizeManifestUrls, validateAddonManifest, validateCatalog } from '../src/addons/addonContract.js';
+import { ADDON_API_VERSION, normalizeManifestUrls, validateAddonManifest, validateCatalog } from '../src/addons/addonContract.js';
 import { lintAddonSet } from '../src/addons/lintAddonSet.js';
 import { verifyAddonRuntime } from '../src/addons/verifyAddonRuntime.js';
 
 function usage() {
   console.error('Usage:');
-  console.error('  node scripts/addon-contract.mjs validate <addon.json|catalog.json> [--core VERSION]');
-  console.error('  node scripts/addon-contract.mjs lint-set <addon.json>... [--core VERSION]');
-  console.error('  node scripts/addon-contract.mjs verify-runtime <addon.json> [--core VERSION] [--addon-dir DIR] [--non-strict] [--verify-remote] [--require-local-assets]');
+  console.error('  node scripts/addon-contract.mjs validate <addon.json|catalog.json> [--api-version VERSION]');
+  console.error('  node scripts/addon-contract.mjs lint-set <addon.json>... [--api-version VERSION]');
+  console.error('  node scripts/addon-contract.mjs verify-runtime <addon.json> [--api-version VERSION] [--addon-dir DIR] [--non-strict] [--verify-remote] [--require-local-assets]');
   process.exitCode = 2;
 }
 
@@ -17,13 +17,13 @@ const valueOption = name => {
   const index = args.indexOf(`--${name}`);
   return index >= 0 ? args[index + 1] : undefined;
 };
-const coreVersion = valueOption('core');
+const coreVersion = valueOption('api-version') ?? valueOption('core') ?? ADDON_API_VERSION;
 const addonDirArg = valueOption('addon-dir');
 const strict = !args.includes('--non-strict');
 const verifyRemoteAssets = args.includes('--verify-remote');
 const requireLocalAssets = args.includes('--require-local-assets');
 const valueIndices = new Set();
-for (const name of ['core', 'addon-dir']) {
+for (const name of ['api-version', 'core', 'addon-dir']) {
   const index = args.indexOf(`--${name}`);
   if (index >= 0) valueIndices.add(index + 1);
 }

@@ -18,7 +18,7 @@ const antiAir = {
 function manifest() {
   return {
     schemaVersion: 1, id: 'test/vessel/carrier', publisher: 'test', version: '1.0.0',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' }, dependencies: [],
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' }, dependencies: [],
     license: 'CC0-1.0', attribution: 'test',
     vessel: {
       id: 'carrier', name: 'Carrier', lengthM: 240, beamM: 30, heightM: 40,

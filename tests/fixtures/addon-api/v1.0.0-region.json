@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "conformance/region/api-1-0-0",
+  "publisher": "conformance",
+  "version": "1.0.0",
+  "addonApiRange": { "min": "1.0.0", "maxExclusive": "2.0.0" },
+  "dependencies": [],
+  "license": "CC-BY-4.0",
+  "attribution": "Conformance v1.0.0 Region",
+  "region": {
+    "bounds": { "west": -177.5, "south": 28.1, "east": -177.2, "north": 28.4 },
+    "origin": { "latitude": 28.2, "longitude": -177.35 },
+    "verticalDatum": "EGM2008",
+    "tiles": {
+      "format": "xyz-image",
+      "url": "https://packs.example/conformance/region/1.0.0/{z}/{y}/{x}.png",
+      "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "minZoom": 8,
+      "maxZoom": 14
+    }
+  }
+}

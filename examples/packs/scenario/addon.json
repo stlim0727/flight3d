@@ -3,7 +3,7 @@
   "id": "studio/scenario/islander-coast-tour",
   "publisher": "studio",
   "version": "2.1.0",
-  "coreRange": {
+  "addonApiRange": {
     "min": "1.8.0",
     "maxExclusive": "2.0.0"
   },

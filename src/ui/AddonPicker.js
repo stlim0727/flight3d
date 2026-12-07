@@ -7,7 +7,7 @@ import {
   clearSavedPackMode, loadSavedPackMode, removeSavedAddonPin, saveAddonCatalogUrl,
 } from '../addons/savedAddonProfile.js';
 import { DEFAULT_EXCLUSIVE_PACKS, findRegisteredPack, resolvePackTarget } from '../addons/packRegistry.js';
-import { serializeProfile } from '../addons/addonContract.js';
+import { ADDON_API_VERSION, serializeProfile } from '../addons/addonContract.js';
 import { catalogGitInfo } from '../addons/catalogGitInfo.js';
 
 const LABELS = {
@@ -144,9 +144,10 @@ function addonSourceInfo(url) {
 
 
 export class AddonPicker {
-  constructor({ catalogUrl = '', defaultCatalogUrl = '', coreVersion, fetchImpl, validateCatalog, storage, prLoader, onApplied = () => {}, onActivateExclusivePack = null, onDeactivateExclusivePack = null, onActivatePackTarget = null, registeredPacks = [], activePack = null, labels = LABELS } = {}) {
+  constructor({ catalogUrl = '', defaultCatalogUrl = '', addonApiVersion = ADDON_API_VERSION, coreVersion = addonApiVersion, fetchImpl, validateCatalog, storage, prLoader, onApplied = () => {}, onActivateExclusivePack = null, onDeactivateExclusivePack = null, onActivatePackTarget = null, registeredPacks = [], activePack = null, labels = LABELS } = {}) {
     this.catalogUrl = catalogUrl;
     this.defaultCatalogUrl = defaultCatalogUrl;
+    this.addonApiVersion = coreVersion;
     this.coreVersion = coreVersion;
     this.fetchImpl = fetchImpl;
     this.validateCatalog = validateCatalog;

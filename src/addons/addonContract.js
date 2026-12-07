@@ -11,6 +11,7 @@ import {
   validateFlightUiActionDescriptor,
   validateFlightUiCapabilities,
 } from './flightUiControllerProtocol.js';
+export const ADDON_API_VERSION = '1.8.0';
 export const ADDON_SCHEMA_VERSION = 1;
 export const CATALOG_SCHEMA_VERSION = 1;
 export const PROFILE_SCHEMA_VERSION = 1;
@@ -66,7 +67,7 @@ export function compareVersions(left, right) {
   return Math.sign(leftPre.length - rightPre.length);
 }
 
-export function coreVersionInRange(version, range) {
+export function addonApiVersionInRange(version, range) {
   if (!range || typeof range !== 'object' || typeof range.min !== 'string' || typeof range.maxExclusive !== 'string') {
     return false;
   }
@@ -1209,7 +1210,8 @@ function validResource(resource, errors, label) {
   }
 }
 
-export function validateAddonManifest(manifest, { coreVersion } = {}) {
+export function validateAddonManifest(manifest, { addonApiVersion, coreVersion } = {}) {
+  const effectiveApiVersion = addonApiVersion ?? coreVersion;
   const errors = [];
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return { ok: false, errors: ['manifest must be an object'] };
@@ -1223,19 +1225,19 @@ export function validateAddonManifest(manifest, { coreVersion } = {}) {
   if (manifest.publisher !== publisher) errors.push('publisher must match the id namespace');
   if (typeof manifest.license !== 'string' || !manifest.license) errors.push('license is required');
   if (typeof manifest.attribution !== 'string' || !manifest.attribution) errors.push('attribution is required');
-  if (!manifest.coreRange || typeof manifest.coreRange !== 'object'
-    || typeof manifest.coreRange.min !== 'string' || typeof manifest.coreRange.maxExclusive !== 'string') {
-    errors.push('coreRange needs min and maxExclusive');
+  if (!manifest.addonApiRange || typeof manifest.addonApiRange !== 'object'
+    || typeof manifest.addonApiRange.min !== 'string' || typeof manifest.addonApiRange.maxExclusive !== 'string') {
+    errors.push('addonApiRange needs min and maxExclusive');
   } else {
     let rangeValid = true;
     try {
-      if (compareVersions(manifest.coreRange.min, manifest.coreRange.maxExclusive) >= 0) rangeValid = false;
+      if (compareVersions(manifest.addonApiRange.min, manifest.addonApiRange.maxExclusive) >= 0) rangeValid = false;
     } catch {
       rangeValid = false;
     }
-    if (!rangeValid) errors.push('coreRange must be a valid min < maxExclusive interval');
-    if (coreVersion !== undefined && !coreVersionInRange(coreVersion, manifest.coreRange)) {
-      errors.push(`core version ${coreVersion} is outside the declared range`);
+    if (!rangeValid) errors.push('addonApiRange must be a valid min < maxExclusive interval');
+    if (effectiveApiVersion !== undefined && !addonApiVersionInRange(effectiveApiVersion, manifest.addonApiRange)) {
+      errors.push(`addon API version ${effectiveApiVersion} is outside the declared range`);
     }
   }
   if (!Array.isArray(manifest.dependencies)) errors.push('dependencies must be an array');

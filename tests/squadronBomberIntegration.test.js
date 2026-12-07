@@ -16,7 +16,7 @@ const formation = {
 const manifest = {
   schemaVersion: 1, id: 'stlim/scenario/d3a-strike', version: '1.0.0',
   publisher: 'stlim', license: 'MIT', attribution: 'Flight3d test',
-  coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+  addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
   dependencies: [],
   scenario: {
     id: 'd3a-strike', kind: 'preset', title: 'D3A strike',

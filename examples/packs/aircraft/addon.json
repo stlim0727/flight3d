@@ -3,7 +3,7 @@
   "id": "studio/aircraft/islander-x",
   "publisher": "studio",
   "version": "1.2.0",
-  "coreRange": { "min": "1.8.0", "maxExclusive": "2.0.0" },
+  "addonApiRange": { "min": "1.8.0", "maxExclusive": "2.0.0" },
   "dependencies": [],
   "license": "CC-BY-NC-4.0",
   "attribution": "Studio Islander model",

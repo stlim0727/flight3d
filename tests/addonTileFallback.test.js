@@ -13,7 +13,7 @@ test('a pinned external pack supplies the tile URL and failed tiles fall back to
     id: 'poc/region/fallback-bay',
     publisher: 'poc',
     version: '0.3.1',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: 'POC',
