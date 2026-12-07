@@ -447,9 +447,11 @@ test('spectator CSS scopes hiding away from #hud-overlay and configures #flight-
   assert.match(layoutCss, /\.spectator-panel\s*\{/);
   assert.doesNotMatch(layoutCss.match(/body\.squadron-spectating\s+:is\([^)]*\)/)?.[0] ?? '', /#hud-view/,
     'scene contact markers keep their HUD canvas in spectator mode');
-  const hiddenItems = layoutCss.match(/body\.squadron-spectating\s+:is\([^)]*\)/)?.[0] ?? '';
-  assert.doesNotMatch(hiddenItems, /\.flight-toolbar|#camera-strip/,
-    'spectator mode reuses the existing camera toolbar and mute control');
+  const hiddenItems = layoutCss.match(/body\.squadron-spectating\s+:is\([\s\S]*?\n\)/)?.[0] ?? '';
+  assert.doesNotMatch(hiddenItems, /\.flight-toolbar|(?:^|[\s,])#camera-strip|\.hud-top-actions/,
+    'spectator mode reuses the existing camera toolbar, top actions, and mute control');
+  assert.match(hiddenItems, /\.flight-strip-panel:not\(#camera-strip\)/,
+    'spectator mode hides non-camera strip panels while allowing #camera-strip to open');
   assert.doesNotMatch(hiddenItems, /\.demo-pill-btn/,
     'a minimized spectator mission banner remains reopenable');
 });
@@ -600,6 +602,41 @@ test('unarmed bombers stay active and available for takeover until they withdraw
     bomber.damage = 0.8;
     spectator.refresh(combat);
     assert.equal(spectator.finished, true);
+    spectator.dispose();
+  });
+});
+
+test('SquadronSpectator.prepareCameraSelection leaves fixed vessel views for raid aircraft when no defenders are airborne', () => {
+  withSpectatorEnv(({ host }) => {
+    const raidAircraft = {
+      callsign: 'D3A 1',
+      aircraftId: 'd3a1-val',
+      faction: 'hostile',
+      viewOnly: true,
+      fixedView: false,
+      alive: true,
+      position: new Vector3(0, 400, 1200),
+      quaternion: new Quaternion(),
+    };
+    const carrierView = {
+      callsign: 'USS Enterprise CV-6',
+      viewOnly: true,
+      fixedView: true,
+      alive: true,
+      position: new Vector3(0, 24, 0),
+      quaternion: new Quaternion(),
+    };
+    const combat = { targets: [], dogfightSightings: new Set() };
+    const sim = { flightUi: new FlightUiPlanner(host), missileCombat: combat, gameFlow: { returnToLobby() {} } };
+    const spectator = new SquadronSpectator(sim, {}, {
+      getViewpoints: () => [raidAircraft, carrierView],
+    });
+
+    spectator.setFollowed(carrierView);
+    assert.equal(spectator.prepareCameraSelection(), raidAircraft,
+      'leaves a fixed vessel viewpoint for a non-fixed raid aircraft when no combat targets are alive');
+    assert.equal(spectator.prepareCameraSelection(), raidAircraft,
+      'keeps an already non-fixed raid aircraft viewpoint on camera selection');
     spectator.dispose();
   });
 });

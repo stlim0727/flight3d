@@ -70,6 +70,9 @@ class MockElement {
       }
     }
   }
+  insertBefore(node) { this.append(node); return node; }
+  closest() { return null; }
+  matches() { return false; }
   prepend(...nodes) {
     for (const node of nodes.reverse()) {
       if (node) this.children.unshift(node);
@@ -233,5 +236,106 @@ test('camera toolbar collapse/expand toggle button lifecycle and interaction', (
     globalThis.document = prevDoc;
     globalThis.window = prevWindow;
     globalThis.localStorage = prevStorage;
+  }
+});
+
+test('camera strip toggle and selection work in flight-strip-v2 spectator mode', () => {
+  const prevDoc = globalThis.document;
+  const prevWindow = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  const prevObserver = globalThis.MutationObserver;
+
+  const elements = new Map();
+  for (const id of [
+    'hud-overlay', 'pilotage-map', 'btn-fullscreen', 'ap-bar', 'ap-panel',
+    'menu-toggle', 'btn-skip-demo', 'demo-banner', 'btn-demo-open', 'lobby-settings',
+    'btn-gear', 'btn-flaps-ret', 'btn-flaps-ext', 'btn-spoilers', 'btn-reverser',
+    'btn-cam-reset', 'btn-yokes', 'btn-diag', 'btn-help', 'btn-ap-toggle',
+    'btn-camera-back', 'btn-cockpit-pov'
+  ]) {
+    const el = new MockElement(id === 'pilotage-map' ? 'details' : 'div');
+    el.id = id;
+    el.closest = () => null;
+    elements.set(id, el);
+  }
+  const povParent = new MockElement('div');
+  povParent.append(elements.get('btn-cockpit-pov'));
+
+  const strip = new MockElement('div');
+  strip.className = 'hud-strip';
+  const createTracked = (tag) => {
+    const el = new MockElement(tag);
+    Object.defineProperty(el, 'id', {
+      get() { return this._id; },
+      set(val) {
+        this._id = val;
+        elements.set(val, this);
+      },
+      configurable: true
+    });
+    return el;
+  };
+
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v))
+  };
+  globalThis.document = {
+    getElementById: id => elements.get(id) ?? null,
+    querySelector: sel => sel === '.hud-strip' ? strip : null,
+    querySelectorAll: () => [],
+    createElement: tag => createTracked(tag),
+    addEventListener: () => {},
+    documentElement: new MockElement('html'),
+    body: new MockElement('body')
+  };
+  globalThis.document.body.dataset.flow = 'flight';
+  globalThis.document.body.classList.add('squadron-spectating');
+
+  globalThis.window = {
+    addEventListener: () => {},
+    matchMedia: () => ({ matches: true, addEventListener: () => {} })
+  };
+
+  const observers = [];
+  globalThis.MutationObserver = class {
+    constructor(cb) { this.cb = cb; }
+    observe() { observers.push(this.cb); }
+    disconnect() {}
+  };
+
+  try {
+    let selectedMode = null;
+    initFlightPanels({
+      onSelectCamera: mode => { selectedMode = mode; },
+      onAdjustTrim: () => {},
+      onToggleParkingBrake: () => {},
+      toolbarHidden: []
+    });
+
+    const cameraStrip = elements.get('camera-strip');
+    const toggleBtn = elements.get('btn-camera-toggle');
+    assert.equal(globalThis.document.body.classList.contains('flight-strip-v2'), true);
+    assert.equal(cameraStrip.hidden, true);
+
+    toggleBtn.click();
+    assert.equal(cameraStrip.hidden, false, 'clicking camera toggle opens #camera-strip in spectator mode');
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+
+    // Body class mutations in spectator mode must not close the open camera strip
+    for (const cb of observers) cb();
+    assert.equal(cameraStrip.hidden, false, '#camera-strip stays open across body class syncs');
+
+    const droneBtn = elements.get('btn-cam-drone');
+    assert.ok(droneBtn, 'drone camera button exists');
+    droneBtn.click();
+    assert.equal(selectedMode, 6, 'selecting a camera mode invokes onSelectCamera and closes the strip');
+    assert.equal(cameraStrip.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWindow;
+    globalThis.localStorage = prevStorage;
+    globalThis.MutationObserver = prevObserver;
   }
 });

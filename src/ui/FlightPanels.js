@@ -466,10 +466,15 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   }
   new MutationObserver(() => {
     flightStrip?.sync();
-    if (document.body.dataset.flow !== 'flight' || document.body.classList.contains('squadron-spectating')) {
+    if (document.body.dataset.flow !== 'flight') {
       map.open = false;
       setMoreOpen(false);
       flightStrip?.close();
+      if (document.body.classList.contains('hud-folded')) setHudFolded(false, false);
+    } else if (document.body.classList.contains('squadron-spectating')) {
+      map.open = false;
+      setMoreOpen(false);
+      if (flightStrip?.active() && !flightStrip.isOpen('camera')) flightStrip.close();
       if (document.body.classList.contains('hud-folded')) setHudFolded(false, false);
     }
     positionEdgeButtons();
