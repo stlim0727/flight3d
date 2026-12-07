@@ -393,7 +393,10 @@ export class MultiplayerController {
       segment: `${session.round}:${session.epoch}`,
       round: session.round,
       local: { visible, held: this.modalOpen || sim.gameFlow.isPhysicsFrozen(), crashed: sim.isCrashed,
-        crash: crash ? { type: crash.type ?? 'unknown', speedKnots: Number.isFinite(crash.speedKnots) ? crash.speedKnots : null } : undefined },
+        crash: crash ? { type: crash.type ?? 'unknown', speedKnots: Number.isFinite(crash.speedKnots) ? crash.speedKnots : null,
+          // The ignition outcome (#1382), so the room replay burns as live did (#1383).
+          ...(typeof crash.ignited === 'boolean' ? { ignited: crash.ignited } : {}),
+          ...(Number.isFinite(crash.fuel) ? { fuel: Math.round(crash.fuel * 1e4) / 1e4 } : {}) } : undefined },
       remotes: [visible ? session.track.sample(performance.now()) : null],
     });
   }
@@ -425,7 +428,7 @@ export class MultiplayerController {
               point: this.remote.group.position,
               type: 'AIRCRAFT',
               speedKnots,
-            }, remoteVel);
+            }, remoteVel, { remote: true });
             this.sim.audio?.playExplosion(false);
           }
         }

@@ -142,26 +142,33 @@ test('flash lights stay visible at zero intensity and the warmup root covers eff
   }
 });
 
-test('persistent wreckage maintains smoke and water foam for 30 seconds across clear({ preservePersistent: true })', () => {
+test('remote wreckage keeps its smoke and water foam for 30 seconds across a local reset (clear({ keepRemote: true }))', () => {
   const original = ExplosionSystem.prototype.createSparkTexture;
   ExplosionSystem.prototype.createSparkTexture = () => new THREE.Texture();
   let system;
   try {
     system = new ExplosionSystem(new THREE.Scene());
-    // 1. Terrain impact initiates 30s smoke
-    system.spawnExplosion({ type: 'TERRAIN', point: new THREE.Vector3(10, 0, 10), speedKnots: 80 });
+    // 1. A remote terrain impact initiates 30s smoke
+    system.spawnExplosion({ type: 'TERRAIN', point: new THREE.Vector3(10, 0, 10), speedKnots: 80 }, undefined, { remote: true });
     assert.equal(system.persistentWreckages.length, 1);
     assert.equal(system.persistentWreckages[0].duration, 30);
 
-    // 2. Water impact initiates 30s water foam
-    system.spawnExplosion({ type: 'WATER', point: new THREE.Vector3(50, 0, 50), speedKnots: 80 });
+    // 2. A remote water impact initiates 30s water foam
+    system.spawnExplosion({ type: 'WATER', point: new THREE.Vector3(50, 0, 50), speedKnots: 80 }, undefined, { remote: true });
     assert.equal(system.persistentWaterWreckages.length, 1);
     assert.equal(system.persistentWaterWreckages[0].duration, 30);
 
-    // 3. Clear with preservePersistent: true (like respawn)
-    system.clear({ preservePersistent: true });
-    assert.equal(system.persistentWreckages.length, 1, 'Smoke wreckage preserved');
-    assert.equal(system.persistentWaterWreckages.length, 1, 'Water wreckage preserved');
+    // A local crash's smoke and foam (no remote tag) are cleared by the reset.
+    system.spawnExplosion({ type: 'TERRAIN', point: new THREE.Vector3(-90, 0, 0), speedKnots: 80 });
+    system.spawnExplosion({ type: 'WATER', point: new THREE.Vector3(-90, 0, 90), speedKnots: 80 });
+    assert.equal(system.persistentWreckages.length, 2);
+
+    // 3. The local pilot's reset keeps only the remote wreckage
+    system.clear({ keepRemote: true });
+    assert.equal(system.persistentWreckages.length, 1, 'Remote smoke wreckage preserved');
+    assert.equal(system.persistentWaterWreckages.length, 1, 'Remote water wreckage preserved');
+    assert.ok(system.persistentWreckages[0].remote && system.persistentWaterWreckages[0].remote);
+    assert.equal(system.persistentWreckage, system.persistentWreckages[0]);
 
     // 4. Update for 25 seconds: smoke and foam should continue emitting
     for (let i = 0; i < 250; i++) system.update(0.1);

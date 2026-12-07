@@ -16,8 +16,9 @@ import { WaterDitching } from '../physics/WaterDitching.js';
 import { bodyScrapeState, crashImpactCue, bodyContactKnockSeverity, structuralSnapSeverity, waterImpactSeverity } from '../audio/impactSoundState.js';
 import { createGroundSurfaceQueries, validateTerrainProviderOverride } from '../environment/TerrainProvider.js';
 import { ObstacleContactState } from '../physics/obstacleContact.js';
-import { classifyImpactSurface } from '../effects/CrashAftermath.js';
-import { fireDuration, fireSize, fuelShare, resolveCrashIgnition } from '../effects/crashIgnition.js';
+import { aftermathSeed } from '../effects/CrashAftermath.js';
+import { stageCrashScene } from './crashScene.js';
+import { fuelShare, resolveCrashIgnition } from '../effects/crashIgnition.js';
 
 const GEAR_LABELS = {
   nose: 'nose.gear',
@@ -523,49 +524,36 @@ export class PhysicsIntegratorMethods {
       speedKnots: this.telemetry?.iasKnots,
     });
 
+    // One seed for the whole crash scene (#1383): ignition, breakup and
+    // aftermath. The replay marker keeps it, with what else the scene needs.
+    const time = this.totalSimTime ?? 0;
+    const seed = aftermathSeed(crashResult.point, time);
     // Whether the fuel catches (#1382): the fuel aboard, how hard and how
     // steeply it went in, and a tank already burning from a hit.
     const ignition = resolveCrashIgnition(crashResult, impactVelocity, {
       fuel: fuelShare(this.engines),
       tankHit: Boolean(this.playerLocalizedDamage?.burning),
-      time: this.totalSimTime ?? 0,
+      seed,
     });
+    crashResult.seed = seed;
     crashResult.fuel = ignition.fuel;
     crashResult.ignited = ignition.ignited;
+    crashResult.impactVelocity = impactVelocity.toArray();
+    // The breakup slices the airframe where it is drawn.
+    crashResult.wreckPose = {
+      position: this.aircraft.group.position.toArray(),
+      quaternion: this.aircraft.group.quaternion.toArray(),
+    };
 
-    // 1. Spawn Visual Explosion Particles, Fireball, Smoke & Dynamic Light Flash
-    const isOnRunway = (x, z) => Boolean(this.currentAirport?.isOnRunway?.(x, z));
-    const surface = this.crashAftermath ? classifyImpactSurface(crashResult, isOnRunway, this.currentTerrain) : null;
-    this.explosionSystem.spawnExplosion(crashResult, impactVelocity, {
-      ...(this.crashAftermath ? { persistentFoam: false, snow: surface === 'snow' } : {}),
-      ...(ignition.ignited === null ? {} : {
-        ignited: ignition.ignited,
-        fuel: ignition.fuel,
-        fireDuration: fireDuration(this.aero?.wingspan),
-        fireSize: fireSize(this.aero?.wingspan),
-      }),
-    });
-
-    // 2. Procedural Audio: detonation plus the struck surface (tree crunch,
+    // Procedural Audio: detonation plus the struck surface (tree crunch,
     // structural snap, water slap/spray/hiss), scaled by the same impact speed.
     // Fuel that did not catch makes no detonation.
     this.audio.playExplosion(crashResult.type === 'WATER',
       { ...crashImpactCue(crashResult, impactVelocity), ignited: ignition.ignited });
 
-    // 3. Aircraft Structural Damage Visuals
-    this.aircraft.triggerCrashVisuals(crashResult.type);
-    this.aircraftBreakup.spawn(this.aircraft, impactVelocity);
-    // The fire burns on the fuselage as it slides on.
-    if (ignition.ignited) this.explosionSystem.followWreckage?.(this.aircraftBreakup.mainPiece?.object);
+    // Burst, breakup and aftermath, as a replay stages them from its marker.
+    this.stageCrashScene(crashResult, impactVelocity);
     this.cameraSystem.beginCrashView(this.aircraftBreakup);
-    // Foam and skid trails that outlast the burst; stepped with the debris.
-    this.crashAftermath?.begin(crashResult, impactVelocity, {
-      time: this.totalSimTime ?? 0,
-      waterLevel: this.water?.mesh?.visible ? this.water.waterLevel : null,
-      scale: (this.aircraftBreakup?.radius ?? 10) / 10,
-      isOnRunway,
-      terrain: this.currentTerrain,
-    });
 
     // 4. Catastrophic Camera Trauma Shake
     this.cameraSystem.addTrauma(1.0);
@@ -580,6 +568,11 @@ export class PhysicsIntegratorMethods {
     this.linearVelocity.multiplyScalar(0.25);
     if (this.linearVelocity.y < 0) this.linearVelocity.y = 0;
     // The recorded sortie's debrief reports the collision after the crash scene (#454).
+  }
+
+  /** The crash scene from a crash record; see `stageCrashScene`. */
+  stageCrashScene(crashResult, velocity, options) {
+    stageCrashScene(this, crashResult, velocity, options);
   }
 
   /**
@@ -609,10 +602,12 @@ export class PhysicsIntegratorMethods {
     this.aircraftDents?.reset();
     this.aircraftDentsPending = false;
     if (this.telemetry) this.telemetry.obstacleContact = null;
-    this.explosionSystem?.clear?.({ preservePersistent: true });
+    // A local reset clears its whole crash scene at once (#1383); only remote
+    // aircraft keep their wreck smoke for its 30 s.
+    this.explosionSystem?.clear?.({ keepRemote: true });
     this.crashAftermath?.clear();
     this.aircraftBreakup?.aircraft?.resetCrashVisuals?.();
-    this.aircraftBreakup?.clear?.({ persist: true, duration: 30 });
+    this.aircraftBreakup?.clear?.();
     this.cameraSystem?.endCrashView?.();
     if (this.aircraft?.group) this.aircraft.group.visible = true;
     this.aircraft?.resetCrashVisuals?.();

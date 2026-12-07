@@ -27,17 +27,22 @@ export function stepPhysics(simulation) {
   simulation.updateFlightRecording?.(simulation.physicsDt);
   // A collision at the end of this tick creates debris; only subsequent ticks
   // advance it. Both deterministic stepping and rendered frames share this clock.
-  if (wasCrashed && simulation.isCrashed) {
-    const waterLevel = simulation.water?.mesh.visible ? simulation.water.waterLevel : null;
-    simulation.aircraftBreakup?.update(simulation.physicsDt, simulation.currentTerrain, waterLevel);
-    // Aftermath samples the debris once per fixed step, so its marks do not
-    // depend on how a deterministic request is split.
-    simulation.crashAftermath?.update(simulation.physicsDt, simulation.aircraftBreakup?.pieces,
-      simulation.currentTerrain, waterLevel, simulation.aircraftBreakup?.takeContactEvents?.());
-    const cues = simulation.crashAftermath?.takeCues?.();
-    if (cues?.length) simulation.presentDebrisContacts?.(cues);
-  }
+  if (wasCrashed && simulation.isCrashed) advanceCrashScene(simulation);
   simulation.devRunner?.afterPhysics(simulation.physicsDt);
+}
+
+/**
+ * One fixed step of a crash scene: the debris, then the aftermath that samples
+ * it, so its marks do not depend on how a deterministic request is split.
+ * Replay playback (#1383) steps a staged crash with the same function.
+ */
+export function advanceCrashScene(simulation, present = cues => simulation.presentDebrisContacts?.(cues), dt = simulation.physicsDt) {
+  const waterLevel = simulation.water?.mesh?.visible ? simulation.water.waterLevel : null;
+  simulation.aircraftBreakup?.update(dt, simulation.currentTerrain, waterLevel);
+  simulation.crashAftermath?.update(dt, simulation.aircraftBreakup?.pieces,
+    simulation.currentTerrain, waterLevel, simulation.aircraftBreakup?.takeContactEvents?.());
+  const cues = simulation.crashAftermath?.takeCues?.();
+  if (cues?.length) present(cues);
 }
 
 export function advancePhysicsFrame(simulation, delta) {

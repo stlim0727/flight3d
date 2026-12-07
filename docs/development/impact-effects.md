@@ -45,7 +45,7 @@ With a `normal`, `spawnExplosion` anchors the solid-impact effects to the surfac
 - A wall strike at least 6 m above the ground also scorches the street below,
   half a radius out from the wall foot, as in the reference model. Radius is
   12 m × power × (0.35 + 0.65 × the fuel share aboard; half tanks for remote
-  and replayed crashes), and only when the fuel caught (see Crash aftermath,
+  crashes and tracks recorded before #1383), and only when the fuel caught (see Crash aftermath,
   Ignition); it spreads from 30 % to full size in 1.2 s and fades out by 30 s.
   Roof strikes and low wall strikes leave only the surface mark. On the unlit
   Neon streets at night the soot scorch is barely visible.
@@ -279,7 +279,8 @@ It does not simulate collisions between fragments or with buildings after impact
 `CrashAftermath` (`src/effects/CrashAftermath.js`) keeps what a local crash
 leaves in the scene after the burst. Phase 1 (#1380) covers white water and
 skid trails, phase 2 (#1381) secondary debris contacts and snow, phase 3
-(#1382) fuel ignition; the replay/remote lifecycle is a later phase.
+(#1382) fuel ignition, phase 4 (#1383) its lifecycle on reset, in replays and
+for remote aircraft.
 Calibration follows Rolandjg/fableflight `crash.rs` (`Foam`, `piece_splash`,
 `crash_ignition_chance`).
 
@@ -288,6 +289,11 @@ Calibration follows Rolandjg/fableflight `crash.rs` (`Foam`, `piece_splash`,
   it samples each piece once per step. A seeded generator (impact point and
   simulation time) replaces `Math.random`, so one 10 s deterministic request
   leaves the same marks as ten 1 s requests, and paused physics holds them.
+  The same seed draws the ignition and the spin of detached parts (separate
+  streams), and `crashResult.seed` keeps it. `stageCrashScene`
+  (`src/core/crashScene.js`) stages burst, breakup and aftermath from a crash
+  record; `advanceCrashScene` (`physicsTiming.js`) is one fixed step of the
+  debris and aftermath.
 - **Surface.** The impact is classed water, runway (`isOnRunway` of the
   current airport), snow, terrain (trees included) or structure; an air burst
   leaves nothing. Each trail segment and each secondary contact is classed
@@ -310,8 +316,8 @@ Calibration follows Rolandjg/fableflight `crash.rs` (`Foam`, `piece_splash`,
   4 m + its size. Patches fade in over 0.25 s, spread toward 1 + growth times
   their radius with a 10 s time constant, and fade as 0.7 (1 − age/life)^0.8.
   The foam texture is lace, so overlapping patches still show the sea.
-  A local crash therefore no longer uses the fixed 30 s foam emitter; remote
-  and replayed crashes still do (`spawnExplosion` option `persistentFoam`).
+  A local or replayed crash therefore no longer uses the fixed 30 s foam
+  emitter; remote crashes still do (`spawnExplosion` option `persistentFoam`).
 - **Skid trails.** A piece whose contact sphere is on the ground and moving
   faster than 1.5 m/s horizontally lays a segment every 4 m + its size, 0.8 ×
   its size wide (0.5–6 m): a dark earth gouge on terrain, soot-black streaks
@@ -354,16 +360,32 @@ Calibration follows Rolandjg/fableflight `crash.rs` (`Foam`, `piece_splash`,
   fableflight's (span / 5.5)^0.75 next to an 11 m span (at most 2.5×), dying down over
   the last 20 s, within the existing fireball (60) and smoke (120) budgets.
   The street scorch below a wall strike scales with 0.35 + 0.65 × fuel instead
-  of assumed half tanks. Air bursts and remote or replayed crashes pass no
-  outcome and keep the speed-driven burst and the 30 s smoke.
+  of assumed half tanks. Air bursts, remote crashes and tracks recorded before
+  #1383 pass no outcome and keep the speed-driven burst and the 30 s smoke.
 - **Rendering and budget.** Foam and trails are two unlit, vertex-faded quad
   batches (one draw call each, at most 24 patches and 64 segments, the oldest
   giving way), with the shared `applyLogDepthOffset` bias. The startup
   explosion warmup links the program.
-- **Reset.** `clearCrashState` clears it: no patches, segments or piece memory
-  or contact cues remain and nothing advances until the next crash; the
-  breakup's pending contacts clear with it. The existing smoke or wreck
-  fire and debris persistence after a reset is unchanged (phase 4, #1383).
+- **Reset (#1383).** A local reset (`clearCrashState`, which every preset
+  spawn, crash restart and lobby backdrop goes through) clears the whole crash
+  scene at once: no patches, segments, piece memory or contact cues, no
+  breakup pieces or cloned wreckage, and no burst particles, marks, smoke,
+  fire or foam emitters (`ExplosionSystem.clear({ keepRemote: true })`,
+  `AircraftBreakup.clear()`); nothing advances until the next crash. Only
+  remote aircraft keep their wreck for 30 s through a respawn: `RemoteAircraft`
+  tags its burst (`spawnExplosion` option `remote`), which the local reset
+  keeps, and clears its own breakup with `persist`.
+- **Replay (#1383).** The crash marker also stores `seed`, `fuel`, `ignited`,
+  the unrounded impact `velocity` and the `wreckPose` (position and
+  quaternion) the airframe broke up at. Playback stages the scene from them
+  with `stageCrashScene` and steps it with `advanceCrashScene` on the fixed
+  physics step from frame time, so the debris, foam, trails, contacts and fire
+  match the live crash after as long, whatever the frame rate; a seek back
+  clears it and a seek forward rebuilds it. Contact dust and splashes show;
+  their knocks stay silent. Markers without these fields use the track's last
+  pose and velocity, a seed from the marker's point and time, and the legacy
+  30 s smoke. Room replays carry the local pilot's `ignited` and `fuel` in the
+  timeline crash state and keep their 30 s effect lifetime.
 
 `node --test tests/crashAftermath.test.js` checks surface classes, foam and
 trails still visible at 20 s, split-request determinism (contacts included),
@@ -372,4 +394,8 @@ limits, water contacts, snow cover on coastal and valley terrain, snow mist
 and furrows, cue presentation and debris audio. `tests/crashIgnition.test.js`
 checks the ignition table (the reference tests included), fixed-seed
 outcomes, unignited and burning wrecks, the legacy 30 s smoke, the
-fuel-scaled scorch and the `triggerCrash` record.
+fuel-scaled scorch and the `triggerCrash` record. `tests/crashLifecycle.test.js`
+checks that a local reset leaves no crash objects while a remote wreck smokes
+on, that a replay staged from the recorded marker matches the live scene at an
+uneven frame rate, that a scrub back and forward rebuilds it, ignited and
+unignited replays, and legacy markers.

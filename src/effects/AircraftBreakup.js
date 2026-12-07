@@ -143,7 +143,7 @@ export class AircraftBreakup {
     for (const object of regions.values()) this.preparedRoot.add(object);
   }
 
-  spawn(aircraft, velocity, { detachRegions = null } = {}) {
+  spawn(aircraft, velocity, { detachRegions = null, random = Math.random } = {}) {
     this.clear();
     this.firstContact = null;
     this.time = 0;
@@ -221,7 +221,8 @@ export class AircraftBreakup {
         this.pieces.push({
           object,
           velocity: velocity.clone().multiplyScalar(0.6).add(impulse),
-          spin: new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3),
+          // A seeded `random` (live crashes, replays) makes the breakup repeatable.
+          spin: new THREE.Vector3((random() - 0.5) * 3, (random() - 0.5) * 4, (random() - 0.5) * 3),
           radius: box.getSize(new THREE.Vector3()).length() * 0.12,
           isDetachedPart: true,
           partName: object.name,

@@ -5,6 +5,7 @@ import { ReplayDirector } from '../src/director/ReplayDirector.js';
 import { RenderPose } from '../src/core/RenderPose.js';
 import { sampleTrack, sampleRemote, trackDuration } from '../src/replay/TrackSampler.js';
 import { FLOW } from '../src/ui/GameFlowController.js';
+import { SIM_CONFIG } from '../src/config/simConfig.js';
 
 test('invalid remote aircraft is rejected before preparing the replay scene', async () => {
   const source = track(); source.remotes = [{ aircraft: 'unknown', samples: source.samples }];
@@ -583,7 +584,9 @@ test('a crashed sortie stages its impact at the marker and undoes it on a seek b
 
   log.length = 0;
   director.update(0.05);
-  assert.deepEqual(log, [['debris', 0.05]], 'debris keeps flying while playback rests at the end');
+  const step = SIM_CONFIG.physics.fixedDt;
+  assert.deepEqual(log, Array.from({ length: 6 }, () => ['debris', step]),
+    'debris keeps flying while playback rests at the end, on the live physics step');
 
   log.length = 0;
   director.seek(1);

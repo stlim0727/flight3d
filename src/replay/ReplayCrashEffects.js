@@ -18,6 +18,9 @@ export function crashEvents(track, pilot) {
       const pose = pilot === 0 ? sampleTrack(track, state.timeSec) : sampleRemote(track, pilot - 1, state.timeSec);
       if (pose) events.push({ timeSec: state.timeSec, segment: state.segment,
         type: state.crash?.type ?? 'unknown', speedKnots: state.crash?.speedKnots,
+        // Local crashes recorded since #1383 carry their ignition outcome.
+        ...(typeof state.crash?.ignited === 'boolean' ? { ignited: state.crash.ignited } : {}),
+        ...(Number.isFinite(state.crash?.fuel) ? { fuel: state.crash.fuel } : {}),
         position: new Vector3(pose.x, pose.y, pose.z), quat: [...pose.quat],
         velocity: impactVelocity(track, pilot, state.timeSec, state.crash?.speedKnots) });
     }
@@ -67,7 +70,10 @@ export class ReplayCrashEffects {
       this.poseRoot.visible = true;
       this.aircraft.group.visible = true;
       this.poseRoot.updateMatrixWorld(true);
-      this.explosions.spawnExplosion({ type: event.type, point: event.position, speedKnots: event.speedKnots }, event.velocity);
+      // With a recorded ignition outcome the burst burns (or not) as it did
+      // live; remote pilots and older tracks keep the speed-driven burst.
+      this.explosions.spawnExplosion({ type: event.type, point: event.position, speedKnots: event.speedKnots }, event.velocity,
+        typeof event.ignited === 'boolean' ? { ignited: event.ignited, fuel: event.fuel } : undefined);
       this.breakup.spawn(this.aircraft, event.velocity);
     }
     const water = this.terrain?.getWaterLevel?.(event.position.x, event.position.z) ?? 0;

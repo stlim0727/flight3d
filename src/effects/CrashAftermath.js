@@ -207,9 +207,10 @@ export class CrashAftermath {
   /**
    * Starts the aftermath of a crash. `time` is the simulation time of the
    * impact, `waterLevel` the visible sea surface (or null), `scale` the
-   * aircraft's size next to a light single.
+   * aircraft's size next to a light single. `seed` (a replay's recorded one)
+   * overrides the seed from the impact point and time.
    */
-  begin(crashResult, velocity = new THREE.Vector3(), { time = 0, waterLevel = null, scale = 1, isOnRunway = null, terrain = null } = {}) {
+  begin(crashResult, velocity = new THREE.Vector3(), { time = 0, seed = null, waterLevel = null, scale = 1, isOnRunway = null, terrain = null } = {}) {
     this.reset();
     const surface = classifyImpactSurface(crashResult, isOnRunway, terrain);
     if (!surface) return;
@@ -217,7 +218,7 @@ export class CrashAftermath {
     this.surface = surface;
     this.isOnRunway = isOnRunway;
     const point = crashResult.point ?? new THREE.Vector3();
-    this.random = seededRandom(aftermathSeed(point, time));
+    this.random = seededRandom(Number.isInteger(seed) ? seed : aftermathSeed(point, time));
     if (surface !== 'water') return;
     const speed = Math.max(velocity.length(), (crashResult.speedKnots || 0) / 1.94384);
     const power = THREE.MathUtils.clamp(speed / 65, 0.7, 2.2);

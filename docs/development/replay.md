@@ -54,8 +54,12 @@ keep their keys and identifiers. Longer flights that exceed the final rung remai
 current debrief but cannot be saved. Damage flags are quantized, so replay is a
 visual flight record rather than an exact simulation checkpoint. Dynamic traffic,
 debris and world animations are not recorded. A crashed sortie instead stores a
-`metadata.crash` marker (type, simulation time, impact speed); playback stages the
-explosion and breakup when it reaches that time and removes them on a seek back.
+`metadata.crash` marker (type, simulation time, impact speed, and since #1383 the
+crash scene's seed, fuel share, ignition outcome, impact velocity and breakup
+pose); playback stages the explosion, breakup and crash aftermath when it reaches
+that time, steps them on the fixed physics step so they match the live crash,
+and removes them on a seek back. See
+[impact effects](impact-effects.md#crash-aftermath-1301).
 
 ### Air combat tracks
 
@@ -152,7 +156,7 @@ It does not simulate remote physics or apply network delay a second time.
 `sessionDurationSec`, `startOffsetSec`, `partial` and a `timeline`. Timeline entries
 are `{timeSec, states}`, with local pilot at index 0 and remotes at indices 1..N.
 Each state contains visible/held/crashed/stale/segment and optional crash type/speed
-(knots). Local types come from `crashResult`; remote types are `unknown` without a
+(knots), plus the local pilot's ignition outcome and fuel share (#1383). Local types come from `crashResult`; remote types are `unknown` without a
 wire change. These are observed state transitions, not an exact crash simulation.
 They survive pose thinning and support repeated crashes/respawns and backwards seek.
 The sampler never interpolates across a retained state transition. Playback

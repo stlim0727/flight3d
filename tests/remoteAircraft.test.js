@@ -69,7 +69,7 @@ test('remote aircraft crash triggers explosion, remote audio, breakup and persis
   const audioCalls = [];
   const breakupCalls = [];
   const explosionSystem = {
-    spawnExplosion(crashResult, vel) { explosionCalls.push({ crashResult, vel }); }
+    spawnExplosion(crashResult, vel, options) { explosionCalls.push({ crashResult, vel, options }); }
   };
   const audio = {
     playRemoteExplosion(dist, isWater) { audioCalls.push({ dist, isWater }); }
@@ -108,6 +108,8 @@ test('remote aircraft crash triggers explosion, remote audio, breakup and persis
   remote.update(crashSample, 'Ghost', null, { localPosition: new THREE.Vector3(0, 50, 0) });
   assert.equal(remote.group.visible, false);
   assert.equal(explosionCalls.length, 1);
+  assert.deepEqual(explosionCalls[0].options, { remote: true },
+    'the remote wreck is tagged so a local reset keeps its 30 s smoke (#1383)');
   assert.equal(explosionCalls[0].crashResult.type, 'TERRAIN');
   assert.equal(audioCalls.length, 1);
   assert.equal(audioCalls[0].isWater, false);
