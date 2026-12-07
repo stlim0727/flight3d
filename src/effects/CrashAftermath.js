@@ -48,7 +48,7 @@ const FOAM_OPACITY = 0.7;
 const TEXTURE_SIZE = 128;
 
 /** mulberry32: small, fast and identical on every platform. */
-function seededRandom(seed) {
+export function seededRandom(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
