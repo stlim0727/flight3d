@@ -11,11 +11,40 @@ function badgeTextElement(elements) {
   return elements.badgeTextEl ?? elements.badgeEl?.querySelector?.('.demo-badge-text') ?? null;
 }
 
+function syncPrimaryAction(elements, action) {
+  elements.missionDialogueAction = typeof action?.onInvoke === 'function' ? action.onInvoke : null;
+  elements.missionDialogueActionEnabled = typeof action?.enabled === 'function' ? action.enabled : () => true;
+  const button = elements.skipBtn;
+  if (!button) return;
+  const actions = elements.bannerEl?.querySelector?.('.demo-actions');
+  const placeInBanner = Boolean(action?.banner && elements.missionDialogueAction && actions);
+  if (placeInBanner && button.parentNode !== actions) {
+    elements.missionDialogueActionParent = button.parentNode;
+    actions.append(button);
+  } else if (!placeInBanner && elements.missionDialogueActionParent) {
+    elements.missionDialogueActionParent.append(button);
+    elements.missionDialogueActionParent = null;
+  }
+  if (button.style) button.style.display = elements.missionDialogueAction ? '' : 'none';
+  button.disabled = !elements.missionDialogueActionEnabled();
+  if (action?.labelKey) bindText(button, () => t(action.labelKey));
+  if (action?.titleKey && typeof button.setAttribute === 'function') bindText(button, () => t(action.titleKey), 'title');
+}
+
+export function refreshMissionDialogueAction(elements) {
+  if (elements.skipBtn && elements.missionDialogueActionEnabled) {
+    elements.skipBtn.disabled = !elements.missionDialogueActionEnabled();
+  }
+}
+
 export function isMissionDialogue(elements) {
   return elements.missionDialogueMode === 'mission';
 }
 
-export function setMissionDialogueMode(elements, mode = 'demo', { badgeKey = 'mission.dialogue.badge' } = {}) {
+export function setMissionDialogueMode(elements, mode = 'demo', {
+  badgeKey = 'mission.dialogue.badge',
+  primaryAction,
+} = {}) {
   const mission = mode === 'mission';
   elements.missionDialogueMode = mission ? 'mission' : 'demo';
 
@@ -24,7 +53,11 @@ export function setMissionDialogueMode(elements, mode = 'demo', { badgeKey = 'mi
   else if (mission) classList?.add?.('mission-dialogue');
   else classList?.remove?.('mission-dialogue');
 
-  if (elements.skipBtn?.style) elements.skipBtn.style.display = mission ? 'none' : '';
+  syncPrimaryAction(elements, primaryAction ?? (!mission ? {
+    labelKey: 'take.control.esc',
+    titleKey: 'switch.to.manual.control.esc',
+    onInvoke: () => elements.requestManualControl?.(),
+  } : null));
 
   const badge = badgeTextElement(elements);
   if (badge) bindText(badge, () => t(mission ? badgeKey : 'mission.dialogue.demoBadge'));
@@ -86,6 +119,7 @@ export function showMissionDialogue(elements, options = {}) {
   if (flightUi && !flightUi.owners?.has('mission-banner')) {
     flightUi.setPanels('mission-banner', [missionDialoguePanel(elements)]);
   }
+  refreshMissionDialogueAction(elements);
 }
 
 export function missionDialoguePanel(elements) {

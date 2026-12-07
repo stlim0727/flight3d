@@ -160,9 +160,24 @@ test('SquadronSpectator suppresses built-in controls panel when mountControlsPan
       dogfightRadio: [{ callsign: 'HELLCAT 1', bearingDeg: 270, rangeKm: '5.0' }],
     };
     const taken = [];
+    const banner = {
+      style: {},
+      classList: { toggle() {} },
+    };
+    const takeControlButton = doc.createElement('button');
+    takeControlButton.style = {};
     const sim = {
       flightUi: planner,
       missileCombat: combat,
+      demoDirector: {
+        flightUi: planner,
+        bannerEl: banner,
+        titleEl: doc.createElement('div'),
+        descEl: doc.createElement('div'),
+        badgeTextEl: doc.createElement('span'),
+        skipBtn: takeControlButton,
+        openBtn: Object.assign(doc.createElement('button'), { style: {} }),
+      },
       canTakeControlOfAircraft: id => id === 'f6f-hellcat',
       fly() {},
       gameFlow: { returnToLobby() {} },
@@ -180,8 +195,10 @@ test('SquadronSpectator suppresses built-in controls panel when mountControlsPan
     });
 
     assert.equal(doc.body.classList.contains('squadron-spectating'), true);
-    assert.equal(planner.row.children.length, 0);
+    assert.equal(planner.row.children.length, 1);
     assert.equal(planner.bottomCenter.children.length, 1);
+    assert.equal(takeControlButton.textContent, 'Take control');
+    assert.equal(takeControlButton.disabled, false);
 
     spectator.refresh(combat);
     assert.equal(spectator.radio.hidden, false);
@@ -201,14 +218,14 @@ test('SquadronSpectator suppresses built-in controls panel when mountControlsPan
     const obsZero = spectator.getObservation('ko');
     assert.equal(obsZero.followed.callsign, 'ZERO 1');
     assert.equal(obsZero.followed.canTakeControl, false);
+    assert.equal(takeControlButton.disabled, true);
 
-    // Fallback restores the built-in panel with Take control button.
+    // Fallback restores the built-in controls while preserving the shared banner action.
     spectator.enableDefaultControlsPanel();
-    assert.equal(planner.row.children.length, 1);
-    assert.equal(spectator.takeControlBtn.disabled, true);
+    assert.equal(planner.row.children.length, 2);
     assert.equal(spectator.cycleFollowed(), f1);
-    assert.equal(spectator.takeControlBtn.disabled, false);
-    spectator.takeControlBtn.click();
+    assert.equal(takeControlButton.disabled, false);
+    sim.demoDirector.missionDialogueAction();
     assert.deepEqual(taken, ['HELLCAT 1']);
 
     spectator.dispose();
