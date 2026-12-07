@@ -452,6 +452,18 @@ export class UnifiedWorld {
     ).normalize();
   }
 
+  /**
+   * Snow share of the ground under (x, z), 0–1, from the surface the height
+   * comes from. Streamed DEM ground has no snow query and reads as bare.
+   */
+  getSnowCover(x, z) {
+    const hit = this.regionAt(x, z);
+    if (hit) return hit.region.terrain.getSnowCover?.(hit.x, hit.z) ?? 0;
+    const terrain = this.anchorTerrain;
+    if (Number.isFinite(terrain?.openWorld?.sample?.(x, z)?.height)) return 0;
+    return terrain?.getSnowCover?.(x, z) ?? 0;
+  }
+
   getWaterLevel(x, z) {
     const hit = this.regionAt(x, z);
     const terrain = hit?.region.terrain ?? this.anchorTerrain;

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { AFTERMATH_LIMITS, CrashAftermath, classifyImpactSurface } from '../src/effects/CrashAftermath.js';
-import { AircraftBreakup } from '../src/effects/AircraftBreakup.js';
+import { AFTERMATH_LIMITS, CrashAftermath, SNOW_COVER_MIN, classifyImpactSurface } from '../src/effects/CrashAftermath.js';
+import { AircraftBreakup, DEBRIS_CONTACT_COOLDOWN, DEBRIS_CONTACT_MIN_CLOSING } from '../src/effects/AircraftBreakup.js';
+import { valleySnowCover } from '../src/environment/GeneratedValleyTerrain.js';
 import { ExplosionSystem } from '../src/effects/ExplosionSystem.js';
 import { SIM_CONFIG } from '../src/config/simConfig.js';
 import { RenderPose } from '../src/core/RenderPose.js';
@@ -32,7 +33,7 @@ function crashedSimulation({ type, point, velocity, terrain, waterLevel = null, 
   breakup.spawn(aircraft, velocity);
   const aftermath = new CrashAftermath(scene);
   aftermath.begin({ type, point: point.clone() }, velocity, {
-    time: 12, waterLevel, scale: breakup.radius / 10, isOnRunway,
+    time: 12, waterLevel, scale: breakup.radius / 10, isOnRunway, terrain,
   });
   const simulation = {
     physicsDt: DT,
@@ -45,6 +46,8 @@ function crashedSimulation({ type, point, velocity, terrain, waterLevel = null, 
     water: { mesh: { visible: Number.isFinite(waterLevel) }, waterLevel: waterLevel ?? 0 },
     aircraftBreakup: breakup,
     crashAftermath: aftermath,
+    presented: [],
+    presentDebrisContacts(cues) { this.presented.push(...cues); },
   };
   simulation.renderPose = new RenderPose(simulation.position, simulation.quaternion);
   return { simulation, aftermath, breakup, scene };
@@ -118,6 +121,8 @@ test('one 10 s deterministic step leaves the same aftermath as ten 1 s steps', (
   for (const setup of [
     { type: 'TERRAIN', point: new THREE.Vector3(0, 1.2, 0), velocity: new THREE.Vector3(48, -4, 9), terrain: flat },
     { type: 'WATER', point: new THREE.Vector3(0, 0.5, 0), velocity: new THREE.Vector3(55, -8, 4), terrain: sea, waterLevel: 0 },
+    // Pieces thrown up off a ridge fall and strike the ground again (#1381).
+    { type: 'TERRAIN', point: new THREE.Vector3(0, 25, 0), velocity: new THREE.Vector3(30, -12, 0), terrain: flat },
   ]) {
     const whole = crashedSimulation(setup), grouped = crashedSimulation(setup);
     stepSeconds(whole.simulation, 10);
@@ -125,6 +130,8 @@ test('one 10 s deterministic step leaves the same aftermath as ten 1 s steps', (
     const a = whole.aftermath.snapshot(), b = grouped.aftermath.snapshot();
     assert.ok(a.foam.length + a.trail.length > 0, `${setup.type} leaves marks`);
     assert.deepEqual(a, b, `${setup.type} aftermath does not depend on how the request is split`);
+    if (setup.point.y > 10) assert.ok(a.contacts.length > 0, 'secondary contacts are part of the compared state');
+    assert.deepEqual(whole.simulation.presented.map(c => c.time), grouped.simulation.presented.map(c => c.time));
   }
 });
 
@@ -223,7 +230,7 @@ test('triggerCrash starts the aftermath at the impact with the visible sea and r
   const result = { type: 'WATER', point: new THREE.Vector3(1, 0, 2) };
   sim.triggerCrash(result, new THREE.Vector3(50, -5, 0));
   const explosion = calls.find(c => c[0] === 'explosion');
-  assert.deepEqual(explosion[3], { persistentFoam: false });
+  assert.deepEqual(explosion[3], { persistentFoam: false, snow: false });
   const [, crash, , options] = calls.find(c => c[0] === 'aftermath');
   assert.equal(crash, result);
   assert.equal(options.time, 42);
@@ -231,4 +238,222 @@ test('triggerCrash starts the aftermath at the impact with the visible sea and r
   assert.equal(options.scale, 2.5);
   assert.equal(options.isOnRunway(5, 0), true);
   assert.equal(options.isOnRunway(-5, 0), false);
+});
+
+// ---- Phase 2 (#1381): secondary debris contacts and snow ----
+
+test('falling wreckage reports secondary ground contacts after the impact, rate-limited per piece', () => {
+  const { simulation, aftermath, breakup } = crashedSimulation({
+    type: 'TERRAIN', point: new THREE.Vector3(0, 25, 0), velocity: new THREE.Vector3(30, -12, 0), terrain: flat,
+  });
+  stepSeconds(simulation, 8);
+  const { contacts } = aftermath.snapshot();
+  assert.ok(contacts.length >= 4, `contacts: ${contacts.length}`);
+  assert.ok(contacts.every(c => c.surface === 'terrain' && c.closing >= DEBRIS_CONTACT_MIN_CLOSING && c.y === 0));
+  assert.ok(contacts[0].time >= DEBRIS_CONTACT_COOLDOWN, 'the impact itself is left to the explosion');
+  for (const piece of breakup.pieces) assert.ok(Number.isFinite(piece.lastContactAt));
+  assert.equal(simulation.presented.length, contacts.length, 'every recorded cue is presented once');
+  assert.ok(breakup.firstContact, 'the first-contact record is unchanged');
+  // Per-piece cooldown: the same piece never reports twice within it.
+  const events = [];
+  const probe = crashedSimulation({
+    type: 'TERRAIN', point: new THREE.Vector3(0, 25, 0), velocity: new THREE.Vector3(30, -12, 0), terrain: flat,
+  });
+  const take = probe.breakup.takeContactEvents.bind(probe.breakup);
+  probe.breakup.takeContactEvents = () => { const e = take(); events.push(...e); return e; };
+  stepSeconds(probe.simulation, 8);
+  for (const piece of probe.breakup.pieces) {
+    const times = events.filter(e => e.piece === piece).map(e => e.time);
+    for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= DEBRIS_CONTACT_COOLDOWN - 1e-9);
+  }
+});
+
+test('pieces entering the sea report water contacts and a splash cue', () => {
+  const { simulation, aftermath } = crashedSimulation({
+    type: 'WATER', point: new THREE.Vector3(0, 20, 0), velocity: new THREE.Vector3(30, -10, 0), terrain: sea, waterLevel: 0,
+  });
+  stepSeconds(simulation, 6);
+  const water = aftermath.snapshot().contacts.filter(c => c.surface === 'water');
+  assert.ok(water.length > 0);
+  assert.ok(water.every(c => c.y === 0), 'splashes sit on the sea surface');
+});
+
+test('coastal terrain snow cover follows the shader snow band and spares the airport mesa', async () => {
+  const { Terrain } = await import('../src/environment/Terrain.js');
+  const terrain = new Terrain(20000, 16);
+  let snowy = null, bare = null;
+  for (let z = -9000; z <= 0 && !(snowy && bare); z += 100) {
+    for (let x = -9000; x <= 9000; x += 100) {
+      const y = terrain.getHeight(x, z);
+      if (!snowy && y > 430 && terrain.getNormal(x, z).y > 0.8) snowy = { x, z };
+      if (!bare && y > 200 && y < 320) bare = { x, z };
+    }
+  }
+  assert.ok(snowy && bare, 'fixture points exist');
+  assert.ok(terrain.getSnowCover(snowy.x, snowy.z) >= SNOW_COVER_MIN, 'gentle ground above 420 m is snow');
+  assert.equal(terrain.getSnowCover(bare.x, bare.z), 0, 'below the snow band there is none');
+  assert.equal(terrain.getSnowCover(terrain.airportCenter.x, terrain.airportCenter.y), 0);
+  terrain.quality = 'low';
+  assert.equal(terrain.getSnowCover(snowy.x, snowy.z), 0, 'the low-quality material draws no snow');
+  terrain.quality = 'high';
+  assert.equal(classifyImpactSurface({ type: 'TERRAIN', point: new THREE.Vector3(snowy.x, 0, snowy.z) }, null, terrain), 'snow');
+  assert.equal(classifyImpactSurface({ type: 'TERRAIN', point: new THREE.Vector3(bare.x, 0, bare.z) }, null, terrain), 'terrain');
+});
+
+test('valley snow cover matches its vertex snow band', () => {
+  assert.equal(valleySnowCover(2100 + 300, 1), 0);
+  assert.equal(valleySnowCover(2100 + 620, 1), 1);
+  assert.ok(Math.abs(valleySnowCover(2100 + 470, 1) - 0.5) < 1e-9);
+  assert.ok(valleySnowCover(2100 + 620, 0.4) < 0.5, 'cliffs shed snow');
+});
+
+test('on snow, contacts throw snow mist and sliding wreckage leaves pale furrows', () => {
+  const snowField = { getHeight: () => 0, getSnowCover: x => (x > 8 ? 1 : 0) };
+  const slide = crashedSimulation({
+    type: 'TERRAIN', point: new THREE.Vector3(0, 1.2, 0), velocity: new THREE.Vector3(60, -3, 0), terrain: snowField,
+  });
+  stepSeconds(slide.simulation, 20);
+  const trail = slide.aftermath.snapshot().trail;
+  assert.ok(trail.some(t => t.surface === 'snow') && trail.some(t => t.surface === 'terrain'));
+  const drop = crashedSimulation({
+    type: 'TERRAIN', point: new THREE.Vector3(20, 25, 0), velocity: new THREE.Vector3(10, -12, 0), terrain: snowField,
+  });
+  assert.equal(drop.aftermath.surface, 'snow', 'the impact itself is classed snow');
+  stepSeconds(drop.simulation, 8);
+  assert.ok(drop.aftermath.snapshot().contacts.some(c => c.surface === 'snow'));
+});
+
+test('contact cues and pending breakup contacts stay within their caps; reset leaves none', () => {
+  const aftermath = new CrashAftermath(new THREE.Scene());
+  aftermath.begin({ type: 'TERRAIN', point: new THREE.Vector3() }, new THREE.Vector3(30, 0, 0));
+  const contact = { surface: 'ground', point: new THREE.Vector3(), velocity: new THREE.Vector3(), closing: 5, piece: { radius: 1 } };
+  aftermath.update(DT, [], flat, null, Array.from({ length: 200 }, () => contact));
+  assert.equal(aftermath.contacts.length, AFTERMATH_LIMITS.contacts);
+  assert.equal(aftermath.takeCues().length, AFTERMATH_LIMITS.contacts);
+  assert.equal(aftermath.takeCues().length, 0, 'cues are taken once');
+
+  const scene = new THREE.Scene();
+  const breakup = new AircraftBreakup(scene);
+  breakup.spawn(airframe(scene, new THREE.Vector3(0, 1, 0)), new THREE.Vector3(10, 0, 0));
+  breakup.time = 5;
+  for (let i = 0; i < 100; i++) breakup.recordDebrisContact({ object: { position: new THREE.Vector3() }, velocity: new THREE.Vector3() }, 'ground', 0, 9);
+  assert.equal(breakup.contactEvents.length, 32);
+  breakup.clear();
+  assert.equal(breakup.contactEvents.length, 0);
+
+  const sim = Object.create(PhysicsIntegratorMethods.prototype);
+  sim.crashAftermath = aftermath;
+  sim.clearCrashState();
+  assert.equal(aftermath.contacts.length + aftermath.cues.length, 0);
+});
+
+test('presenting cues spawns surface effects for each and one knock for the hardest', () => {
+  const spawned = [], sounds = [];
+  const sim = Object.create(PhysicsIntegratorMethods.prototype);
+  sim.explosionSystem = { spawnDebrisContact: cue => spawned.push(cue.surface) };
+  sim.audio = { playDebrisContact: (severity, surface) => sounds.push([severity, surface]) };
+  sim.presentDebrisContacts([
+    { surface: 'snow', closing: 3, point: new THREE.Vector3() },
+    { surface: 'water', closing: 9, point: new THREE.Vector3() },
+  ]);
+  assert.deepEqual(spawned, ['snow', 'water']);
+  assert.equal(sounds.length, 1);
+  assert.equal(sounds[0][1], 'water');
+  assert.equal(sounds[0][0], 2, 'severity from the closing speed, as a body-contact knock');
+
+  const original = ExplosionSystem.prototype.createSparkTexture;
+  ExplosionSystem.prototype.createSparkTexture = () => new THREE.Texture();
+  try {
+    const system = new ExplosionSystem(new THREE.Scene());
+    const at = new THREE.Vector3(5, 400, 5);
+    system.spawnDebrisContact({ surface: 'snow', closing: 6, size: 3, point: at, velocity: new THREE.Vector3(10, -6, 0) });
+    assert.ok(system.smokePuffs.length > 0 && system.smokePuffs.every(p => p.sprite.material.color.getHex() === 0xeef3f8), 'white snow mist');
+    assert.ok(system.smokePuffs.every(p => p.sprite.position.distanceTo(at) < 4), 'a low puff at the strike');
+    assert.equal(system.fireballs.length, 0, 'no fire');
+    const plumes = system.waterPlumes.length;
+    system.spawnDebrisContact({ surface: 'water', closing: 6, size: 3, point: new THREE.Vector3(), velocity: new THREE.Vector3() });
+    assert.ok(system.waterPlumes.length > plumes);
+    for (let i = 0; i < 200; i++) system.spawnDebrisContact({ surface: 'runway', closing: 20, size: 8, point: new THREE.Vector3(), velocity: new THREE.Vector3() });
+    assert.ok(system.smokePuffs.length <= 120 && system.debrisParticles.length <= 70, 'particle budgets hold');
+    system.dispose();
+  } finally {
+    ExplosionSystem.prototype.createSparkTexture = original;
+  }
+});
+
+test('debris contact audio plays after the crash, coalesces and respects mute', async () => {
+  const { FlightAudio } = await import('../src/audio/FlightAudio.js');
+  const played = [];
+  const audio = Object.create(FlightAudio.prototype);
+  Object.assign(audio, {
+    ctx: { currentTime: 10 },
+    crashed: true,
+    isMuted: false,
+    isPaused: false,
+    volume: 1,
+    masterGain: {},
+    _lastImpactCue: { snap: -Infinity, knock: -Infinity, debris: -Infinity },
+    impacts: { playKnock: (s, out) => played.push(['knock', s, out]), playWaterImpact: (s, out) => played.push(['water', s, out]) },
+  });
+  audio.playDebrisContact(1.2, 'snow');
+  audio.playDebrisContact(1.2, 'terrain');
+  audio.ctx.currentTime = 10.5;
+  audio.playDebrisContact(2, 'water');
+  audio.ctx.currentTime = 11;
+  audio.isMuted = true;
+  audio.playDebrisContact(2, 'terrain');
+  assert.deepEqual(played.map(p => p[0]), ['knock', 'water']);
+  assert.equal(played[0][2], audio.masterGain, 'heard outside, like the crash');
+  assert.equal(played[1][1], 0.5);
+});
+
+test('the unified world forwards snow cover from the surface under the point', async () => {
+  const { UnifiedWorld } = await import('../src/world/UnifiedWorld.js');
+  const region = { terrain: { getSnowCover: (x, z) => (x === 7 && z === 9 ? 0.9 : 0) } };
+  const world = Object.create(UnifiedWorld.prototype);
+  world.regionAt = x => (x > 1000 ? { x: 7, z: 9, region } : null);
+  const anchor = { getSnowCover: () => 0.6 };
+  Object.defineProperty(world, 'anchorTerrain', { value: anchor });
+  assert.equal(world.getSnowCover(2000, 0), 0.9, 'region terrain in its local frame');
+  assert.equal(world.getSnowCover(0, 0), 0.6, 'anchor terrain outside regions');
+  anchor.openWorld = { sample: () => ({ height: 3000 }) };
+  assert.equal(world.getSnowCover(0, 0), 0, 'streamed DEM ground has no snow query');
+});
+
+test('a crash into snow tints the impact dust white; terrain dust stays earth-coloured', () => {
+  const original = ExplosionSystem.prototype.createSparkTexture;
+  ExplosionSystem.prototype.createSparkTexture = () => new THREE.Texture();
+  try {
+    const system = new ExplosionSystem(new THREE.Scene());
+    const crash = { type: 'TERRAIN', point: new THREE.Vector3(0, 450, 0) };
+    system.spawnExplosion(crash, new THREE.Vector3(60, -10, 0), { snow: true });
+    assert.ok(system.smokePuffs.length > 0 && system.smokePuffs.every(p => p.sprite.material.color.getHex() === 0xeef3f8));
+    system.clear();
+    system.spawnExplosion(crash, new THREE.Vector3(60, -10, 0));
+    assert.ok(system.smokePuffs.every(p => p.sprite.material.color.getHex() === 0xa28b6c));
+    system.dispose();
+  } finally {
+    ExplosionSystem.prototype.createSparkTexture = original;
+  }
+});
+
+test('ground contacts measure closing along the slope normal', () => {
+  const scene = new THREE.Scene();
+  const breakup = new AircraftBreakup(scene);
+  breakup.spawn(airframe(scene, new THREE.Vector3(0, 1, 0)), new THREE.Vector3());
+  breakup.time = 5;
+  // A 30° slope descending toward +x; the piece slides down it, barely pressing in.
+  const tan = Math.tan(Math.PI / 6);
+  const slope = { getHeight: x => -x * tan, getNormal: () => new THREE.Vector3(Math.sin(Math.PI / 6), Math.cos(Math.PI / 6), 0) };
+  const object = new THREE.Object3D();
+  object.position.set(0, 0.99, 0);
+  const piece = { object, velocity: new THREE.Vector3(20 * Math.cos(Math.PI / 6), -20 * Math.sin(Math.PI / 6), 0), spin: new THREE.Vector3(), radius: 1 };
+  breakup.integratePieces([piece], 1 / 120, slope, null, true);
+  assert.equal(breakup.contactEvents.length, 0, 'a slide down the slope reports nothing despite 10 m/s of descent');
+  piece.object.position.set(0, 0.99, 0);
+  piece.velocity.set(0, -6, 0);
+  piece.lastContactAt = 0;
+  breakup.integratePieces([piece], 1 / 120, slope, null, true);
+  assert.equal(breakup.contactEvents.length, 1);
+  assert.ok(Math.abs(breakup.contactEvents[0].closing - 6.08 * Math.cos(Math.PI / 6)) < 0.05);
 });

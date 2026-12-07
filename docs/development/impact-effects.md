@@ -277,8 +277,8 @@ It does not simulate collisions between fragments or with buildings after impact
 
 `CrashAftermath` (`src/effects/CrashAftermath.js`) keeps what a local crash
 leaves in the scene after the burst. Phase 1 (#1380) covers white water and
-skid trails; secondary contacts, snow, fuel ignition and the replay/remote
-lifecycle are later phases. Calibration follows Rolandjg/fableflight `crash.rs`
+skid trails, phase 2 (#1381) secondary debris contacts and snow; fuel
+ignition and the replay/remote lifecycle are later phases. Calibration follows Rolandjg/fableflight `crash.rs`
 (`Foam`, `piece_splash`).
 
 - **Clock and seed.** `triggerCrash` starts it at the impact; `stepPhysics`
@@ -287,8 +287,18 @@ lifecycle are later phases. Calibration follows Rolandjg/fableflight `crash.rs`
   simulation time) replaces `Math.random`, so one 10 s deterministic request
   leaves the same marks as ten 1 s requests, and paused physics holds them.
 - **Surface.** The impact is classed water, runway (`isOnRunway` of the
-  current airport), terrain (trees included) or structure; an air burst leaves
-  nothing. Each trail segment is classed again under its midpoint.
+  current airport), snow, terrain (trees included) or structure; an air burst
+  leaves nothing. Each trail segment and each secondary contact is classed
+  again under it.
+- **Snow.** Ground is snow where the terrain's `getSnowCover(x, z)` is at
+  least 0.5. The coastal `Terrain` returns the high-quality material's
+  normalized snow weight (elevation 340–420 m, normal y 0.40–0.65, none on the
+  airport mesa), and none at the low and ultra-low terrain quality, whose
+  materials draw that ground as rock; the generated valley returns its vertex snow band (320–620 m
+  above the floor, less on cliffs); `UnifiedWorld` forwards the surface under
+  the point. Streamed open-world terrain has no snow query yet (its snow layer
+  needs the satellite colour), so it reads as terrain. A crash into snow tints
+  the impact dust plume white (`spawnExplosion` option `snow`).
 - **White water.** A ditching lays two patches: (5 + 3.5 p)·s m where it went
   in (150 s) and (4 + 2 p)·s m ahead along the slide (110 s), with p the
   impact power (speed / 65 m/s, 0.7–2.2) and s the aircraft size next to a
@@ -303,17 +313,36 @@ lifecycle are later phases. Calibration follows Rolandjg/fableflight `crash.rs`
 - **Skid trails.** A piece whose contact sphere is on the ground and moving
   faster than 1.5 m/s horizontally lays a segment every 4 m + its size, 0.8 ×
   its size wide (0.5–6 m): a dark earth gouge on terrain, soot-black streaks
-  on a runway. A hop longer than three spacings starts a new trail instead of a
+  on a runway, a pale blue-grey furrow of packed snow on snow. A hop longer than three spacings starts a new trail instead of a
   furrow through the air. Corners are draped on the terrain; segments last
   180 s and fade over the last 30 s.
+- **Secondary contacts.** `AircraftBreakup.integratePieces` reports a piece
+  striking the ground, or entering the sea, at 2 m/s or more of closing speed
+  (along the ground normal, or downward into the sea, as the step starts), so
+  wreckage sliding down a slope is not a strike. A piece reports at most once per 0.3 s,
+  and not in the first 0.3 s, which the explosion already covers;
+  `firstContact` is unchanged. The breakup queues at most 32 contacts for its
+  consumer; `stepPhysics` hands them to the aftermath, which classes the
+  surface and keeps at most 48 cues per crash, and `presentDebrisContacts`
+  shows each: a small splash on water, else a low puff (earth dust, grey
+  runway grit or white snow mist) with a few clods, metal fragments or snow
+  clumps carrying part of the piece's motion. The hardest contact of the step
+  plays the body-contact knock (`bodyContactKnockSeverity` of the closing
+  speed), or a small water slap, on the exterior bus; unlike the in-flight
+  knock it plays after the crash, coalesced to one per 0.12 s, and not while
+  muted or paused. These ejecta are transient particles; the contact record
+  itself is deterministic.
 - **Rendering and budget.** Foam and trails are two unlit, vertex-faded quad
   batches (one draw call each, at most 24 patches and 64 segments, the oldest
   giving way), with the shared `applyLogDepthOffset` bias. The startup
   explosion warmup links the program.
 - **Reset.** `clearCrashState` clears it: no patches, segments or piece memory
-  remain and nothing advances until the next crash. The existing 30 s smoke
+  or contact cues remain and nothing advances until the next crash; the
+  breakup's pending contacts clear with it. The existing 30 s smoke
   and debris persistence after a reset is unchanged (phase 4, #1383).
 
 `node --test tests/crashAftermath.test.js` checks surface classes, foam and
-trails still visible at 20 s, split-request determinism, caps, reset, the
-local/remote foam hand-off and the warmup program.
+trails still visible at 20 s, split-request determinism (contacts included),
+caps, reset, the local/remote foam hand-off, the warmup program, contact rate
+limits, water contacts, snow cover on coastal and valley terrain, snow mist
+and furrows, cue presentation and debris audio.

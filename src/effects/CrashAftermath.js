@@ -2,14 +2,18 @@ import * as THREE from 'three';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
 
 /**
- * What a crash leaves in the scene after the initial burst (#1301, phase 1):
- * white water on the sea and gouges or scrapes where wreckage slid. It is
+ * What a crash leaves in the scene after the initial burst (#1301): white
+ * water on the sea and gouges, scrapes or snow furrows where wreckage slid
+ * (phase 1), and a cue each time a piece strikes the ground or the sea again
+ * (phase 2, `AircraftBreakup` contact events). It is
  * advanced only on the shared fixed physics step, with a seeded generator, so
  * one long deterministic step and many short ones leave the same marks.
  * Calibration follows Rolandjg/fableflight `crash.rs` (`Foam`, `piece_splash`).
  */
 
-export const AFTERMATH_LIMITS = Object.freeze({ foam: 24, trail: 64 });
+export const AFTERMATH_LIMITS = Object.freeze({ foam: 24, trail: 64, contacts: 48 });
+// Ground with at least this snow share takes snow mist and pale furrows.
+export const SNOW_COVER_MIN = 0.5;
 
 const STRUCTURE_TYPES = new Set(['TOWER', 'BUILDING', 'SHIP', 'AIRCRAFT']);
 // Foam rides just above the mean sea surface, trails just above the ground.
@@ -34,6 +38,8 @@ const TRAIL_COLORS = {
   terrain: { color: new THREE.Color(0x3a2b1c), alpha: 0.85 },
   // Metal on asphalt leaves soot-black streaks, not a pale scratch.
   runway: { color: new THREE.Color(0x1d1b19), alpha: 0.75 },
+  // A furrow in snow is packed, shadowed snow: paler than earth, darker than drift.
+  snow: { color: new THREE.Color(0xb9c6d2), alpha: 0.8 },
 };
 const FOAM_COLOR = new THREE.Color(0xf4f8f8);
 // White water is lace over the sea, not a solid sheet: overlapping patches
@@ -63,13 +69,14 @@ export function aftermathSeed(point, time = 0) {
 }
 
 /** Surface class at impact: water, runway, terrain or structure; air bursts leave none. */
-export function classifyImpactSurface(crashResult, isOnRunway = null) {
+export function classifyImpactSurface(crashResult, isOnRunway = null, terrain = null) {
   const type = crashResult?.type;
   if (!type || type === 'AIR') return null;
   if (type === 'WATER') return 'water';
   if (STRUCTURE_TYPES.has(type)) return 'structure';
   const point = crashResult.point;
   if (point && isOnRunway?.(point.x, point.z)) return 'runway';
+  if (point && (terrain?.getSnowCover?.(point.x, point.z) ?? 0) >= SNOW_COVER_MIN) return 'snow';
   return 'terrain';
 }
 
@@ -190,6 +197,8 @@ export class CrashAftermath {
     this.foam = [];
     this.trail = [];
     this.pieceState = new Map();
+    this.contacts = [];
+    this.cues = [];
     this.random = seededRandom(0);
     this.isOnRunway = null;
     this.writeGeometry();
@@ -200,9 +209,9 @@ export class CrashAftermath {
    * impact, `waterLevel` the visible sea surface (or null), `scale` the
    * aircraft's size next to a light single.
    */
-  begin(crashResult, velocity = new THREE.Vector3(), { time = 0, waterLevel = null, scale = 1, isOnRunway = null } = {}) {
+  begin(crashResult, velocity = new THREE.Vector3(), { time = 0, waterLevel = null, scale = 1, isOnRunway = null, terrain = null } = {}) {
     this.reset();
-    const surface = classifyImpactSurface(crashResult, isOnRunway);
+    const surface = classifyImpactSurface(crashResult, isOnRunway, terrain);
     if (!surface) return;
     this.active = true;
     this.surface = surface;
@@ -246,14 +255,50 @@ export class CrashAftermath {
     });
   }
 
-  /** Advance by one fixed physics step and record what the debris did in it. */
-  update(dt, pieces = [], terrain = null, waterLevel = null) {
+  /** Ground class under (x, z): snow, runway or terrain. */
+  groundSurface(x, z, terrain) {
+    if (this.isOnRunway?.(x, z)) return 'runway';
+    if ((terrain?.getSnowCover?.(x, z) ?? 0) >= SNOW_COVER_MIN) return 'snow';
+    return 'terrain';
+  }
+
+  /**
+   * Advance by one fixed physics step and record what the debris did in it:
+   * `contacts` are the breakup's secondary contact events for the step.
+   */
+  update(dt, pieces = [], terrain = null, waterLevel = null, contacts = []) {
     if (!this.active || !(dt > 0)) return;
     this.time += dt;
     for (const piece of pieces ?? []) this.trackPiece(piece, terrain, waterLevel);
+    for (const contact of contacts ?? []) this.recordContact(contact, terrain);
     this.foam = this.foam.filter(f => this.time - f.t0 < f.life);
     this.trail = this.trail.filter(t => this.time - t.t0 < TRAIL_LIFE);
     this.writeGeometry(terrain);
+  }
+
+  /** Turn a debris contact into a cue for the effects and audio (bounded per crash). */
+  recordContact(contact, terrain) {
+    if (this.contacts.length >= AFTERMATH_LIMITS.contacts) return;
+    const { point, closing } = contact;
+    const surface = contact.surface === 'water' ? 'water' : this.groundSurface(point.x, point.z, terrain);
+    const radius = contact.piece?.radius ?? 1;
+    const cue = {
+      surface,
+      point: point.clone(),
+      velocity: contact.velocity?.clone() ?? new THREE.Vector3(),
+      closing,
+      size: THREE.MathUtils.clamp(2 * radius, 0.6, 8),
+      time: this.time,
+    };
+    this.contacts.push(cue);
+    this.cues.push(cue);
+  }
+
+  /** Cues recorded since the last call, oldest first; the queue is emptied. */
+  takeCues() {
+    const cues = this.cues;
+    this.cues = [];
+    return cues;
   }
 
   trackPiece(piece, terrain, waterLevel) {
@@ -304,7 +349,7 @@ export class CrashAftermath {
     // A long hop (a tumble off a bounce) does not draw a furrow through the air.
     if (distance <= spacing * SKID_MAX_GAP) {
       const mid = state.trailAt.clone().lerp(contact, 0.5);
-      const surface = this.isOnRunway?.(mid.x, mid.z) ? 'runway' : 'terrain';
+      const surface = this.groundSurface(mid.x, mid.z, terrain);
       this.addTrail(state.trailAt, contact, THREE.MathUtils.clamp(size * 0.8, 0.5, 6), surface);
     }
     state.trailAt = contact;
@@ -405,6 +450,7 @@ export class CrashAftermath {
       time: this.time,
       foam: this.foam.map(f => ({ x: f.x, z: f.z, radius: this.foamRadius(f), alpha: this.foamAlpha(f) })),
       trail: this.trail.map(t => ({ ax: t.ax, az: t.az, bx: t.bx, bz: t.bz, width: t.width, surface: t.surface, alpha: this.trailAlpha(t) })),
+      contacts: this.contacts.map(c => ({ surface: c.surface, x: c.point.x, y: c.point.y, z: c.point.z, closing: c.closing, time: c.time })),
     };
   }
 

@@ -7,6 +7,16 @@ function visibleBelow(object, root) {
   return true;
 }
 
+// Secondary debris contacts (#1381): a piece striking the ground or entering
+// the water again after the impact. Slower than this it is settling, not striking.
+export const DEBRIS_CONTACT_MIN_CLOSING = 2;
+// A piece reports at most one contact per this long; the impact itself is
+// covered by the explosion, so nothing is reported before it has elapsed once.
+export const DEBRIS_CONTACT_COOLDOWN = 0.3;
+const MAX_PENDING_CONTACTS = 32;
+const UP = new THREE.Vector3(0, 1, 0);
+const _stepVelocity = new THREE.Vector3();
+
 function fragmentBounds(object, box = new THREE.Box3()) {
   for (const mesh of object.children) if (mesh.visible) box.expandByObject(mesh);
   return box;
@@ -23,6 +33,9 @@ export class AircraftBreakup {
     this.radius = 20;
     this.firstContact = null;
     this.mainPiece = null;
+    // Time since the breakup spawned and contacts not yet taken by a consumer.
+    this.time = 0;
+    this.contactEvents = [];
   }
 
   // Prepare once after the selected airframe loads, never in the impact hot path.
@@ -133,6 +146,8 @@ export class AircraftBreakup {
   spawn(aircraft, velocity, { detachRegions = null } = {}) {
     this.clear();
     this.firstContact = null;
+    this.time = 0;
+    this.contactEvents = [];
     // Direct callers and crashes during asset loading still prepare geometry on demand.
     this.prepare(aircraft);
     aircraft.setCockpitMode(false);
@@ -288,6 +303,8 @@ export class AircraftBreakup {
         (Math.min(waterLevel, object.position.y + radius)
           - Math.max(floor, object.position.y - radius)) / (2 * radius), 0, 1) : 0;
       velocity.y -= 9.81 * h;
+      // Velocity into the surface as the step starts, before drag and contact.
+      if (recordContact) _stepVelocity.copy(velocity);
       velocity.multiplyScalar(Math.exp(-(0.12 + 2 * immersion) * h));
       spin.multiplyScalar(Math.exp(-2 * immersion * h));
       object.position.addScaledVector(velocity, h);
@@ -333,6 +350,19 @@ export class AircraftBreakup {
         }
       }
 
+      if (recordContact) {
+        const wet = Number.isFinite(waterLevel) && currentFloor < waterLevel
+          && object.position.y - radius <= waterLevel;
+        if (wet && !piece.wet) {
+          this.recordDebrisContact(piece, 'water', waterLevel, -_stepVelocity.y);
+        } else if (!wet && object.position.y < contactHeight) {
+          // Closing along the ground normal: sliding down a slope is not a strike.
+          const normal = terrain?.getNormal?.(object.position.x, object.position.z) ?? UP;
+          this.recordDebrisContact(piece, 'ground', currentFloor, -_stepVelocity.dot(normal));
+        }
+        piece.wet = wet;
+      }
+
       if (object.position.y < contactHeight) {
         object.position.y = contactHeight;
         if (velocity.y < 0) velocity.y = Math.abs(velocity.y) > 1 ? -velocity.y * 0.18 * (1 - immersion) : 0;
@@ -343,12 +373,37 @@ export class AircraftBreakup {
     }
   }
 
+  /** Queue a secondary contact when it closes fast enough and the piece is off cooldown. */
+  recordDebrisContact(piece, surface, height, closing) {
+    if (!(closing >= DEBRIS_CONTACT_MIN_CLOSING)) return;
+    if (this.time - (piece.lastContactAt ?? 0) < DEBRIS_CONTACT_COOLDOWN) return;
+    piece.lastContactAt = this.time;
+    if (this.contactEvents.length >= MAX_PENDING_CONTACTS) return;
+    const { position } = piece.object;
+    this.contactEvents.push({
+      piece,
+      surface,
+      point: new THREE.Vector3(position.x, height, position.z),
+      velocity: piece.velocity.clone(),
+      closing,
+      time: this.time,
+    });
+  }
+
+  /** Contacts since the last call, oldest first; the queue is emptied. */
+  takeContactEvents() {
+    const events = this.contactEvents;
+    this.contactEvents = [];
+    return events;
+  }
+
   update(dt, terrain, waterLevel = null) {
     // Substeps bound contact integration, not the total elapsed simulation time.
     let remaining = Number.isFinite(dt) ? Math.max(dt, 0) : 0;
     while (remaining > 0) {
       const h = Math.min(remaining, 1 / 120);
       remaining -= h;
+      this.time += h;
       this.integratePieces(this.pieces, h, terrain, waterLevel, true);
       if (this.persistentPieces?.length) {
         this.integratePieces(this.persistentPieces, h, terrain, waterLevel, false);
@@ -413,6 +468,8 @@ export class AircraftBreakup {
   clear({ persist = false, duration = 30 } = {}) {
     this.firstContact = null;
     this.mainPiece = null;
+    this.contactEvents = [];
+    this.time = 0;
     if (persist && this.pieces.length > 0) {
       for (const piece of this.pieces) {
         const objClone = piece.object.clone(true);
