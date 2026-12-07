@@ -746,3 +746,17 @@ it('launches every bundled demo profile at the registered opening stage', () => 
     director.stop();
   }
 });
+
+it('applies custom preferred start camera mode when starting a demo', () => {
+  const sim = createMockSimulator('coastal');
+  const cam = new CameraSystem(new THREE.PerspectiveCamera(), null);
+  cam.hasCustomPreferredStartMode = () => true;
+  cam.getPreferredStartMode = () => CameraSystem.MODES.WING;
+  sim.cameraSystem = cam;
+  const director = new DemoFlightDirector(sim);
+
+  director.start('coastal', 'classic');
+  assert.strictEqual(sim.cameraSystem.mode, CameraSystem.MODES.WING);
+  assert.strictEqual(sim.cameraSystem.userModeSelected, true);
+  director.stop();
+});

@@ -353,3 +353,17 @@ test('director view 9 (DIRECTOR) engages CinematicCameraDirector and names itsel
   system.update(0.016, aircraft, { iasKnots: 250, gForce: 1.0 });
   assert.ok(system.camera.position.lengthSq() > 0);
 });
+
+test('user camera selection during pauseView updates the mode restored by endPauseView', () => {
+  const M = CameraSystem.MODES;
+  const system = new CameraSystem(new THREE.PerspectiveCamera(), null);
+  system.setMode(M.CHASE);
+  system.userModeSelected = false;
+  assert.equal(system.beginPauseView(), true);
+  assert.equal(system.mode, M.DRONE);
+
+  assert.equal(system.setMode(M.COCKPIT, true), true);
+  assert.equal(system.endPauseView(), true);
+  assert.equal(system.mode, M.COCKPIT);
+  assert.equal(system.userModeSelected, true);
+});

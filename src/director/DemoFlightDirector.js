@@ -357,6 +357,14 @@ export class DemoFlightDirector {
       this.audioInitiated = true;
     }
 
+    if (this.sim?.cameraSystem && !this.sim.cameraSystem.userModeSelected
+        && typeof this.sim.cameraSystem.hasCustomPreferredStartMode === 'function'
+        && this.sim.cameraSystem.hasCustomPreferredStartMode()
+        && typeof this.sim.cameraSystem.getPreferredStartMode === 'function'
+        && typeof this.sim.cameraSystem.setMode === 'function') {
+      this.sim.cameraSystem.setMode(this.sim.cameraSystem.getPreferredStartMode(), true);
+    }
+
     this.setStage(this.getActiveDemoDefinition().openingStage);
 
     if (this.sim.showToast) {

@@ -245,3 +245,14 @@ test('coordinated mission starts arm each recording once and preserve prepared s
     previous = sim.debriefReplay;
   }
 });
+
+test('starting a mission honors an explicit preferred start camera mode', async () => {
+  const sim = createSlalomSimulation(1);
+  sim.cameraSystem = new CameraSystem(new THREE.PerspectiveCamera(), null);
+  sim.cameraSystem.hasCustomPreferredStartMode = () => true;
+  sim.cameraSystem.getPreferredStartMode = () => CameraSystem.MODES.CHASE;
+  const adapter = new SlalomMissionAdapter(sim);
+  await adapter.prepare({ seed: 1, pilotKind: 'human' });
+  assert.equal(sim.cameraSystem.mode, CameraSystem.MODES.CHASE);
+  assert.equal(sim.cameraSystem.userModeSelected, true);
+});
