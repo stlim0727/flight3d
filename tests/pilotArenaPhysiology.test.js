@@ -109,7 +109,7 @@ test('mission scoring penalizes G-LOC occurrences and excessive high-G fatigue',
   assert.ok(glocResult.metrics.finalScore < cleanResult.metrics.finalScore, 'G-LOC must reduce final score');
 });
 
-test('autonomous demo maintains ground steering input and totalSimTime advances jitter', async () => {
+test('autonomous demo maintains ground steering input', async () => {
   const sim = createSlalomSimulation(1);
   sim.position.set(0, 3000, 0);
   sim.isCrashed = false;
@@ -121,7 +121,6 @@ test('autonomous demo maintains ground steering input and totalSimTime advances 
   // 1. Autonomous demo active: rudder 0.6 commanded by demo
   sim.demoDirector = { isActive: true, stop() {}, getActiveScenario() { return null; } };
   sim.controls.rudder = 0.6;
-  sim.totalSimTime = 5.0;
 
   // Run a physics step
   sim.integratePhysics(sim.physicsDt);
@@ -129,21 +128,21 @@ test('autonomous demo maintains ground steering input and totalSimTime advances 
   assert.equal(capturedSteering, sim.controls.rudder, 'Autonomous demo must pass rudder directly to gear steering');
   assert.ok(capturedSteering > 0.5, 'Autonomous demo steering must not be zeroed out by physiology reset');
   assert.equal(sim.telemetry.rudder, sim.controls.rudder, 'Autonomous demo telemetry must reflect commanded rudder');
+});
 
-  // 2. Normal flight with high G advances totalSimTime and produces non-zero muscle jitter
-  sim.demoDirector = { isActive: false };
-  sim.controls.update = () => { sim.controls.elevator = 0.8; };
-  sim.telemetry.gForce = 6.0;
-  sim.totalSimTime = 10.0;
+test('high-G physics steps do not reverse held elevator or drive neutral aileron', () => {
+  const sim = createSlalomSimulation(1);
   sim.position.set(0, 3000, 0);
-  sim.isCrashed = false;
+  sim.controls.update = () => {
+    sim.controls.elevator = 0.1;
+    sim.controls.aileron = 0;
+  };
 
-  sim.integratePhysics(sim.physicsDt);
-  const elevator1 = sim.aero.elevator;
-
-  sim.totalSimTime = 10.05;
-  sim.integratePhysics(sim.physicsDt);
-  const elevator2 = sim.aero.elevator;
-
-  assert.notEqual(elevator1, elevator2, 'High G with advancing totalSimTime must produce oscillating jitter');
+  for (let tick = 0; tick < 120; tick++) {
+    sim.telemetry.gForce = 9;
+    sim.integratePhysics(sim.physicsDt);
+    assert.ok(sim.aero.elevator > 0 && sim.aero.elevator <= sim.controls.elevator);
+    assert.equal(sim.aero.aileron, 0);
+  }
+  assert.ok(sim.telemetry.pilot.consciousness < 1);
 });

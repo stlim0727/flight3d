@@ -94,25 +94,19 @@ test('control sluggishness increases with pitch axis 1.5x larger than roll', () 
   assert.ok(pilotFatigued.effectiveElevator < pilotFatigued.effectiveAileron, 'Pitch delay must be 1.5x larger than roll');
 });
 
-test('high G introduces muscle strain jitter when conscious', () => {
+test('high G preserves held pitch direction and neutral roll through repeated load cycles', () => {
   const pilot = new PilotPhysiology();
   const dt = 1 / 120;
+  const inputs = { elevator: 0.1, aileron: 0, rudder: 0 };
+  pilot.update(dt, 1, inputs);
 
-  pilot.update(dt, 6.0, { elevator: 0.5, aileron: 0.0, rudder: 0.0 }, 1.0);
-  const sample1 = pilot.effectiveElevator;
-  pilot.update(dt, 6.0, { elevator: 0.5, aileron: 0.0, rudder: 0.0 }, 1.05);
-  const sample2 = pilot.effectiveElevator;
-
-  // High G jitter introduces oscillation around the target
-  assert.notEqual(sample1, sample2);
-
-  // Dedicated internal dt accumulation also advances jitter when simTime argument is omitted
-  const pilotAuto = new PilotPhysiology();
-  pilotAuto.update(dt, 6.0, { elevator: 0.5, aileron: 0.0, rudder: 0.0 });
-  const auto1 = pilotAuto.effectiveElevator;
-  pilotAuto.update(dt, 6.0, { elevator: 0.5, aileron: 0.0, rudder: 0.0 });
-  const auto2 = pilotAuto.effectiveElevator;
-  assert.notEqual(auto1, auto2, 'Internal dt accumulation must produce oscillating jitter across physics steps');
+  for (let tick = 1; tick <= 480; tick++) {
+    const load = 4 + 8 * Math.sin(tick * dt * 17.5);
+    pilot.update(dt, load, inputs);
+    assert.ok(pilot.effectiveElevator > 0 && pilot.effectiveElevator <= inputs.elevator);
+    assert.equal(pilot.effectiveAileron, 0);
+  }
+  assert.ok(pilot.consciousness < 1, 'High-G exposure still degrades the pilot');
 });
 
 test('maximum authority is attenuated when consciousness drops', () => {
