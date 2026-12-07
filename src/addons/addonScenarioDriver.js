@@ -283,7 +283,9 @@ export function createAddonScenarioDriver(sim, {
       ? scenarioDescriptor.objectives.find(objective => objective?.type === 'land-on-vessel') : null;
     clearVesselDeckSurface(sim, sim._scenarioDeckProvider);
     sim._scenarioDeckProvider = null;
-    if ((trapObjective || raidObjective) && sim.addonVessels) {
+    if (sim.addonVessels && (trapObjective || raidObjective || sim.addonVessels.vessels.some(
+      vessel => vessel.descriptor.flightDeck?.landingGuidance,
+    ))) {
       sim._scenarioDeckProvider = installVesselDeckSurface(sim, sim.addonVessels);
     }
     sim._carrierTrapState = trapObjective ? createCarrierTrapState(sim.tickCount ?? 0) : null;
@@ -476,6 +478,8 @@ export function createAddonScenarioDriver(sim, {
         vesselId: deck?.vesselId ?? null,
         onDeck: Boolean(deck),
         inArrestorZone: Boolean(deck?.inArrestorZone),
+        wireEngaged: sim.addonVessels.wireEngaged?.(targetId),
+        passedArrestingWires: sim.addonVessels.passedArrestingWires?.(targetId),
         localX: deck?.localX ?? NaN,
         localZ: deck?.localZ ?? NaN,
         deckRelativeSpeedMps: Number.isFinite(relVx) && Number.isFinite(relVz) ? Math.hypot(relVx, relVz) : NaN,

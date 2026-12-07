@@ -2078,6 +2078,8 @@ class FlightSimulator {
         trackDeg: this.telemetry?.trackDeg,
       });
     }
+    this.addonVessels.updateLandingGuidance(this, !spectating && !this.isCrashed
+      && !this.startingFlight && this.gameFlow.state === FLOW.FLIGHT);
     this.sky.updateSun(this.position, this.camera.position);
     if (this._geoLayers) {
       this._geoLayers.updateOpenWorldTerrain(this);

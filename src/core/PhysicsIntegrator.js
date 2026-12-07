@@ -248,6 +248,10 @@ export class PhysicsIntegratorMethods {
     }
     this.syncFromPhysicsCore(core);
 
+    if (this.terrainProviderOverride?.source === this.addonVessels && this.addonVessels) {
+      this.addonVessels.applyArrestment?.(this, dt, result.telemetry.onGround);
+    }
+
     // Preserve this substep's contact kinematics for local mission judging.
     this.missionPhysicsFrame = { gearResult: result.gearResult };
 

@@ -268,6 +268,8 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
       vesselId: deckSample?.vesselId ?? null,
       onDeck: Boolean(deckSample),
       inArrestorZone: Boolean(deckSample?.inArrestorZone),
+      wireEngaged: sim.addonVessels.wireEngaged?.(vessel.id),
+      passedArrestingWires: sim.addonVessels.passedArrestingWires?.(vessel.id),
       localX: relative.lx, localZ: relative.lz,
       deckHeadingDeg: finite(instance.headingDeg, NaN),
       deckRelativeSpeedMps: Math.hypot(velocity.x - deckVx, velocity.z - deckVz),
@@ -482,7 +484,7 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     // Once the snapshot has observed touchdown in the zone, decelerate the
     // deck-relative velocity so the aircraft cannot bounce off a simple height
     // step at the deck edge. Physics still owns the resulting position.
-    if (touchdownLocalZ !== null) {
+    if (touchdownLocalZ !== null && !arrestor.wireCount) {
       const deck = sim.addonVessels.deckSurfaceAt(sim.position.x, sim.position.z);
       if (deck?.vesselId === vessel.id && deck.inArrestorZone) {
         const deckVx = finite(deck.deckVelocity?.x, 0);
