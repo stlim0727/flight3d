@@ -62,14 +62,41 @@ test('runtime C172 keeps the nodes and maps the loader and cockpit rely on', asy
   assert.ok(materials.get('Material.007').emissiveTexture, 'panel lost its emissive map');
 });
 
-test('re-running the optimizer leaves the shipped C172 unchanged', async () => {
-  const [entry] = await optimizeGlbTextures({
-    targets: TEXTURE_TARGETS.filter(target => target.file === 'c172.glb'),
-    dryRun: true,
-  });
-  assert.deepEqual(entry.removedNodes, []);
-  assert.equal(entry.textures, entry.sourceTextures);
-  assert.equal(entry.textureBytes, entry.sourceTextureBytes);
+test('runtime F-16 ships Draco geometry and WebP maps with its structure and license intact', async () => {
+  const { json, images, byteLength } = await readGlb(path.join(MODELS_DIRECTORY, 'f-16.glb'));
+  assert.ok(json.extensionsRequired.includes('EXT_texture_webp'));
+  assert.ok(json.extensionsRequired.includes('KHR_draco_mesh_compression'));
+  for (const image of images) assert.equal(image.mimeType, 'image/webp');
+  // Source asset: 5.25 MB, of which 2.55 MB PNG maps and 2.7 MB raw geometry.
+  assert.ok(byteLength < 1.5 * 1024 * 1024, `f-16.glb is ${byteLength} B`);
+
+  const primitives = json.meshes.flatMap(mesh => mesh.primitives);
+  assert.ok(primitives.every(primitive => primitive.extensions?.KHR_draco_mesh_compression));
+  const triangles = primitives.reduce((sum, primitive) => sum + json.accessors[primitive.indices].count / 3, 0);
+  assert.equal(triangles, 30272);
+
+  const nodeNames = new Set(json.nodes.map(node => node.name));
+  for (const name of ['F-16-airframe_0', 'F-16-canopy_1', 'F-16-cockpit_2', 'F-16-hud_3', 'F-16-landingOff_5',
+    'F-16-landingOn_6', 'F-16-landingOnLight_7', 'Object_16']) {
+    assert.ok(nodeNames.has(name), `${name} is missing`);
+  }
+  const airframe = json.materials.find(material => material.name === 'F-16-airframe');
+  assert.ok(airframe.pbrMetallicRoughness.baseColorTexture && airframe.pbrMetallicRoughness.metallicRoughnessTexture);
+  assert.ok(airframe.normalTexture);
+  assert.equal(json.materials.find(material => material.name === 'Glass').alphaMode, 'BLEND');
+  // CC BY-NC-SA attribution travels inside the file.
+  assert.match(json.asset.extras.author, /^bohmerang /);
+  assert.match(json.asset.extras.license, /CC-BY-NC-SA-4.0/);
+});
+
+test('re-running the optimizer leaves the shipped textures unchanged', async () => {
+  const report = await optimizeGlbTextures({ dryRun: true });
+  assert.deepEqual(report.map(entry => entry.output), TEXTURE_TARGETS.map(target => path.join('public', 'models', target.file)));
+  for (const entry of report) {
+    assert.deepEqual(entry.removedNodes, [], entry.source);
+    assert.equal(entry.textures, entry.sourceTextures, entry.source);
+    assert.equal(entry.textureBytes, entry.sourceTextureBytes, entry.source);
+  }
 });
 
 test('removeHiddenNodes mirrors the loader rules', () => {

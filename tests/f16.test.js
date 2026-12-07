@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -11,26 +10,16 @@ import { CollisionDetector, F16_COLLISION_PROBES } from '../src/physics/Collisio
 import { Aerodynamics } from '../src/physics/Aerodynamics.js';
 import { EngineModel } from '../src/physics/EngineModel.js';
 import { solveTrim } from '../src/physics/TrimSolver.js';
+import { loadUntexturedF16Asset, readF16Document, readF16Json } from './helpers/loadF16Asset.js';
 
-const bytes = readFileSync(new URL('../public/models/f-16.glb', import.meta.url));
-const jsonLength = bytes.readUInt32LE(12);
-const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString());
-const binaryStart = 28 + jsonLength;
-function deployedGearGeometry() {
-  const primitive = gltf.meshes[gltf.nodes.find(n => n.name === 'Object_16').mesh].primitives[0];
+const gltf = readF16Json();
+async function deployedGearGeometry() {
+  const document = await readF16Document();
+  const node = document.getRoot().listNodes().find(n => n.getName() === 'Object_16');
+  const [primitive] = node.getMesh().listPrimitives();
   const geometry = new THREE.BufferGeometry();
-  const accessor = gltf.accessors[primitive.attributes.POSITION];
-  const view = gltf.bufferViews[accessor.bufferView];
-  const start = binaryStart + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
-  const positions = new Float32Array(accessor.count * 3);
-  for (let i = 0; i < positions.length; i++) positions[i] = bytes.readFloatLE(start + i * 4);
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const index = gltf.accessors[primitive.indices];
-  const iv = gltf.bufferViews[index.bufferView];
-  const offset = binaryStart + (iv.byteOffset ?? 0) + (index.byteOffset ?? 0);
-  const indices = Array.from({ length: index.count }, (_, i) => index.componentType === 5125
-    ? bytes.readUInt32LE(offset + i * 4) : bytes.readUInt16LE(offset + i * 2));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(primitive.getAttribute('POSITION').getArray()), 3));
+  geometry.setIndex(Array.from(primitive.getIndices().getArray()));
   const transform = new THREE.Matrix4().makeTranslation(0, 0, F16_CENTER_X * F16_SCALE)
     .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))
     .multiply(new THREE.Matrix4().makeScale(F16_SCALE, F16_SCALE, F16_SCALE))
@@ -38,8 +27,8 @@ function deployedGearGeometry() {
   return geometry.applyMatrix4(transform);
 }
 
-test('supplied F16 gear separates into three nonempty legs without losing triangles', () => {
-  const geometry = deployedGearGeometry();
+test('supplied F16 gear separates into three nonempty legs without losing triangles', async () => {
+  const geometry = await deployedGearGeometry();
   const parts = splitF16Gear(geometry);
   assert.equal(Object.values(parts).reduce((n, p) => n + p.attributes.position.count, 0), geometry.index.count);
   for (const part of Object.values(parts)) {
@@ -51,7 +40,7 @@ test('supplied F16 gear separates into three nonempty legs without losing triang
   assert.ok(parts.mainRight.boundingBox.max.x > 0);
 });
 
-test('gear retracts and extends repeatedly from continuous telemetry without accumulating rotation', () => {
+test('gear retracts and extends repeatedly from continuous telemetry without accumulating rotation', async () => {
   const aircraft = Object.create(F16.prototype);
   aircraft.group = new THREE.Group();
   aircraft.gltfGroup = new THREE.Group();
@@ -60,7 +49,7 @@ test('gear retracts and extends repeatedly from continuous telemetry without acc
   aircraft.gearExtension = 1;
   aircraft.lightsOn = true;
   aircraft.stowedGear = new THREE.Group();
-  aircraft.installGear(new THREE.Mesh(deployedGearGeometry(), new THREE.MeshStandardMaterial()));
+  aircraft.installGear(new THREE.Mesh(await deployedGearGeometry(), new THREE.MeshStandardMaterial()));
   for (const extension of [1, .5, 0, .25, 1, 0, 1]) {
     aircraft.update(.016, { gearState: extension });
     for (const leg of Object.values(aircraft.gearLegs)) {
@@ -83,22 +72,8 @@ test('F16 uses its own contact envelope, cockpit, and noncommercial source attri
   assert.match(gltf.asset.extras.license, /CC-BY-NC-SA-4.0/);
 });
 
-async function loadUntexturedAsset() {
-  // Preserve the actual GLB hierarchy and geometry; only omit DOM image decoding.
-  const asset = structuredClone(gltf);
-  asset.materials = asset.materials.map(({ name, alphaMode, doubleSided }) => ({ name, alphaMode, doubleSided }));
-  delete asset.images;
-  delete asset.textures;
-  delete asset.samplers;
-  const text = Buffer.from(JSON.stringify(asset));
-  const padded = Buffer.concat([text, Buffer.alloc((4 - text.length % 4) % 4, 0x20)]);
-  const header = Buffer.from(bytes.subarray(0, 20));
-  const binary = bytes.subarray(20 + jsonLength);
-  header.writeUInt32LE(20 + padded.length + binary.length, 8);
-  header.writeUInt32LE(padded.length, 12);
-  const buffer = Buffer.concat([header, padded, binary]);
-  return new GLTFLoader().parseAsync(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength), '');
-}
+// Preserve the actual GLB hierarchy and geometry; only omit DOM image decoding.
+const loadUntexturedAsset = loadUntexturedF16Asset;
 
 test('loaded F16 breaks into complete wreckage and restores its aircraft/camera across repeated crashes', async t => {
   const loaded = await loadUntexturedAsset();

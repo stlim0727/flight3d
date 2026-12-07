@@ -9,7 +9,13 @@ No endorsement by the original creator is implied.
 User-selected distribution (pinned revision):
 https://huggingface.co/spaces/cutechicken/3D-Airforce-Simulator/resolve/52946cce65ee642917704c8c4b266a5ee1c04b74/models/f-16.glb
 Author, source and license are also embedded in the GLB asset.extras metadata.
-The GLB is distributed unchanged.
+
+Changes to the GLB by Flight3d contributors:
+- Geometry compressed with Draco (KHR_draco_mesh_compression; positions
+  quantized to under 1 mm at runtime scale).
+- Textures re-encoded from PNG to WebP (EXT_texture_webp; lossy colour and
+  metal/roughness maps, near-lossless normal map).
+Hierarchy, node and material names, triangles and the metadata are unchanged.
 
 Runtime adaptations by Flight3d contributors:
 - Mount in metres at 9.96 m wingspan, oriented -Z forward.

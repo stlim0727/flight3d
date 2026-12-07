@@ -8,7 +8,11 @@ Applies to c172.glb.
 Attribution transcribed from the model source metadata on Sketchfab and distribution license.
 
 Modifications by Flight3d contributors:
-- glTF-Transform Draco mesh geometry compression for fast browser delivery (~8.29 MB).
+- glTF-Transform Draco mesh geometry compression for fast browser delivery.
+- Textures re-encoded from PNG/JPEG to WebP (EXT_texture_webp); single-colour
+  maps folded into material factors.
+- The ground parking artifacts the runtime always hid are removed from the
+  file.
 - Runtime alignment and coordinate transformation (scaled to wingspan 11.0m, oriented -Z forward).
 - Static/ground parking artifact occlusion (concrete mooring block, tie-down ribbons, ground tow bar).
 - Control surface articulation (propeller spinner and blades, pilot yokes, rudder/flaps).

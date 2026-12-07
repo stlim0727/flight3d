@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -10,29 +9,7 @@ import {
 } from '../src/aircraft/CockpitHudCanvas.js';
 import { F16 } from '../src/aircraft/F16.js';
 import { Boeing737 } from '../src/aircraft/Boeing737.js';
-
-const f16Bytes = readFileSync(new URL('../public/models/f-16.glb', import.meta.url));
-const f16JsonLength = f16Bytes.readUInt32LE(12);
-const f16Gltf = JSON.parse(f16Bytes.subarray(20, 20 + f16JsonLength).toString());
-
-async function loadUntexturedF16Asset() {
-  const asset = structuredClone(f16Gltf);
-  asset.materials = asset.materials.map(({ name, alphaMode, doubleSided }) => ({ name, alphaMode, doubleSided }));
-  delete asset.images;
-  delete asset.textures;
-  delete asset.samplers;
-  const text = Buffer.from(JSON.stringify(asset));
-  const padded = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
-  const header = Buffer.from(f16Bytes.subarray(0, 20));
-  const binary = f16Bytes.subarray(20 + f16JsonLength);
-  header.writeUInt32LE(20 + padded.length + binary.length, 8);
-  header.writeUInt32LE(padded.length, 12);
-  const buffer = Buffer.concat([header, padded, binary]);
-  return new GLTFLoader().parseAsync(
-    buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
-    '',
-  );
-}
+import { loadUntexturedF16Asset } from './helpers/loadF16Asset.js';
 
 function createRecordingContext() {
   const calls = { texts: [], strokes: 0, fills: 0, arcs: 0 };

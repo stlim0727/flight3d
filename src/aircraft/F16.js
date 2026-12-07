@@ -5,6 +5,7 @@ import { tireContact } from './gearVisualContact.js';
 import { getControlInput } from './common/ControlSurfaceRig.js';
 import { clampGearExtension, calculateGearFold, isGearCollapsed, computeGearContactOffset } from './common/GearKinematicsRig.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { JetExhaust } from '../effects/JetExhaust.js';
 import { applyFlatShading, RENDER_QUALITY } from '../config/renderQuality.js';
 import { CockpitHudCanvas, configureF16HudMesh } from './CockpitHudCanvas.js';
@@ -25,6 +26,23 @@ const glbPoint = (x, y, z) => [y * F16_SCALE, -z * F16_SCALE, (F16_CENTER_X - x)
 const glbAxis = (x, y, z) => [y, -z, -x];
 const glbPlane = (x, y, z, constant) => ({ x: y, y: -z, z: -x, constant: (x * F16_CENTER_X + constant) * F16_SCALE });
 const deg = THREE.MathUtils.degToRad;
+
+// f-16.glb is Draco-compressed (scripts/optimize-glb-textures.mjs). Concurrent
+// F-16s (player, remote and bandit copies) share one decoder worker pool, which
+// is released once no airframe is loading.
+let dracoLoader = null;
+let dracoUsers = 0;
+function acquireDracoLoader() {
+  dracoLoader ??= new DRACOLoader().setDecoderPath(`${import.meta.env?.BASE_URL ?? '/'}draco/gltf/`);
+  dracoUsers += 1;
+  return dracoLoader;
+}
+function releaseDracoLoader() {
+  dracoUsers -= 1;
+  if (dracoUsers > 0) return;
+  dracoLoader?.dispose();
+  dracoLoader = null;
+}
 
 /** All-moving stabilators (pitch, differential roll), flaperons (roll, 20° flaps) and rudder. */
 export function f16ControlSurfaceSpecs() {
@@ -219,7 +237,10 @@ export class F16 {
       : (options.hudCanvas || new CockpitHudCanvas(512, 512, { variant: 'f16' }));
     this.hudMesh = null;
     if (!options.exteriorOnly) this.instrumentLight = installInstrumentLighting(this.cockpit, F16_FALCON.cockpit.captainEyePos, 0x91ffb5, () => !this.isCrashed);
-    const airframePromise = new GLTFLoader().loadAsync(`${import.meta.env?.BASE_URL ?? '/'}models/f-16.glb`)
+    const airframePromise = new GLTFLoader()
+      .setDRACOLoader(acquireDracoLoader())
+      .loadAsync(`${import.meta.env?.BASE_URL ?? '/'}models/f-16.glb`)
+      .finally(releaseDracoLoader)
       .then(gltf => {
         this.installModel(gltf.scene);
         if (this.flatShading) {
