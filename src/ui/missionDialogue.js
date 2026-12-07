@@ -44,6 +44,7 @@ export function isMissionDialogue(elements) {
 export function setMissionDialogueMode(elements, mode = 'demo', {
   badgeKey = 'mission.dialogue.badge',
   primaryAction,
+  preservePrimaryAction = false,
 } = {}) {
   const mission = mode === 'mission';
   elements.missionDialogueMode = mission ? 'mission' : 'demo';
@@ -53,11 +54,13 @@ export function setMissionDialogueMode(elements, mode = 'demo', {
   else if (mission) classList?.add?.('mission-dialogue');
   else classList?.remove?.('mission-dialogue');
 
-  syncPrimaryAction(elements, primaryAction ?? (!mission ? {
-    labelKey: 'take.control.esc',
-    titleKey: 'switch.to.manual.control.esc',
-    onInvoke: () => elements.requestManualControl?.(),
-  } : null));
+  if (!preservePrimaryAction) {
+    syncPrimaryAction(elements, primaryAction ?? (!mission ? {
+      labelKey: 'take.control.esc',
+      titleKey: 'switch.to.manual.control.esc',
+      onInvoke: () => elements.requestManualControl?.(),
+    } : null));
+  }
 
   const badge = badgeTextElement(elements);
   if (badge) bindText(badge, () => t(mission ? badgeKey : 'mission.dialogue.demoBadge'));

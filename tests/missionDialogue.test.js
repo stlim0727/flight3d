@@ -98,6 +98,24 @@ test('mission result reuses the dialog badge and minimize/hide states stay disti
   });
   assert.equal(elements.badgeTextEl.textContent, 'MISSION COMPLETE');
 
+  let takeoverCount = 0;
+  setMissionDialogueMode(elements, 'mission', {
+    primaryAction: {
+      labelKey: 'spectator.action.takeControl',
+      onInvoke: () => { takeoverCount += 1; },
+      banner: true,
+    },
+  });
+  showMissionDialogue(elements, {
+    badgeKey: 'mission.dialogue.complete',
+    title: 'Carrier Landing',
+    description: 'All mission objectives complete.',
+    preservePrimaryAction: true,
+  });
+  elements.missionDialogueAction();
+  assert.equal(takeoverCount, 1);
+  assert.equal(elements.skipBtn.parentNode, elements.actions);
+
   minimizeMissionDialogue(elements);
   assert.equal(elements.bannerEl.style.display, 'none');
   assert.equal(elements.openBtn.style.display, 'inline-flex');
