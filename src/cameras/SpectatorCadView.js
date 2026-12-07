@@ -71,8 +71,6 @@ export class SpectatorCadView {
     this.pointers = new Map();
     this.measure = [];
     this.markers = [];
-    this.toggle = button(this.toolbar, 'toggle', () => this.setActive(!this.active), this.bindings);
-    this.toggle.classList.add('spectator-cad-toggle');
     this.controls = doc.createElement('div');
     this.controls.className = 'spectator-cad-tools';
     this.controls.hidden = true;
@@ -106,7 +104,6 @@ export class SpectatorCadView {
     }, this.bindings);
     this.ruler.setAttribute('aria-pressed', 'false');
     this.setView('isometric');
-    this.toggle.setAttribute('aria-pressed', 'false');
     this.bindPointer();
     container.append(this.canvas, this.toolbar);
   }
@@ -115,7 +112,6 @@ export class SpectatorCadView {
     this.active = active;
     this.canvas.hidden = !active;
     this.controls.hidden = !active;
-    this.toggle.setAttribute('aria-pressed', String(active));
     if (active) {
       this.needsFit = true;
       this.focused = null;
@@ -123,16 +119,7 @@ export class SpectatorCadView {
     } else {
       this.pointers.clear();
       this.measure.length = 0;
-      this.toggle.focus({ preventScroll: true });
     }
-  }
-
-  mountToggle(container) {
-    if (!this.toggle) return;
-    container.append(this.toggle);
-    return () => {
-      if (this.toggle.parentNode === container) this.toolbar.prepend(this.toggle);
-    };
   }
 
   reset() {

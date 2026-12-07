@@ -438,6 +438,12 @@ class FlightSimulator {
     this.cameraSystem.onResetLook = () => {
       this.showToast(() => t('camera.view.centered'));
     };
+    this.cameraSystem.onModeChange = (mode) => {
+      const active = mode === CameraSystem.MODES.CAD;
+      if (this.cadView && this.cadView.active !== active) {
+        this.cadView.setActive(active);
+      }
+    };
     this.cameraSystem.onGazeClick = (clientX, clientY) => this.handleGazeCanvasClick(clientX, clientY);
     this.loadAircraftConfig(resolveAircraftConfig(savedSelection.aircraft) || BOEING_737_800);
     this.diagnostics = new DiagnosticsInspector(this);

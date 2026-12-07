@@ -353,3 +353,15 @@ test('director view 9 (DIRECTOR) engages CinematicCameraDirector and names itsel
   system.update(0.016, aircraft, { iasKnots: 250, gForce: 1.0 });
   assert.ok(system.camera.position.lengthSq() > 0);
 });
+
+test('CAD view 11 (CAD) names itself and notifies onModeChange when entered and left', () => {
+  const system = new CameraSystem(new THREE.PerspectiveCamera(), null);
+  const seen = [];
+  system.onModeChange = (mode) => seen.push(mode);
+  assert.equal(CameraSystem.MODES.CAD, 11);
+  assert.equal(system.setMode(CameraSystem.MODES.CAD, true), true);
+  assert.equal(system.mode, CameraSystem.MODES.CAD);
+  assert.equal(system.getModeName(), 'CAD VIEW');
+  assert.equal(system.setMode(CameraSystem.MODES.CHASE, true), true);
+  assert.deepEqual(seen, [CameraSystem.MODES.CAD, CameraSystem.MODES.CHASE]);
+});
