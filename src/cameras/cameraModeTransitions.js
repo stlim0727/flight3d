@@ -55,6 +55,14 @@ export function setMode(cs, m, isUserAction = false) {
   if (isUserAction) {
     cs.userModeSelected = true;
     cs.customViewUpdater = null;
+    if (cs.pauseView) {
+      cs.pauseView.mode = m;
+      cs.pauseView.userModeSelected = true;
+      cs.pauseView.userLookOverridden = false;
+      cs.pauseView.customViewUpdater = null;
+      cs.pauseView.autoPaused = false;
+      cs.pauseView.autoSwitchTimer = 0;
+    }
   }
   return applyMode(cs, m);
 }

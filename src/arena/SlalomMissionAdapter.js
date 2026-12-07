@@ -148,8 +148,13 @@ export class SlalomMissionAdapter extends SimulatorMissionAdapter {
     this.syncPose();
 
     if (sim.cameraSystem) {
-      // A lobby cinematic may leave AUTO/GEAR or a temporary belly view behind.
-      sim.cameraSystem.setMode?.(CameraSystem.MODES.HUD, true);
+      // Honor an explicit preferred start camera; otherwise clear any lobby cinematic view to HUD.
+      const hasCustomStart = typeof sim.cameraSystem.hasCustomPreferredStartMode === 'function'
+        && sim.cameraSystem.hasCustomPreferredStartMode();
+      const targetMode = hasCustomStart && typeof sim.cameraSystem.getPreferredStartMode === 'function'
+        ? sim.cameraSystem.getPreferredStartMode()
+        : CameraSystem.MODES.HUD;
+      sim.cameraSystem.setMode?.(targetMode, true);
       sim.cameraSystem.userLookOverridden = false;
       sim.cameraSystem.snapToTarget?.(sim.aircraft?.group);
     }

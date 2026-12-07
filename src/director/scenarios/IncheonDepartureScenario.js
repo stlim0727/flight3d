@@ -54,7 +54,7 @@ export class IncheonDepartureScenario extends CessnaDemoScenario {
       const caption = () => this.atc?.caption(speaker => t(`departure.speaker.${speaker}`)) || t('departure.climbInstruction');
       this.result.radio.push(this.atc.blocks.flatMap(block => block.lines).map(([speaker, text]) => `${speaker}: ${text}`).join(' '));
       this.director.updateBanner(() => t(`departure.stage.${name}`), caption);
-      if (stage === STAGES.GATE && !this.director.userCameraOverridden) sim.cameraSystem?.resetDroneOrbit?.(-1.3,60,17);
+      if (stage === STAGES.GATE && !this.director.userCameraOverridden && !sim.cameraSystem?.userModeSelected) sim.cameraSystem?.resetDroneOrbit?.(-1.3,60,17);
       if (!this.director.userCameraOverridden) sim.cameraSystem?.setMode(stage === STAGES.GATE || stage === STAGES.PUSHBACK
         ? CameraSystem.MODES.DRONE : CameraSystem.MODES.CHASE);
     }

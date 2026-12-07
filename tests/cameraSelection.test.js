@@ -365,3 +365,17 @@ test('CAD view 11 (CAD) names itself and notifies onModeChange when entered and 
   assert.equal(system.setMode(CameraSystem.MODES.CHASE, true), true);
   assert.deepEqual(seen, [CameraSystem.MODES.CAD, CameraSystem.MODES.CHASE]);
 });
+
+test('user camera selection during pauseView updates the mode restored by endPauseView', () => {
+  const M = CameraSystem.MODES;
+  const system = new CameraSystem(new THREE.PerspectiveCamera(), null);
+  system.setMode(M.CHASE);
+  system.userModeSelected = false;
+  assert.equal(system.beginPauseView(), true);
+  assert.equal(system.mode, M.DRONE);
+
+  assert.equal(system.setMode(M.COCKPIT, true), true);
+  assert.equal(system.endPauseView(), true);
+  assert.equal(system.mode, M.COCKPIT);
+  assert.equal(system.userModeSelected, true);
+});
