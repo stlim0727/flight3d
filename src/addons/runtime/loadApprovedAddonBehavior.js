@@ -1,10 +1,19 @@
-import { DEFAULT_EXCLUSIVE_PACKS } from '../packRegistry.js';
 import { createAddonBehaviorWorker } from './addonBehaviorWorker.js';
 import { MAX_BEHAVIOR_SOURCE_BYTES } from './behaviorLimits.js';
 import { loadVerifiedAddonSource, readBoundedAddonText } from './loadVerifiedAddonSource.js';
 
-const APPROVAL_URLS = DEFAULT_EXCLUSIVE_PACKS.map(pack => pack.behaviorApprovalsUrl).filter(Boolean);
+let registeredApprovalUrls = [];
 const SHA256 = /^[a-f0-9]{64}$/;
+
+export function setBehaviorApprovalUrls(urls = []) {
+  registeredApprovalUrls = Array.isArray(urls)
+    ? [...new Set(urls.filter(url => typeof url === 'string' && url.length > 0))]
+    : [];
+}
+
+export function getBehaviorApprovalUrls() {
+  return [...registeredApprovalUrls];
+}
 
 async function checkApproval(url, descriptor, signal, fetchImpl) {
   const response = await fetchImpl(url, { signal, redirect: 'error', credentials: 'omit' });
@@ -22,19 +31,23 @@ function requestSignal(missionSignal) {
   return missionSignal ? AbortSignal.any([missionSignal, timeout]) : timeout;
 }
 
-/** Approval sources come from host configuration. The manifest supplies a pin. */
+/** Approval sources come from host configuration or pinned pack metadata. The manifest supplies a pin. */
 export async function loadApprovedAddonSource(descriptor, signal, {
   maxSourceBytes = MAX_BEHAVIOR_SOURCE_BYTES,
   fetchImpl,
   cryptoImpl,
+  approvalUrls,
 } = {}) {
   if (descriptor?.abiVersion !== 1 || typeof descriptor.sha256 !== 'string'
     || !SHA256.test(descriptor.sha256)) throw new Error('unreviewed-module');
 
+  const urls = Array.isArray(approvalUrls) ? approvalUrls : registeredApprovalUrls;
+  if (urls.length === 0) throw new Error('unreviewed-module');
+
   const doFetch = fetchImpl ?? globalThis.fetch;
   const approvalSignal = requestSignal(signal);
   try {
-    await Promise.any(APPROVAL_URLS.map(url => checkApproval(url, descriptor, approvalSignal, doFetch)));
+    await Promise.any(urls.map(url => checkApproval(url, descriptor, approvalSignal, doFetch)));
   } catch {
     throw new Error('unreviewed-module');
   }

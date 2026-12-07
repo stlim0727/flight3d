@@ -12,6 +12,7 @@ import {
 } from '../src/addons/addonCatalogBrowser.js';
 import {
   DEFAULT_EXCLUSIVE_PACKS,
+  loadExternalPackRegistry,
   resolvePackTarget,
 } from '../src/addons/packRegistry.js';
 import { PackModeController } from '../src/addons/packModeController.js';
@@ -39,7 +40,18 @@ import { CameraSystem } from '../src/cameras/CameraSystem.js';
 import { registerAddonAircraft, resolveAircraftConfig, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
 
 const FAKE_GLB_SHA = 'a'.repeat(64);
-const PACIFIC_CATALOG_URL = DEFAULT_EXCLUSIVE_PACKS[0].catalogUrl;
+const PACIFIC_CATALOG_URL = 'https://packs.example.test/pacific/catalog.json';
+const TEST_REGISTERED_PACKS = Object.freeze([
+  Object.freeze({
+    id: 'pacific-war-1942',
+    alias: 'pacific',
+    title: 'Pacific War 1942',
+    repo: 'example/pacific-war',
+    catalogUrl: PACIFIC_CATALOG_URL,
+    behaviorApprovalsUrl: 'https://packs.example.test/pacific/behavior-approvals.json',
+    mode: 'exclusive',
+  }),
+]);
 const BASE_ADDON_URL = 'https://addons.example.test/catalog.json';
 
 function makeStorage(initial = {}) {
@@ -539,9 +551,10 @@ test('C03: invalid Exclusive Pack fixtures fail with actionable errors before ac
 });
 
 test('C04: resolve registered alias, owner/repo, supported catalog URL, and unknown alias', async () => {
-  const byAlias = resolvePackTarget('pacific');
+  assert.deepEqual(DEFAULT_EXCLUSIVE_PACKS, []);
+  const byAlias = resolvePackTarget('pacific', { registeredPacks: TEST_REGISTERED_PACKS });
   assert.equal(byAlias.source, 'alias');
-  assert.equal(byAlias.catalogUrl, 'https://stlim0727.github.io/flight3d-pacific-war/catalog.json');
+  assert.equal(byAlias.catalogUrl, PACIFIC_CATALOG_URL);
 
   const byRepo = resolvePackTarget('custom-org/custom-pack');
   assert.equal(byRepo.source, 'repo');
@@ -551,12 +564,30 @@ test('C04: resolve registered alias, owner/repo, supported catalog URL, and unkn
   assert.equal(byUrl.source, 'url');
   assert.equal(byUrl.catalogUrl, 'https://example.test/packs/ww2/catalog.json');
 
-  assert.throws(() => resolvePackTarget('no-such-alias'), /unknown pack alias/i);
+  assert.throws(() => resolvePackTarget('no-such-alias', { registeredPacks: TEST_REGISTERED_PACKS }), /unknown pack alias/i);
+
+  const registryDoc = { schemaVersion: 1, packs: TEST_REGISTERED_PACKS };
+  const registrySha = sha256OfJson(registryDoc);
+  const registryUrl = 'https://packs.example.test/registry.json';
+  const loadedPacks = await loadExternalPackRegistry(registryUrl, {
+    expectedSha256: registrySha,
+    fetchImpl: async url => url === registryUrl ? Response.json(registryDoc) : new Response(null, { status: 404 }),
+  });
+  assert.equal(loadedPacks.length, 1);
+  assert.equal(loadedPacks[0].id, 'pacific-war-1942');
+  await assert.rejects(
+    loadExternalPackRegistry(registryUrl, {
+      expectedSha256: 'b'.repeat(64),
+      fetchImpl: async () => Response.json(registryDoc),
+    }),
+    /checksum mismatch/i,
+  );
 
   // Booting with an unknown alias produces a usable Base fallback and visible error.
   const storage = makeStorage();
   const controller = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(new Map()),
     loadDefaultBaseCatalog: async () => null,
   });
@@ -609,6 +640,7 @@ test('A01: Base -> Pacific -> Base keeps one mode active and restores saved Base
 
   const controller = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(files),
     loadDefaultBaseCatalog: async () => null,
   });
@@ -642,6 +674,7 @@ test('A02: ?pack=pacific overrides saved mode for current load only; reloading w
   // Saved mode is Base. Boot with ?pack=pacific.
   const c1 = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(files),
     loadDefaultBaseCatalog: async () => null,
   });
@@ -655,6 +688,7 @@ test('A02: ?pack=pacific overrides saved mode for current load only; reloading w
   // Reload without ?pack= -> Base mode restored with saved Base addon!
   const c2 = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(files),
     loadDefaultBaseCatalog: async () => null,
   });
@@ -674,6 +708,7 @@ test('A03: rejecting a pack load retains previous working mode and allows retry'
   let failPacific = true;
   const controller = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(files, {
       onFetch: async url => {
         if (failPacific && url === PACIFIC_CATALOG_URL) {
@@ -749,6 +784,7 @@ test('A05: failing after partial staging disposes staged resources and retry suc
 
   const controller = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(pacific.files),
     loadDefaultBaseCatalog: async () => null,
     stageMode: async prepared => {
@@ -790,6 +826,7 @@ test('A06: repeated Base -> Pacific -> Base -> Pacific produces no duplicate res
 
   const controller = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(pacific.files),
     loadDefaultBaseCatalog: async () => null,
     stageMode: async prepared => {
@@ -938,7 +975,7 @@ test('L01b: theater lobby uses the live add-on repository HEAD when GitHub repor
   }));
   const fetchImpl = makeFetch(pacific.files);
   const resolved = await resolveExclusivePackCatalog(pacific.catalog, {
-    catalogUrl: PACIFIC_CATALOG_URL,
+    catalogUrl: 'https://stlim0727.github.io/flight3d-pacific-war/catalog.json',
     coreVersion: '1.0.0',
     fetchImpl,
   });
@@ -1161,6 +1198,7 @@ test('R01: Base free flight and ordinary additive catalog continue working after
 
   const controller = new PackModeController({
     storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
     fetchImpl: makeFetch(files),
     loadDefaultBaseCatalog: async () => null,
   });

@@ -10,10 +10,12 @@ import {
 import { createDeclarativeFlightUiPanel } from '../src/ui/addonFlightUiRenderer.js';
 import { FlightUiPlanner } from '../src/ui/FlightUiPlanner.js';
 import { getLanguage, setLanguage } from '../src/i18n/index.js';
-import { DEFAULT_EXCLUSIVE_PACKS } from '../src/addons/packRegistry.js';
+import { setBehaviorApprovalUrls } from '../src/addons/runtime/loadApprovedAddonBehavior.js';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
-const policyUrl = DEFAULT_EXCLUSIVE_PACKS[0].behaviorApprovalsUrl;
+const policyUrl = 'https://packs.example/behavior-approvals.json';
+test.beforeEach(() => setBehaviorApprovalUrls([policyUrl]));
+test.after(() => setBehaviorApprovalUrls([]));
 
 function makeApprovedFetch(descriptor, source) {
   const approved = {
