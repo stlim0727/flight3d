@@ -11,7 +11,7 @@ function validateSimulatorPreferences(value) {
   const result = {};
   if (typeof value.timeOfDay === 'number' && Number.isFinite(value.timeOfDay)
       && value.timeOfDay >= 0 && value.timeOfDay < 24) result.timeOfDay = value.timeOfDay;
-  for (const key of ['audioMuted', 'touchControls', 'gyroEnabled', 'autoResetGaze']) {
+  for (const key of ['audioMuted', 'touchControls', 'gyroEnabled', 'autoResetGaze', 'deviceTime']) {
     if (typeof value[key] === 'boolean') result[key] = value[key];
   }
   if (typeof value.engineVolume === 'number' && Number.isFinite(value.engineVolume)
@@ -154,11 +154,14 @@ export function applyDeclaredTimeOfDay(sim, hours) {
 
 /** Run before UI bindings and automatic flight start, without starting Web Audio. */
 export function restoreSimulatorPreferences(sim, preferences, { now = new Date() } = {}) {
-  // A saved choice wins and overrides demo times; a first visit starts at noon.
+  // A saved choice wins and overrides demo times; an explicit "current time"
+  // choice follows the device clock; a first visit starts at noon.
   if (preferences.timeOfDay !== undefined) {
     applySkyTime(sim, preferences.timeOfDay);
     sim.deviceTimeOfDay = false;
     sim.demoDirector.onUserTimeOfDayChange();
+  } else if (preferences.deviceTime === true && sim.sky) {
+    applyDeviceTimeOfDay(sim, now);
   } else if (sim.sky) {
     applyNoonTimeOfDay(sim);
   }

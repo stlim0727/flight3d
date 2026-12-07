@@ -1248,7 +1248,7 @@ class FlightSimulator {
     }
     this.deviceTimeOfDay = false;
     this.sky.setTimeOfDay(hours, this.position, this.camera.position);
-    if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay });
+    if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay, deviceTime: false });
     this.foliage?.setTimeOfDay(this.sky.timeOfDay);
     this.water.syncWithAtmosphere(this.sky);
     if (userChoice) this.prePackTime = { hours: this.sky.timeOfDay, device: false };
@@ -1260,6 +1260,7 @@ class FlightSimulator {
     this.demoDirector?.clearUserTimeOfDayChange();
     this.pendingPackTimeOfDay = null;
     forgetSimulatorPreference('timeOfDay');
+    saveSimulatorPreferences({ deviceTime: true });
     applyDeviceTimeOfDay(this);
     if (Number.isFinite(this.sky?.timeOfDay)) this.prePackTime = { hours: this.sky.timeOfDay, device: true };
     if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {

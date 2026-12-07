@@ -136,10 +136,34 @@ test('first visit starts at noon without overriding scripted demo time; saved ti
   returning.sky.cloudLayer.dispose();
 });
 
+test('an explicit current-time choice survives reload before the noon default applies', () => {
+  const makeSim = () => {
+    const sim = {
+      sky: new SkyAtmosphere(new THREE.Scene()),
+      foliage: { setTimeOfDay(hour) { this.hour = hour; } },
+      water: { syncWithAtmosphere(sky) { this.hour = sky.timeOfDay; } },
+      lobby: {},
+    };
+    sim.demoDirector = Object.create(DemoFlightDirector.prototype);
+    sim.demoDirector.sim = sim;
+    sim.demoDirector.userTimeOfDayOverridden = false;
+    return sim;
+  };
+  const now = new Date(2026, 10, 6, 21, 30, 0);
+  const returning = makeSim();
+  restoreSimulatorPreferences(returning, { deviceTime: true }, { now });
+  assert.equal(returning.sky.timeOfDay, 21.5);
+  assert.equal(returning.deviceTimeOfDay, true, 'the device clock mode must be restored');
+  returning.demoDirector.setTimeOfDay(9);
+  assert.equal(returning.sky.timeOfDay, 9, 'Device time is a mode, not a user override of demo lighting');
+  returning.sky.cloudLayer.dispose();
+});
+
 test('keyboard time adjustments use the same persistent path as menu time changes', () => {
   class Sim {}
   installSimulatorHudAndBindings(Sim);
   const sim = new Sim();
+
   sim.controls = {};
   sim.sky = { timeOfDay: 23.5 };
   sim.setTimeOfDay = hours => { sim.requestedTime = hours; };
