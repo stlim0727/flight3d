@@ -9,26 +9,22 @@ export function regionPackFromProfile(profile, packId, { coreVersion, baseUrl } 
   if (manifest.id !== packId || manifest.version !== pin.version) {
     throw new Error(`pinned manifest identity mismatch for ${packId}`);
   }
-  if (!/^https?:\/\//.test(manifest.region.tiles.url)) {
-    throw new Error('addon tile URL must be an absolute http(s) URL');
-  }
-  let urlTemplate;
-  if (manifest.region.tiles.format === 'pmtiles') {
-    urlTemplate = manifest.region.tiles.url;
-  } else {
-    const url = new URL(manifest.region.tiles.url);
-    const versionSegment = encodeURIComponent(pin.version);
-    const segments = url.pathname.split('/').filter(Boolean);
-    if (!segments.some(segment => decodeURIComponent(segment) === pin.version)) {
-      const firstToken = segments.findIndex(segment => /[{[](?:z|x|y)[}\]]/.test(decodeURIComponent(segment)));
-      if (firstToken >= 0) segments.splice(firstToken, 0, versionSegment);
-      else segments.push(versionSegment);
+  const tiles = manifest.region.tiles;
+  let urlTemplate = null;
+  let tileFormat = null;
+  let tileChecksum = null;
+  let immutableRevision = null;
+  let indexSha256 = null;
+  if (tiles) {
+    const rawUrl = tiles.template ?? tiles.url;
+    if (!/^https?:\/\//.test(rawUrl)) {
+      throw new Error('addon tile URL must be an absolute http(s) URL');
     }
-    const versionIndex = segments.findIndex(segment => decodeURIComponent(segment) === pin.version);
-    const rest = segments.slice(versionIndex + 1);
-    if (!rest.some(segment => /[{[](?:z|x|y)[}\]]/.test(decodeURIComponent(segment)))) segments.push('{z}', '{y}', '{x}');
-    urlTemplate = `${url.origin}/${segments.join('/')}${url.search}`
-      .replaceAll('%7B', '{').replaceAll('%7D', '}');
+    urlTemplate = rawUrl.replaceAll('%7B', '{').replaceAll('%7D', '}');
+    tileFormat = tiles.format;
+    tileChecksum = tiles.sha256 ?? tiles.checksum ?? null;
+    immutableRevision = tiles.immutableRevision ?? null;
+    indexSha256 = tiles.indexSha256 ?? null;
   }
   const bounds = manifest.region.bounds;
   return Object.freeze({
@@ -39,8 +35,10 @@ export function regionPackFromProfile(profile, packId, { coreVersion, baseUrl } 
     bounds,
     origin: manifest.region.origin,
     verticalDatum: manifest.region.verticalDatum,
-    tileFormat: manifest.region.tiles.format,
-    tileChecksum: manifest.region.tiles.checksum,
+    tileFormat,
+    tileChecksum,
+    immutableRevision,
+    indexSha256,
     palette: manifest.region.palette ? Object.freeze({
       sea: manifest.region.palette.sea ? Object.freeze({ ...manifest.region.palette.sea }) : undefined,
       sky: manifest.region.palette.sky ? Object.freeze({ ...manifest.region.palette.sky }) : undefined,
@@ -48,11 +46,11 @@ export function regionPackFromProfile(profile, packId, { coreVersion, baseUrl } 
     buildingOverrides: Object.freeze((manifest.region.buildingOverrides ?? []).map(override =>
       Object.freeze({ ...override, model: override.model ? Object.freeze({ ...override.model }) : undefined }))),
     bookmarks: Object.freeze((manifest.region.bookmarks ?? []).map(bookmark => Object.freeze({ ...bookmark }))),
-    cacheOptions: {
+    cacheOptions: urlTemplate ? {
       urlTemplate,
       maxConcurrent: 4,
       timeoutMs: 6000,
-    },
+    } : null,
   });
 }
 

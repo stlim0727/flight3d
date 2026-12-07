@@ -163,7 +163,7 @@ test('normalizes catalog entry URLs for saved additive profiles', () => {
 
 test('a checksum mismatch rejects the addon before it can load', async () => {
   const manifest = fixture();
-  const catalog = catalogFor(manifest, { sha256: '0'.repeat(64) });
+  const catalog = catalogFor(manifest, { sha256: '1'.repeat(64) });
   await assert.rejects(
     resolveProfile(catalog, [manifest.id], {
       coreVersion,
@@ -311,4 +311,33 @@ test('versioned addon API conformance fixtures validate against ADDON_API_VERSIO
   const future = loadFixture('v2.0.0-future.json');
   assert.equal(validateAddonManifest(future, { addonApiVersion: ADDON_API_VERSION }).ok, false);
   assert.equal(validateAddonManifest(future, { addonApiVersion: '2.0.0' }).ok, true);
+});
+
+test('release catalogs reject placeholder sha256 hashes', () => {
+  const manifest = fixture();
+  const catalog = catalogFor(manifest, { sha256: '0'.repeat(64) });
+  const result = validateCatalog(catalog);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some(message => message.includes('placeholder sha256')));
+});
+
+test('palette/origin/bookmark-only regions may omit tiles and tiled collections validate revision', () => {
+  const noTiles = fixture('palette-only');
+  delete noTiles.region.tiles;
+  assert.equal(validateAddonManifest(noTiles, { addonApiVersion: ADDON_API_VERSION }).ok, true);
+
+  const tiledCollection = fixture('tiled-collection');
+  tiledCollection.region.tiles = {
+    format: 'xyz-image',
+    template: 'https://packs.example/bay/rev-abc/{z}/{y}/{x}.png',
+    immutableRevision: 'rev-abc',
+    indexSha256: 'c'.repeat(64),
+    minZoom: 8,
+    maxZoom: 14,
+  };
+  assert.equal(validateAddonManifest(tiledCollection, { addonApiVersion: ADDON_API_VERSION }).ok, true);
+
+  const missingRev = structuredClone(tiledCollection);
+  delete missingRev.region.tiles.immutableRevision;
+  assert.equal(validateAddonManifest(missingRev, { addonApiVersion: ADDON_API_VERSION }).ok, false);
 });

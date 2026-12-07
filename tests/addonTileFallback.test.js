@@ -44,7 +44,7 @@ test('a pinned external pack supplies the tile URL and failed tiles fall back to
   };
 
   assert.equal(await manager.getTileImage(10, 12, 34), null);
-  assert.deepEqual(requested, ['https://packs.example/fallback/0.3.1/10/34/12.png']);
+  assert.deepEqual(requested, ['https://packs.example/fallback/10/34/12.png']);
   assert.equal(manager.getMetrics().errors, 1);
   manager.dispose();
 });
