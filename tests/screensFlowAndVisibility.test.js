@@ -100,10 +100,11 @@ test('Mobile header layout and audio hint snackbar positioning are correctly con
 
 test('Compact theater lobby scrolls its content instead of overlapping the flight action bar', () => {
   const themeCss = readFileSync(resolve('style.css'), 'utf8');
-  assert.match(themeCss, /body\.compact-ui\[data-lobby-mode="theater"\] \.lobby-theater-panel\s*\{[^}]*overflow-y:\s*auto/, 'theater details must scroll inside the compact lobby card');
+  assert.doesNotMatch(themeCss, /body\.compact-ui\[data-lobby-mode="theater"\] \.lobby-theater-panel\s*\{[^}]*overscroll-behavior:\s*contain/, 'theater panel must not trap scroll with overscroll-behavior: contain inside .lobby-panels');
   assert.match(themeCss, /body\.compact-ui\[data-lobby-mode="theater"\] \.lobby-actions\s*\{\s*position:\s*static/, 'theater flight actions must not stick over the details');
 
   const lobbyCss = readFileSync(resolve('src/styles/lobby-and-overlays.css'), 'utf8');
+  assert.match(lobbyCss, /\.lobby-panels\s*\{[^}]*overflow-y:\s*auto/, 'lobby-panels must scroll theater details inside the compact lobby card');
   assert.match(lobbyCss, /body\.compact-ui\[data-lobby-mode="theater"\][^}]*height:\s*min\(720px/, 'compact theater card must keep its bounded height when the base scenario panel is collapsed');
 });
 
