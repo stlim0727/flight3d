@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { DEFAULT_EXCLUSIVE_PACKS } from '../src/addons/packRegistry.js';
+import { setBehaviorApprovalUrls } from '../src/addons/runtime/loadApprovedAddonBehavior.js';
 import { loadCarrierEffects } from '../src/arena/CarrierEffects.js';
 import { loadCarrierVisualBehavior } from '../src/arena/CarrierVisualBehavior.js';
 
-const policyUrl = DEFAULT_EXCLUSIVE_PACKS[0].behaviorApprovalsUrl;
+const policyUrl = 'https://packs.example/behavior-approvals.json';
+test.beforeEach(() => setBehaviorApprovalUrls([policyUrl]));
+test.after(() => setBehaviorApprovalUrls([]));
 const source = 'export function create() { return {}; }';
 const sha256 = createHash('sha256').update(source).digest('hex');
 const descriptor = {
@@ -47,6 +49,9 @@ test('missing, oversized, malformed and mismatched approvals prevent source fetc
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), replies.map(() => policyUrl));
   await assert.rejects(loadCarrierVisualBehavior(descriptor), /unreviewed-module/);
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), replies.map(() => policyUrl));
+
+  setBehaviorApprovalUrls([]);
+  await assert.rejects(loadCarrierEffects(descriptor), /unreviewed-module/);
 });
 
 test('source gets its own deadline and still follows mission cancellation', async t => {

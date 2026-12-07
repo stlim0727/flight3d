@@ -666,8 +666,7 @@ function validateScenarioFormations(formations, errors) {
       errors.push(`${where}.pilotProgram requires a pinned formation pilot with scoped observation and control capabilities`);
     }
     const pilotProfile = formation.pilotProfile;
-    const bomber = formation.pilotKind === 'bomber' || formation.task === 'strike'
-      || formation.pilotPersonaId === 'd3a1-val-bomber';
+    const bomber = formation.pilotKind === 'bomber' || formation.task === 'strike';
     if (pilotProfile !== undefined && !bomber && !isFormationPilotProfile(pilotProfile)) {
       errors.push(`${where}.pilotProfile requires bounded flight, perception, and guidance settings`);
     }

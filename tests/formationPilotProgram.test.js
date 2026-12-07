@@ -4,7 +4,12 @@ import { createHash } from 'node:crypto';
 import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { scenarioPackFromProfile } from '../src/addons/scenarioPackBinding.js';
 import { prepareFormationPilotPrograms } from '../src/addons/runtime/formationPilotProgram.js';
+import { setBehaviorApprovalUrls } from '../src/addons/runtime/loadApprovedAddonBehavior.js';
 import { AirToAirMissileSystem } from '../src/weapons/AirToAirMissileSystem.js';
+
+const policyUrl = 'https://pack.example/behavior-approvals.json';
+test.beforeEach(() => setBehaviorApprovalUrls([policyUrl]));
+test.after(() => setBehaviorApprovalUrls([]));
 
 const source = `
   export function create({ role, slot }) { return { role, slot, samples: 0 }; }
