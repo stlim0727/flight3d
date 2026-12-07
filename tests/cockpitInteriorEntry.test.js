@@ -13,6 +13,7 @@ if (typeof document === 'undefined') {
 
 import { Cockpit } from '../src/aircraft/Cockpit.js';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
+import { SimulatorClass } from './helpers/simulatorClass.js';
 import { PFDCanvas } from '../src/aircraft/PFDCanvas.js';
 import { NDCanvas } from '../src/aircraft/NDCanvas.js';
 import { EICASCanvas } from '../src/aircraft/EICASCanvas.js';
@@ -169,5 +170,79 @@ describe('the camera holds a cockpit entry until the interior lands', () => {
     setState('ready');
     assert.equal(system.completeCockpitEntry(), true);
     assert.equal(system.mode, MODES.COCKPIT);
+  });
+});
+
+describe('warmCockpitShaders lands deferred cockpit entries across aircraft types', () => {
+  const MODES = CameraSystem.MODES;
+
+  it('wires onModelReady even when gltfCockpitGroup is initially null (addon cockpit GLB)', async () => {
+    const cameraSystem = new CameraSystem(new THREE.PerspectiveCamera(), null);
+    let ready = false;
+    cameraSystem.setCockpitInteriorGate(() => (ready ? 'ready' : 'loading'));
+
+    let compiledGroup = null;
+    const sim = Object.create(SimulatorClass.prototype);
+    sim.cameraSystem = cameraSystem;
+    sim.camera = cameraSystem.camera;
+    sim.scene = new THREE.Scene();
+    sim.renderer = {
+      compileAsync: async (group) => { compiledGroup = group; }
+    };
+
+    const cockpit = {
+      group: new THREE.Group(),
+      gltfCockpitGroup: null,
+      gltfCockpitLoaded: false,
+      onModelReady: null,
+    };
+    sim.warmCockpitShaders({ cockpit });
+    assert.equal(typeof cockpit.onModelReady, 'function');
+
+    assert.equal(cameraSystem.setMode(MODES.COCKPIT, true), false);
+    assert.equal(cameraSystem.pendingCockpitEntry, true);
+    assert.equal(cameraSystem.mode, MODES.CHASE);
+
+    const loadedGroup = new THREE.Group();
+    cockpit.gltfCockpitGroup = loadedGroup;
+    cockpit.gltfCockpitLoaded = true;
+    ready = true;
+    cockpit.onModelReady();
+    await cockpit.shaderWarmup;
+
+    assert.equal(compiledGroup, loadedGroup);
+    assert.equal(cameraSystem.mode, MODES.COCKPIT);
+    assert.equal(cameraSystem.pendingCockpitEntry, false);
+  });
+
+  it('preserves prior onModelReady and still completes entry if compileAsync throws', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const cameraSystem = new CameraSystem(new THREE.PerspectiveCamera(), null);
+    let ready = false;
+    cameraSystem.setCockpitInteriorGate(() => (ready ? 'ready' : 'loading'));
+
+    const sim = Object.create(SimulatorClass.prototype);
+    sim.cameraSystem = cameraSystem;
+    sim.camera = cameraSystem.camera;
+    sim.scene = new THREE.Scene();
+    sim.renderer = {
+      compileAsync: () => { throw new Error('compileAsync unavailable'); }
+    };
+
+    let priorCalled = false;
+    const cockpit = {
+      group: new THREE.Group(),
+      gltfCockpitGroup: new THREE.Group(),
+      onModelReady: () => { priorCalled = true; },
+    };
+    sim.warmCockpitShaders({ cockpit });
+
+    assert.equal(cameraSystem.setMode(MODES.COCKPIT, true), false);
+    ready = true;
+    cockpit.onModelReady();
+    await cockpit.shaderWarmup;
+
+    assert.equal(priorCalled, true);
+    assert.equal(cameraSystem.mode, MODES.COCKPIT);
   });
 });

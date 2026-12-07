@@ -126,7 +126,9 @@ class SimulatorHudAndBindingsMethods {
       if (this.demoDirector && this.demoDirector.isActive) {
         this.demoDirector.onUserCameraChange();
       }
-      this.showToast(() => t('notice.camera', { name: modeName }));
+      if (!this.cameraSystem.pendingCockpitEntry) {
+        this.showToast(() => t('notice.camera', { name: modeName }));
+      }
       this.debriefOverlay?.updateFoldCameraLabel?.();
     };
 
