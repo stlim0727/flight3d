@@ -19,3 +19,10 @@ test('PAPI strip item starts hidden and renders four lights only during approach
   assert.match(hud, /elPapi\.replaceChildren\(\.\.\.papi\.lights\.map/);
   assert.match(hud, /papi-white|papi\.lights\.length - papi\.whiteCount/);
 });
+
+test('the WW2 strip hides PAPI without suppressing period carrier cues', () => {
+  const styles = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const rule = 'body[data-hud-preset="ww2-prop"] .hud-item[data-hud="papi"]';
+  assert.ok(styles.includes(`${rule}:not(:has(.carrier-approach-cue)),`));
+  assert.ok(!styles.includes(`${rule},`));
+});

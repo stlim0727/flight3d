@@ -366,7 +366,7 @@ body.compact-ui[data-lobby-mode="theater"] .lobby-actions {
 
 /* WWII HUD preset & Tactical Objective / Carrier Bearing overlay */
 body[data-hud-preset="ww2-prop"] .hud-item[data-hud="spoilers"],
-body[data-hud-preset="ww2-prop"] .hud-item[data-hud="papi"],
+body[data-hud-preset="ww2-prop"] .hud-item[data-hud="papi"]:not(:has(.carrier-approach-cue)),
 body[data-hud-preset="ww2-prop"] .hud-item[data-hud="vsi"],
 body[data-hud-preset="ww2-prop"] #ap-bar,
 body[data-hud-preset="ww2-prop"] #btn-spoilers,
