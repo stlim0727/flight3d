@@ -19,10 +19,13 @@
 //    normal maps use near-lossless WebP so lighting keeps its shape. An image is
 //    kept as-is when WebP would be larger.
 //
-// Nodes, node names, materials, animations and vertex attributes stay intact,
-// and Draco compression is re-applied. Already-WebP images are skipped, so a
-// second run only re-encodes geometry. The original sources remain in git
-// history (e.g. `git show 6dc9d814:public/models/c172.glb`).
+// Nodes, node names, materials, animations and vertex attributes stay intact.
+// Draco compression is re-applied when the source used it, and added when the
+// target sets `draco: true` (the F-16 shipped 2.7 MB of uncompressed geometry;
+// src/aircraft/F16.js loads it with a DRACOLoader). Already-WebP images are
+// skipped, so a second run only re-encodes geometry. The original sources remain
+// in git history (e.g. `git show 6dc9d814:public/models/c172.glb`,
+// `git show 7d2ce050:public/models/f-16.glb`).
 //
 // Regenerate: npm run build:textures [-- --dry-run]
 // KTX2 prototype (not shipped, see asset-lod.md):
@@ -69,6 +72,7 @@ export const TEXTURE_TARGETS = [
     hiddenNodes: GROUND_ARTIFACT_NODES,
     hiddenMaterialMarkers: GROUND_ARTIFACT_MATERIALS,
   },
+  { file: 'f-16.glb', draco: true },
 ];
 
 function disposeSubtree(node, removed) {
@@ -257,7 +261,7 @@ export async function optimizeGlbTextures({
       .getRoot()
       .listExtensionsUsed()
       .some(extension => extension.extensionName === KHRDracoMeshCompression.EXTENSION_NAME);
-    if (usesDraco) {
+    if (usesDraco || target.draco) {
       document
         .createExtension(KHRDracoMeshCompression)
         .setRequired(true)

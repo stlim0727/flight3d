@@ -31,7 +31,6 @@ npm run build:lod
 | Source | Source size / tris | LOD size / tris | Payload gain |
 | --- | --- | --- | --- |
 | `b737-cockpit-medium.glb` | 3.66 MB / 964,844 | 2.23 MB / 357,284 | 39.1% |
-| `f-16.glb` | 5.25 MB / 30,272 | 3.99 MB / 11,801 | 24.0% |
 | `c172.glb` | 2.88 MB / 173,456 | 2.16 MB / 19,734 | 24.7% |
 
 `c172.glb` used to be texture-bound (6.85 MB of 7.91 MB were textures, LOD gain
@@ -40,12 +39,16 @@ like the others. The error budget stops the cockpit well above the 10% ratio
 target, because instrument lettering and switch geometry cannot be collapsed
 further within 1% of the model size.
 
-## Runtime texture payload (C172)
+`f-16.glb` had a 3.99 MB LOD (24.0%) until its own payload was cut to 0.75 MB
+(see "F-16" below); it is now under the 1 MiB threshold and has none.
 
-Issue #1303. The runtime `c172.glb` itself (not a gallery copy) is rewritten by:
+## Runtime texture payload (C172, F-16)
+
+Issue #1303. The runtime `c172.glb` and `f-16.glb` themselves (not gallery
+copies) are rewritten by:
 
 ```sh
-npm run build:textures            # rewrites public/models/c172.glb in place
+npm run build:textures            # rewrites every TEXTURE_TARGETS GLB in place
 npm run build:textures -- --dry-run
 npm run build:lod                 # then refresh the gallery LOD
 ```
@@ -65,7 +68,8 @@ npm run build:lod                 # then refresh the gallery LOD
    WebP cannot shrink stay as they were.
 
 Node names, materials, animations and vertex attributes are kept; Draco is
-re-applied. A second run changes nothing. The pre-#1303 source is in git
+re-applied, or added for targets with `draco: true`. A second run leaves the
+textures unchanged. The pre-#1303 source is in git
 history (`git show 6dc9d814:public/models/c172.glb`).
 
 Measured on Intel Arc 140V (ANGLE D3D11, headless Chrome), median of three
@@ -133,9 +137,41 @@ serving the transcoder from `public/basis/` like `public/draco/`.
 
 | Asset | Textures | WebP result | Next step |
 | --- | --- | --- | --- |
-| `f-16.glb` | 2.55 MB, three 1024² PNG | 5.25 → 3.05 MB file, textures 0.36 MB | worth doing; its 2.7 MB of geometry also lacks Draco |
+| `f-16.glb` | 2.55 MB, three 1024² PNG | 5.25 → 0.75 MB with Draco | done, see below |
 | `b737-800.glb` | 0.12 MB | — | not worth it |
 | `b737-cockpit-medium.glb`, missiles, pilots | none | — | mesh LOD only |
+
+### F-16
+
+`f-16.glb` carried three 1024² PNG maps (2.55 MB) and 2.7 MB of uncompressed
+geometry with tangents and four UV sets. Its target sets `draco: true`, so the
+same pass adds Draco (gltf-transform defaults: 14-bit positions, 10-bit normals,
+12-bit UVs and tangents; edgebreaker), and `src/aircraft/F16.js` now loads it
+with a `DRACOLoader`. Concurrent F-16s (player, remote, bandits) share one
+decoder pool, disposed when the last load settles. No maps are single-colour
+and no nodes are hidden, so nothing is pruned. The source is
+`git show 7d2ce050:public/models/f-16.glb`.
+
+Same machine and harness as the C172 tables (raw `GLTFLoader` +
+`DRACOLoader`, F16.js mount, five fixed views, median of three):
+
+| | Before | After |
+| --- | --- | --- |
+| File / textures | 5.25 MB / 2.55 MB PNG | 0.75 MB / 0.36 MB WebP |
+| Fetch + `parseAsync` (local, fresh decoder) | 33 + 64 ms | 10 + 117 ms |
+| Texture upload (`initTexture` × 3) | 45 ms | 41 ms |
+| Triangles per mesh | 30,272 | unchanged |
+| Largest position step (Draco, mounted metres) | — | 0.98 mm (airframe) |
+
+The extra parse time is the Draco decode in worker threads plus decoder start-up
+(`draco_decoder.wasm`, 188 KB, cached after the first Draco asset); on a real
+network the 4.5 MB saved dominates. Chase, three-quarter, top and cockpit views
+differ by a mean of 0.02-0.54 of 255 per pixel (under 0.8% of pixels by more
+than 8 levels); the downward panel view differs by 2.4, almost all of it soft
+shading on the curved instrument glass in the foreground, with panel lettering
+unchanged. A browser check of `new F16()` beside three concurrent
+`exteriorOnly` copies and one later copy bound all five control surfaces, the
+three gear legs, HUD and canopy on each, with no exceptions.
 
 Runtime mesh LOD was not measured here. The player aircraft is always close to
 its camera, so its LOD files stay gallery-only; a runtime LOD would only pay
@@ -145,7 +181,7 @@ frame-time measurement of such a scene first.
 ## Gallery entries
 
 `MODEL_CATALOG` in `assets.html` carries one hand-written entry per LOD
-(`c172-lod`, `f-16-lod`, `b737-cockpit-medium-lod`). Each copies
+(`c172-lod`, `b737-cockpit-medium-lod`). Each copies
 its source title, description style, license and camera preset, and states the
 source/LOD sizes and triangle counts. After regenerating with different
 parameters, update those entries or delete the ones whose variant is skipped.
@@ -153,7 +189,7 @@ parameters, update those entries or delete the ones whose variant is skipped.
 ## Verify
 
 ```sh
-node --test tests/decimatedGlbAssets.test.js tests/optimizedGlbTextures.test.js tests/cessnaGroundArtifacts.test.js
+node --test tests/decimatedGlbAssets.test.js tests/optimizedGlbTextures.test.js tests/cessnaGroundArtifacts.test.js tests/f16.test.js tests/cockpitHud.test.js
 ```
 
 `decimatedGlbAssets` reads every file in `public/models/lod`, requires a source
@@ -161,7 +197,9 @@ of at least 1 MiB with a payload gain of at least 15%, and asserts fewer
 triangles with identical node and material names. `optimizedGlbTextures`
 requires the runtime C172 to ship only WebP maps with no single-colour map, keep
 the nodes and normal/livery/panel maps the runtime uses, and stay unchanged on a
-second optimizer run; it also checks the hidden-node rules and the
+second optimizer run, and the runtime F-16 to ship Draco geometry and WebP maps
+with its node names, triangle counts and license metadata intact; it also checks the hidden-node rules and the
 WebP/factor conversion on synthetic documents. `cessnaGroundArtifacts` asserts
-the mooring assembly is gone from the asset. Gallery and cockpit rendering
+the mooring assembly is gone from the asset. `f16` and `cockpitHud` decode the
+Draco F-16 through `tests/helpers/loadF16Asset.js`. Gallery and cockpit rendering
 still need a hardware-GPU browser check.
