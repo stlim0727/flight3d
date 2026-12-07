@@ -236,11 +236,16 @@ dialog.lobby-addon-dialog::backdrop {
   color: #fde68a;
 }
 
-/* Theater Lobby mode: hide Base tabs/panels so only pack scenarios & aircraft are selectable */
-body[data-lobby-mode="theater"] .lobby-tabs,
-body[data-lobby-mode="theater"] .lobby-panels,
+/* Theater Lobby mode: hide Base scenario/multi tabs & panels, keeping Option accessible */
+body[data-lobby-mode="theater"] #lobby-tab-multi,
+body[data-lobby-mode="theater"] #lobby-panel-scenario,
+body[data-lobby-mode="theater"] #lobby-panel-managed-flight,
+body[data-lobby-mode="theater"] #lobby-panel-multi,
 body[data-lobby-mode="theater"] .lobby-pack-switcher,
 body[data-lobby-mode="theater"] #btn-replays {
+  display: none !important;
+}
+body[data-lobby-mode="theater"]:has(#lobby-tab-settings[aria-selected="true"]) .lobby-theater-panel {
   display: none !important;
 }
 body[data-lobby-mode="theater"] .lobby-card {
@@ -266,6 +271,9 @@ body.compact-ui[data-lobby-mode="theater"] .lobby-theater-panel {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+body.compact-ui[data-lobby-mode="theater"] .lobby-theater-panel[hidden] {
+  display: none;
 }
 body.compact-ui[data-lobby-mode="theater"] .lobby-actions {
   position: static;

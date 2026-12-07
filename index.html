@@ -349,7 +349,6 @@
       <p id="lobby-loading" class="lobby-loading" data-i18n="loading.lukla.terrain" hidden></p>
       <p id="lobby-selection" class="lobby-loading" data-i18n="lobby.applying" aria-live="polite" hidden></p>
       <section id="lobby-pack-switcher" class="lobby-pack-switcher" aria-label="Exclusive packs"></section>
-      <section id="lobby-theater-panel" class="lobby-theater-panel" hidden aria-label="Theater lobby"></section>
       <div class="lobby-tabs" role="tablist" aria-labelledby="lobby-tabs-title">
         <span id="lobby-tabs-title" hidden data-i18n="lobby.title">메인 메뉴</span>
         <button id="lobby-tab-scenario" class="btn lobby-tab" type="button" role="tab" aria-selected="true" aria-controls="lobby-panel-scenario"><span class="tab-icon" aria-hidden="true">🎯</span> <span id="lobby-tab-scenario-label" data-i18n="lobby.tab.single">자유비행</span></button>
@@ -358,6 +357,7 @@
       </div>
       <button id="lobby-tab-dev" type="button" hidden style="display:none!important;" aria-hidden="true"><span class="tab-icon" aria-hidden="true">🛠️</span></button>
       <div class="lobby-panels">
+        <section id="lobby-theater-panel" class="lobby-theater-panel" hidden aria-label="Theater lobby"></section>
         <section id="lobby-panel-scenario" class="lobby-tab-panel" role="tabpanel" aria-labelledby="lobby-tab-scenario" tabindex="0">
           <details id="lobby-aircraft-picker" name="lobby-flight-options" class="lobby-disclosure">
             <summary><span data-i18n="lobby.aircraft">기체</span><span id="lobby-aircraft-summary" class="lobby-disclosure-value"></span></summary>

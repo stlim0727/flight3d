@@ -2559,8 +2559,14 @@ class FlightSimulator {
       this.syncRegionVisuals();
     }
 
-    this.lobbyScreen?.refresh?.();
     this.theaterLobby?.render?.();
+    if (prepared.mode === 'exclusive' && previous?.mode !== 'exclusive') {
+      const scenarioTab = document.getElementById('lobby-tab-scenario');
+      if (scenarioTab?.getAttribute('aria-selected') !== 'true') {
+        scenarioTab?.click();
+      }
+    }
+    this.lobbyScreen?.refresh?.();
   }
 
   activateExclusivePack(targetOrCatalog, options = {}) {
