@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import * as THREE from 'three';
 
 import { validateCatalog } from '../src/addons/addonContract.js';
@@ -1164,4 +1166,56 @@ test('R01: Base free flight and ordinary additive catalog continue working after
   assert.equal(controller.activeState.addonPack.id, 'demo/region/santorini');
   // Base F-16 config remains intact
   assert.equal(resolveAircraftConfig('F16')?.id, 'F16');
+});
+
+test('L01c: theater lobby keeps the Option tab accessible and hides theater panel while Option is selected', async () => {
+  const html = readFileSync(resolve('index.html'), 'utf8');
+  const panelsIdx = html.indexOf('<div class="lobby-panels">');
+  const theaterIdx = html.indexOf('id="lobby-theater-panel"');
+  assert.ok(panelsIdx !== -1 && theaterIdx > panelsIdx, '#lobby-theater-panel must live inside .lobby-panels below .lobby-tabs');
+
+  const css = readFileSync(resolve('style.css'), 'utf8');
+  assert.doesNotMatch(css, /body\[data-lobby-mode="theater"\]\s+\.lobby-tabs\b/, 'theater mode must not hide .lobby-tabs');
+  assert.doesNotMatch(css, /body\[data-lobby-mode="theater"\]\s+\.lobby-panels\b/, 'theater mode must not hide .lobby-panels');
+  assert.match(css, /body\[data-lobby-mode="theater"\]\s+#lobby-tab-multi\b/, 'theater mode must hide multiplayer tab');
+  assert.match(css, /body\[data-lobby-mode="theater"\]:has\(#lobby-tab-settings\[aria-selected="true"\]\)\s+\.lobby-theater-panel/, 'theater panel must hide when Option tab is active');
+
+  const pacific = buildPacificFixture();
+  const resolved = await resolveExclusivePackCatalog(pacific.catalog, {
+    catalogUrl: PACIFIC_CATALOG_URL,
+    coreVersion: '1.0.0',
+    fetchImpl: makeFetch(pacific.files),
+  });
+
+  const previousDocument = globalThis.document;
+  let scenarioSelected = 'false';
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'lobby-tab-scenario') {
+        return { getAttribute: name => (name === 'aria-selected' ? scenarioSelected : null) };
+      }
+      return null;
+    },
+  };
+  try {
+    const body = { dataset: {} };
+    const switcherRoot = { hidden: false, innerHTML: '', addEventListener() {}, removeEventListener() {} };
+    const theaterRoot = { hidden: true, innerHTML: '', addEventListener() {}, removeEventListener() {}, replaceChildren() { this.innerHTML = ''; } };
+
+    const view = new TheaterLobbyView({
+      switcherRoot,
+      theaterRoot,
+      body,
+      getModeState: () => ({ mode: 'exclusive', activeState: resolved, loading: null, lastError: null }),
+    });
+    view.mount();
+    assert.equal(theaterRoot.hidden, true, 'theater panel stays hidden while Option tab is selected');
+
+    scenarioSelected = 'true';
+    view.render();
+    assert.equal(theaterRoot.hidden, false, 'theater panel is shown when scenario tab is selected');
+    view.dispose();
+  } finally {
+    globalThis.document = previousDocument;
+  }
 });

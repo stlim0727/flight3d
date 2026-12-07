@@ -202,7 +202,8 @@ export class TheaterLobbyView {
 
   _renderTheater({ activePack, isLoading, errorText }) {
     if (!this.theaterRoot) return;
-    this.theaterRoot.hidden = !activePack;
+    const scenarioSelected = globalThis.document?.getElementById?.('lobby-tab-scenario')?.getAttribute?.('aria-selected') !== 'false';
+    this.theaterRoot.hidden = !activePack || !scenarioSelected;
     if (!activePack) {
       this.theaterRoot.replaceChildren();
       return;

@@ -234,6 +234,7 @@ class FlightSimulator {
       commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
       onStateChange: () => {
         this.theaterLobby?.render?.();
+        this.lobbyScreen?.refresh?.();
         globalThis.window?.flight3dAddonPicker?.setActivePack?.(this.activePackState ?? null);
       },
     });
@@ -2515,6 +2516,7 @@ class FlightSimulator {
 
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.hudPreset = prepared.hud?.preset ?? 'default';
+      document.body.dataset.lobbyMode = prepared.mode === 'exclusive' ? 'theater' : 'base';
     }
 
     if (this.openWorldSurface?.openWorld) {
@@ -2559,8 +2561,14 @@ class FlightSimulator {
       this.syncRegionVisuals();
     }
 
-    this.lobbyScreen?.refresh?.();
     this.theaterLobby?.render?.();
+    if (prepared.mode === 'exclusive' && previous?.mode !== 'exclusive') {
+      const scenarioTab = document.getElementById('lobby-tab-scenario');
+      if (scenarioTab?.getAttribute('aria-selected') !== 'true') {
+        scenarioTab?.click();
+      }
+    }
+    this.lobbyScreen?.refresh?.();
   }
 
   activateExclusivePack(targetOrCatalog, options = {}) {

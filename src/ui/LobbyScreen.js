@@ -1128,6 +1128,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const tabs = [...document.querySelectorAll('.lobby-tab')];
   function selectTab(selected, focus = false) {
     const isHeld = canResume();
+    const inTheater = document.body?.dataset?.lobbyMode === 'theater';
     const flyBtn = document.getElementById('btn-fly');
     if (flyBtn) flyBtn.hidden = isHeld || selected.id === 'lobby-tab-dev' || selected.id === 'lobby-tab-multi';
     for (const tab of tabs) {
@@ -1138,8 +1139,10 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       if (tab.id === 'lobby-tab-scenario') {
         const scenarioPanel = document.getElementById('lobby-panel-scenario');
         const managedPanel = document.getElementById('lobby-panel-managed-flight');
-        if (scenarioPanel) scenarioPanel.hidden = !active || isHeld;
-        if (managedPanel) managedPanel.hidden = !active || !isHeld;
+        const theaterPanel = document.getElementById('lobby-theater-panel');
+        if (scenarioPanel) scenarioPanel.hidden = !active || isHeld || inTheater;
+        if (managedPanel) managedPanel.hidden = !active || !isHeld || inTheater;
+        if (theaterPanel && inTheater) theaterPanel.hidden = !active;
       } else {
         const panel = targetId ? document.getElementById(targetId) : null;
         if (panel) panel.hidden = !active;
@@ -1454,8 +1457,10 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       prevElement = btn;
     }
     const isHeld = canResume();
+    const inTheater = document.body?.dataset?.lobbyMode === 'theater';
     const panelScenario = document.getElementById('lobby-panel-scenario');
     const panelManaged = document.getElementById('lobby-panel-managed-flight');
+    const theaterPanel = document.getElementById('lobby-theater-panel');
     const tabScenario = document.getElementById('lobby-tab-scenario');
     const tabLabel = document.getElementById('lobby-tab-scenario-label');
     const tabMulti = document.getElementById('lobby-tab-multi');
@@ -1464,13 +1469,16 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       bindText(tabLabel, () => t(isHeld ? 'lobby.tab.managed' : 'lobby.tab.single'));
     }
     if (tabMulti) {
-      tabMulti.hidden = isHeld;
+      tabMulti.hidden = isHeld || inTheater;
     }
 
     const isScenarioActive = tabScenario?.getAttribute('aria-selected') === 'true';
     if (isScenarioActive) {
-      if (panelScenario) panelScenario.hidden = isHeld;
-      if (panelManaged) panelManaged.hidden = !isHeld;
+      if (panelScenario) panelScenario.hidden = isHeld || inTheater;
+      if (panelManaged) panelManaged.hidden = !isHeld || inTheater;
+      if (theaterPanel) theaterPanel.hidden = !inTheater;
+    } else if (theaterPanel) {
+      theaterPanel.hidden = true;
     }
 
     if (panelManaged && isHeld) {
