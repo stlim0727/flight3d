@@ -317,7 +317,7 @@ async function runSession1({ evaluate, screenshot, send, delay, origin, exceptio
       title_en: 'Main Lobby — Sunset/Night Environment & Runway Lighting',
       description_ko: '시간대 빠른 선택(19:30): 석양/황혼 하늘, 활주로 ALS 진입등 및 PAPI 점등, 공항 야간 조명 렌더링',
       description_en: 'Time of day preset (19:30): dusk sky, illuminated ALS approach lights, PAPI lights, and night airport lighting',
-      selector: '#lobby-panel-scenario',
+      selector: '#lobby-panel-settings',
       tier: 'full',
     });
     await evaluate(() => {

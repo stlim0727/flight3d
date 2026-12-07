@@ -123,7 +123,7 @@ export function initCameraState(cs) {
   cs.onPovChange = null;
 
   cs.userLookOverridden = false;
-  cs.autoResetGaze = true;
+  cs.autoResetGaze = false; // POV return to boresight is opt-in
   cs.banditGaze = false;
   cs.banditGazeTarget = new THREE.Vector3();
   cs.banditGazeTargetValid = false;

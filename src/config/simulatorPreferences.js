@@ -112,6 +112,9 @@ export function deviceTimeOfDay(now = new Date()) {
   return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
 }
 
+/** Default sortie hour: a fixed noon sky independent of the device clock. */
+export const DEFAULT_SKY_HOURS = 12;
+
 function applySkyTime(sim, hours) {
   sim.sky.setTimeOfDay(hours);
   sim.foliage?.setTimeOfDay(sim.sky.timeOfDay);
@@ -125,6 +128,15 @@ function applySkyTime(sim, hours) {
 export function applyDeviceTimeOfDay(sim, now = new Date()) {
   applySkyTime(sim, deviceTimeOfDay(now));
   sim.deviceTimeOfDay = true;
+}
+
+/**
+ * Light the scene at the fixed default hour (noon) without recording a user
+ * choice, so nothing is persisted and scripted demo times still apply after.
+ */
+export function applyNoonTimeOfDay(sim) {
+  applySkyTime(sim, DEFAULT_SKY_HOURS);
+  sim.deviceTimeOfDay = false;
 }
 
 /** Apply a resolved hour while preserving whether it came from the device clock. */
@@ -142,13 +154,13 @@ export function applyDeclaredTimeOfDay(sim, hours) {
 
 /** Run before UI bindings and automatic flight start, without starting Web Audio. */
 export function restoreSimulatorPreferences(sim, preferences, { now = new Date() } = {}) {
-  // A saved choice wins and overrides demo times; a first visit starts at device time.
+  // A saved choice wins and overrides demo times; a first visit starts at noon.
   if (preferences.timeOfDay !== undefined) {
     applySkyTime(sim, preferences.timeOfDay);
     sim.deviceTimeOfDay = false;
     sim.demoDirector.onUserTimeOfDayChange();
   } else if (sim.sky) {
-    applyDeviceTimeOfDay(sim, now);
+    applyNoonTimeOfDay(sim);
   }
   if (preferences.audioMuted !== undefined) sim.audio.setMuted(preferences.audioMuted);
   if (preferences.engineVolume !== undefined) sim.audio.setEngineVolume(preferences.engineVolume);
@@ -163,7 +175,7 @@ export function restoreSimulatorPreferences(sim, preferences, { now = new Date()
     sim.controls.hotas.applyConfig(preferences.joystick);
   }
   if (sim.cameraSystem) {
-    sim.cameraSystem.autoResetGaze = preferences.autoResetGaze !== false;
+    sim.cameraSystem.autoResetGaze = preferences.autoResetGaze === true;
   }
   sim.lobby.demoProfile = preferences.demoProfile;
 }

@@ -1037,6 +1037,7 @@ describe('CameraSystem Mouse Look & Camera Gaze Controls', () => {
       const camera = new THREE.PerspectiveCamera();
       const camSys = new CameraSystem(camera, mockDom);
       camSys.setMode(CameraSystem.MODES.COCKPIT, true);
+      camSys.autoResetGaze = true; // return path is opt-in now
       const defaultPitch = camSys.aircraftLookPitch ?? -0.25;
 
       const aircraft = new THREE.Object3D();
@@ -1076,6 +1077,7 @@ describe('CameraSystem Mouse Look & Camera Gaze Controls', () => {
       const camera = new THREE.PerspectiveCamera();
       const camSys = new CameraSystem(camera, mockDom);
       camSys.setMode(CameraSystem.MODES.CHASE, true);
+      camSys.autoResetGaze = true; // return path is opt-in now
 
       const aircraft = new THREE.Object3D();
       aircraft.position.set(0, 100, 0);

@@ -102,7 +102,7 @@ test('device clock maps to continuous hours including midnight and late evening'
   assert.ok(Math.abs(deviceTimeOfDay(new Date(2026, 10, 6, 23, 59, 59)) - (24 - 1 / 3600)) < 1e-9);
 });
 
-test('first visit starts at device time without overriding scripted demo time; saved time still wins', () => {
+test('first visit starts at noon without overriding scripted demo time; saved time still wins', () => {
   const makeSim = () => {
     const sim = {
       sky: new SkyAtmosphere(new THREE.Scene()),
@@ -115,20 +115,18 @@ test('first visit starts at device time without overriding scripted demo time; s
     sim.demoDirector.userTimeOfDayOverridden = false;
     return sim;
   };
-  const now = new Date(2026, 10, 6, 21, 30, 0);
 
   const fresh = makeSim();
-  restoreSimulatorPreferences(fresh, {}, { now });
-  assert.equal(fresh.sky.timeOfDay, 21.5);
-  assert.equal(fresh.foliage.hour, 21.5);
-  assert.equal(fresh.water.hour, 21.5);
-  assert.equal(fresh.deviceTimeOfDay, true);
-  fresh.demoDirector.setTimeOfDay(9);
-  assert.equal(fresh.sky.timeOfDay, 9, 'Device time is a default, not a user override of demo lighting');
+  restoreSimulatorPreferences(fresh, {});
+  assert.equal(fresh.sky.timeOfDay, 12);
+  assert.equal(fresh.foliage.hour, 12);
+  assert.equal(fresh.water.hour, 12);
   assert.equal(fresh.deviceTimeOfDay, false);
+  fresh.demoDirector.setTimeOfDay(9);
+  assert.equal(fresh.sky.timeOfDay, 9, 'Noon is a default, not a user override of demo lighting');
 
   const returning = makeSim();
-  restoreSimulatorPreferences(returning, { timeOfDay: 12.5 }, { now });
+  restoreSimulatorPreferences(returning, { timeOfDay: 12.5 });
   assert.equal(returning.sky.timeOfDay, 12.5);
   assert.equal(returning.deviceTimeOfDay, false);
   returning.demoDirector.setTimeOfDay(9);
@@ -178,7 +176,7 @@ test('auto gaze reset persists as a camera preference and restores into the came
 
   const fresh = { lobby: {}, cameraSystem: { autoResetGaze: true } };
   restoreSimulatorPreferences(fresh, {});
-  assert.equal(fresh.cameraSystem.autoResetGaze, true, 'a first visit keeps the gradual return on');
+  assert.equal(fresh.cameraSystem.autoResetGaze, false, 'a first visit keeps the gradual return off');
 });
 
 test('partial joystick saves preserve calibration and reject invalid sibling updates', () => {

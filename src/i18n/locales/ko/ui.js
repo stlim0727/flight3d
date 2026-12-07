@@ -464,6 +464,7 @@ export default {
   "lobby.map.bookmarks.empty": "저장된 북마크가 없습니다",
   "lobby.bookmark.add": "북마크 추가",
   "lobby.bookmark.remove": "북마크 제거",
+  "lobby.time.noon": "정오 (12:00)",
   "lobby.time.now": "현재 시각",
   "lobby.applying": "선택을 적용하는 중…",
   "lobby.fly": "비행 시작",
