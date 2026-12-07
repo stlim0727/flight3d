@@ -239,7 +239,6 @@ export function createAddonScenarioDriver(sim, {
       const controller = createScenarioFlightUiController(module, descriptor, {
         flightUi: sim.flightUi,
         onCapabilityAction: capability => sim.executeAddonUiCapability?.(capability),
-        onFoldChange: folded => sim.squadronSpectator?.setRadioFolded?.(folded),
         onFallback: () => {
           if (uiSeq !== uiControllerSeq) return;
           uiController = null;
@@ -332,9 +331,6 @@ export function createAddonScenarioDriver(sim, {
           flightUi: sim.flightUi,
           initialFolded: panel.foldedDefault === true,
           onAction: action => sim.executeAddonUiCapability?.(action.capability),
-          onFoldChange: folded => {
-            if (panel.replaceDefaultUi === true) sim.squadronSpectator?.setRadioFolded?.(folded);
-          },
         });
         staticUiPanels.push(wrapped);
         return wrapped.panelDescriptor;

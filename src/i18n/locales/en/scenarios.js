@@ -16,7 +16,6 @@ export default {
   'spectator.result.sideAirborne': '{side} still airborne',
   'spectator.result.noneAirborne': 'Both squadrons lost',
   'spectator.following': 'Following {callsign}',
-  'spectator.radio.contact': '{callsign} · Contact {bearingDeg}° / {rangeKm} km',
   'spectator.cad.toggle': 'CAD view',
   'spectator.cad.isometric': 'Isometric',
   'spectator.cad.top': 'Top',

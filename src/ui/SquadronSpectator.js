@@ -22,7 +22,6 @@ export class SquadronSpectator {
     this.onTakeControl = typeof onTakeControl === 'function' ? onTakeControl : null;
     this.onAction = typeof onAction === 'function' ? onAction : null;
     this.controlsPanelMounted = Boolean(mountControlsPanel);
-    this.externalFolded = false;
     this.followed = sim.missileCombat?.targets?.find(target => target.faction === 'friendly')
       ?? sim.missileCombat?.targets?.[0]
       ?? null;
@@ -41,8 +40,6 @@ export class SquadronSpectator {
     this.followLabel = null;
     this.takeControlBtn = sim.demoDirector?.skipBtn ?? null;
     this.next = null;
-    this.radio = null;
-    this.radioCalls = [];
     this.actionButtons = [];
     this.folded = false;
     this.card = null;
@@ -186,38 +183,7 @@ export class SquadronSpectator {
       },
     };
 
-    this.radioPanelDescriptor = {
-      id: 'spectator-radio',
-      overlap: true,
-      priority: 400,
-      preferredPosition: 'bottom-center',
-      render: container => {
-        const doc = container.ownerDocument;
-        const radio = doc.createElement('div');
-        radio.className = 'spectator-radio';
-        radio.setAttribute('role', 'log');
-        radio.setAttribute('aria-live', 'polite');
-        radio.hidden = true;
-        const unbinds = [0, 1].map(index => {
-          const line = doc.createElement('div');
-          line.hidden = true;
-          radio.append(line);
-          return bindText(line, () => this._formatCall(index));
-        });
-        container.append(radio);
-        this.radio = radio;
-        this._syncFolded();
-        return () => {
-          for (const unbind of unbinds) unbind();
-          this.radio = null;
-        };
-      },
-    };
-
-    const initialPanels = this.controlsPanelMounted
-      ? [this.panelDescriptor, this.radioPanelDescriptor]
-      : [this.radioPanelDescriptor];
-    this.sim.flightUi?.setPanels('spectator', initialPanels);
+    this.sim.flightUi?.setPanels('spectator', this.controlsPanelMounted ? [this.panelDescriptor] : []);
     showMissionDialogue(this.sim.demoDirector ?? {}, {
       title: () => this.descriptor?.title || t('spectator.title'),
       description: () => this._formatStatus(),
@@ -324,23 +290,10 @@ export class SquadronSpectator {
     refreshMissionDialogueAction(this.sim.demoDirector ?? {});
     return this.followed;
   }
-
-  setRadioFolded(folded) {
-    const next = Boolean(folded);
-    if (this.externalFolded === next) return;
-    const wasHidden = this.radio?.hidden;
-    this.externalFolded = next;
-    this._syncFolded();
-    if (this.radio && wasHidden !== this.radio.hidden) {
-      this.sim.flightUi?.requestLayout?.();
-    }
-  }
-
   enableDefaultControlsPanel() {
     if (this.controlsPanelMounted) return;
     this.controlsPanelMounted = true;
-    this.folded = this.externalFolded;
-    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor, this.radioPanelDescriptor]);
+    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor]);
     this.sim.flightUi?.layout?.();
   }
 
@@ -375,7 +328,6 @@ export class SquadronSpectator {
         alive: Boolean(this.followed.alive),
         canTakeControl: this.canTakeControl(this.followed),
       } : null,
-      radioCount: this.radioCalls.length,
     }));
   }
 
@@ -391,8 +343,6 @@ export class SquadronSpectator {
       this._refreshFoldText();
     }
     if (this.details) this.details.hidden = this.folded;
-    const radioFolded = this.controlsPanelMounted ? this.folded : this.externalFolded;
-    if (this.radio) this.radio.hidden = radioFolded || this.radioCalls.length === 0;
   }
 
   setFolded(folded) {
@@ -483,25 +433,6 @@ export class SquadronSpectator {
     });
   }
 
-  _formatCall(index) {
-    const call = this.radioCalls[index];
-    return call ? t('spectator.radio.contact', call) : '';
-  }
-
-  _syncRadio(calls) {
-    if (!this.radio || (this.radioCalls.at(-2) === calls.at(-2) && this.radioCalls.at(-1) === calls.at(-1))) return;
-    const wasHidden = this.radio.hidden;
-    this.radioCalls = calls.slice(-2);
-    Array.from(this.radio.children).forEach((line, index) => {
-      line.hidden = !this.radioCalls[index];
-      line.textContent = this._formatCall(index);
-    });
-    this._syncFolded();
-    if (wasHidden !== this.radio.hidden) {
-      this.sim.flightUi?.requestLayout?.();
-    }
-  }
-
   refresh(combat) {
     const { friendlyCount, hostileCount, friendlyCanContinue, hostileCanContinue, finished } =
       spectatorCombatState(combat);
@@ -526,7 +457,6 @@ export class SquadronSpectator {
       callsign: this.followed?.callsign ?? '',
     };
     this._syncText();
-    this._syncRadio(combat.dogfightRadio ?? []);
     this._syncTargetList(followable);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
     refreshMissionDialogueAction(this.sim.demoDirector ?? {});
