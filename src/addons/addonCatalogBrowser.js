@@ -209,6 +209,34 @@ export async function loadAddonCatalog(url, { fetchImpl = globalThis.fetch, vali
   return normalizeCatalogUrls(document, resolvedUrl);
 }
 
+export function createCachedAssetVerifier({ fetchImpl = globalThis.fetch } = {}) {
+  const verified = new Map();
+  return async asset => {
+    if (!asset?.url || !asset?.sha256) {
+      throw new Error('asset verification requires url and sha256');
+    }
+    const key = `${asset.url}#${asset.sha256}`;
+    if (verified.has(key)) return verified.get(key);
+    const pending = (async () => {
+      const response = await fetchImpl(asset.url, { redirect: 'error', credentials: 'omit' });
+      if (!response?.ok) {
+        throw new Error(`asset fetch failed (${response?.status ?? 'network'}): ${asset.url}`);
+      }
+      const buffer = await response.arrayBuffer();
+      const digest = await sha256Hex(buffer);
+      if (digest !== asset.sha256) {
+        throw new Error(`asset sha256 mismatch for ${asset.url}`);
+      }
+      return true;
+    })().catch(error => {
+      verified.delete(key);
+      throw error;
+    });
+    verified.set(key, pending);
+    return pending;
+  };
+}
+
 /**
  * Resolve, verify, and translate an Exclusive Pack catalog into runtime
  * descriptors using full catalog IDs through the standard addon adapters.
@@ -252,11 +280,25 @@ export async function resolveExclusivePackCatalog(catalog, {
   }
 
   if (typeof verifyAsset === 'function') {
+    const seen = new Set();
+    const verifyUnique = async (asset, pin) => {
+      if (!asset?.url || !asset?.sha256) return;
+      const key = `${asset.url}#${asset.sha256}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      await verifyAsset(asset, pin);
+    };
     for (const pin of addonPack.profile?.pins ?? []) {
-      const assets = pin.manifest?.assets ?? [];
-      for (const asset of assets) {
-        await verifyAsset(asset, pin);
+      for (const asset of pin.manifest?.assets ?? []) {
+        await verifyUnique(asset, pin);
       }
+      await verifyUnique(pin.manifest?.aircraft?.model, pin);
+      await verifyUnique(pin.manifest?.aircraft?.cockpit, pin);
+      await verifyUnique(pin.manifest?.vessel?.model, pin);
+      await verifyUnique(pin.manifest?.scenario?.uiController, pin);
+      await verifyUnique(pin.manifest?.scenario?.behavior, pin);
+      await verifyUnique(pin.manifest?.scenario?.effects, pin);
+      await verifyUnique(pin.manifest?.scenario?.pilotProgram, pin);
     }
   }
 

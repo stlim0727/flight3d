@@ -7,6 +7,7 @@ import * as THREE from 'three';
 
 import { validateCatalog } from '../src/addons/addonContract.js';
 import {
+  createCachedAssetVerifier,
   listAddons,
   resolveExclusivePackCatalog,
 } from '../src/addons/addonCatalogBrowser.js';
@@ -1270,4 +1271,26 @@ test('L01c: theater lobby keeps the Option tab accessible and hides theater pane
   } finally {
     globalThis.document = previousDocument;
   }
+});
+
+test('createCachedAssetVerifier verifies sha256 and caches by url and sha256', async () => {
+  const bytes = new TextEncoder().encode('glb-binary-payload');
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const url = 'https://packs.example.test/assets/model.glb';
+  let fetches = 0;
+  const verify = createCachedAssetVerifier({
+    fetchImpl: async () => {
+      fetches++;
+      return new Response(bytes);
+    },
+  });
+  await verify({ url, sha256 });
+  await verify({ url, sha256 });
+  assert.equal(fetches, 1);
+
+  await assert.rejects(
+    verify({ url, sha256: 'b'.repeat(64) }),
+    /asset sha256 mismatch/i,
+  );
+  assert.equal(fetches, 2);
 });
