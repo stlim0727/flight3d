@@ -113,7 +113,7 @@ function setupMockDOM() {
     'lobby-panel-scenario', 'lobby-panel-managed-flight',
     'lobby-managed-aircraft', 'lobby-managed-airport',
     'lobby-managed-scenario', 'lobby-managed-time',
-    'lobby-briefing', 'lobby-loading', 'lobby-selection',
+    'lobby-loading', 'lobby-selection',
     'lobby-demo-options', 'lobby-demo-select', 'lobby-demo-briefing',
     'lobby-valley-options', 'lobby-pilot-human', 'lobby-pilot-ai',
     'lobby-valley-gyro', 'lobby-valley-settings', 'lobby-valley-preflight',
@@ -393,7 +393,7 @@ test('UI State Contract: Multi-pause state guard prevents early resume when over
   assert.equal(gameFlow.isPhysicsFrozen(), false);
 });
 
-const MAP_SELECT_IDS = ['lobby-map-state', 'lobby-map-airport', 'lobby-map-runway', 'lobby-map-point', 'lobby-map-departure'];
+const MAP_SELECT_IDS = ['lobby-map-state', 'lobby-map-airport', 'lobby-map-point'];
 const MAP_BROWSER_IDS = ['lobby-map-dialog', 'lobby-map-confirm', 'lobby-map-search', 'lobby-map-results', 'lobby-map-bookmarks', 'lobby-map-default-bookmarks', 'lobby-map-search-status', 'lobby-map-search-retry', 'lobby-map-bookmark-toggle', 'lobby-place-bookmark', 'lobby-map-svg', 'lobby-map-markers', 'lobby-map-overview', 'lobby-map-tiles'];
 
 function setupMapDOM() {
@@ -530,7 +530,6 @@ test('UI State Contract: global airport search shows loading, error, retry, coun
     assert.equal(added[0].country, 'US');
     assert.equal(added[0].runways.length, 1);
     assert.equal(elements.get('lobby-map-airport').value, 'KJFK');
-    assert.equal(elements.get('lobby-map-departure').value, '');
   } finally {
     globalThis.document = originalDoc;
     globalThis.fetch = originalFetch;
@@ -606,7 +605,6 @@ test('UI State Contract: an airport without runways never offers a runway start'
     elements.get('lobby-map-results').listeners.click[0]({ target: { closest: () => button } });
     assert.equal(plan?.state, 'cruise');
     assert.equal(plan?.runwayKey, '');
-    assert.equal(elements.get('lobby-map-runway').value, '');
   } finally {
     globalThis.document = originalDoc;
   }

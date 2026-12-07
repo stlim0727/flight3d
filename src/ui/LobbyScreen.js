@@ -71,7 +71,6 @@ function formatFlightTime(hours, deviceTime = false) {
  * bindText so a language switch re-renders them.
  */
 export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime = () => false, getAircraft, getAircraftOptions = () => [], onAirport, onPreset, onTime, onDeviceTime = () => {}, onAircraft, onFly, onRestart, canResume = () => false, canEnd = canResume, onResume, getDemoProfile, onDemoProfile, getPilotMode = () => 'human', onPilotMode = () => {}, onToggleGyro = () => {}, isGyroActive = () => false, onTabChange = () => {}, getDestination = () => 'none', onDestination = () => {}, getMapPlan = () => null, onMapPlan = () => {}, onMapPlacesAdded = () => {}, getAddonBookmarks = () => [], getHeldFlight }) {
-  const briefingEl = document.getElementById('lobby-briefing');
   const loadingEl = document.getElementById('lobby-loading');
   const selectionEl = document.getElementById('lobby-selection');
   const demoGroup = document.getElementById('lobby-demo-options');
@@ -93,13 +92,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     });
   }
 
-  // Optional map flight plan. Departure defaults to "not selected"; the
-  // existing region buttons remain the scene anchor and are never forced.
+  // Optional map flight plan; the existing region buttons remain the scene
+  // anchor and are never forced.
   const mapStateSelect = document.getElementById('lobby-map-state');
   const mapAirportSelect = document.getElementById('lobby-map-airport');
-  const mapRunwaySelect = document.getElementById('lobby-map-runway');
   const mapPointSelect = document.getElementById('lobby-map-point');
-  const mapDepartureSelect = document.getElementById('lobby-map-departure');
   const mapSearchInput = document.getElementById('lobby-map-search');
   const mapResults = document.getElementById('lobby-map-results');
   const mapBookmarksEl = document.getElementById('lobby-map-bookmarks');
@@ -139,7 +136,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   let mapCenteredKey = '';
   let mapPlanTileId = null;
   let mapSearchDismissed = false;
-  const mapSelects = [mapStateSelect, mapAirportSelect, mapRunwaySelect, mapPointSelect, mapDepartureSelect].filter(Boolean);
+  const mapSelects = [mapStateSelect, mapAirportSelect, mapPointSelect].filter(Boolean);
   let mapCatalog = { airports: [], points: [], regions: specialRegionPlaces() };
 
   let mapClusters = [];
@@ -163,10 +160,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     onMapPlan?.({
       state: mapStateSelect?.value ?? 'none',
       airportCode: mapAirportSelect?.value ?? '',
-      runwayKey: mapRunwaySelect?.value ?? '',
+      runwayKey: '',
       pointId: mapPointSelect?.value ?? '',
       ...(customPoint && mapPointSelect?.value === customPoint.id ? { point: customPoint } : {}),
-      departure: mapDepartureSelect?.value ?? '',
       ...(mapPlanTileId ? { tileId: mapPlanTileId } : {}),
     });
     refresh();
@@ -174,12 +170,10 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   for (const select of mapSelects) {
     select.addEventListener('change', () => {
       if (select === mapAirportSelect && mapAirportSelect.value) {
-        mapRunwaySelect.value = '';
         mapPointSelect.value = '';
         mapStateSelect.value = airportStartState(findMapPlace('airport', mapAirportSelect.value));
       } else if (select === mapPointSelect && mapPointSelect.value) {
         mapAirportSelect.value = '';
-        mapRunwaySelect.value = '';
         mapStateSelect.value = 'cruise';
       } else if ((select === mapAirportSelect || select === mapPointSelect)
         && !mapAirportSelect?.value && !mapPointSelect?.value) {
@@ -752,7 +746,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (place.kind === 'region') {
       if (mapStateSelect) mapStateSelect.value = 'none';
       if (mapAirportSelect) mapAirportSelect.value = '';
-      if (mapRunwaySelect) mapRunwaySelect.value = '';
       if (mapPointSelect) mapPointSelect.value = '';
       setMapView(null, 0);
       mapCenteredKey = '';
@@ -769,7 +762,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         addOption(mapPointSelect, pointId, place.label);
       }
       if (mapAirportSelect) mapAirportSelect.value = '';
-      if (mapRunwaySelect) mapRunwaySelect.value = '';
       if (mapPointSelect) mapPointSelect.value = pointId;
       if (mapStateSelect) mapStateSelect.value = 'cruise';
       emitMapPlan();
@@ -789,7 +781,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       addOption(mapAirportSelect, code, `${code} · ${airport.name}`);
     }
     if (mapPointSelect) mapPointSelect.value = '';
-    if (mapRunwaySelect && mapAirportSelect?.value !== code) mapRunwaySelect.value = '';
     if (mapAirportSelect) mapAirportSelect.value = code;
     if (mapStateSelect) mapStateSelect.value = airportStartState(airport);
     emitMapPlan();
@@ -1035,11 +1026,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       for (const point of mapCatalog.points) addOption(mapPointSelect, point.id, point.label);
       if (customPoint) addOption(mapPointSelect, customPoint.id, customPoint.label);
     }
-    if (mapDepartureSelect) {
-      mapDepartureSelect.replaceChildren();
-      addOption(mapDepartureSelect, '', t('lobby.map.none'));
-      for (const id of DESTINATION_CHOICES.filter(value => value !== 'none')) addOption(mapDepartureSelect, id, t(REGION_NAME_KEYS[id] ?? id));
-    }
     renderMapBrowser();
     refresh();
   }
@@ -1273,25 +1259,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (mapStateSelect) mapStateSelect.value = plan.state ?? 'none';
     if (mapAirportSelect) mapAirportSelect.value = plan.airportCode ?? '';
     if (mapPointSelect) mapPointSelect.value = plan.pointId ?? '';
-    if (mapDepartureSelect) mapDepartureSelect.value = plan.departure ?? '';
-    const plannedAirport = findMapPlace('airport', plan.airportCode);
-    if (mapRunwaySelect) {
-      const runways = [];
-      for (const runway of plannedAirport?.runways ?? []) {
-        for (const end of runway.ends ?? []) {
-          runways.push({
-            value: `${runway.id}:${end.ident}`,
-            label: `${end.ident || runway.id} · ${Math.round(end.headingDegT ?? 0)}°`,
-          });
-        }
-      }
-      mapRunwaySelect.replaceChildren();
-      addOption(mapRunwaySelect, '', t('lobby.map.automatic'));
-      const runwayLabel = mapRunwaySelect.closest('label');
-      if (runwayLabel) runwayLabel.hidden = plan.state === 'cruise' || !runways.length;
-      for (const runway of runways) addOption(mapRunwaySelect, runway.value, runway.label);
-      mapRunwaySelect.value = runways.some(runway => runway.value === plan.runwayKey) ? plan.runwayKey : '';
-    }
     renderMapBrowser();
     const place = currentMapPlace();
     const placeName = () => (place?.kind === 'airport' ? airportDisplayName(place, getLanguage()) : place?.label);
@@ -1560,9 +1527,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     }
     for (const extraBtn of document.querySelectorAll('.lobby-scenarios .btn-demo-extra')) {
       extraBtn.classList.toggle('active', preset === 'demo' && extraBtn.dataset.profileId === selected.id);
-    }
-    if (briefingEl) {
-      bindText(briefingEl, () => lobbyBriefing(getAirport(), getPreset()).join('\n'));
     }
     if (timeSelect) {
       timeSelect.disabled = FIXED_TIME_AIRPORTS.has(airport);
