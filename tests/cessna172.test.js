@@ -191,7 +191,7 @@ describe('Cessna 172 Skyhawk Aircraft Model', () => {
     const glbPath = 'public/models/c172.glb';
     assert.ok(fs.existsSync(glbPath), 'public/models/c172.glb must exist');
     const stat = fs.statSync(glbPath);
-    assert.ok(stat.size > 5 * 1024 * 1024 && stat.size < 15 * 1024 * 1024, `c172.glb size ${stat.size} should be ~8.3MB Draco compressed`);
+    assert.ok(stat.size > 1 * 1024 * 1024 && stat.size < 4 * 1024 * 1024, `c172.glb size ${stat.size} should be ~3MB with Draco meshes and WebP textures`);
 
     const licPath = 'public/models/c172.LICENSE.txt';
     assert.ok(fs.existsSync(licPath), 'public/models/c172.LICENSE.txt must exist');

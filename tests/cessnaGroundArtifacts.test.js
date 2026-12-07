@@ -43,33 +43,34 @@ function classify(asset) {
   return { hidden, visible };
 }
 
-describe('C172 ground artifact occlusion', () => {
+describe('C172 ground artifact removal', () => {
   const asset = readAsset();
   const { hidden, visible } = classify(asset);
 
-  it('names nodes the loader can actually match', () => {
+  it('keeps loader node names in the sanitized form GLTFLoader produces', () => {
     // PropertyBinding.sanitizeNodeName strips the dots from the authored names, so a
-    // dotted literal silently matches nothing. Every artifact must resolve.
-    const sceneNames = new Set(asset.nodes.map(node =>
-      THREE.PropertyBinding.sanitizeNodeName(node.name || '')));
+    // dotted literal silently matches nothing.
     assert.equal(GROUND_ARTIFACT_NODES.size, 7);
     for (const name of GROUND_ARTIFACT_NODES) {
-      assert.ok(sceneNames.has(name), `${name} is absent from c172.glb`);
+      assert.equal(name, THREE.PropertyBinding.sanitizeNodeName(name));
+      assert.ok(!name.includes('.'), `${name} must not contain a dot`);
     }
   });
 
-  it('hides the complete mooring assembly, not only its straps', () => {
-    const index = name => Number(name.match(/\d+$/)[0]);
-    assert.deepEqual(hidden.slice().sort((a, b) => index(a) - index(b)), [
-      'Object_48', // tie-down cable
-      'Object_72', // wing tie-down straps
-      'Object_74', // wing tie-down spreader bar
-      'Object_76', // nose tie-down strap
-      'Object_78', // tie-down strap
-      'Object_79', // tie-down cable
-      'Object_114', // chock bar
-      'Object_116' // concrete pad
-    ]);
+  it('ships without the mooring assembly and its textures', () => {
+    // scripts/optimize-glb-textures.mjs strips what the loader would hide (tie-down
+    // straps, spreader bars, cables, chock bar and concrete pad), so the asset no
+    // longer downloads or decodes it. The loader rules stay as a guard.
+    assert.deepEqual(hidden, []);
+    const sceneNames = new Set(asset.nodes.map(node =>
+      THREE.PropertyBinding.sanitizeNodeName(node.name || '')));
+    for (const name of GROUND_ARTIFACT_NODES) {
+      assert.ok(!sceneNames.has(name), `${name} is still in c172.glb`);
+    }
+    for (const material of asset.materials) {
+      assert.ok(!GROUND_ARTIFACT_MATERIALS.some(marker => material.name.includes(marker)),
+        `${material.name} is a ground artifact material`);
+    }
   });
 
   it('keeps the airframe rendered', () => {
