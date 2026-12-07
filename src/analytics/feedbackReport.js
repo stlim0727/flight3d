@@ -3,8 +3,10 @@ import { worldPositionToWgs84 } from '../geospatial/airportGeodesy.js';
 
 const finite = value => Number.isFinite(value) ? value : null;
 const vector = value => value ? ['x', 'y', 'z'].map(axis => finite(value[axis])) : null;
-const sample = value => value ? Object.fromEntries(['timeSec', 'x', 'z', 'altitudeFt', 'iasKnots',
-  'gForce', 'pitchDeg', 'rollDeg', 'headingDeg'].map(key => [key, finite(value[key])])) : null;
+const sample = value => value ? { ...Object.fromEntries(['timeSec', 'x', 'z', 'altitudeFt', 'iasKnots',
+  'gForce', 'pitchDeg', 'rollDeg', 'headingDeg'].map(key => [key, finite(value[key])])),
+  ...(value.pitchControl ? { pitchControl: value.pitchControl } : {}),
+} : null;
 const byteLength = text => new TextEncoder().encode(text).length;
 
 /** One ingestion event must stay well below the analytics payload limit. */
@@ -195,7 +197,8 @@ export function gatherFeedbackDiagnostics(sim) {
       }
     })(),
     renderedTiles: gatherRenderedTiles(sim),
-    diagnosticsVersion: 3,
+    diagnosticsVersion: 4,
+    recentPitchSamples: held?.recentPitchSamples ?? (recorder?.active ? recorder.recentPitchSamples?.() : null) ?? [],
 
     flightLog: buildFlightLog(sim),
     aircraft: held?.metadata?.aircraft ?? sim.currentAircraftId ?? null,
@@ -253,7 +256,7 @@ export function gatherFeedbackFullReport(sim, { budgetBytes = FULL_REPORT_BUDGET
   const pilots = [...(combat?.dogfightDiagnostics?.values() ?? [])];
   const raid = combat?.raid;
   if (!held && !recorder && !pilots.length && !raid) return null;
-  const rawReport = held ?? {
+  const rawReport = held ? { ...held, recentPitchSamples: undefined } : {
     version: 1,
     source: 'live-sortie',
     metadata: { ...(recorder?.metadata ?? {}) },

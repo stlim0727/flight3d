@@ -3,6 +3,9 @@ import { getAircraftSpecs } from '../config/aircraftConfigs.js';
 
 // Observations only: time is integrated in simulation seconds, never wall time.
 const FIELDS = ['x', 'z', 'altitudeFt', 'iasKnots', 'gForce', 'pitchDeg', 'rollDeg', 'headingDeg'];
+// Four seconds at the normal 120 Hz physics rate.
+const PITCH_TRACE_CAPACITY = 480;
+
 export class FlightRecorder {
   constructor({ maxSamples = 18000 } = {}) { this.maxSamples = Math.max(4, maxSamples); }
 
@@ -14,6 +17,8 @@ export class FlightRecorder {
     this.interval = 0.2;
     this.nextSample = 0;
     this.samples = [];
+    this.pitchTrace = [];
+    this.pitchTraceCursor = 0;
     this.latest = null;
     this.peaks = {};
     this.touchdowns = [];
@@ -26,7 +31,7 @@ export class FlightRecorder {
     this.wasGLOC = false;
   }
 
-  update(dt, telemetry) {
+  update(dt, telemetry, pitchControl) {
     if (!this.active || !Number.isFinite(dt) || dt <= 0) return;
     this.elapsed += dt;
     // Count blackouts on entry, so one long G-LOC is one incident.
@@ -37,6 +42,12 @@ export class FlightRecorder {
     this.validDuration += dt;
     const sample = { timeSec: this.elapsed };
     for (const key of FIELDS) sample[key] = telemetry[key];
+    if (pitchControl) {
+      sample.pitchControl = Object.fromEntries(Object.entries(pitchControl).map(([key, value]) =>
+        [key, Number.isFinite(value) || typeof value === 'boolean' ? value : null]));
+      this.pitchTrace[this.pitchTraceCursor] = sample;
+      this.pitchTraceCursor = (this.pitchTraceCursor + 1) % PITCH_TRACE_CAPACITY;
+    }
     this.latest = sample;
     for (const key of ['altitudeFt', 'iasKnots', 'gForce']) {
       if (!this.peaks[key] || sample[key] > this.peaks[key][key]) this.peaks[key] = sample;
@@ -81,6 +92,10 @@ export class FlightRecorder {
     }
   }
 
+  recentPitchSamples() {
+    return [...this.pitchTrace.slice(this.pitchTraceCursor), ...this.pitchTrace.slice(0, this.pitchTraceCursor)];
+  }
+
   _append(sample) {
     if (this.samples.length >= this.maxSamples) {
       this.samples = this.samples.filter((_, index) => index % 2 === 0);
@@ -108,6 +123,7 @@ export class FlightRecorder {
     this.report = structuredClone({ version: 2, metadata: this.metadata, reason,
       durationSec: this.elapsed, peaks: this.peaks, touchdowns: this.touchdowns, samples: this.samples,
       glocIncidents: this.glocIncidents,
+      recentPitchSamples: this.recentPitchSamples(),
       crash: crash ? { type: crash.type ?? null, name: crash.name ?? null, description: crash.description ?? null,
         speedKnots: Number.isFinite(crash.speedKnots) ? crash.speedKnots : null, timeSec: this.elapsed } : null,
       sufficient: this.validDuration + 1e-9 >= 5 && this.samples.length >= 2,
