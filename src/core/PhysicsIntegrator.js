@@ -147,6 +147,7 @@ export class PhysicsIntegratorMethods {
    * Physics Integration Substep (120 Hz)
    */
   integratePhysics(dt) {
+    this.pitchControlFrame = null;
     if (this.activePoseDriver()) return;
     // Gear/contact queries consume this mesh too. Restore the authoritative
     // transform before physics so a rendered interpolation never feeds back.
@@ -267,6 +268,28 @@ export class PhysicsIntegratorMethods {
       flaps: this.aero?.flapsIndex ?? 0,
       gear: this.gear?.gearState ?? this.telemetry.gearState ?? 1,
     };
+    if (this.flightRecorder?.active) {
+      const controls = this.controls;
+      this.pitchControlFrame = {
+        touchElevator: controls.touchElevator,
+        hotasElevator: controls.hotasElevator,
+        virtualElevator: controls.virtualElevator,
+        mousePitch: controls.mouseControl ? controls.mouseY : null,
+        keyboardPitch: Number(Boolean(controls.keys?.KeyS || controls.keys?.ArrowDown))
+          - Number(Boolean(controls.keys?.KeyW || controls.keys?.ArrowUp)),
+        inputBlocked: Boolean(controls.inputBlocked || controls.aircraftControlsDisabled),
+        pilotElevator: controls.elevator,
+        coreElevator: inputs.elevator,
+        autopilotElevator: inputs.autopilotElevator ?? null,
+        aeroElevator: this.aero.elevator,
+        gLimiterConfigured: Boolean(this.aero.gLimiterLimits),
+        pitchTrimDeg: inputs.pitchTrim,
+        effectiveElevatorRad: result.aeroResult?.elevatorEffective,
+        pitchMomentNm: result.aeroResult?.momentBody?.x,
+        angleOfAttackDeg: result.aeroResult?.alphaDeg,
+        pitchRateRadPerSec: this.angularVelocity.x,
+      };
+    }
     this.telemetry.apEngaged = this.autopilot.master;
     this.telemetry.airportKey = this.world?.customOrigin ? null : this.activeAirport;
     this.telemetry.destination = this.destinationAirport && this.destinationAirport !== 'none'

@@ -1038,7 +1038,7 @@ class FlightSimulator {
 
   updateFlightRecording(dt, { missionOwned = false } = {}) {
     if (this.gameFlow.state !== FLOW.FLIGHT || !this.flightRecorder.active || this.devRunner?.active) return;
-    this.flightRecorder.update(dt, this.telemetry);
+    this.flightRecorder.update(dt, this.telemetry, this.pitchControlFrame);
     this.replayRecorder.update(dt, this.telemetry, this.quaternion, this.missileCombat);
     // Playback stages the impact from this marker; the pose track itself ends there (#648).
     if (this.isCrashed) this.replayRecorder.markCrash(this.crashResult);

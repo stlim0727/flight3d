@@ -2,6 +2,7 @@ import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFlightLog, createFeedbackReport, deliverFeedbackReport, FLIGHT_LOG_BUDGET_BYTES,
   gatherFeedbackDiagnostics, gatherFeedbackFullReport } from '../src/analytics/feedbackReport.js';
+import { FlightRecorder } from '../src/core/FlightRecorder.js';
 import { prepareUserFeedback, sendUserFeedback, _resetAnalyticsForTesting } from '../src/analytics/posthog.js';
 
 const originalWindow = globalThis.window, originalFetch = globalThis.fetch;
@@ -139,7 +140,7 @@ test('diagnostics include altitude, heading, WGS84 position and rendered tile st
     } },
   };
   const diagnostics = gatherFeedbackDiagnostics(sim);
-  assert.equal(diagnostics.diagnosticsVersion, 3);
+  assert.equal(diagnostics.diagnosticsVersion, 4);
   assert.equal(diagnostics.altitudeFt, 2952.8);
   assert.equal(diagnostics.headingDeg, -30);
   assert.ok(Number.isFinite(diagnostics.geoPosition?.latitude), 'real airport resolves WGS84 latitude');
@@ -388,4 +389,37 @@ test('createFeedbackReport attaches fullReport and screenshot only when provided
     screenshot: 'not-a-data-uri',
   });
   assert.equal(invalidShot.properties.screenshot, undefined);
+});
+
+
+test('feedback preserves pitch input and response from live and completed sorties', () => {
+  const recorder = new FlightRecorder();
+  const sim = { flightRecorder: recorder };
+  const telemetry = { x: 0, z: 0, altitudeFt: 6000, iasKnots: 300, gForce: 1,
+    pitchDeg: 20, rollDeg: 0, headingDeg: 90 };
+  recorder.start({ aircraft: 'a6m2-zero' });
+  for (let index = 0; index < 600; index++) {
+    recorder.update(1 / 120, telemetry, {
+      touchElevator: 0.5, effectiveElevatorRad: index % 2 ? 0.2 : -0.2,
+      pitchRateRadPerSec: index, autopilotElevator: undefined, gLimiterConfigured: false,
+    });
+  }
+  const live = gatherFeedbackDiagnostics(sim);
+  assert.equal(live.recentPitchSamples.length, 480);
+  assert.equal(live.recentPitchSamples[0].pitchControl.pitchRateRadPerSec, 120);
+  assert.equal(live.recentPitchSamples.at(-1).pitchControl.pitchRateRadPerSec, 599);
+  assert.equal(live.recentPitchSamples.at(-2).pitchControl.effectiveElevatorRad, -0.2);
+  assert.equal(live.recentPitchSamples.at(-1).pitchControl.effectiveElevatorRad, 0.2);
+  assert.equal(live.flightLog.samples[0].pitchControl.touchElevator, 0.5);
+  assert.equal(live.flightLog.samples[0].pitchControl.autopilotElevator, null);
+  assert.equal(live.flightLog.samples[0].pitchControl.gLimiterConfigured, false);
+
+  sim.debriefReport = recorder.finish('crash');
+  const held = gatherFeedbackDiagnostics(sim);
+  assert.deepEqual(held.recentPitchSamples, live.recentPitchSamples);
+  const full = gatherFeedbackFullReport(sim);
+  assert.equal(full.report.samples.at(-1).pitchControl.pitchRateRadPerSec, 599);
+  recorder.start({ aircraft: 'a6m2-zero' });
+  assert.equal(gatherFeedbackDiagnostics(sim).recentPitchSamples.length, 0);
+  assert.equal(held.recentPitchSamples.length, 480);
 });
