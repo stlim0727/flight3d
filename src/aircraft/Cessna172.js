@@ -19,9 +19,11 @@ const PROP_RPM_PROFILE = {
   maxRpm: CESSNA_172.audio.maxRpm,
 };
 
-// Ground-handling assembly baked into c172.glb, which must never travel with the
-// aircraft: tie-down straps, their metal spreader bars and cables, the chock bar,
-// and the concrete pad. GLTFLoader passes every node name through
+// Ground-handling assembly of the authored C172 asset, which must never travel with
+// the aircraft: tie-down straps, their metal spreader bars and cables, the chock bar,
+// and the concrete pad. scripts/optimize-glb-textures.mjs strips it from the shipped
+// c172.glb with these rules; the loader still hides any match as a guard for
+// re-exported assets. GLTFLoader passes every node name through
 // PropertyBinding.sanitizeNodeName, which strips the dots from these raw names, so
 // match against the sanitized form instead of the authored spelling.
 export const GROUND_ARTIFACT_NODES = new Set([

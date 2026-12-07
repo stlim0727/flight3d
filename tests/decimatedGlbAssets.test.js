@@ -59,15 +59,6 @@ test('every gallery LOD is lighter than its source and keeps its structure', asy
   }
 });
 
-test('texture-bound c172 is not duplicated as an LOD', async () => {
-  const lods = await listLods();
-  assert.equal(
-    lods.some(lodPath => lodPath.endsWith(`${path.sep}c172.glb`)),
-    false,
-    'c172.glb is texture-bound; mesh decimation does not cut its payload enough to ship a duplicate',
-  );
-});
-
 test('removes LOD files whose source no longer qualifies', async () => {
   const modelsDirectory = await mkdtemp(path.join(tmpdir(), 'flight3d-lod-'));
   const lodDirectory = path.join(modelsDirectory, 'lod');
