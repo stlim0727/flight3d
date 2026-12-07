@@ -62,7 +62,7 @@ function wrapSignedDegrees(value) {
  * {
  *   tick, vesselId, onDeck, inArrestorZone, localX, localZ,
  *   deckRelativeSpeedMps, sinkRateMps, headingDeg, deckHeadingDeg,
- *   rollDeg, grounded, crashed, damaged, bodyContact, forwardProgressM, wireEngaged, passedArrestingWires
+ *   rollDeg, grounded, crashed, damaged, bodyContact, forwardProgressM
  * }
  */
 export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS, result = {}) {
@@ -94,7 +94,7 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
 
   if (state.phase === 'approach') {
     if (!justTouched) return result;
-    if (!s.inArrestorZone && s.wireEngaged === undefined) return fail(state, result, 'touchdown-outside-arrestor-zone');
+    if (!s.inArrestorZone) return fail(state, result, 'touchdown-outside-arrestor-zone');
     if (lateral > limits.maximumLateralOffsetM) return fail(state, result, 'touchdown-outside-centerline');
     if (sink > limits.maximumSinkRateMps) return fail(state, result, 'hard-touchdown');
     if (Math.abs(headingError) > limits.maximumHeadingErrorDeg) return fail(state, result, 'unstable-touchdown');
@@ -118,15 +118,14 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
       return result;
     }
     const forward = number(s.forwardProgressM, 0);
-    if ((s.passedArrestingWires && !s.wireEngaged) || (s.wireEngaged === undefined && !s.inArrestorZone
-      && forward > limits.maximumBolterDistanceM)) return fail(state, result, 'bolter');
+    if (!s.inArrestorZone && forward > limits.maximumBolterDistanceM) return fail(state, result, 'bolter');
     const recontact = justTouched;
     if (recontact) {
       if (sink > limits.maximumSinkRateMps) return fail(state, result, 'hard-touchdown');
       if (Math.abs(headingError) > limits.maximumHeadingErrorDeg) return fail(state, result, 'unstable-touchdown');
       if (Math.abs(number(s.rollDeg, 0)) > limits.maximumRollDeg) return fail(state, result, 'unstable-touchdown');
     }
-    if (state.wireTick === null && grounded && (s.wireEngaged ?? s.inArrestorZone)) {
+    if (state.wireTick === null && grounded && s.inArrestorZone) {
       state.wireTick = s.tick;
       state.phase = 'arrested';
     }
@@ -137,7 +136,7 @@ export function updateCarrierTrap(state, snapshot, limits = CARRIER_TRAP_LIMITS,
     // Wire engagement commits the trap. Stop confirmation is deck-relative
     // speed held near zero on the vessel, not gear compression: an arrested
     // airframe can settle with its wheels momentarily unloaded.
-    if (s.wireEngaged === false || (s.wireEngaged === undefined && !s.inArrestorZone && number(s.forwardProgressM, 0) > limits.maximumBolterDistanceM)) {
+    if (!s.inArrestorZone && number(s.forwardProgressM, 0) > limits.maximumBolterDistanceM) {
       return fail(state, result, 'bolter');
     }
     state.stopTicks = speed <= limits.stopSpeedMps ? state.stopTicks + 1 : 0;

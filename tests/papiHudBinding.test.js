@@ -15,7 +15,7 @@ test('PAPI strip item starts hidden and renders four lights only during approach
   const layout = readFileSync(new URL('../src/styles/flight-layout.css', import.meta.url), 'utf8');
   assert.match(strip, /hud-item:not\(\.hud-primary\):not\(\[data-hud="papi"\]\)/);
   assert.match(layout, /hud-item\[data-hud="papi"\]:not\(\[hidden\]\)/);
-  assert.match(hud, /elPapiItem\.hidden = !papi/);
+  assert.match(hud, /elPapiItem\.hidden = !carrier && !papi/);
   assert.match(hud, /elPapi\.replaceChildren\(\.\.\.papi\.lights\.map/);
   assert.match(hud, /papi-white|papi\.lights\.length - papi\.whiteCount/);
 });

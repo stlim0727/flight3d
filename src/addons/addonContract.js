@@ -819,30 +819,6 @@ function validateVesselDeclaration(vessel, errors) {
         errors.push('vessel.flightDeck.arrestorZone needs finite minZ < maxZ');
       }
     }
-    if (deck.arrestorZone?.wireCount !== undefined) {
-      const zone = deck.arrestorZone;
-      const stern = (deck.offsetZ ?? 0) + deck.lengthM / 2;
-      if (!Number.isInteger(zone.wireCount) || zone.wireCount < 3 || zone.wireCount > 5
-        || zone.maxZ > stern - 15 || zone.minZ < stern - Math.min(50, deck.lengthM)) {
-        errors.push('vessel.flightDeck.arrestorZone needs 3–5 wires between 15 and 50 m forward of the stern');
-      }
-    }
-    if (deck.landingGuidance !== undefined) {
-      const guidance = deck.landingGuidance;
-      if (!guidance || !['lso', 'chakkan-shidoto'].includes(guidance.kind)
-        || !Number.isFinite(guidance.glideSlopeDeg) || guidance.glideSlopeDeg < 4.5 || guidance.glideSlopeDeg > 6.5
-        || !guidance.aircraft || Array.isArray(guidance.aircraft) || typeof guidance.aircraft !== 'object'
-        || !Object.keys(guidance.aircraft).length) {
-        errors.push('vessel.flightDeck.landingGuidance needs a supported kind, glide slope and aircraft profiles');
-      } else {
-        for (const [aircraftId, profile] of Object.entries(guidance.aircraft)) {
-          if (!IDENTIFIER.test(aircraftId) || !Number.isFinite(profile?.approachKnots) || profile.approachKnots <= 0
-            || !Number.isFinite(profile?.hookAftM) || profile.hookAftM <= 0) {
-            errors.push('vessel.flightDeck.landingGuidance aircraft needs a valid ID, approach speed and hook offset');
-          }
-        }
-      }
-    }
     if (deck.launchSlots !== undefined) {
       if (!Array.isArray(deck.launchSlots) || deck.launchSlots.length === 0) {
         errors.push('vessel.flightDeck.launchSlots must be a non-empty array');

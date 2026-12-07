@@ -2,9 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
-import { crossedArrestingWire, guideCarrierApproach } from '../arena/carrierLandingGuidance.js';
-import { createLandingSignalPanel, mountCarrierLandingGuidance } from '../arena/CarrierLandingGuidanceView.js';
-
 const DEG_TO_RAD = Math.PI / 180;
 const KNOTS_TO_MPS = 0.514444;
 
@@ -167,8 +164,6 @@ export class AddonVesselLayer {
     if (this.scene) this.scene.add(this.group);
     this.vessels = [];
     this.views = new Map();
-    this.guidanceViews = new Map();
-    this.hookTip = new THREE.Vector3();
     this._clearGeneration = 0;
     this._nextInstanceId = 0;
     this._loader = typeof window !== 'undefined' ? new GLTFLoader() : null;
@@ -238,9 +233,6 @@ export class AddonVesselLayer {
     root.rotation.y = -instance.headingDeg * DEG_TO_RAD;
     this.group.add(root);
     this.views.set(instance.id, root);
-    if (this.scene && descriptor.flightDeck?.landingGuidance) {
-      this.guidanceViews.set(instance, mountCarrierLandingGuidance(root, descriptor.flightDeck));
-    }
 
     const gen = this._clearGeneration;
     if (this._loader && descriptor.model?.url) {
@@ -270,10 +262,6 @@ export class AddonVesselLayer {
       this.group.remove(root);
     }
     this.views.clear();
-    this.guidanceViews.clear();
-    this.signalPanel?.remove();
-    this.signalPanel = null;
-    this.arrestment = null;
     this.vessels = [];
   }
 
@@ -289,103 +277,6 @@ export class AddonVesselLayer {
         root.rotation.y = -vessel.headingDeg * DEG_TO_RAD;
       }
     }
-  }
-
-  updateLandingGuidance(sim, active) {
-    if (this.signalPanel) this.signalPanel.hidden = true;
-    let selected;
-    for (const [vessel, draw] of this.guidanceViews) {
-      const guidance = vessel.descriptor.flightDeck.landingGuidance;
-      const profile = guidance.aircraft[sim.currentAircraftId];
-      const occupied = (sim.missileCombat?.targets ?? []).some(target => {
-        if (!target.alive || !target.position) return false;
-        const deck = vessel.sampleDeckSurface(target.position.x, target.position.z);
-        return deck && Math.abs(target.position.y - deck.heightM) < 6;
-      });
-      const approach = active && profile && typeof profile === 'object'
-        ? guideCarrierApproach(vessel, sim.position, sim.aero.windWorld, sim.telemetry, profile, occupied)
-        : null;
-      if (guidance.kind === 'lso' && approach?.signal && (!selected || approach.range < selected.approach.range)) {
-        selected = { draw, approach };
-      }
-      draw(approach, sim.totalSimTime, null, sim.sky?.sunPosition.y < -0.05);
-    }
-    if (selected) {
-      this.signalPanel ??= createLandingSignalPanel();
-      selected.draw(selected.approach, sim.totalSimTime, this.signalPanel, sim.sky?.sunPosition.y < -0.05);
-    }
-  }
-
-  applyArrestment(sim, dt, grounded) {
-    if (sim.gear.gearState < 0.95 || sim.isCrashed) {
-      this.arrestment = null;
-      return;
-    }
-    const surface = this.deckSurfaceAt(sim.position.x, sim.position.z);
-    if (!surface) {
-      this.arrestment = null;
-      if (grounded) return;
-      // Arm on final behind the stern. A deck launch or taxi across the same
-      // wires must never deploy a hook.
-      for (const vessel of this.vessels) {
-        const deck = vessel.descriptor.flightDeck;
-        if (!deck?.arrestorZone?.wireCount || !Object.hasOwn(deck.landingGuidance?.aircraft ?? {}, sim.currentAircraftId)) continue;
-        const { lx, lz } = vessel.worldToLocalXZ(sim.position.x, sim.position.z);
-        const range = lz - (deck.offsetZ ?? 0) - deck.lengthM / 2;
-        const height = sim.position.y - vessel.position.y - deck.heightM;
-        if (range >= 0 && range < 60 && height >= 0 && height < 30
-          && Math.abs(lx - (deck.offsetX ?? 0)) < deck.widthM / 2) {
-          this.arrestment = { vessel, aircraftId: sim.currentAircraftId, wire: null, previous: null, stopped: false };
-          break;
-        }
-      }
-      return;
-    }
-    const state = this.arrestment;
-    if (state?.vessel.id !== surface.vesselId || state.aircraftId !== sim.currentAircraftId) {
-      this.arrestment = null;
-      return;
-    }
-    const vessel = state.vessel;
-    const deck = vessel.descriptor.flightDeck;
-    const profile = deck.landingGuidance.aircraft[state.aircraftId];
-    // This pack couples the hook to the gear. Its compliant tip rides on the
-    // deck when the wheels are loaded, and clears the deck on a go-around.
-    const point = this.hookTip.set(0, -(sim.gear.cgGroundHeightM ?? 1.3), profile.hookAftM)
-      .applyQuaternion(sim.quaternion).add(sim.position);
-    const local = vessel.worldToLocalXZ(point.x, point.z);
-    const height = point.y - surface.heightM;
-    const current = { x: local.lx, z: local.lz, y: grounded ? Math.max(0, height) : height };
-    if (state.wire === null && grounded) state.wire = crossedArrestingWire(deck, state.previous, current);
-    state.previous = current;
-    if (state.wire === null) return;
-    if (state.stopped && sim.controls?.throttle > 0.85) {
-      this.arrestment = null;
-      return;
-    }
-    if (!grounded && sim.position.y - surface.heightM > (sim.gear.cgGroundHeightM ?? 1.3) + 1.5) {
-      this.arrestment = null;
-      return;
-    }
-    const { x, z } = surface.deckVelocity;
-    const vx = sim.linearVelocity.x - x;
-    const vz = sim.linearVelocity.z - z;
-    const speed = Math.hypot(vx, vz);
-    const factor = speed > 0 ? Math.max(0, 1 - (deck.arrestorZone.decelMps2 ?? 18) * dt / speed) : 0;
-    sim.linearVelocity.x = x + vx * factor;
-    sim.linearVelocity.z = z + vz * factor;
-    if (factor === 0) state.stopped = true;
-  }
-
-  wireEngaged(vesselId) {
-    const vessel = this.vessels.find(item => item.id === vesselId);
-    if (!vessel?.descriptor.flightDeck?.arrestorZone?.wireCount) return undefined;
-    return this.arrestment?.vessel === vessel && this.arrestment.wire !== null;
-  }
-
-  passedArrestingWires(vesselId) {
-    const state = this.arrestment;
-    return state?.vessel.id === vesselId && state.previous?.z < state.vessel.descriptor.flightDeck.arrestorZone.minZ;
   }
 
   /** Highest flight deck surface under (worldX, worldZ), or null. */
