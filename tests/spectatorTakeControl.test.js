@@ -564,20 +564,12 @@ test('spectator panel can render a routed script action', () => {
   });
 });
 
-test('the CAD toggle moves from the custom spectator dock into the restored default spectator controls', () => {
-  withSpectatorEnv(({ doc, host }) => {
+test('CAD view is no longer mounted in the spectator dock because it is a camera view mode', () => {
+  withSpectatorEnv(({ host }) => {
     const planner = new FlightUiPlanner(host);
-    const toolbar = doc.createElement('div');
-    const toggle = doc.createElement('button');
-    toolbar.append(toggle);
-    const cadView = { toolbar, toggle, mountToggle: SpectatorCadView.prototype.mountToggle };
-    const spectator = new SquadronSpectator({ flightUi: planner, cadView }, {}, { mountControlsPanel: false });
-    assert.ok(planner.owners.get('spectator').get('spectator-cad-control').card.contains(toggle));
-    spectator.enableDefaultControlsPanel();
-    assert.ok(spectator.card.contains(toggle));
-    assert.equal(toggle.parentNode.className, 'spectator-actions');
+    const spectator = new SquadronSpectator({ flightUi: planner, cadView: {} }, {}, { mountControlsPanel: false });
+    assert.equal(planner.owners.get('spectator').has('spectator-cad-control'), false);
     spectator.dispose();
-    assert.equal(toggle.parentNode, toolbar);
   });
 });
 

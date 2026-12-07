@@ -1123,8 +1123,7 @@ body.squadron-spectating .flight-ui-overflow {
   background: #132432;
 }
 
-.spectator-cad-toolbar [aria-pressed="true"],
-.spectator-actions .spectator-cad-toggle[aria-pressed="true"] {
+.spectator-cad-toolbar [aria-pressed="true"] {
   background: #174248;
   color: #91fff0;
 }

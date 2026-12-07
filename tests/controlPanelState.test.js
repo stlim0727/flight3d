@@ -73,6 +73,11 @@ test('shared controls track deployment, damage, keyboard changes and input mode 
     assert.equal(nodes['btn-cam-director']['aria-pressed'], 'true');
     assert.equal(nodes['btn-cam-director'].title, 'Camera: Director');
     assert.equal(nodes['camera-select'].value, '9');
+    camera.mode = 11;
+    updateControlState(telemetry, camera);
+    assert.equal(nodes['btn-cam-cad']['aria-pressed'], 'true');
+    assert.equal(nodes['btn-cam-cad'].title, 'Camera: CAD view');
+    assert.equal(nodes['camera-select'].value, '11');
     delete telemetry.gearDamage;
     telemetry.gearState = 1;
     updateControlState(telemetry, camera);

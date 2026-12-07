@@ -140,7 +140,6 @@ export class SquadronSpectator {
         actionBtn.hidden = true;
         button('spectator.action.restart', () => this.sim.fly());
         button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
-        const unmountCadToggle = this.sim.cadView?.mountToggle(actions);
 
         const initialLiveCount = this.getFollowableTargets().length;
         nextBtn.disabled = initialLiveCount < 2;
@@ -164,7 +163,6 @@ export class SquadronSpectator {
         fold.addEventListener('click', () => this.setFolded(!this.folded));
 
         return () => {
-          unmountCadToggle?.();
           for (const unbind of unbinds) unbind();
           this.status = null;
           this.followLabel = null;
@@ -216,19 +214,9 @@ export class SquadronSpectator {
       },
     };
 
-    const cadPanel = {
-      id: 'spectator-cad-control',
-      essential: true,
-      priority: 499,
-      minWidth: 100,
-      render: container => {
-        container.className = 'spectator-actions';
-        return this.sim.cadView.mountToggle(container);
-      },
-    };
     const initialPanels = this.controlsPanelMounted
       ? [this.panelDescriptor, this.radioPanelDescriptor]
-      : [this.radioPanelDescriptor, ...(this.sim.cadView ? [cadPanel] : [])];
+      : [this.radioPanelDescriptor];
     this.sim.flightUi?.setPanels('spectator', initialPanels);
     showMissionDialogue(this.sim.demoDirector ?? {}, {
       title: () => this.descriptor?.title || t('spectator.title'),
