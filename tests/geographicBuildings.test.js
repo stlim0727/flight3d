@@ -101,7 +101,7 @@ test('rotated mapped gable fits its footprint and collides at the rendered slope
   const { position, normal } = mesh.geometry.attributes;
   assert.equal(position.count / 3, 14);
   const [building] = collisionCells.values().next().value;
-  const { slopes, eave } = building.gable;
+  const { slopes, eave } = building.pitchedRoof;
   const ring = building.rings[0];
   const tips = [0, 3, 1, 2].map(i => new THREE.Vector3(ring[i][0], 29, ring[i][1]));
   const ridge = [tips[0].lerp(tips[1], 0.5), tips[2].lerp(tips[3], 0.5)];
@@ -121,9 +121,79 @@ test('rotated mapped gable fits its footprint and collides at the rendered slope
   assert.equal(hits(surface.clone().addScaledVector(outward, 0.51), 0.5), false);
   assert.equal(hits(surface.clone().addScaledVector(outward, 0.49), 0.5), true);
   assert.equal(hits(surface.clone().addScaledVector(outward, -0.5), 0.1), true);
-  const end = building.gable.ends[0];
+  const end = building.pitchedRoof.ends[0];
   assert.equal(hits(end.getMidpoint(new THREE.Vector3()).addScaledVector(end.getNormal(outward), 0.49), 0.5), true);
   layer.dispose();
+});
+
+test('mapped hips share all roof faces with collision and leave the air above each eave clear', async () => {
+  const square = [[100, 100], [180, 100], [180, 180], [100, 180]];
+  for (const [outline, faceCount] of [[rotated, 6], [square, 4]]) {
+    const data = buildingTile(42, { roof_shape: 'hipped', height: 12 }, null, [outline]);
+    const layer = new GeographicBuildings({ terrain: { getHeight: () => 20 }, project: metreProjection,
+      archive: { getZxy: async () => ({ data }) } });
+    const key = '8192/8192';
+    await layer.load({ ...equatorTile, key });
+    layer.aircraftTiles = new Set([key]);
+    const { mesh, collisionCells } = layer.tiles.get(key);
+    const { position, cityFacadeMetric } = mesh.geometry.attributes;
+    const [building] = collisionCells.values().next().value;
+    const { pitchedRoof, roof, rings } = building;
+    assert.equal(roof, 32);
+    assert.equal(pitchedRoof.shape, 'hipped');
+    assert.equal(pitchedRoof.slopes.length, faceCount);
+    assert.equal(pitchedRoof.ends.length, 0);
+    assert.equal(position.count / 3, faceCount + 8);
+    const hits = (pos, radius) => Boolean(layer.checkCollision([{ pos, radius }]));
+    const corners = rings[0].map(([x, z]) => new THREE.Vector3(x, pitchedRoof.eave, z));
+    const tips = [];
+    for (const [i, face] of pitchedRoof.slopes.entries()) {
+      const normal = face.getNormal(new THREE.Vector3());
+      assert.ok(normal.y > 0 && normal.y < 1);
+      for (const [j, vertex] of [face.a, face.b, face.c].entries()) {
+        const index = i * 3 + j;
+        assert.ok(new THREE.Vector3().fromBufferAttribute(position, index).distanceTo(vertex) < 1e-4);
+        assert.deepEqual([cityFacadeMetric.getX(index), cityFacadeMetric.getY(index)], [0, 0]);
+        if (vertex.y === roof && !tips.includes(vertex)) tips.push(vertex);
+      }
+      const mid = face.getMidpoint(new THREE.Vector3());
+      assert.equal(hits(mid.clone().addScaledVector(normal, 0.51), 0.5), false);
+      assert.equal(hits(mid.clone().addScaledVector(normal, 0.49), 0.5), true);
+      assert.equal(hits(mid.clone().addScaledVector(normal, -0.5), 0.1), true);
+    }
+    assert.equal(tips.length, faceCount === 6 ? 2 : 1);
+    const width = corners[1].distanceTo(corners[2]);
+    const expectedRidge = Math.max(0, corners[0].distanceTo(corners[1]) - width);
+    assert.ok(Math.abs(tips[0].distanceTo(tips.at(-1)) - expectedRidge) < 0.01);
+    for (const tip of tips) {
+      assert.equal(hits(tip.clone().setY(roof + 0.49), 0.5), true);
+      assert.equal(hits(tip.clone().setY(roof + 0.51), 0.5), false);
+    }
+    for (const [i, corner] of corners.entries()) {
+      const eave = corner.clone().lerp(corners[(i + 1) % corners.length], 0.5);
+      assert.equal(hits(eave, 0.2), true);
+      assert.equal(hits(eave.setY(roof - 0.1), 0.2), false);
+    }
+    layer.dispose();
+  }
+});
+
+test('mapped hips on clipped, concave or courtyard footprints fall back to a flat roof', () => {
+  const rect = [[50, 50], [350, 50], [350, 150], [50, 150]];
+  for (const rings of [
+    [rect.map(([x, y]) => [x - 50, y])],
+    [[[50, 50], [350, 50], [200, 80], [50, 150]]],
+    [rect, [[100, 75], [100, 125], [200, 125], [200, 75]]],
+  ]) {
+    const colliders = [];
+    const geometry = buildGeographicBuildingTile(buildingTile(1, { roof_shape: 'hipped' }, null, rings),
+      equatorTile, metreProjection, { getHeight: () => 20 }, undefined, colliders);
+    assert.equal(colliders.length, 1);
+    assert.equal(colliders[0].pitchedRoof, null);
+    const normals = geometry.attributes.normal;
+    for (let i = 0; i < normals.count; i++) assert.ok([0, 1].includes(normals.getY(i)));
+    geometry.dispose();
+  }
 });
 
 test('holes, concavity, near-square and tile-cut outlines keep horizontal roofs', () => {
@@ -138,7 +208,7 @@ test('holes, concavity, near-square and tile-cut outlines keep horizontal roofs'
     const colliders = [];
     const geometry = buildGeographicBuildingTile(buildingTile(1, { roof_shape: 'gabled' }, null, rings),
       equatorTile, metreProjection, { getHeight: () => 20 }, undefined, colliders);
-    assert.equal(colliders[0].gable, null);
+    assert.equal(colliders[0].pitchedRoof, null);
     const { normal } = geometry.attributes;
     for (let i = 0; i < normal.count; i++) assert.ok([0, 1].includes(normal.getY(i)));
     geometry.dispose();
@@ -155,7 +225,7 @@ test('each rendered footprint yields exactly one collider', () => {
     const geometry = buildGeographicBuildingTile(buildingTile(1, properties, null, rings),
       equatorTile, metreProjection, { getHeight: () => 20 }, undefined, colliders);
     assert.equal(colliders.length, 1);
-    assert.equal(colliders[0].gable != null, gabled);
+    assert.equal(colliders[0].pitchedRoof != null, gabled);
     geometry.dispose();
   }
 });
@@ -943,7 +1013,7 @@ test('collision follows the rendered roofs and walls through every LOD transitio
   // The gabled house collides along its slopes, not across the box above its eaves.
   const entry = layer.tiles.get(key);
   const house = footprints[2];
-  const gable = [...entry.collisionCells.values()].flat().find(collider => collider.gable)?.gable;
+  const gable = [...entry.collisionCells.values()].flat().find(collider => collider.pitchedRoof)?.pitchedRoof;
   assert.ok(gable, 'minor house keeps its mapped gable');
   const corner = new THREE.Vector3(house.min.x + 0.3, house.max.y - 0.3, house.min.z + 0.3);
   assert.ok(corner.y > gable.eave);

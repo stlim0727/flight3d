@@ -12,7 +12,7 @@ import { pointInRing, segmentDistance } from '../geospatial/incheonDressing.js';
 import { extractBuildingLandmarks } from '../geospatial/overtureLandmarks.js';
 import { buildingArchiveUrl } from '../geospatial/buildingArchive.js';
 import { resolveBuildingStyle } from '../geospatial/regionalBuildingStyle.js';
-import { buildGeographicGable, intersectsGable } from './geographicGable.js';
+import { buildGeographicPitchedRoof, intersectsPitchedRoof } from './geographicPitchedRoof.js';
 import { isGeographicLand } from './geographicLand.js';
 import overviewProperties from '../config/regionalOverviewProperties.json' with { type: 'json' };
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
@@ -337,9 +337,9 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
       const tier = classifyBuildingTier(style.heightM, footprintAreaM2);
       if (tier < minTier || tier > maxTier) continue;
       const roof = high + style.heightM;
-      const gable = style.roofShape === 'gabled' && complete && !holes.length
-        ? buildGeographicGable(outer, roof, style.heightM) : null;
-      const eave = gable?.eave ?? roof;
+      const pitchedRoof = complete && !holes.length
+        ? buildGeographicPitchedRoof(style.roofShape, outer, roof, style.heightM) : null;
+      const eave = pitchedRoof?.eave ?? roof;
       const bucket = splitByTier ? buckets[tier] : buckets[0];
       bucket.count++;
       const { positions, facadeUvs, facadeMetric, tint } = bucket;
@@ -362,15 +362,15 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
         const along = ((x - a.x) * (b.x - a.x) + (z - a.y) * (b.y - a.y)) / length;
         return [(perimeters[ringIndex][j] + along) / bayM, (y - high) / floorM];
       };
-      if (gable) {
-        for (const faces of [gable.slopes, gable.ends]) {
-          const isRoof = faces === gable.slopes;
+      if (pitchedRoof) {
+        for (const faces of [pitchedRoof.slopes, pitchedRoof.ends]) {
+          const isRoof = faces === pitchedRoof.slopes;
           const color = isRoof ? roofColor : wallColor;
           for (const [f, { a, b, c }] of faces.entries()) {
             for (const { x, y, z } of [a, b, c]) {
               positions.push(x, y, z);
               facadeUvs.push(...(isRoof ? roofAtlasUv(x, z) : facadeUv));
-              facadeMetric.push(...(isRoof ? [0, 0] : facadeUnits(0, gable.endEdges[f], x, y, z)));
+              facadeMetric.push(...(isRoof ? [0, 0] : facadeUnits(0, pitchedRoof.endEdges[f], x, y, z)));
               tint.push(color.r, color.g, color.b);
             }
           }
@@ -389,7 +389,7 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
           }
         }
       }
-      if (colliders) colliders.push({ rings: rings.map(ring => ring.map(({ x, y }) => [x, y])), low, roof, gable });
+      if (colliders) colliders.push({ rings: rings.map(ring => ring.map(({ x, y }) => [x, y])), low, roof, pitchedRoof });
       for (const [r, ring] of rings.entries()) {
         for (let j = 0; j < ring.length; j++) {
           const a = ring[j];
@@ -476,11 +476,11 @@ function disposeTileEntry(entry) {
   entry.rawData = null;
 }
 
-function intersectsBuilding(probe, { rings, low, roof, gable }) {
+function intersectsBuilding(probe, { rings, low, roof, pitchedRoof }) {
   const { pos, radius } = probe;
   if (pos.y - radius > roof || pos.y + radius < low) return false;
-  if (gable && pos.y + radius >= gable.eave && intersectsGable(probe, gable)) return true;
-  const vertical = Math.max(low - pos.y, pos.y - (gable?.eave ?? roof), 0);
+  if (pitchedRoof && pos.y + radius >= pitchedRoof.eave && intersectsPitchedRoof(probe, pitchedRoof)) return true;
+  const vertical = Math.max(low - pos.y, pos.y - (pitchedRoof?.eave ?? roof), 0);
   if (vertical > radius) return false;
   const [outer, ...holes] = rings;
   if (pointInRing(pos.x, pos.z, outer) && !holes.some(ring => pointInRing(pos.x, pos.z, ring))) return true;

@@ -65,7 +65,7 @@ function chooseBuilding({ pick, tiers }) {
   const candidates = [...colliders].filter(({ rings }) => rings.length === 1);
   const building = pick === 'origin'
     ? candidates.find(({ rings }) => inRing(0, 0, rings[0]))
-    : candidates.filter(({ rings, gable }) => !gable && Math.hypot(...centre(rings[0])) < 700)
+    : candidates.filter(({ rings, pitchedRoof }) => !pitchedRoof && Math.hypot(...centre(rings[0])) < 700)
       .sort((a, b) => (b.roof - b.low) - (a.roof - a.low))[0];
   if (!building) return null;
   const ring = building.rings[0];
@@ -94,10 +94,10 @@ function chooseBuilding({ pick, tiers }) {
     if (!wall || score > wall.score) wall = { a, b, score, length };
   }
   window.__detailLodSample = {
-    ring, low: building.low, roof: building.roof, eave: building.gable?.eave ?? building.roof,
-    gable: Boolean(building.gable), heightM, area, tier, cx, cz, wall,
+    ring, low: building.low, roof: building.roof, eave: building.pitchedRoof?.eave ?? building.roof,
+    gable: building.pitchedRoof?.shape === 'gabled', heightM, area, tier, cx, cz, wall,
   };
-  return { cx, cz, heightM: +heightM.toFixed(1), area: Math.round(area), tier, gable: Boolean(building.gable),
+  return { cx, cz, heightM: +heightM.toFixed(1), area: Math.round(area), tier, gable: building.pitchedRoof?.shape === 'gabled',
     wallM: +wall.length.toFixed(1) };
 }
 
