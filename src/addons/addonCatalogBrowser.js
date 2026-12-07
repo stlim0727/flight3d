@@ -201,7 +201,7 @@ function resolveGitHostCatalogUrl(value) {
 
 export async function loadAddonCatalog(url, { fetchImpl = globalThis.fetch, validate = validateCatalog } = {}) {
   const resolvedUrl = resolveCatalogUrl(url);
-  const response = await fetchImpl(resolvedUrl);
+  const response = await fetchImpl(resolvedUrl, { cache: 'no-store' });
   if (!response.ok) throw new Error(`catalog fetch failed (${response.status}): ${resolvedUrl}`);
   const document = await response.json();
   const result = validate(document);
