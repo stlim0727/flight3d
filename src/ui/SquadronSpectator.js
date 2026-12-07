@@ -235,6 +235,7 @@ export class SquadronSpectator {
       description: () => this._formatStatus(),
       primaryAction: this.onTakeControl ? {
         labelKey: 'spectator.action.takeControl',
+        banner: true,
         onInvoke: () => {
           if (this.canTakeControl()) this.onTakeControl(this.followed);
         },

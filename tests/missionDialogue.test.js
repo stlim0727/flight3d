@@ -15,9 +15,17 @@ setLanguage('en', { setItem() {} });
 
 function createElements() {
   const classes = new Set();
+  const toolbar = { append(element) { element.parentNode = this; } };
+  const actions = { append(element) { element.parentNode = this; } };
+  const skipBtn = {
+    style: {},
+    parentNode: toolbar,
+    setAttribute(name, value) { this[name] = value; },
+  };
   return {
     bannerEl: {
       style: {},
+      querySelector: selector => selector === '.demo-actions' ? actions : null,
       classList: {
         add: name => classes.add(name),
         remove: name => classes.delete(name),
@@ -28,7 +36,9 @@ function createElements() {
     titleEl: { textContent: '' },
     descEl: { textContent: '' },
     badgeTextEl: { textContent: '' },
-    skipBtn: { style: {}, setAttribute(name, value) { this[name] = value; } },
+    skipBtn,
+    toolbar,
+    actions,
     openBtn: { style: {} },
     pillTextEl: { textContent: '' },
   };
@@ -45,6 +55,7 @@ test('demo and addon missions use the same banner with mode-specific badge and c
       labelKey: 'spectator.action.takeControl',
       onInvoke: () => { takeoverCount += 1; },
       enabled: () => true,
+      banner: true,
     },
   });
   assert.equal(elements.bannerEl.style.display, 'flex');
@@ -57,6 +68,7 @@ test('demo and addon missions use the same banner with mode-specific badge and c
   elements.missionDialogueAction();
   assert.equal(takeoverCount, 1);
   assert.equal(elements.bannerEl.classList.contains('mission-dialogue'), true);
+  assert.equal(elements.skipBtn.parentNode, elements.actions);
 
   updateMissionDialogue(elements, {
     title: () => 'Carrier Landing',
@@ -71,6 +83,7 @@ test('demo and addon missions use the same banner with mode-specific badge and c
   elements.missionDialogueAction();
   assert.equal(takeoverCount, 2);
   assert.equal(elements.bannerEl.classList.contains('mission-dialogue'), false);
+  assert.equal(elements.skipBtn.parentNode, elements.toolbar);
 
   updateMissionDialogue(elements, { title: '[2/9] Pushback', description: 'Tug connected.' });
   assert.equal(elements.pillTextEl.textContent, 'DEMO 2/9 ▾');

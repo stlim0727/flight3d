@@ -16,10 +16,19 @@ function syncPrimaryAction(elements, action) {
   elements.missionDialogueActionEnabled = typeof action?.enabled === 'function' ? action.enabled : () => true;
   const button = elements.skipBtn;
   if (!button) return;
-  button.style.display = elements.missionDialogueAction ? '' : 'none';
+  const actions = elements.bannerEl?.querySelector?.('.demo-actions');
+  const placeInBanner = Boolean(action?.banner && elements.missionDialogueAction && actions);
+  if (placeInBanner && button.parentNode !== actions) {
+    elements.missionDialogueActionParent = button.parentNode;
+    actions.append(button);
+  } else if (!placeInBanner && elements.missionDialogueActionParent) {
+    elements.missionDialogueActionParent.append(button);
+    elements.missionDialogueActionParent = null;
+  }
+  if (button.style) button.style.display = elements.missionDialogueAction ? '' : 'none';
   button.disabled = !elements.missionDialogueActionEnabled();
   if (action?.labelKey) bindText(button, () => t(action.labelKey));
-  if (action?.titleKey) bindText(button, () => t(action.titleKey), 'title');
+  if (action?.titleKey && typeof button.setAttribute === 'function') bindText(button, () => t(action.titleKey), 'title');
 }
 
 export function refreshMissionDialogueAction(elements) {
