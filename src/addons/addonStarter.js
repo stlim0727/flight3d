@@ -1,3 +1,5 @@
+import { ADDON_API_VERSION } from './addonContract.js';
+
 export const ADDON_KINDS = ['region', 'aircraft', 'scenario'];
 
 const ID_SLUG = /^[a-z0-9][a-z0-9._-]*$/;
@@ -24,7 +26,7 @@ function regionTemplate({ id, publisher, version, coreVersion, title }) {
     id,
     publisher,
     version,
-    coreRange: { min: coreVersion, maxExclusive: nextMajor(coreVersion) },
+    addonApiRange: { min: coreVersion, maxExclusive: nextMajor(coreVersion) },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: `${title} by ${publisher}`,
@@ -56,7 +58,7 @@ function aircraftTemplate({ id, publisher, version, coreVersion, title }) {
     id,
     publisher,
     version,
-    coreRange: { min: coreVersion, maxExclusive: nextMajor(coreVersion) },
+    addonApiRange: { min: coreVersion, maxExclusive: nextMajor(coreVersion) },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: `${title} by ${publisher}`,
@@ -77,7 +79,7 @@ function scenarioTemplate({ id, publisher, version, coreVersion, title }) {
     id,
     publisher,
     version,
-    coreRange: { min: coreVersion, maxExclusive: nextMajor(coreVersion) },
+    addonApiRange: { min: coreVersion, maxExclusive: nextMajor(coreVersion) },
     dependencies: [],
     license: 'CC-BY-4.0',
     attribution: `${title} by ${publisher}`,
@@ -139,8 +141,8 @@ export function buildAddonStarter(options) {
       '        with:',
       '          node-version: 22',
       '      - run: npm ci --prefix .flight3d',
-      '      - run: node .flight3d/scripts/addon-contract.mjs validate addon.json --core ' + options.coreVersion,
-      '      - run: node .flight3d/scripts/addon-contract.mjs verify-runtime addon.json --core ' + options.coreVersion + ' --addon-dir .',
+      '      - run: node .flight3d/scripts/addon-contract.mjs validate addon.json --api-version ' + options.coreVersion,
+      '      - run: node .flight3d/scripts/addon-contract.mjs verify-runtime addon.json --api-version ' + options.coreVersion + ' --addon-dir .',
     ].join('\n') + '\n',
     'README.md': [
       `# ${title}`,
@@ -155,7 +157,7 @@ export function buildAddonStarter(options) {
       '   Flight3d accepts `owner/repo` in the addon picker and loads',
       '   `https://raw.githubusercontent.com/<owner>/<repo>/main/catalog.json`.',
       '   Full catalog URLs from other hosts still work.',
-      '4. Run `node /path/to/flight3d/scripts/addon-contract.mjs validate addon.json --core ' + options.coreVersion + '` before committing.',
+      '4. Run `node /path/to/flight3d/scripts/addon-contract.mjs validate addon.json --api-version ' + options.coreVersion + '` before committing.',
       '5. Commit the regenerated `catalog.json` and push again.',
       '',
       '## Use in Flight3d',

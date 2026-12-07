@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { ADDON_API_VERSION } from '../src/addons/addonContract.js';
 import { buildCatalog, initAddon, usage } from './addon-tooling.mjs';
 
 function option(args, name, fallback) {
@@ -19,7 +20,7 @@ if (command === 'init') {
         publisher: option(rest, 'publisher'),
         name: option(rest, 'name'),
         version: option(rest, 'version', '1.0.0'),
-        coreVersion: option(rest, 'core', '1.8.0'),
+        coreVersion: option(rest, 'api-version', option(rest, 'core', ADDON_API_VERSION)),
         title: option(rest, 'title', option(rest, 'name')),
       }, { outDir: option(rest, 'out', process.cwd()) });
       console.log(`Created: ${files.join(', ')}`);

@@ -12,7 +12,7 @@ const manifest = {
   id: 'poc/region/visual-bay',
   publisher: 'poc',
   version: '1.0.0',
-  coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+  addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
   dependencies: [],
   license: 'CC0-1.0',
   attribution: 'Region visuals test pack',

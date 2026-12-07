@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve, relative } from 'node:path';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { sha256Hex, validateAddonManifest } from './addonContract.js';
+import { ADDON_API_VERSION, sha256Hex, validateAddonManifest } from './addonContract.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
 import { BODY_CONTACTS } from '../physics/groundContacts.js';
 import { registerAddonAircraft, unregisterAddonAircraft } from '../config/aircraftConfigs.js';
@@ -220,7 +220,7 @@ function verifyAircraftPhysicsRuntime(manifest, { coreVersion, strict, dependenc
   if (strict) {
     verifyStrictBodySupportPoints(manifest.aircraft.physics?.landingGear?.bodySupportPoints, errors);
   }
-  const effectiveCore = coreVersion ?? manifest.coreRange?.min ?? '1.8.0';
+  const effectiveCore = coreVersion ?? manifest.addonApiRange?.min ?? ADDON_API_VERSION;
   const pins = [{ id: manifest.id, version: manifest.version, sha256: '0'.repeat(64), manifest }];
   for (const dep of dependencyManifests) {
     if (dep?.id && dep?.version && dep.id !== manifest.id) {

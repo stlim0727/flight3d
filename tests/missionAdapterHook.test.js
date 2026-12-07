@@ -258,7 +258,7 @@ function tailwheelDescriptor() {
   });
   const manifest = {
     schemaVersion: 1, id: 'demo/aircraft/tailwheel', publisher: 'demo', version: '1.0.0',
-    coreRange: { min: '1.8.0', maxExclusive: '2.0.0' }, dependencies: [],
+    addonApiRange: { min: '1.8.0', maxExclusive: '2.0.0' }, dependencies: [],
     license: 'CC-BY-4.0', attribution: 'demo',
     aircraft: { id: 'tailwheel-deck-demo', extends: 'C172', physics: { landingGear: {
       // Hellcat-like geometry: the level spawn clearance sits above the three-point rest.

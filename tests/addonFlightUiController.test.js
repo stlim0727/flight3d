@@ -29,7 +29,7 @@ function makeScenarioManifest(overrides = {}) {
     id: 'demo/scenario/test-ui',
     publisher: 'demo',
     version: '1.0.0',
-    coreRange: { min: '1.3.0', maxExclusive: '2.0.0' },
+    addonApiRange: { min: '1.3.0', maxExclusive: '2.0.0' },
     dependencies: [{ id: 'demo/region/test', version: '1.0.0' }],
     license: 'CC0-1.0',
     attribution: 'Demo',

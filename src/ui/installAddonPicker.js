@@ -1,15 +1,17 @@
 import { AddonPicker } from './AddonPicker.js';
-import { validateCatalog } from '../addons/addonContract.js';
+import { ADDON_API_VERSION, validateCatalog } from '../addons/addonContract.js';
 import { loadSavedAddonCatalogUrl } from '../addons/savedAddonProfile.js';
 import { DEFAULT_EXCLUSIVE_PACKS } from '../addons/packRegistry.js';
 
 export function installAddonPicker(parent, options = {}) {
   if (!parent || typeof document === 'undefined') return null;
   const defaultCatalogUrl = options.defaultCatalogUrl ?? '';
+  const addonApiVersion = options.addonApiVersion ?? options.coreVersion ?? ADDON_API_VERSION;
   const picker = new AddonPicker({
     catalogUrl: options.catalogUrl ?? loadSavedAddonCatalogUrl(options.storage) ?? defaultCatalogUrl,
     defaultCatalogUrl,
-    coreVersion: options.coreVersion,
+    addonApiVersion,
+    coreVersion: addonApiVersion,
     fetchImpl: options.fetchImpl,
     prLoader: options.prLoader,
     storage: options.storage,

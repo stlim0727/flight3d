@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "conformance/scenario/api-2-0-0",
+  "publisher": "conformance",
+  "version": "1.0.0",
+  "addonApiRange": { "min": "2.0.0", "maxExclusive": "3.0.0" },
+  "dependencies": [],
+  "license": "CC-BY-4.0",
+  "attribution": "Conformance v2.0.0 Future Scenario",
+  "scenario": {
+    "id": "conformance-future",
+    "kind": "tour",
+    "title": "Future API Scenario",
+    "briefing": "Requires addon API >= 2.0.0.",
+    "start": { "frame": "wgs84", "latitude": 28.2, "longitude": -177.35, "altitudeM": 900, "headingDeg": 90 },
+    "objectives": [
+      {
+        "id": "wp-1",
+        "type": "reach-waypoint",
+        "bounds": { "west": -177.32, "south": 28.22, "east": -177.28, "north": 28.26 },
+        "altitudeM": 900
+      }
+    ],
+    "events": [],
+    "requiredAddons": []
+  }
+}

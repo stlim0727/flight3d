@@ -11,7 +11,7 @@ const manifest = {
   id: 'poc/region/sample-bay',
   publisher: 'poc',
   version: '1.0.0',
-  coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+  addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
   dependencies: [],
   license: 'CC-BY-4.0',
   attribution: 'POC',

@@ -7,7 +7,7 @@ import { scenarioPackFromProfile } from '../src/addons/scenarioPackBinding.js';
 const sha = 'a'.repeat(64);
 const baseManifest = () => ({
   schemaVersion: 1, id: 'studio/scenario/cv6-trap', publisher: 'studio', version: '1.0.0',
-  coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+  addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
   dependencies: [{ id: 'studio/vessel/cv6', version: '1.0.0' }],
   license: 'CC-BY-4.0', attribution: 'Studio',
   scenario: {

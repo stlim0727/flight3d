@@ -15,7 +15,7 @@ function makeCarrierManifest() {
     id: 'pacific/vessel/akagi-1942',
     publisher: 'pacific',
     version: '1.0.0',
-    coreRange: { min: '1.0.0', maxExclusive: '2.0.0' },
+    addonApiRange: { min: '1.0.0', maxExclusive: '2.0.0' },
     dependencies: [],
     license: 'CC-BY-NC-SA-4.0',
     attribution: 'Akagi 1942',

@@ -99,6 +99,7 @@ import {
 } from './addons/baseAddonRegistry.js';
 import { AddonAircraft } from './aircraft/AddonAircraft.js';
 import { hasExplicitAddonParams, loadSavedPackMode, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
+import { ADDON_API_VERSION } from './addons/addonContract.js';
 import { PackModeController } from './addons/packModeController.js';
 import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
 import { applyRegionPalette, applyRegionPaletteIfChanged, regionPackForOrigin } from './addons/regionVisuals.js';
@@ -232,6 +233,7 @@ class FlightSimulator {
     }
 
     this.packController = new PackModeController({
+      addonApiVersion: ADDON_API_VERSION,
       commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
       onStateChange: () => {
         this.theaterLobby?.render?.();
@@ -2646,6 +2648,7 @@ async function initFlightSimulator() {
     const { installAddonPicker } = await import('./ui/installAddonPicker.js').catch(() => ({}));
     addonPicker = installAddonPicker?.(document.getElementById('lobby-addon-picker'), {
       defaultCatalogUrl: BASE_ADDON_CATALOG_URL,
+      addonApiVersion: ADDON_API_VERSION,
       onApplied: async () => {
         try {
           await window.simulator?.reloadAddons?.();
