@@ -100,6 +100,7 @@ import {
 import { AddonAircraft } from './aircraft/AddonAircraft.js';
 import { hasExplicitAddonParams, loadSavedPackMode, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
 import { ADDON_API_VERSION } from './addons/addonContract.js';
+import { createCachedAssetVerifier } from './addons/addonCatalogBrowser.js';
 import { PackModeController } from './addons/packModeController.js';
 import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
 import { applyRegionPalette, applyRegionPaletteIfChanged, regionPackForOrigin } from './addons/regionVisuals.js';
@@ -234,6 +235,7 @@ class FlightSimulator {
 
     this.packController = new PackModeController({
       addonApiVersion: ADDON_API_VERSION,
+      verifyAsset: createCachedAssetVerifier(),
       commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
       onStateChange: () => {
         this.theaterLobby?.render?.();

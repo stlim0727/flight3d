@@ -1,18 +1,20 @@
 const RAD = Math.PI / 180;
 const MAX_RANGE_M = 500;
-const AIRCRAFT = {
-  'f6f-hellcat': { vesselId: 'usn-carrier', approachKnots: 135 },
-  'sbd3-dauntless': { vesselId: 'usn-carrier', approachKnots: 110 },
-  'a6m2-zero': { vesselId: 'ijn-akagi-1942' },
-  'd3a1-val': { vesselId: 'ijn-akagi-1942' },
-};
+const DEFAULT_APPROACH_KNOTS = 125;
 
-export function carrierApproachIndicator(vessels, aircraftId, { position, telemetry, wind, targets, vesselId }) {
-  if (!Object.hasOwn(AIRCRAFT, aircraftId) || telemetry.onGround) return null;
-  const profile = AIRCRAFT[aircraftId];
+export function carrierApproachIndicator(vessels, _aircraftId, {
+  position,
+  telemetry,
+  wind,
+  targets,
+  vesselId,
+  approachKnots = null,
+  opticalSystem = null,
+}) {
+  if (!telemetry || telemetry.onGround) return null;
   let best = null;
   for (const vessel of vessels) {
-    if (vessel.descriptor.id !== profile.vesselId || (vesselId && vessel.id !== vesselId)) continue;
+    if (vesselId && vessel.id !== vesselId) continue;
     const deck = vessel.descriptor.flightDeck;
     if (!deck) continue;
     const { lx, lz } = vessel.worldToLocalXZ(position.x, position.z);
@@ -24,12 +26,12 @@ export function carrierApproachIndicator(vessels, aircraftId, { position, teleme
     if (![range, lateral, height, headingError].every(Number.isFinite) || range <= 0 || range > MAX_RANGE_M
       || Math.abs(lateral) > 30 + range * 0.18 || Math.abs(headingError) > 45
       || height < -4 || height > 18 + range * 0.25 || (best && range >= best.range)) continue;
-    const japanese = profile.vesselId === 'ijn-akagi-1942';
+    const chakkan = (opticalSystem ?? deck.opticalSystem) === 'chakkan';
     const headwind = vessel.worldToLocalXZ(vessel.position.x + (wind?.x ?? 0), vessel.position.z + (wind?.z ?? 0)).lz
       + vessel.speedMps;
-    const slope = Math.min(6.5, (japanese ? 5.5 : 4.5) + Math.max(0, headwind) * 0.05);
+    const slope = Math.min(6.5, (chakkan ? 5.5 : 4.5) + Math.max(0, headwind) * 0.05);
 
-    if (japanese) {
+    if (chakkan) {
       // Two athwartship lamp rows in perspective. The teal row is 12 m
       // farther forward and sits below the red row. Their angles coincide on slope.
       const rear = Math.atan2(-height, range);
@@ -42,7 +44,7 @@ export function carrierApproachIndicator(vessels, aircraftId, { position, teleme
     const zone = deck.arrestorZone;
     const aim = zone ? stern - (zone.minZ + zone.maxZ) / 2 : 35;
     const glideError = Math.atan2(height, range + aim) / RAD - slope;
-    const speedError = telemetry.iasKnots - profile.approachKnots;
+    const speedError = telemetry.iasKnots - (approachKnots ?? deck.approachKnots ?? DEFAULT_APPROACH_KNOTS);
     const gearDown = telemetry.gearState > 0.95;
     const occupied = targets?.some(target => {
       if (!target.alive || !target.position) return false;
