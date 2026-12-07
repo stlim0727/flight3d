@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { createGltfIO } from '../scripts/decimate-glb-assets.mjs';
 import {
   MODELS_DIRECTORY,
   TEXTURE_TARGETS,
+  findKtxCli,
   optimizeGlbTextures,
   removeHiddenNodes,
 } from '../scripts/optimize-glb-textures.mjs';
@@ -125,6 +127,50 @@ test('optimizer converts a PNG map to WebP and folds a solid map into a factor',
     assert.equal(panel.getMetallicRoughnessTexture(), null);
     assert.ok(Math.abs(panel.getRoughnessFactor() - 128 / 255) < 0.02);
     assert.equal(panel.getMetallicFactor(), 0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+const ktxCli = findKtxCli();
+const ktxAvailable = spawnSync(ktxCli, ['--version']).status === 0;
+
+test('--format ktx2 writes ETC1S colour and UASTC normal maps from a separate input', {
+  skip: ktxAvailable ? false : 'KTX-Software `ktx` CLI not installed (set KTX_CLI)',
+}, async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'flight3d-ktx2-'));
+  try {
+    const document = new Document();
+    document.createBuffer();
+    const noise = seed => sharp(Buffer.from(Array.from({ length: 64 * 64 * 3 }, (_, i) => (i * seed) % 256)), {
+      raw: { width: 64, height: 64, channels: 3 },
+    }).png().toBuffer();
+    const material = document.createMaterial('Panel')
+      .setBaseColorTexture(document.createTexture('color').setImage(await noise(7)).setMimeType('image/png'))
+      .setNormalTexture(document.createTexture('normal').setImage(await noise(13)).setMimeType('image/png'));
+    const accessor = document.createAccessor().setType('VEC3').setArray(new Float32Array(9));
+    const mesh = document.createMesh().addPrimitive(document.createPrimitive().setAttribute('POSITION', accessor).setMaterial(material));
+    document.createScene().addChild(document.createNode('Panel').setMesh(mesh));
+    const io = createGltfIO();
+    const input = path.join(directory, 'source.glb');
+    const output = path.join(directory, 'panel.glb');
+    await io.write(input, document);
+    const sourceBytes = await readFile(input);
+
+    const [entry] = await optimizeGlbTextures({ targets: [{ file: 'panel.glb' }], format: 'ktx2', input, output });
+    assert.deepEqual(entry.encodedTextures.map(texture => [texture.name, texture.codec, texture.format]), [
+      ['color', 'etc1s', 'R8G8B8_SRGB'],
+      ['normal', 'uastc', 'R8G8B8_UNORM'],
+    ]);
+    assert.deepEqual(await readFile(input), sourceBytes, 'input must stay untouched');
+
+    const { json, images } = await readGlb(output);
+    assert.ok(json.extensionsRequired.includes('KHR_texture_basisu'));
+    for (const image of images) {
+      assert.equal(image.mimeType, 'image/ktx2');
+      // KTX2 file identifier: «KTX 20»\r\n\x1A\n
+      assert.deepEqual([...image.bytes.subarray(0, 12)], [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

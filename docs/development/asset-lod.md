@@ -83,12 +83,64 @@ Rendered chase, three-quarter, cockpit and panel views differ by a mean of
 0.01-0.47 of 255 per pixel, and under 0.8% of pixels by more than 8 levels.
 
 WebP only cuts transfer and decode work: the GPU still holds RGBA8, so the
-remaining 78 MB are fourteen 1024² maps. Cutting VRAM further needs
-`KHR_texture_basisu` (KTX2: ETC1S for colour, UASTC for normals) with
-`KTX2Loader` and the Basis transcoder, which is the next step to measure
-before extending this to the rest of the fleet. Among the other aircraft only
-`f-16.glb` carries significant textures (2.55 MB in 3 maps, and no Draco);
-`b737-cockpit-medium.glb` has no textures, so only mesh LOD applies to it.
+remaining 78 MB are fourteen 1024² maps.
+
+### KTX2 prototype (not shipped)
+
+`--format ktx2` writes `KHR_texture_basisu` maps with the KTX-Software `ktx`
+CLI (4.4.2; found through `KTX_CLI`, `PATH` or the default Windows install):
+ETC1S at quality 255 for colour, emissive and metal/roughness maps, UASTC +
+Zstandard for normal maps, full mip chains. ETC1S `--normal-mode` stores X/Y in
+RGB/A, which three.js normal mapping does not read, and UASTC RDO above lambda 1
+saved under 8% while the 99.9th-percentile normal error grew from 7° to 31°.
+Encode from the pre-#1303 source, not the WebP asset, to avoid a second lossy
+pass:
+
+```sh
+git show 6dc9d814:public/models/c172.glb > .tmp/c172-orig.glb
+node scripts/optimize-glb-textures.mjs --format ktx2 --input .tmp/c172-orig.glb --output .tmp/c172-ktx2.glb
+```
+
+Same machine and harness as above (`GLTFLoader` + `KTX2Loader`, four fixed
+views, medians; absolute times ran higher than the first table on this day, so
+compare within a row):
+
+| | WebP (shipped) | KTX2 |
+| --- | --- | --- |
+| File / textures | 2.88 MB / 1.86 MB | 3.80 MB / 2.79 MB |
+| Extra one-time download | none | Basis transcoder, 585 KB (`basis_transcoder.wasm` 527 KB + JS) |
+| `parseAsync`, fresh loader | 312 ms | 701 ms (worker and WASM start-up) |
+| `parseAsync`, shared loader | 294 ms | 413 ms |
+| Texture upload (`initTexture`) | 125 ms | 41 ms |
+| Texture VRAM | 78 MB RGBA8 | 19 MB BC7 (all 19 maps transcode to BC7 on D3D11) |
+| Mean pixel error vs. source, cockpit / panel | 0.45 / 0.47 | 1.08 / 1.11 |
+
+ETC1S loses most on the photographic G1000 screen maps (posterised sky blue);
+the runtime covers both screens with the live PFD/MFD meshes, so in the sim the
+visible difference is small. The exterior differs by under 0.5 of 255 per
+pixel.
+
+Decision: keep WebP for the C172. KTX2 cuts its texture VRAM by 75% and moves
+the 125 ms upload off the first frame, but costs 0.92 MB more per download plus
+the transcoder, and a cold load ~0.3 s longer; 78 MB is not a constraint on
+desktop GPUs. Revisit KTX2 when a mobile memory profile shows aircraft textures
+as the limit. Adopting it would mean one shared `KTX2Loader` (`detectSupport`
+with the main renderer) passed to every `GLTFLoader` that can meet a KTX2
+asset (`Cessna172.js`, `assets.html`, remote and bandit aircraft), and
+serving the transcoder from `public/basis/` like `public/draco/`.
+
+### Rest of the fleet
+
+| Asset | Textures | WebP result | Next step |
+| --- | --- | --- | --- |
+| `f-16.glb` | 2.55 MB, three 1024² PNG | 5.25 → 3.05 MB file, textures 0.36 MB | worth doing; its 2.7 MB of geometry also lacks Draco |
+| `b737-800.glb` | 0.12 MB | — | not worth it |
+| `b737-cockpit-medium.glb`, missiles, pilots | none | — | mesh LOD only |
+
+Runtime mesh LOD was not measured here. The player aircraft is always close to
+its camera, so its LOD files stay gallery-only; a runtime LOD would only pay
+off for many distant copies (multiplayer, bandits, parked aircraft) and needs a
+frame-time measurement of such a scene first.
 
 ## Gallery entries
 
