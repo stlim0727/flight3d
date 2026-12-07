@@ -193,14 +193,32 @@ export function createAddonScenarioDriver(sim, {
     uiController.maybeStep(tick, buildUiObservation(scenarioDescriptor), { force });
   }
 
+  function missionPrimaryAction(scenarioDescriptor) {
+    if (!scenarioDescriptor?.recovery) return null;
+    return {
+      labelKey: 'spectator.action.takeControl',
+      banner: true,
+      enabled: () => Boolean(
+        (sim.pilotArena?.active || sim.pilotArena?.preparing)
+        && sim.pilotArena?.record?.pilotKind !== 'human',
+      ),
+      onInvoke: () => sim.takeControlOfPilotArena?.(),
+    };
+  }
+
+  function showScenarioBanner(scenarioDescriptor) {
+    sim.demoDirector.preferredPosition = 'top-center';
+    showMissionDialogue(sim.demoDirector ?? {}, {
+      title: scenarioDescriptor.title ?? scenarioDescriptor.id,
+      description: scenarioDescriptor.briefing ?? '',
+      primaryAction: missionPrimaryAction(scenarioDescriptor),
+    });
+  }
+
   function showFallbackBanner(scenarioDescriptor) {
     sim.squadronSpectator?.enableDefaultControlsPanel?.();
     if (!sim.squadronSpectator && sim.addonScenarioRunner?.scenario === scenarioDescriptor) {
-      sim.demoDirector.preferredPosition = 'top-center';
-      showMissionDialogue(sim.demoDirector ?? {}, {
-        title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-        description: scenarioDescriptor.briefing ?? '',
-      });
+      showScenarioBanner(scenarioDescriptor);
     }
   }
 
@@ -390,11 +408,7 @@ export function createAddonScenarioDriver(sim, {
     }
     if (hasUiController) void startUiController(scenarioDescriptor, uiSeq);
     if (!suppressDefaultUi) {
-      sim.demoDirector.preferredPosition = 'top-center';
-      showMissionDialogue(sim.demoDirector ?? {}, {
-        title: scenarioDescriptor.title ?? scenarioDescriptor.id,
-        description: scenarioDescriptor.briefing ?? '',
-      });
+      showScenarioBanner(scenarioDescriptor);
     }
     return state;
   }

@@ -613,3 +613,94 @@ test('the shared CAD camera shows the player in ordinary demos and hides it whil
   assert.equal(render.call(sim, null), false);
   assert.equal(rendered.length, 3);
 });
+
+test('recovery scenarios show Take control in mission banner and hand over control, while manual scenarios hide it', () => {
+  const makeBannerElements = () => {
+    const classes = new Set();
+    const toolbar = { append(el) { el.parentNode = this; } };
+    const actions = { append(el) { el.parentNode = this; } };
+    const skipBtn = {
+      style: {},
+      disabled: false,
+      parentNode: toolbar,
+      setAttribute(name, value) { this[name] = value; },
+    };
+    return {
+      bannerEl: {
+        style: {},
+        querySelector: selector => selector === '.demo-actions' ? actions : null,
+        classList: {
+          add: name => classes.add(name),
+          remove: name => classes.delete(name),
+          toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+          contains: name => classes.has(name),
+        },
+      },
+      titleEl: { textContent: '' },
+      descEl: { textContent: '' },
+      badgeTextEl: { textContent: '' },
+      skipBtn,
+      toolbar,
+      actions,
+      openBtn: { style: {} },
+      pillTextEl: { textContent: '' },
+    };
+  };
+
+  let stopReason = null;
+  let inputUpdated = 0;
+  let synced = 0;
+  const sim = {
+    currentAircraftId: 'f6f-hellcat',
+    gameFlow: { state: FLOW.FLIGHT },
+    demoDirector: makeBannerElements(),
+    totalSimTime: 10,
+    addonScenarioRunner: { start: scenario => ({ scenario }), stop() {}, active: true },
+    pilotArena: {
+      active: true,
+      preparing: false,
+      record: { pilotKind: 'ai' },
+      stop: reason => { stopReason = reason; sim.pilotArena.active = false; },
+    },
+    pilotMissionStarter: {
+      requestManualControl: reason => { stopReason = reason; sim.pilotArena.active = false; return true; },
+    },
+    flightUi: { setPanels() {}, setElements() {} },
+    inputCoordinator: { updateInputBlocked: () => { inputUpdated += 1; } },
+    syncFlowUi: () => { synced += 1; },
+    showToast() {},
+  };
+  sim.addonScenarioRunner.start = scenario => { sim.addonScenarioRunner.scenario = scenario; return { scenario }; };
+  sim.takeControlOfPilotArena = SimulatorClass.prototype.takeControlOfPilotArena;
+
+  const driver = createAddonScenarioDriver(sim);
+  driver.start({}, {
+    id: 'cv6-long-final',
+    title: 'CV-6 Long Final',
+    briefing: 'Establish a steady glide path.',
+    recovery: 'carrier-landing-v1',
+    objectives: [{ id: 'trap-on-cv6', type: 'land-on-vessel', vesselId: 'tf16-carrier-recovery' }],
+  });
+
+  assert.equal(sim.demoDirector.skipBtn.style.display, '');
+  assert.equal(sim.demoDirector.skipBtn.disabled, false);
+  assert.equal(sim.demoDirector.skipBtn.parentNode, sim.demoDirector.actions);
+
+  sim.demoDirector.missionDialogueAction();
+  assert.equal(stopReason, 'player-takeover');
+  assert.equal(sim.pilotArena.active, false);
+  assert.equal(inputUpdated, 1);
+  assert.equal(synced, 1);
+  assert.equal(sim.demoDirector.skipBtn.style.display, 'none');
+
+  driver.stop();
+
+  driver.start({}, {
+    id: 'manual-free-flight',
+    title: 'Manual Sortie',
+    briefing: 'Fly manually from the start.',
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 60 }],
+  });
+  assert.equal(sim.demoDirector.skipBtn.style.display, 'none');
+  driver.stop();
+});
