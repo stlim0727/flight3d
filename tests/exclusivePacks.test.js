@@ -525,7 +525,7 @@ test('C03: invalid Exclusive Pack fixtures fail with actionable errors before ac
 test('C04: resolve registered alias, owner/repo, supported catalog URL, and unknown alias', async () => {
   const byAlias = resolvePackTarget('pacific');
   assert.equal(byAlias.source, 'alias');
-  assert.equal(byAlias.catalogUrl, PACIFIC_CATALOG_URL);
+  assert.equal(byAlias.catalogUrl, 'https://stlim0727.github.io/flight3d-pacific-war/catalog.json');
 
   const byRepo = resolvePackTarget('custom-org/custom-pack');
   assert.equal(byRepo.source, 'repo');

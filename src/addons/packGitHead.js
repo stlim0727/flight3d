@@ -9,9 +9,16 @@ export async function resolvePackGitHead(catalog, { fetchImpl = globalThis.fetch
   if (!repository || !ref) return null;
   try {
     const url = new URL(catalogUrl);
-    if (url.hostname !== 'raw.githubusercontent.com') return null;
-    const [, owner, repo] = url.pathname.match(/^\/([^/]+)\/([^/]+)\//) ?? [];
-    if (!owner || !repo || `${owner}/${repo}` !== repository.slice('https://github.com/'.length)) return null;
+    const isPages = /(^|\.)github\.io$/.test(url.hostname);
+    if (!isPages && url.hostname !== 'raw.githubusercontent.com') return null;
+    const slug = repository.slice('https://github.com/'.length);
+    const [owner, repo] = slug.split('/');
+    const repoSlug = owner + '/' + repo;
+    const pagesSegments = url.pathname.split('/').filter(Boolean);
+    const pagesRepo = isPages
+      ? url.hostname === `${owner}.github.io` ? repoSlug : pagesSegments[0] ?? ''
+      : pagesSegments.slice(0, 2).join('/');
+    if (pagesRepo !== repoSlug) return null;
     const response = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/commits/${ref}`, {
       headers: { accept: 'application/vnd.github+json' },
     });

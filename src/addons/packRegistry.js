@@ -11,7 +11,7 @@ export const DEFAULT_EXCLUSIVE_PACKS = Object.freeze([
     alias: 'pacific',
     title: 'Pacific War 1942',
     repo: 'stlim0727/flight3d-pacific-war',
-    catalogUrl: 'https://raw.githubusercontent.com/stlim0727/flight3d-pacific-war/main/catalog.json',
+    catalogUrl: 'https://stlim0727.github.io/flight3d-pacific-war/catalog.json',
     behaviorApprovalsUrl: 'https://raw.githubusercontent.com/stlim0727/flight3d-pacific-war/main/behavior-approvals.json',
     mode: 'exclusive',
   }),
