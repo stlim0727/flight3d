@@ -143,3 +143,21 @@ Each entry has a display `label` and one of these sources.
 
 The built-in **Next view** action cycles through live aircraft and available
 viewpoints. **Take control** is available on flyable aircraft.
+
+## Node integration API
+
+External addon tooling must import the supported package subpaths instead of
+reaching into `src/` or `tests/`:
+
+- `flight3d/addon-contract` resolves catalogs and profiles and binds aircraft,
+  scenario, and vessel descriptors.
+- `flight3d/addon-runtime` loads pinned guest source, QuickJS behaviors,
+  formation pilot programs, scenario scripts, and scenario entity models.
+- `flight3d/headless-addon` provides aircraft registration, combat and vessel
+  construction, scenario encounters, mission runners, and headless simulation.
+- `flight3d/addon-testing` provides the Node worker adapter and the small UI,
+  localization, and pack-registry surface used by addon integration tests.
+
+These entry points expose the addon API version `1.8.0`; the npm package version
+is independent. `addon-testing` is Node-only and must not be imported by the
+browser runtime.
