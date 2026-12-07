@@ -45,6 +45,8 @@ export class SquadronSpectator {
     this.card = null;
     this.contactMarkerOverride = null;
 
+    this.bannerControlsCleanup = null;
+
     this.panelDescriptor = {
       id: 'spectator-controls',
       essential: true,
@@ -52,128 +54,11 @@ export class SquadronSpectator {
       minWidth: () => (this.folded ? 44 : 240),
       title: () => this.descriptor?.title || t('spectator.title'),
       render: container => {
-        const doc = container.ownerDocument;
-        const root = doc.createElement('div');
-        root.className = 'spectator-panel';
-        const unbinds = [];
-
-        const header = doc.createElement('div');
-        header.className = 'spectator-header';
-        const fold = doc.createElement('button');
-        fold.type = 'button';
-        fold.className = 'btn spectator-fold-btn';
-        const foldGlyph = doc.createElement('span');
-        foldGlyph.className = 'fold-glyph';
-        foldGlyph.setAttribute('aria-hidden', 'true');
-        unbinds.push(bindText(fold, () => this.folded ? t('ui.unfold') : t('ui.fold'), 'aria-label'));
-        unbinds.push(bindText(fold, () => this.folded ? t('ui.unfold') : t('ui.fold'), 'title'));
-        unbinds.push(bindText(foldGlyph, () => this.folded ? '▴' : '▾'));
-        fold.append(foldGlyph);
-        header.append(fold);
-
-        const details = doc.createElement('div');
-        details.className = 'spectator-details';
-        const status = doc.createElement('div');
-        status.className = 'spectator-status';
-        status.setAttribute('role', 'status');
-        unbinds.push(bindText(status, () => this._formatStatus()));
-
-        const followLabel = doc.createElement('div');
-        followLabel.className = 'spectator-follow';
-        unbinds.push(bindText(followLabel, () => this._formatFollow()));
-
-        const pick = doc.createElement('select');
-        pick.className = 'spectator-target-select';
-        pick.addEventListener('change', () => {
-          const targets = this.getFollowableTargets();
-          this.setFollowed(targets[Number(pick.value)] ?? null);
-        });
-        unbinds.push(bindText(pick, () => {
-          this._syncTargetList();
-          return t('spectator.targetList');
-        }, 'aria-label'));
-        unbinds.push(bindText(pick, () => t('spectator.targetList'), 'title'));
-
-        const actions = doc.createElement('div');
-        actions.className = 'spectator-actions';
-        const button = (labelKey, action) => {
-          const el = doc.createElement('button');
-          el.type = 'button';
-          el.className = 'btn';
-          unbinds.push(bindText(el, () => t(labelKey)));
-          el.addEventListener('click', action);
-          actions.append(el);
-          return el;
-        };
-        this.actionButtons.length = 0;
-
-        let takeControlBtn = this.sim.demoDirector?.skipBtn ?? null;
-        if (!takeControlBtn && this.onTakeControl) {
-          takeControlBtn = button('spectator.action.takeControl', () => {
-            if (this.canTakeControl()) this.onTakeControl(this.followed);
-          });
-          takeControlBtn.classList.add('is-primary');
-          takeControlBtn.disabled = !this.canTakeControl();
-        }
-        const nextLabel = this.descriptor?.spectatorViews?.length ? 'spectator.action.nextView' : 'spectator.action.next';
-        const nextBtn = button(nextLabel, () => this.cycleFollowed());
-        let markerButton = null;
-        if (this.sim.activeHudConfig?.()?.contactMarkers) {
-          markerButton = doc.createElement('button');
-          markerButton.type = 'button';
-          markerButton.className = 'btn';
-          unbinds.push(bindText(markerButton, () => this._contactMarkerLabel()));
-          markerButton.addEventListener('click', () => {
-            const index = CONTACT_MARKER_MODES.indexOf(this.contactMarkerMode);
-            this.contactMarkerOverride = CONTACT_MARKER_MODES[(index + 1) % CONTACT_MARKER_MODES.length];
-            this._syncContactMarkerButton();
-          });
-          actions.append(markerButton);
-        }
-        const actionBtn = button('spectator.action.placeholder', () => {
-          const action = this._actions?.[0];
-          if (action && !action.disabled) this.onAction?.(action);
-        });
-        actionBtn.hidden = true;
-        button('spectator.action.restart', () => this.sim.fly());
-        button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
-
-        const initialLiveCount = this.getFollowableTargets().length;
-        nextBtn.disabled = initialLiveCount < 2;
-
-        details.append(status, followLabel, pick, actions);
-        root.append(header, details);
-        container.append(root);
-        this.status = status;
-        this.followLabel = followLabel;
-        this.targetSelect = pick;
-        this.contactMarkerButton = markerButton;
-        this._targetKey = null;
-        this._syncTargetList();
-        this.takeControlBtn = takeControlBtn;
-        this.next = nextBtn;
-        this.actionButtons.push(actionBtn);
-        this.fold = fold;
-        this.foldGlyph = foldGlyph;
-        this.details = details;
-        this._syncFolded();
-        fold.addEventListener('click', () => this.setFolded(!this.folded));
-
+        const cleanup = this._mountControls(container, { includeStatus: true, includeFold: true });
         return () => {
-          for (const unbind of unbinds) unbind();
-          this.status = null;
-          this.followLabel = null;
-          this.targetSelect = null;
-          this.contactMarkerButton = null;
-          this.takeControlBtn = this.sim.demoDirector?.skipBtn ?? null;
-          this.next = null;
-          this.fold = null;
-          this.foldGlyph = null;
-          this.details = null;
-          this.actionButtons.length = 0;
+          cleanup();
           this.card?.classList?.remove?.('spectator-foldable', 'is-folded');
           this.card = null;
-          root.remove();
         };
       },
       onCard: card => {
@@ -183,7 +68,9 @@ export class SquadronSpectator {
       },
     };
 
-    this.sim.flightUi?.setPanels('spectator', this.controlsPanelMounted ? [this.panelDescriptor] : []);
+    const mountInBanner = this.controlsPanelMounted && this._canMountInBanner();
+    const initialPanels = this.controlsPanelMounted && !mountInBanner ? [this.panelDescriptor] : [];
+    this.sim.flightUi?.setPanels('spectator', initialPanels);
     showMissionDialogue(this.sim.demoDirector ?? {}, {
       title: () => this.descriptor?.title || t('spectator.title'),
       description: () => this._formatStatus(),
@@ -196,8 +83,164 @@ export class SquadronSpectator {
         enabled: () => this.canTakeControl(),
       } : null,
     });
+    if (mountInBanner) this._mountBannerControls();
     globalThis.document?.body?.classList?.add('squadron-spectating');
     this.sim.flightUi?.layout?.();
+  }
+
+  _canMountInBanner() {
+    const bannerEl = this.sim.demoDirector?.bannerEl;
+    return Boolean(bannerEl && typeof bannerEl.append === 'function' && bannerEl.ownerDocument?.createElement);
+  }
+
+  _mountBannerControls() {
+    this._unmountBannerControls();
+    const bannerEl = this.sim.demoDirector?.bannerEl;
+    if (!this._canMountInBanner()) return;
+    const cleanup = this._mountControls(bannerEl, {
+      includeStatus: false,
+      includeFold: false,
+      rootClassName: 'spectator-banner-controls',
+    });
+    this.bannerControlsCleanup = cleanup;
+  }
+
+  _unmountBannerControls() {
+    this.bannerControlsCleanup?.();
+    this.bannerControlsCleanup = null;
+  }
+
+  _mountControls(container, { includeStatus = true, includeFold = true, rootClassName = 'spectator-panel' } = {}) {
+    const doc = container.ownerDocument;
+    const root = doc.createElement('div');
+    root.className = rootClassName;
+    const unbinds = [];
+
+    let fold = null;
+    let foldGlyph = null;
+    if (includeFold) {
+      const header = doc.createElement('div');
+      header.className = 'spectator-header';
+      fold = doc.createElement('button');
+      fold.type = 'button';
+      fold.className = 'btn spectator-fold-btn';
+      foldGlyph = doc.createElement('span');
+      foldGlyph.className = 'fold-glyph';
+      foldGlyph.setAttribute('aria-hidden', 'true');
+      unbinds.push(bindText(fold, () => this.folded ? t('ui.unfold') : t('ui.fold'), 'aria-label'));
+      unbinds.push(bindText(fold, () => this.folded ? t('ui.unfold') : t('ui.fold'), 'title'));
+      unbinds.push(bindText(foldGlyph, () => this.folded ? '▴' : '▾'));
+      fold.append(foldGlyph);
+      header.append(fold);
+      root.append(header);
+    }
+
+    const details = doc.createElement('div');
+    details.className = 'spectator-details';
+    let status = null;
+    if (includeStatus) {
+      status = doc.createElement('div');
+      status.className = 'spectator-status';
+      status.setAttribute('role', 'status');
+      unbinds.push(bindText(status, () => this._formatStatus()));
+    }
+
+    const followLabel = doc.createElement('div');
+    followLabel.className = 'spectator-follow';
+    unbinds.push(bindText(followLabel, () => this._formatFollow()));
+
+    const pick = doc.createElement('select');
+    pick.className = 'spectator-target-select';
+    pick.addEventListener('change', () => {
+      const targets = this.getFollowableTargets();
+      this.setFollowed(targets[Number(pick.value)] ?? null);
+    });
+    unbinds.push(bindText(pick, () => {
+      this._syncTargetList();
+      return t('spectator.targetList');
+    }, 'aria-label'));
+    unbinds.push(bindText(pick, () => t('spectator.targetList'), 'title'));
+
+    const actions = doc.createElement('div');
+    actions.className = 'spectator-actions';
+    const button = (labelKey, action) => {
+      const el = doc.createElement('button');
+      el.type = 'button';
+      el.className = 'btn';
+      unbinds.push(bindText(el, () => t(labelKey)));
+      el.addEventListener('click', action);
+      actions.append(el);
+      return el;
+    };
+    this.actionButtons.length = 0;
+
+    let takeControlBtn = this.sim.demoDirector?.skipBtn ?? null;
+    if (!takeControlBtn && this.onTakeControl) {
+      takeControlBtn = button('spectator.action.takeControl', () => {
+        if (this.canTakeControl()) this.onTakeControl(this.followed);
+      });
+      takeControlBtn.classList.add('is-primary');
+      takeControlBtn.disabled = !this.canTakeControl();
+    }
+    const nextLabel = this.descriptor?.spectatorViews?.length ? 'spectator.action.nextView' : 'spectator.action.next';
+    const nextBtn = button(nextLabel, () => this.cycleFollowed());
+    let markerButton = null;
+    if (this.sim.activeHudConfig?.()?.contactMarkers) {
+      markerButton = doc.createElement('button');
+      markerButton.type = 'button';
+      markerButton.className = 'btn';
+      unbinds.push(bindText(markerButton, () => this._contactMarkerLabel()));
+      markerButton.addEventListener('click', () => {
+        const index = CONTACT_MARKER_MODES.indexOf(this.contactMarkerMode);
+        this.contactMarkerOverride = CONTACT_MARKER_MODES[(index + 1) % CONTACT_MARKER_MODES.length];
+        this._syncContactMarkerButton();
+      });
+      actions.append(markerButton);
+    }
+    const actionBtn = button('spectator.action.placeholder', () => {
+      const action = this._actions?.[0];
+      if (action && !action.disabled) this.onAction?.(action);
+    });
+    actionBtn.hidden = true;
+    button('spectator.action.restart', () => this.sim.fly());
+    button('spectator.action.lobby', () => this.sim.gameFlow.returnToLobby(false));
+
+    const initialLiveCount = this.getFollowableTargets().length;
+    nextBtn.disabled = initialLiveCount < 2;
+
+    if (status) details.append(status);
+    details.append(followLabel, pick, actions);
+    root.append(details);
+    container.append(root);
+    this.status = status;
+    this.followLabel = followLabel;
+    this.targetSelect = pick;
+    this.contactMarkerButton = markerButton;
+    this._targetKey = null;
+    this._syncTargetList();
+    this.takeControlBtn = takeControlBtn;
+    this.next = nextBtn;
+    this.actionButtons.push(actionBtn);
+    this.fold = fold;
+    this.foldGlyph = foldGlyph;
+    this.details = details;
+    this._syncFolded();
+    fold?.addEventListener('click', () => this.setFolded(!this.folded));
+
+    return () => {
+      for (const unbind of unbinds) unbind();
+      this.status = null;
+      this.followLabel = null;
+      this.targetSelect = null;
+      this.contactMarkerButton = null;
+      this.takeControlBtn = this.sim.demoDirector?.skipBtn ?? null;
+      this.next = null;
+      this.fold = null;
+      this.foldGlyph = null;
+      this.details = null;
+      this.actionButtons.length = 0;
+      root.remove();
+    };
   }
 
   canTakeControl(target = this.followed) {
@@ -293,7 +336,12 @@ export class SquadronSpectator {
   enableDefaultControlsPanel() {
     if (this.controlsPanelMounted) return;
     this.controlsPanelMounted = true;
-    this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor]);
+    if (this._canMountInBanner()) {
+      this.sim.flightUi?.setPanels('spectator', []);
+      this._mountBannerControls();
+    } else {
+      this.sim.flightUi?.setPanels('spectator', [this.panelDescriptor]);
+    }
     this.sim.flightUi?.layout?.();
   }
 
@@ -465,6 +513,7 @@ export class SquadronSpectator {
   }
 
   dispose() {
+    this._unmountBannerControls();
     this.sim.flightUi?.setPanels('spectator');
     hideMissionDialogue(this.sim.demoDirector ?? {});
     globalThis.document?.body?.classList?.remove('squadron-spectating');
