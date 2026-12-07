@@ -351,10 +351,12 @@ export class CameraSystem {
     if (fixedSpectatorView) {
       removeGazeAssist(this.camera, this);
       this.fixedSpectatorViewActive = true;
+      this._frameDt = dt;
       this.updateEdgePan(dt);
       this.updatePovReturn(dt);
       this.updatePovButtonState();
       this.modes.tower.updateFixed(this.camera, aircraftMesh, this);
+      this.applyActiveGaze(aircraftMesh.position);
       this.isHatLooking = false;
       return;
     }
