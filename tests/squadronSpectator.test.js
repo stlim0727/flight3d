@@ -606,6 +606,13 @@ test('SquadronSpectator target list selector switches between live aircraft and 
     assert.equal(anchor.position.y, 24);
     assert.equal(anchor.position.z, -300);
 
+    assert.equal(spectator.prepareCameraSelection(), hellcat);
+    assert.equal(spectator.followed, hellcat, 'camera input leaves a fixed viewpoint for a live aircraft anchor');
+    assert.equal(select.value, '0');
+
+    select.value = '2';
+    select.dispatchEvent({ type: 'change', target: select });
+
     // Live localization updates option labels and aria-label
     setLanguage('ko', storage);
     assert.equal(select.getAttribute('aria-label'), '추적 대상');

@@ -300,6 +300,14 @@ export class SquadronSpectator {
     return this.followed;
   }
 
+  /** Normal camera modes need an aircraft anchor; leave a fixed viewpoint on explicit camera input. */
+  prepareCameraSelection() {
+    if (!this.followed?.viewOnly) return this.followed;
+    const aircraft = this.sim.missileCombat?.targets?.find(target => target.alive) ?? null;
+    if (aircraft) this.setFollowed(aircraft);
+    return this.followed;
+  }
+
   cycleFollowed() {
     const live = this.getFollowableTargets();
     if (live.length === 0) {
