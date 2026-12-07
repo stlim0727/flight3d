@@ -121,6 +121,7 @@ class SimulatorHudAndBindingsMethods {
     };
 
     this.controls.onCycleCamera = () => {
+      this.squadronSpectator?.prepareCameraSelection?.();
       const modeName = this.cameraSystem.cycleMode();
       if (this.demoDirector && this.demoDirector.isActive) {
         this.demoDirector.onUserCameraChange();
@@ -130,6 +131,7 @@ class SimulatorHudAndBindingsMethods {
     };
 
     this.controls.onSelectCamera = (mode) => {
+      this.squadronSpectator?.prepareCameraSelection?.();
       const ok = this.cameraSystem.setMode(mode, true);
       if (this.demoDirector?.isActive) this.demoDirector.onUserCameraChange();
       if (ok !== false) {
