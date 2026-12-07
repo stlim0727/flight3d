@@ -103,7 +103,7 @@ import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegist
 import { applyRegionPalette, applyRegionPaletteIfChanged, regionPackForOrigin } from './addons/regionVisuals.js';
 import { AddonVesselLayer } from './environment/AddonVessels.js';
 import { buildScenarioHudSnapshot, resolveCombatCapabilities } from './ui/tacticalHud.js';
-import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
+import { applyDeclaredTimeOfDay, applyDeviceTimeOfDay, applyNoonTimeOfDay, applyResolvedTimeOfDay, forgetSimulatorPreference, loadSimulatorPreferences,
   restoreSimulatorPreferences, saveSimulatorPreferences } from './config/simulatorPreferences.js';
 import { TouchFlightControls } from './controls/TouchFlightControls.js';
 import { CockpitPhotoOverlay } from './aircraft/CockpitPhotoOverlay.js';
@@ -1248,7 +1248,7 @@ class FlightSimulator {
     }
     this.deviceTimeOfDay = false;
     this.sky.setTimeOfDay(hours, this.position, this.camera.position);
-    if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay });
+    if (persist) saveSimulatorPreferences({ timeOfDay: this.sky.timeOfDay, deviceTime: false });
     this.foliage?.setTimeOfDay(this.sky.timeOfDay);
     this.water.syncWithAtmosphere(this.sky);
     if (userChoice) this.prePackTime = { hours: this.sky.timeOfDay, device: false };
@@ -1257,9 +1257,11 @@ class FlightSimulator {
 
   /** Follow the device's local clock again: forget the saved time and let demos script theirs. */
   useDeviceTimeOfDay() {
+    if (this.multiplayer?.locked) return;
     this.demoDirector?.clearUserTimeOfDayChange();
     this.pendingPackTimeOfDay = null;
     forgetSimulatorPreference('timeOfDay');
+    saveSimulatorPreferences({ deviceTime: true });
     applyDeviceTimeOfDay(this);
     if (Number.isFinite(this.sky?.timeOfDay)) this.prePackTime = { hours: this.sky.timeOfDay, device: true };
     if (this.demoDirector?.resolvedTime && Number.isFinite(this.sky?.timeOfDay)) {

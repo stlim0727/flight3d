@@ -129,6 +129,7 @@ describe('CameraSystem optical zoom', () => {
 
   it('routes mouse and touch look to the fixed carrier tower and keeps its eye aboard', () => {
     const { cam, camera } = withMode(CameraSystem.MODES.CHASE);
+    cam.autoResetGaze = true; // return path is opt-in now
     const tower = aircraftAt(12, 46, -8);
     const updateTower = () => cam.update(1 / 60, tower, {}, null, true);
     updateTower();

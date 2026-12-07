@@ -464,6 +464,7 @@ export default {
   "lobby.map.bookmarks.empty": "No bookmarks",
   "lobby.bookmark.add": "Bookmark",
   "lobby.bookmark.remove": "Remove bookmark",
+  "lobby.time.noon": "Noon (12:00)",
   "lobby.time.now": "Current time",
   "lobby.applying": "Applying your selection…",
   "lobby.fly": "Fly",

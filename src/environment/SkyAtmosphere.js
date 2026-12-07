@@ -91,8 +91,8 @@ export class SkyAtmosphere {
     this.currentDensity = 0.00016;
     this.currentExposure = 1.05;
 
-    // Time of day (hours: 0.0 to 24.0, default 16.5 = Golden Hour Afternoon)
-    this.timeOfDay = 16.8;
+    // Time of day (hours: 0.0 to 24.0; the lobby default is a fixed noon sky)
+    this.timeOfDay = 12;
 
     // Cloud cover 0..1: fair-weather by default, attenuates direct sun and softens shadows
     this.cloudCover = 0;

@@ -8,8 +8,9 @@ test('sun frustum follows displayed pose and encloses the airframe across camera
   const sky = new SkyAtmosphere(new THREE.Scene());
   const camera = new THREE.PerspectiveCamera();
   const position = new THREE.Vector3(12000, 900, -8000);
+  sky.setTimeOfDay(16.8); // golden hour: long shadows exercise the displaced frustum
   const { focus, reach } = sunShadowPlacement(sky.sunPosition, position, new THREE.Vector3());
-  assert.ok(reach > 30, 'The shipped golden-hour default must actually displace the box');
+  assert.ok(reach > 30, 'Golden hour must actually displace the box');
   let previous = 32 + reach / 2;
   for (const distance of [0, 20, 60, 60.01, 100, 200, 500, 10000, 30]) {
     camera.position.copy(position).add(new THREE.Vector3(0, 0, distance));

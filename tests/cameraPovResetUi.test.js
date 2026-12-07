@@ -81,6 +81,7 @@ test('CameraSystem getPovIndicatorAngle accurately computes default direction', 
 test('CameraSystem applyHatLook pans camera view and returns to default when released', () => {
   const cam = new CameraSystem(new THREE.PerspectiveCamera(), { addEventListener: () => {}, style: {} });
   cam.setMode(CameraSystem.MODES.COCKPIT, true);
+  cam.autoResetGaze = true; // the return path is opt-in now; these tests exercise it
   const aircraft = new THREE.Object3D();
   const defaultPitch = cam.aircraftLookPitch ?? -0.25;
 
@@ -118,6 +119,7 @@ test('CameraSystem applyHatLook glances to fixed target angle without spinning p
   const cam = new CameraSystem(new THREE.PerspectiveCamera(), { addEventListener: () => {}, style: {} });
   cam.setMode(CameraSystem.MODES.COCKPIT, true);
   const aircraft = new THREE.Object3D();
+  cam.autoResetGaze = true; // the return path is opt-in now; these tests exercise it
   const defaultPitch = cam.aircraftLookPitch ?? -0.25;
 
   // Hold Hat Left for 2 seconds (120 frames at 60Hz): must settle at hatGlanceYaw (~1.35 rad) instead of spinning indefinitely
@@ -154,6 +156,7 @@ test('CameraSystem normalizes yaw across multiple revolutions and eases along sh
   const cam = new CameraSystem(new THREE.PerspectiveCamera(), { addEventListener: () => {}, style: {} });
   cam.setMode(CameraSystem.MODES.CHASE, true);
   const aircraft = new THREE.Object3D();
+  cam.autoResetGaze = true; // the return path is opt-in now; these tests exercise it
 
   // 1. Full 360 degree orbit (2 * Math.PI) is equivalent to 0:
   cam.chaseYaw = 2 * Math.PI;
@@ -187,6 +190,7 @@ test('CameraSystem updatePovReturn smoothly returns POV after drag, preserving P
   const cam = new CameraSystem(new THREE.PerspectiveCamera(), { addEventListener: () => {}, style: {} });
   cam.setMode(CameraSystem.MODES.COCKPIT, true);
   const aircraft = new THREE.Object3D();
+  cam.autoResetGaze = true; // the return path is opt-in now; these tests exercise it
   const defaultPitch = cam.aircraftLookPitch ?? -0.25;
 
   // 1. Dragging

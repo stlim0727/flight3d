@@ -904,8 +904,9 @@ class SimulatorHudAndBindingsMethods {
       getAirport: () => this.lobby.airport,
       getPreset: () => this.lobby.preset,
       getTime: () => this.sky.timeOfDay,
-      // Without a chosen time a flight starts on the device clock, whatever the backdrop demo shows.
-      isDeviceTime: () => this.demoDirector?.userTimeOfDayOverridden === false,
+      // Only an explicit "current time" choice follows the device clock; the
+      // default sky is noon (see applyNoonTimeOfDay).
+      isDeviceTime: () => this.deviceTimeOfDay === true,
       getAircraft: () => this.lobby.aircraft || this.currentAircraftId || 'B738',
       getAircraftOptions: () => addonAircraftIds(),
       getAddonBookmarks: () => addonMapBookmarks(this.pinnedAddonPack),
