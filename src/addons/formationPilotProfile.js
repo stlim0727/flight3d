@@ -31,5 +31,6 @@ export function isFormationPilotProfile(profile) {
     && (profile.gunnery?.firstPassRangeM === undefined
       || fitsRanges(profile.gunnery, { firstPassRangeM: [100, 650] }))
     && (profile.gunnery?.ballisticFireGate === undefined || typeof profile.gunnery.ballisticFireGate === 'boolean')
+    && (profile.gunnery?.predictiveBurst === undefined || typeof profile.gunnery.predictiveBurst === 'boolean')
     && (profile.guidance.extension === undefined || fitsRanges(profile.guidance.extension, EXTENSION_RANGES));
 }

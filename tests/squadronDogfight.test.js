@@ -361,3 +361,43 @@ test('ballistic sight following steers toward a pipper above and to the right', 
   assert.ok(corrected.heading > baseline.heading);
   assert.ok(corrected.altitude > baseline.altitude);
 });
+
+test('predictive bursts supplement alignment only while the sight is closing', () => {
+  for (const distance of [150, 275, 650]) {
+    const self = makePlane(1, 'friendly', 0);
+    const enemy = makePlane(2, 'hostile', -distance);
+    const createPilot = () => {
+      const pilot = new SquadronDogfightPilot({
+        ...profile, gunnery: { ballisticFireGate: true, predictiveBurst: true },
+      }, 1, 37, 0, 1800, 100, new Vector3());
+      pilot.contact = { key: 2, first: 0 };
+      pilot.fresh = true;
+      return pilot;
+    };
+    const aim = enemy.position.clone().sub(self.position);
+    const sight = rightM => ({
+      key: 2, inRange: true, rangeM: distance,
+      point: enemy.position.clone().add(new Vector3(rightM, 0, 0)),
+    });
+    const closing = createPilot();
+    assert.equal(closing.trigger(self, [self, enemy], aim, 1, sight(8)), false);
+    const wingman = makePlane(3, 'friendly', -100);
+    assert.equal(closing.trigger(self, [self, enemy, wingman], aim, 1.2, sight(6)), false);
+    assert.equal(closing.fireDecision, 'friendly-in-line');
+    assert.equal(closing.trigger(self, [self, enemy], aim, 1.4, sight(5.3)), true);
+    assert.equal(closing.fireDecision, 'predictive-burst-started');
+    assert.ok(Math.abs(closing.shotUntil - 1.54) < 1e-9);
+
+    const tooLate = createPilot();
+    tooLate.trigger(self, [self, enemy], aim, 1, sight(7));
+    assert.equal(tooLate.trigger(self, [self, enemy], aim, 1.2, sight(6)), false);
+
+    const diverging = createPilot();
+    diverging.trigger(self, [self, enemy], aim, 1, sight(6));
+    assert.equal(diverging.trigger(self, [self, enemy], aim, 1.2, sight(7)), false);
+    diverging.solutionSince = 0;
+    assert.equal(diverging.trigger(self, [self, enemy], aim, 1.4, sight(0)), true);
+    assert.equal(diverging.fireDecision, 'burst-started');
+    assert.ok(Math.abs(diverging.shotUntil - 1.64) < 1e-9);
+  }
+});

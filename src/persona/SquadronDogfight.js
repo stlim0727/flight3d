@@ -9,6 +9,7 @@ const CONTACT_PREDICTION_SEC = 3;
 export const WITHDRAW_DAMAGE = 0.8;
 const TRACK_VELOCITY_SMOOTHING = 0.1;
 const PURSUIT_STANDOFF_M = 400;
+const PREDICTIVE_BURST_SEC = 0.14;
 const ESCORT_SCREEN_M = 1000;
 const SEARCH_SWEEP_RAD = degToRad(55);
 const GUNNERY = {
@@ -38,7 +39,7 @@ const GUNNERY = {
 function ballisticAlignment(self, sight) {
   if (!sight?.inRange || !sight.point || !Number.isFinite(sight.rangeM)) return null;
   const offset = sight.point.clone().sub(self.position).applyQuaternion(self.quaternion.clone().invert());
-  return { ...sight, rightM: offset.x, upM: offset.y, missM: Math.hypot(offset.x, offset.y) };
+  return { ...sight, rightM: offset.x, upM: offset.y, forwardM: -offset.z, missM: Math.hypot(offset.x, offset.y) };
 }
 
 function gunnery(profile) {
@@ -81,6 +82,7 @@ export class SquadronDogfightPilot {
     this.separationTurn = null;
     this.shotUntil = 0;
     this.nextBurst = 0;
+    this.lastFireAlignment = null;
     this.firstPassContact = null;
     this.firstPassUntil = -Infinity;
     this.firstPassStartedAt = null;
@@ -448,6 +450,26 @@ export class SquadronDogfightPilot {
     return sight.point.clone().sub(self.position);
   }
 
+  predictsAlignment(sight, time, settings) {
+    const last = this.lastFireAlignment;
+    this.lastFireAlignment = { sight, time };
+    if (!last || last.sight.key !== sight.key || time <= last.time
+      || time - last.time > DOGFIGHT_SAMPLE_SEC + 0.01 || time < this.nextBurst
+      || time < this.shotUntil || sight.forwardM <= 0
+      || time - (this.contact?.first ?? time) < settings.stableSec
+      || sight.missM <= settings.acceptanceM
+      || sight.missM > Math.min(12, sight.rangeM * 0.04)) return false;
+    const dt = time - last.time;
+    const rightRate = (sight.rightM - last.sight.rightM) / dt;
+    const upRate = (sight.upM - last.sight.upM) / dt;
+    const closing = -(sight.rightM * rightRate + sight.upM * upRate);
+    if (closing <= 0) return false;
+    const forecastSec = Math.min(PREDICTIVE_BURST_SEC, closing / (rightRate ** 2 + upRate ** 2));
+    const missM = Math.hypot(sight.rightM + rightRate * forecastSec, sight.upM + upRate * forecastSec);
+    return missM <= settings.acceptanceM
+      && radToDeg(Math.atan2(missM, sight.forwardM)) <= settings.acceptanceDeg;
+  }
+
   trigger(self, aircraft, aim, time, sight = null) {
     const settings = gunnery(this.profile);
     this.fireDecision = !this.fresh ? 'no-fresh-contact' : !aim ? 'no-aim' : 'out-of-range';
@@ -461,6 +483,8 @@ export class SquadronDogfightPilot {
     }
     const firingRangeM = settings.ballisticFireGate ? sight.rangeM : aim.length();
     if (firingRangeM > settings.maxFireRangeM) return false;
+    const predictive = settings.ballisticFireGate && settings.predictiveBurst
+      && this.predictsAlignment(sight, time, settings);
     const forward = new Vector3(0, 0, -1).applyQuaternion(self.quaternion);
     const firstPass = this.nextBurst === 0 && this.firstPassSight(self, sight, time);
     if (firstPass && forward.angleTo(firstPass) > degToRad(1)) {
@@ -477,7 +501,7 @@ export class SquadronDogfightPilot {
       const stable = time - this.solutionSince >= settings.stableSec;
       const pipperErrorDeg = sight.point
         ? radToDeg(forward.angleTo(sight.point.clone().sub(self.position))) : Infinity;
-      if (sight.missM > settings.acceptanceM || pipperErrorDeg > settings.acceptanceDeg || !stable) {
+      if (!predictive && (sight.missM > settings.acceptanceM || pipperErrorDeg > settings.acceptanceDeg || !stable)) {
         this.fireDecision = 'off-pipper';
         return false;
       }
@@ -505,14 +529,14 @@ export class SquadronDogfightPilot {
         this.firstPassContact = this.contact.key;
         this.firstPassUntil = time + 2.85;
       }
-      this.shotUntil = time + 0.24;
+      this.shotUntil = time + (predictive ? PREDICTIVE_BURST_SEC : 0.24);
       this.nextBurst = time + 0.95;
       this.burst = {
         key: this.contact?.key, readyAt: this.nextBurst,
         rounds: 0, hits: 0, startError: this.sightMissM ?? 0,
       };
       this.pendingBursts.push(this.burst);
-      this.fireDecision = 'burst-started';
+      this.fireDecision = predictive ? 'predictive-burst-started' : 'burst-started';
       return true;
     }
     this.fireDecision = 'burst-cooldown';
