@@ -38,11 +38,33 @@ async function profile() {
   });
 }
 
-test('a resolved profile pins the tile URL to its exact addon version', async () => {
+test('a resolved profile preserves exact publisher tile URLs without injecting version segments', async () => {
   const binding = regionPackFromProfile(await profile(), manifest.id, { coreVersion: '1.8.0' });
-  assert.equal(binding.urlTemplate, 'https://packs.example/poc/tiles/1.0.0/{z}/{y}/{x}.png');
+  assert.equal(binding.urlTemplate, 'https://packs.example/poc/tiles/{z}/{y}/{x}.png');
   assert.equal(binding.sha256, hash(manifest));
   assert.equal(binding.cacheOptions.urlTemplate, binding.urlTemplate);
+});
+
+test('palette/origin/bookmark-only region packs bind cleanly without tiles', () => {
+  const noTilesManifest = {
+    ...manifest,
+    region: {
+      bounds: manifest.region.bounds,
+      origin: manifest.region.origin,
+      verticalDatum: manifest.region.verticalDatum,
+      bookmarks: [{ id: 'harbor', label: 'Harbor', latitude: 34.3, longitude: 126.5 }],
+    },
+  };
+  const noTilesProfile = {
+    schemaVersion: 1,
+    coreVersion: '1.8.0',
+    pins: [{ id: noTilesManifest.id, version: noTilesManifest.version, url: manifestUrl, sha256: hash(noTilesManifest), manifest: noTilesManifest }],
+  };
+  const binding = regionPackFromProfile(noTilesProfile, noTilesManifest.id, { coreVersion: '1.8.0' });
+  assert.equal(binding.urlTemplate, null);
+  assert.equal(binding.tileFormat, null);
+  assert.equal(binding.cacheOptions, null);
+  assert.equal(binding.bookmarks.length, 1);
 });
 
 test('share params restore the same pins and detect tampering', async () => {
@@ -73,7 +95,7 @@ test('PMTiles packs stay archive URLs and share profiles use browser-safe base64
   assert.equal(readProfileShareParams(params.toString()).pins.length, 1);
 });
 
-test('xyz tile URLs preserve query strings when a version segment is added', async () => {
+test('xyz tile URLs preserve query strings without injecting version segments', async () => {
   const withQuery = { ...manifest, region: { ...manifest.region,
     tiles: { ...manifest.region.tiles, url: 'https://packs.example/poc/tiles/{z}/{y}/{x}.png?token=secret' } } };
   const catalogQuery = { schemaVersion: 1, addons: [{ id: withQuery.id, version: withQuery.version,
@@ -83,5 +105,5 @@ test('xyz tile URLs preserve query strings when a version segment is added', asy
     fetchImpl: async () => ({ ok: true, arrayBuffer: async () => Buffer.from(JSON.stringify(withQuery)) }),
   });
   const binding = regionPackFromProfile(full, withQuery.id, { coreVersion: '1.8.0' });
-  assert.equal(binding.urlTemplate, 'https://packs.example/poc/tiles/1.0.0/{z}/{y}/{x}.png?token=secret');
+  assert.equal(binding.urlTemplate, 'https://packs.example/poc/tiles/{z}/{y}/{x}.png?token=secret');
 });

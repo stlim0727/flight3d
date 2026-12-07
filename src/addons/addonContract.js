@@ -30,6 +30,7 @@ const AIRCRAFT_ADDON_ID = /^[a-z0-9][a-z0-9._-]*\/aircraft\/[a-z0-9][a-z0-9._-]*
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const IDENTIFIER = /^[a-z0-9][a-z0-9._-]*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const PLACEHOLDER_SHA256 = '0'.repeat(64);
 const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
 export function compareVersions(left, right) {
@@ -1265,12 +1266,27 @@ export function validateAddonManifest(manifest, { addonApiVersion, coreVersion }
       errors.push('region verticalDatum is required');
     }
     const tiles = manifest.region?.tiles;
-    if (!tiles || !['pmtiles', 'xyz-image', 'terrain-rgb'].includes(tiles.format)
-      || !Number.isInteger(tiles.minZoom) || !Number.isInteger(tiles.maxZoom)
-      || tiles.minZoom < 0 || tiles.maxZoom < tiles.minZoom || tiles.maxZoom > 22) {
-      errors.push('region tiles need a supported format and a valid zoom range');
+    if (tiles !== undefined) {
+      if (!tiles || typeof tiles !== 'object' || !['pmtiles', 'xyz-image', 'terrain-rgb'].includes(tiles.format)
+        || !Number.isInteger(tiles.minZoom) || !Number.isInteger(tiles.maxZoom)
+        || tiles.minZoom < 0 || tiles.maxZoom < tiles.minZoom || tiles.maxZoom > 22) {
+        errors.push('region tiles need a supported format and a valid zoom range');
+      } else if (tiles.format === 'pmtiles') {
+        validResource({ url: tiles.url, sha256: tiles.sha256 ?? tiles.checksum }, errors, 'region tiles');
+      } else if (tiles.template !== undefined) {
+        if (typeof tiles.template !== 'string' || !tiles.template) {
+          errors.push('region tiles template must be a non-empty URL template');
+        }
+        if (typeof tiles.immutableRevision !== 'string' || !tiles.immutableRevision.trim()) {
+          errors.push('region tiled collections require an immutableRevision');
+        }
+        if (tiles.indexSha256 !== undefined && (typeof tiles.indexSha256 !== 'string' || !SHA256.test(tiles.indexSha256))) {
+          errors.push('region tiles indexSha256 must be a sha256 hex digest');
+        }
+      } else {
+        validResource({ url: tiles.url, sha256: tiles.checksum }, errors, 'region tiles');
+      }
     }
-    validResource({ url: tiles?.url, sha256: tiles?.checksum }, errors, 'region tiles');
   }
   if (type === 'region') {
     validateBuildingOverrides(manifest.region?.buildingOverrides, errors, 'region.buildingOverrides');
@@ -1474,7 +1490,7 @@ function validateContactMarkers(markers, errors) {
   }
 }
 
-export function validateCatalog(catalog) {
+export function validateCatalog(catalog, { allowPlaceholderHashes = false } = {}) {
   const errors = [];
   if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
     return { ok: false, errors: ['unsupported catalog'] };
@@ -1493,6 +1509,9 @@ export function validateCatalog(catalog) {
       continue;
     }
     validResource({ url: entry.url, sha256: entry.sha256 }, errors, `catalog ${entry.id}`);
+    if (!allowPlaceholderHashes && entry.sha256 === PLACEHOLDER_SHA256) {
+      errors.push(`catalog ${entry.id} must not use a placeholder sha256`);
+    }
     if (seen.has(entry.id)) {
       errors.push(seen.get(entry.id) === entry.version
         ? `duplicate catalog entry for ${entry.id}@${entry.version}`
@@ -1542,7 +1561,7 @@ export function normalizeManifestUrls(manifest, baseUrl) {
     }
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value)) {
-      if (key === 'url' && typeof child === 'string' && child) {
+      if ((key === 'url' || key === 'template') && typeof child === 'string' && child) {
         value[key] = absoluteAddonUrl(child, baseUrl, 'addon resource URL');
       } else {
         visit(child);

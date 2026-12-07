@@ -204,7 +204,7 @@ test('scaffolding produces valid manifests and catalogs for every addon kind and
       assert.equal(manifestCheck.ok, true, `${kind}@${coreVersion} manifest invalid: ${manifestCheck.errors.join('; ')}`);
       const lintCheck = lintAddonSet([result.files['addon.json']], { coreVersion });
       assert.equal(lintCheck.ok, true, `${kind}@${coreVersion} lint failed: ${lintCheck.errors.join('; ')}`);
-      const catalogCheck = validateCatalog(result.files['catalog.json']);
+      const catalogCheck = validateCatalog(result.files['catalog.json'], { allowPlaceholderHashes: true });
       assert.equal(catalogCheck.ok, true, `${kind}@${coreVersion} catalog invalid: ${catalogCheck.errors.join('; ')}`);
       assert.match(result.files['README.md'], /scripts\/addon-dev\.mjs catalog/);
       assert.doesNotMatch(result.files['README.md'], /scripts\/addon-contract\.mjs catalog/);

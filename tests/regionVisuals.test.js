@@ -61,7 +61,7 @@ function pinnedPack() {
 test('a pinned region pack carries palette, building overrides and bookmarks', () => {
   const pack = pinnedPack();
   assert.equal(pack.id, 'poc/region/visual-bay');
-  assert.ok(pack.urlTemplate.startsWith('https://packs.example/visual-bay/tiles/1.0.0/'));
+  assert.ok(pack.urlTemplate.startsWith('https://packs.example/visual-bay/tiles/'));
   assert.deepEqual(regionPaletteHex(pack), {
     deepColor: '#0b3a63', shallowColor: '#3db8c9', roughness: 0.22, daylightScale: 1.45, hazeColor: '#dcecf5',
   });
