@@ -30,12 +30,24 @@ const IMPACT_MARK_FADE = 4;
 const IMPACT_MARK_HOT = 1;
 const IMPACT_MARK_COOL = 5;
 // A strike up a building's side scorches the street below, where the burning
-// wreck lands. Fuel state is not known here, so half tanks are assumed.
+// wreck lands; the scorch grows with the fuel aboard (half tanks when the
+// caller does not know).
 const SCORCH_MIN_LIFT = 6;
 const SCORCH_RADIUS = 12;
-const SCORCH_FUEL_SHARE = 0.35 + 0.65 * 0.5;
+const DEFAULT_FUEL_SHARE = 0.5;
 const SCORCH_GROW = 1.2;
 const SCORCH_LIFE = 30;
+// Without an ignition outcome (remote and replayed crashes) the wreck smokes this long.
+const LEGACY_WRECK_SMOKE = 30;
+// A burning wreck (#1382): flames licking off it, a dark column above, and
+// both dying down over the last stretch of the fire.
+const WRECK_FIRE_DEFAULT = 70;
+const WRECK_FIRE_FADE = 20;
+const WRECK_FLAME_INTERVAL = 0.12;
+const WRECK_FIRE_SMOKE_INTERVAL = 0.2;
+const WRECK_FIRE_SMOKE = 0x2b2825;
+// An ignited crash at low speed still makes a fireball of this heat.
+const IGNITED_MIN_HEAT = 0.5;
 const MARK_EMBER = new THREE.Color(0xff6a1f);
 const SNOW_MIST = 0xeef3f8;
 const MARK_SOOT = new THREE.Color(0x1c1916);
@@ -303,7 +315,11 @@ export class ExplosionSystem {
     const smokeStart = this.smokePuffs.length;
     const debrisStart = this.debrisParticles.length;
     const cometStart = this.cometDebris.length;
-    const baseHeat = options.detonation ? 1 : THREE.MathUtils.smoothstep(speed, 55, 120);
+    // A crash that did not set its fuel alight (#1382) has no fireball:
+    // dust and fragments only. `ignited` left out keeps the speed-driven burst.
+    const ignited = options.detonation ? undefined : options.ignited;
+    const speedHeat = options.detonation ? 1 : THREE.MathUtils.smoothstep(speed, 55, 120);
+    const baseHeat = ignited === false ? 0 : ignited === true ? Math.max(IGNITED_MIN_HEAT, speedHeat) : speedHeat;
     const heat = baseHeat > 0 ? Math.min(1.6, baseHeat * intensity) : 0;
     const flashHeat = normal ? Math.max(heat, CONTACT_FLASH_MIN * spread) : heat;
     if (flashHeat > 0) {
@@ -356,21 +372,36 @@ export class ExplosionSystem {
     }
     if (normal) {
       this.spawnImpactMark(pos, normal, THREE.MathUtils.clamp(3 + 6 * spread, 3, 10));
-      this.spawnStreetScorch(pos, normal, impactPower(speed));
+      if (ignited !== false) this.spawnStreetScorch(pos, normal, impactPower(speed), options.fuel);
     }
     // Mid-air detonations leave no ground wreck; a persistent smoke column
     // suspended in the sky would outlive the fireball at the wrong position.
-    if (crashResult.type !== 'AIR') {
+    // A crash whose fuel did not catch leaves no fire or smoke column either.
+    if (crashResult.type !== 'AIR' && ignited !== false) {
+      const fire = ignited === true;
       const groundWreckage = {
         pos: origin.clone(),
         timer: 0,
-        duration: 30.0,
-        smokeInterval: 0.25,
+        duration: fire ? (options.fireDuration ?? WRECK_FIRE_DEFAULT) : LEGACY_WRECK_SMOKE,
+        smokeInterval: fire ? WRECK_FIRE_SMOKE_INTERVAL : 0.25,
+        flameInterval: 0,
+        fire,
+        size: fire ? THREE.MathUtils.clamp(options.fireSize ?? 1, 1, 2.5) : 1,
+        anchor: null,
         isWater: false
       };
       this.persistentWreckages.push(groundWreckage);
       this.persistentWreckage = groundWreckage;
     }
+  }
+
+  /**
+   * Lets the latest burning wreck follow the piece it burns on (the fuselage
+   * sliding on after the impact). It stays where it was once that piece is gone.
+   */
+  followWreckage(object) {
+    const w = this.persistentWreckage;
+    if (w?.fire && object?.position) w.anchor = object;
   }
 
   /**
@@ -492,11 +523,12 @@ export class ExplosionSystem {
    * Burn mark on the street below a strike up a wall, a little out from its
    * foot. Roof strikes and low wall strikes leave only the surface mark.
    */
-  spawnStreetScorch(point, normal, power) {
+  spawnStreetScorch(point, normal, power, fuel = DEFAULT_FUEL_SHARE) {
     const out = new THREE.Vector3(normal.x, 0, normal.z);
     if (!this.terrain || out.lengthSq() < 0.25) return;
     out.normalize();
-    const radius = SCORCH_RADIUS * power * SCORCH_FUEL_SHARE;
+    const share = THREE.MathUtils.clamp(Number.isFinite(fuel) ? fuel : DEFAULT_FUEL_SHARE, 0, 1);
+    const radius = SCORCH_RADIUS * power * (0.35 + 0.65 * share);
     const at = point.clone().addScaledVector(out, radius * 0.5);
     const ground = this.terrain.getHeight(at.x, at.z);
     if (!Number.isFinite(ground) || point.y - ground < SCORCH_MIN_LIFT) return;
@@ -1032,6 +1064,10 @@ export class ExplosionSystem {
       const w = this.persistentWreckages[i];
       w.timer += dt;
       if (w.timer < w.duration) {
+        if (w.fire) {
+          this.updateWreckFire(w, dt);
+          continue;
+        }
         w.smokeInterval = (w.smokeInterval ?? 0.25) - dt;
         if (w.smokeInterval <= 0) {
           w.smokeInterval = 0.25;
@@ -1091,12 +1127,61 @@ export class ExplosionSystem {
     });
   }
 
-  spawnWreckageSmoke(pos) {
+  /** One step of a burning wreck: flames and dark smoke, dying down at the end. */
+  updateWreckFire(w, dt) {
+    if (w.anchor) {
+      if (w.anchor.parent) w.pos.copy(w.anchor.position);
+      else w.anchor = null;
+    }
+    const strength = THREE.MathUtils.clamp((w.duration - w.timer) / WRECK_FIRE_FADE, 0, 1);
+    w.flameInterval -= dt;
+    if (w.flameInterval <= 0) {
+      // Fewer flames as the fire dies down; the last of it only smoulders.
+      w.flameInterval = WRECK_FLAME_INTERVAL / Math.max(0.25, strength);
+      if (strength > 0.1) this.spawnWreckageFlame(w.pos, strength, w.size);
+    }
+    w.smokeInterval -= dt;
+    if (w.smokeInterval <= 0) {
+      w.smokeInterval = WRECK_FIRE_SMOKE_INTERVAL / Math.max(0.3, strength);
+      this.spawnWreckageSmoke(w.pos, { color: WRECK_FIRE_SMOKE, scale: (0.8 + 0.6 * strength) * Math.sqrt(w.size), rise: 1.3, life: 7 });
+    }
+  }
+
+  spawnWreckageFlame(pos, strength = 1, size = 1) {
+    if (this.fireballs.length >= 60) return;
+    this.ensureTextures();
+    const sprite = new THREE.Sprite(createFlipbookMaterial(this.fireTexture, {
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    sprite.position.copy(pos).add(new THREE.Vector3(
+      (Math.random() - 0.5) * 5.0 * size,
+      0.5 + Math.random() * 1.5 * size,
+      (Math.random() - 0.5) * 5.0 * size
+    ));
+    const scale = (2.5 + Math.random() * 2.5) * (0.6 + 0.4 * strength) * size;
+    sprite.scale.set(scale, scale, 1.0);
+    this.group.add(sprite);
+    this.fireballs.push({
+      sprite,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 1.0, 3.0 + Math.random() * 3.0, (Math.random() - 0.5) * 1.0),
+      scale,
+      growth: 1.5 + Math.random() * 1.5,
+      life: 0.0,
+      maxLife: 0.7 + Math.random() * 0.5,
+      isWater: false
+    });
+  }
+
+  spawnWreckageSmoke(pos, { color = null, scale = 1, rise = 1, life = 4.5 } = {}) {
     if (this.smokePuffs.length >= 120) return; // Particle budget cap
     this.ensureTextures();
     const spriteMat = createFlipbookMaterial(this.smokeTexture, {
       transparent: true,
       opacity: 0.75,
+      ...(color === null ? {} : { color }),
       depthWrite: false
     });
 
@@ -1109,11 +1194,11 @@ export class ExplosionSystem {
 
     const vel = new THREE.Vector3(
       (Math.random() - 0.5) * 2.0 + 1.2, // Wind drift
-      3.0 + Math.random() * 4.0,
+      (3.0 + Math.random() * 4.0) * rise,
       (Math.random() - 0.5) * 2.0
     );
 
-    const baseScale = 4.0 + Math.random() * 4.0;
+    const baseScale = (4.0 + Math.random() * 4.0) * scale;
     sprite.scale.set(baseScale, baseScale, 1.0);
 
     this.group.add(sprite);
@@ -1123,7 +1208,7 @@ export class ExplosionSystem {
       scale: baseScale,
       growth: 3.5,
       life: 0.0,
-      maxLife: 4.5
+      maxLife: life
     });
   }
 

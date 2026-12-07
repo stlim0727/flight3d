@@ -345,7 +345,8 @@ export class FlightAudio {
       if (layered) this.impacts.playWaterImpact(impact.severity, this.masterGain);
       return;
     }
-    this.combat?.playExplosion(w, this.isMuted);
+    // A crash whose fuel did not catch (#1382) breaks up without a detonation.
+    if (impact?.ignited !== false) this.combat?.playExplosion(w, this.isMuted);
     if (!layered) return;
     if (impact.surface === 'tree') this.impacts.playCrunch(impact.severity, this.masterGain);
     else if (impact.surface === 'structure') this.impacts.playSnap(impact.severity, this.masterGain);

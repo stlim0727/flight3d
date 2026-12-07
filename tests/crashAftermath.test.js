@@ -230,7 +230,9 @@ test('triggerCrash starts the aftermath at the impact with the visible sea and r
   const result = { type: 'WATER', point: new THREE.Vector3(1, 0, 2) };
   sim.triggerCrash(result, new THREE.Vector3(50, -5, 0));
   const explosion = calls.find(c => c[0] === 'explosion');
-  assert.deepEqual(explosion[3], { persistentFoam: false, snow: false });
+  assert.deepEqual(explosion[3], { persistentFoam: false, snow: false, ignited: false, fuel: 0, fireDuration: 70, fireSize: 1 });
+  assert.equal(result.ignited, false, 'a ditching never burns');
+  assert.equal(result.fuel, 0);
   const [, crash, , options] = calls.find(c => c[0] === 'aftermath');
   assert.equal(crash, result);
   assert.equal(options.time, 42);

@@ -17,6 +17,7 @@ import { bodyScrapeState, crashImpactCue, bodyContactKnockSeverity, structuralSn
 import { createGroundSurfaceQueries, validateTerrainProviderOverride } from '../environment/TerrainProvider.js';
 import { ObstacleContactState } from '../physics/obstacleContact.js';
 import { classifyImpactSurface } from '../effects/CrashAftermath.js';
+import { fireDuration, fireSize, fuelShare, resolveCrashIgnition } from '../effects/crashIgnition.js';
 
 const GEAR_LABELS = {
   nose: 'nose.gear',
@@ -522,19 +523,40 @@ export class PhysicsIntegratorMethods {
       speedKnots: this.telemetry?.iasKnots,
     });
 
+    // Whether the fuel catches (#1382): the fuel aboard, how hard and how
+    // steeply it went in, and a tank already burning from a hit.
+    const ignition = resolveCrashIgnition(crashResult, impactVelocity, {
+      fuel: fuelShare(this.engines),
+      tankHit: Boolean(this.playerLocalizedDamage?.burning),
+      time: this.totalSimTime ?? 0,
+    });
+    crashResult.fuel = ignition.fuel;
+    crashResult.ignited = ignition.ignited;
+
     // 1. Spawn Visual Explosion Particles, Fireball, Smoke & Dynamic Light Flash
     const isOnRunway = (x, z) => Boolean(this.currentAirport?.isOnRunway?.(x, z));
     const surface = this.crashAftermath ? classifyImpactSurface(crashResult, isOnRunway, this.currentTerrain) : null;
-    this.explosionSystem.spawnExplosion(crashResult, impactVelocity,
-      this.crashAftermath ? { persistentFoam: false, snow: surface === 'snow' } : undefined);
+    this.explosionSystem.spawnExplosion(crashResult, impactVelocity, {
+      ...(this.crashAftermath ? { persistentFoam: false, snow: surface === 'snow' } : {}),
+      ...(ignition.ignited === null ? {} : {
+        ignited: ignition.ignited,
+        fuel: ignition.fuel,
+        fireDuration: fireDuration(this.aero?.wingspan),
+        fireSize: fireSize(this.aero?.wingspan),
+      }),
+    });
 
     // 2. Procedural Audio: detonation plus the struck surface (tree crunch,
     // structural snap, water slap/spray/hiss), scaled by the same impact speed.
-    this.audio.playExplosion(crashResult.type === 'WATER', crashImpactCue(crashResult, impactVelocity));
+    // Fuel that did not catch makes no detonation.
+    this.audio.playExplosion(crashResult.type === 'WATER',
+      { ...crashImpactCue(crashResult, impactVelocity), ignited: ignition.ignited });
 
     // 3. Aircraft Structural Damage Visuals
     this.aircraft.triggerCrashVisuals(crashResult.type);
     this.aircraftBreakup.spawn(this.aircraft, impactVelocity);
+    // The fire burns on the fuselage as it slides on.
+    if (ignition.ignited) this.explosionSystem.followWreckage?.(this.aircraftBreakup.mainPiece?.object);
     this.cameraSystem.beginCrashView(this.aircraftBreakup);
     // Foam and skid trails that outlast the burst; stepped with the debris.
     this.crashAftermath?.begin(crashResult, impactVelocity, {

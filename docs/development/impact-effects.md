@@ -44,8 +44,9 @@ With a `normal`, `spawnExplosion` anchors the solid-impact effects to the surfac
   the strike there.
 - A wall strike at least 6 m above the ground also scorches the street below,
   half a radius out from the wall foot, as in the reference model. Radius is
-  12 m × power × the fuel share (half tanks assumed: fuel state is not known
-  here); it spreads from 30 % to full size in 1.2 s and fades out by 30 s.
+  12 m × power × (0.35 + 0.65 × the fuel share aboard; half tanks for remote
+  and replayed crashes), and only when the fuel caught (see Crash aftermath,
+  Ignition); it spreads from 30 % to full size in 1.2 s and fades out by 30 s.
   Roof strikes and low wall strikes leave only the surface mark. On the unlit
   Neon streets at night the soot scorch is barely visible.
 - At most four marks exist; `clear()` removes them. The decal program is linked
@@ -277,9 +278,10 @@ It does not simulate collisions between fragments or with buildings after impact
 
 `CrashAftermath` (`src/effects/CrashAftermath.js`) keeps what a local crash
 leaves in the scene after the burst. Phase 1 (#1380) covers white water and
-skid trails, phase 2 (#1381) secondary debris contacts and snow; fuel
-ignition and the replay/remote lifecycle are later phases. Calibration follows Rolandjg/fableflight `crash.rs`
-(`Foam`, `piece_splash`).
+skid trails, phase 2 (#1381) secondary debris contacts and snow, phase 3
+(#1382) fuel ignition; the replay/remote lifecycle is a later phase.
+Calibration follows Rolandjg/fableflight `crash.rs` (`Foam`, `piece_splash`,
+`crash_ignition_chance`).
 
 - **Clock and seed.** `triggerCrash` starts it at the impact; `stepPhysics`
   advances it right after the debris, on the same post-impact fixed steps, and
@@ -332,17 +334,42 @@ ignition and the replay/remote lifecycle are later phases. Calibration follows R
   knock it plays after the crash, coalesced to one per 0.12 s, and not while
   muted or paused. These ejecta are transient particles; the contact record
   itself is deterministic.
+- **Ignition.** `triggerCrash` decides once whether the fuel catches
+  (`src/effects/crashIgnition.js`) and records `crashResult.fuel` (the share
+  of tank capacity aboard, `engines.fuelKg / engines.fuelCapacityKg`) and
+  `crashResult.ignited`. The chance is fableflight's: none at or below 2 %
+  fuel; 0.95 × fuel with a tank already burning (the player's localized
+  combat damage `burning`, the nearest thing to fableflight's ruptured wing
+  tank; there is no per-tank damage); otherwise smoothstep((½v² − 250) /
+  1750) × fuel × (0.45 + 0.55 × steep), with steep the downward share of the
+  impact velocity. A ditching never burns; a building or tower strike always
+  does while fuel is above 2 %. The draw comes from its own stream of the
+  aftermath seed (impact point and simulation time), so the same crash always
+  ends the same way and the foam and trail draws are unchanged. Not ignited:
+  no fireball, fire flash, comet debris, detonation sound, street scorch or
+  smoke column, only the brief dust plume and fragments. Ignited: the
+  fireball (at least half heat, even at low speed), then a wreck fire for
+  70 s (85 s with a wingspan over 11 m) that follows the fuselage while it
+  slides: flames every 0.12 s and a dark smoke column, sized for a heavy as
+  fableflight's (span / 5.5)^0.75 next to an 11 m span (at most 2.5×), dying down over
+  the last 20 s, within the existing fireball (60) and smoke (120) budgets.
+  The street scorch below a wall strike scales with 0.35 + 0.65 × fuel instead
+  of assumed half tanks. Air bursts and remote or replayed crashes pass no
+  outcome and keep the speed-driven burst and the 30 s smoke.
 - **Rendering and budget.** Foam and trails are two unlit, vertex-faded quad
   batches (one draw call each, at most 24 patches and 64 segments, the oldest
   giving way), with the shared `applyLogDepthOffset` bias. The startup
   explosion warmup links the program.
 - **Reset.** `clearCrashState` clears it: no patches, segments or piece memory
   or contact cues remain and nothing advances until the next crash; the
-  breakup's pending contacts clear with it. The existing 30 s smoke
-  and debris persistence after a reset is unchanged (phase 4, #1383).
+  breakup's pending contacts clear with it. The existing smoke or wreck
+  fire and debris persistence after a reset is unchanged (phase 4, #1383).
 
 `node --test tests/crashAftermath.test.js` checks surface classes, foam and
 trails still visible at 20 s, split-request determinism (contacts included),
 caps, reset, the local/remote foam hand-off, the warmup program, contact rate
 limits, water contacts, snow cover on coastal and valley terrain, snow mist
-and furrows, cue presentation and debris audio.
+and furrows, cue presentation and debris audio. `tests/crashIgnition.test.js`
+checks the ignition table (the reference tests included), fixed-seed
+outcomes, unignited and burning wrecks, the legacy 30 s smoke, the
+fuel-scaled scorch and the `triggerCrash` record.
