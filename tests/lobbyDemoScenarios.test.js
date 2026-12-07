@@ -152,7 +152,7 @@ function setupMockDOM() {
   // Pre-create standard lobby elements
   const commonIds = [
     'btn-fly', 'btn-lobby-resume', 'btn-lobby-end',
-    'lobby-briefing', 'lobby-loading', 'lobby-selection',
+    'lobby-loading', 'lobby-selection',
     'lobby-demo-options', 'lobby-demo-select', 'lobby-demo-briefing',
     'lobby-valley-options', 'lobby-pilot-human', 'lobby-pilot-ai',
     'lobby-valley-gyro', 'lobby-valley-settings', 'lobby-valley-preflight',
@@ -551,7 +551,7 @@ test('Paris Eiffel Tower default bookmark selects the showcase cruise point', ()
   const originalDoc = globalThis.document;
   try {
     const { mockDocument, elements } = setupMockDOM();
-    for (const id of ['lobby-map-state', 'lobby-map-airport', 'lobby-map-runway', 'lobby-map-point', 'lobby-map-departure']) {
+    for (const id of ['lobby-map-state', 'lobby-map-airport', 'lobby-map-point']) {
       elements.set(id, new MockElement(id, 'select'));
     }
     globalThis.document = mockDocument;

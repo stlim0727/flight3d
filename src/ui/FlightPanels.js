@@ -16,6 +16,7 @@ export const CAMERA_MODES = [
   [5, 'gear'],
   [7, 'auto'],
   [9, 'director'],
+  [11, 'cad'],
 ];
 
 export function touchLabel(text) {

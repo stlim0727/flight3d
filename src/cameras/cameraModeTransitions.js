@@ -11,6 +11,7 @@ export function showTemporaryView(cs, m, durationSeconds = 4.5, onComplete = nul
     cs.flybySet = false;
     cs.flybyRegime = null;
   }
+  cs.onModeChange?.(cs.mode);
 }
 
 export function cancelTemporaryView(cs) {
@@ -20,6 +21,7 @@ export function cancelTemporaryView(cs) {
       cs.mode = cs.savedMode;
       cs.savedMode = null;
       if (cs.mode === cs.constructor.MODES.DRONE) cs.droneInitialized = false;
+      cs.onModeChange?.(cs.mode);
     }
     cs.onTemporaryViewComplete = null;
   }
@@ -91,6 +93,7 @@ export function applyMode(cs, m) {
   }
   if (cs.mode === cs.constructor.MODES.DRONE) cs.droneInitialized = false;
   if (cs.mode === cs.constructor.MODES.DIRECTOR) cs.cinematicDirector?.reset?.();
+  cs.onModeChange?.(cs.mode);
   return true;
 }
 
@@ -129,6 +132,7 @@ export function updateAutoAndTemporary(cs, dt, aircraftMesh, flightState) {
         cs.mode = cs.savedMode;
         cs.savedMode = null;
         if (cs.mode === cs.constructor.MODES.DRONE) cs.droneInitialized = false;
+        cs.onModeChange?.(cs.mode);
         if (cs.onTemporaryViewComplete) {
           const cb = cs.onTemporaryViewComplete;
           cs.onTemporaryViewComplete = null;

@@ -3,6 +3,7 @@ import { regionalCruise } from './config/regionalCruises.js';
 import { ExternalAirportStreamer } from './world/ExternalAirportStreamer.js';
 import { UnifiedWorld } from './world/UnifiedWorld.js';
 import { FlightUiPlanner } from './ui/FlightUiPlanner.js';
+import { refreshMissionDialogueAction, showMissionDialogue } from './ui/missionDialogue.js';
 import { LandmarkPins } from './ui/LandmarkPins.js';
 import { StartupProgressView } from './ui/StartupProgressView.js';
 import { compileVisibleScene, QualityShaderWarmup } from './core/sceneShaderWarmup.js';
@@ -437,6 +438,12 @@ class FlightSimulator {
     this.hudView = new HudView(this);
     this.cameraSystem.onResetLook = () => {
       this.showToast(() => t('camera.view.centered'));
+    };
+    this.cameraSystem.onModeChange = (mode) => {
+      const active = mode === CameraSystem.MODES.CAD;
+      if (this.cadView && this.cadView.active !== active) {
+        this.cadView.setActive(active);
+      }
     };
     this.cameraSystem.onGazeClick = (clientX, clientY) => this.handleGazeCanvasClick(clientX, clientY);
     this.loadAircraftConfig(resolveAircraftConfig(savedSelection.aircraft) || BOEING_737_800);
@@ -990,11 +997,35 @@ class FlightSimulator {
       installPilotArena(this);
     }
     const urlSeed = Number(new URLSearchParams(location.search).get('seed'));
-    return this.pilotMissionStarter.start({
+    const record = await this.pilotMissionStarter.start({
       missionId, addonScenarioId: descriptor.packId, pilotKind: 'ai', environmentProfile: 'calm-debug-v1',
       seed: Number.isSafeInteger(seed) ? seed : (Number.isSafeInteger(urlSeed) && urlSeed >= 0 ? urlSeed : 7),
       playback,
     });
+    refreshMissionDialogueAction(this.demoDirector ?? {});
+    return record;
+  }
+
+  takeControlOfPilotArena() {
+    const runner = this.pilotArena;
+    if (!runner || (!runner.active && !runner.preparing) || runner.record?.pilotKind === 'human') return false;
+    const stopped = this.pilotMissionStarter?.requestManualControl?.('player-takeover') ?? false;
+    if (!stopped) runner.stop('player-takeover');
+    if (this.pendingAddonScenarioPilot?.recovery) this.pendingAddonScenarioPilot = null;
+    this.inputCoordinator?.updateInputBlocked?.(this);
+    this.syncFlowUi?.();
+    const scenario = this.addonScenarioRunner?.scenario ?? null;
+    if (scenario && !this.squadronSpectator && this.demoDirector) {
+      showMissionDialogue(this.demoDirector, {
+        title: scenario.title ?? scenario.id,
+        description: scenario.briefing ?? '',
+        primaryAction: null,
+      });
+    } else {
+      refreshMissionDialogueAction(this.demoDirector ?? {});
+    }
+    this.showToast?.(t('manual.control.engaged'));
+    return true;
   }
 
   /**
@@ -1339,24 +1370,33 @@ class FlightSimulator {
    * models persist across selections.
    */
   warmCockpitShaders(aircraft) {
-    const cockpit = aircraft.cockpit;
-    if (!cockpit || !cockpit.gltfCockpitGroup) return;
+    const cockpit = aircraft?.cockpit;
+    if (!cockpit) return;
+    const prevOnModelReady = cockpit.onModelReady;
     cockpit.onModelReady = () => {
+      prevOnModelReady?.();
       this.renderDiagnostics?.refreshScene();
-      const visible = cockpit.group.visible;
-      // Include cabin lights even if the user is currently in an exterior view.
-      // compileAsync gathers lights synchronously, then polls program readiness.
-      cockpit.group.visible = true;
-      try {
-        cockpit.shaderWarmup = this.renderer.compileAsync(
-          cockpit.gltfCockpitGroup, this.camera, this.scene
-        ).catch(error => console.warn('Cockpit shader warmup failed:', error));
-      } finally {
-        cockpit.group.visible = visible;
+      if (cockpit.gltfCockpitGroup && typeof this.renderer?.compileAsync === 'function') {
+        const visible = cockpit.group.visible;
+        // Include cabin lights even if the user is currently in an exterior view.
+        // compileAsync gathers lights synchronously, then polls program readiness.
+        cockpit.group.visible = true;
+        try {
+          cockpit.shaderWarmup = Promise.resolve(this.renderer.compileAsync(
+            cockpit.gltfCockpitGroup, this.camera, this.scene
+          )).catch(error => console.warn('Cockpit shader warmup failed:', error));
+        } catch (error) {
+          console.warn('Cockpit shader warmup failed:', error);
+          cockpit.shaderWarmup = Promise.resolve();
+        } finally {
+          cockpit.group.visible = visible;
+        }
+      } else {
+        cockpit.shaderWarmup = Promise.resolve();
       }
       // A cockpit entry the gate held lands once the programs are compiled, so the cut never
       // arrives a frame ahead of the shaders it needs.
-      cockpit.shaderWarmup?.then(() => this.cameraSystem?.completeCockpitEntry());
+      cockpit.shaderWarmup.then(() => this.cameraSystem?.completeCockpitEntry());
     };
   }
 

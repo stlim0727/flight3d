@@ -156,4 +156,11 @@ test('WaterOcean (Camera Anchoring, Grid Snapping & Gerstner Waves)', async (t) 
       'Fragment shader must push water depth behind coplanar Y=0 coastal land'
     );
   });
+
+  await t.test('applies positive polygonOffset so standard 24-bit depth presets avoid Z-fighting with sea-level terrain', () => {
+    const ocean = new WaterOcean(36000, 96, { quality: 'performance' });
+    assert.equal(ocean.material.polygonOffset, true);
+    assert.ok(ocean.material.polygonOffsetFactor > 0, 'polygonOffsetFactor must push water farther');
+    assert.ok(ocean.material.polygonOffsetUnits > 0, 'polygonOffsetUnits must push water farther');
+  });
 });

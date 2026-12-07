@@ -228,16 +228,6 @@ body[data-flow="paused"] #pause-menu { display: flex; }
 .lobby-language { display: flex; align-items: center; gap: calc(3px * var(--ui-scale, 1)); }
 .lobby-language > .lobby-label { display: none; }
 .lobby-loading { color: #fbbf24; font-size: calc(11px * var(--ui-scale, 1)); line-height: 1.5; margin: 0; }
-.lobby-briefing {
-  white-space: pre-line;
-  color: #a6b5c8;
-  border-top: 1px solid rgba(148, 163, 184, .14);
-  font-family: 'JetBrains Mono', 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: calc(10px * var(--ui-scale, 1));
-  line-height: 1.45;
-  padding-top: calc(6px * var(--ui-scale, 1));
-  letter-spacing: -0.01em;
-}
 .lobby-group { display: flex; flex-direction: column; gap: calc(4px * var(--ui-scale, 1)); min-width: 0; }
 .lobby-label { color: #94a3b8; font-size: calc(10px * var(--ui-scale, 1)); font-weight: 500; letter-spacing: .2px; }
 .lobby-buttons { display: flex; flex-wrap: wrap; gap: calc(4px * var(--ui-scale, 1)); }
@@ -499,14 +489,6 @@ dialog.lobby-map-dialog::backdrop {
   -webkit-user-select: none;
 }
 #lobby-map-svg:active { cursor: grabbing; }
-.lobby-map-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-  gap: calc(6px * var(--ui-scale, 1));
-}
-.lobby-map-row label { display: flex; flex-direction: column; gap: calc(3px * var(--ui-scale, 1)); min-width: 0; }
-.lobby-map-row label[hidden] { display: none; }
-.lobby-map-row select { width: 100%; }
 .lobby-map-browser { display: grid; gap: calc(8px * var(--ui-scale, 1)); min-width: 0; }
 .lobby-map-toolbar { display: flex; gap: calc(6px * var(--ui-scale, 1)); position: relative; }
 .lobby-map-toolbar::before {
@@ -1957,18 +1939,8 @@ body.hud-folded #hud-locator-glass { display: none; }
 .spec-badge:empty { display: none; }
 .lobby-card .btn.active .spec-badge { color: #7dd3fc; }
 .lobby-card .btn:disabled { opacity: .45; cursor: not-allowed; }
-.lobby-link { align-self: flex-start; color: #7dd3fc; font-size: 10px; text-decoration: none; border: 1px solid rgba(125, 211, 252, .3); border-radius: 999px; padding: 3px 9px; }
-.lobby-link:hover, .lobby-link:focus-visible { background: rgba(125, 211, 252, .12); outline: none; }
 .lobby-time-chips .lobby-time-chip { flex: 1 1 calc(25% - 6px); min-height: 30px; padding: 4px 6px; font-variant-numeric: tabular-nums; }
 .lobby-scenarios .btn-preset.active { box-shadow: inset 3px 0 0 #38bdf8; }
-.lobby-briefing {
-  background: rgba(0, 0, 0, .25);
-  border: 1px solid rgba(56, 189, 248, .18);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10.5px;
-}
 .lobby-card .btn-fly { box-shadow: 0 0 18px rgba(56, 189, 248, .22); }
 .compact-ui .lobby-time-chips .lobby-time-chip { min-height: 44px; }
 
@@ -2166,7 +2138,6 @@ body.hud-folded #hud-locator-glass { display: none; }
   box-shadow: inset 3px 0 0 #fff, 0 0 16px rgb(255 255 255 / 16%);
   color: #fff;
 }
-#lobby-screen .lobby-briefing { background: var(--sky-glass-fill); border-color: rgb(255 255 255 / 16%); color: var(--sky-glass-text-muted); }
 #lobby-screen .lobby-panels { scrollbar-color: rgb(255 255 255 / 35%) transparent; }
 #lobby-screen .lobby-card .btn-fly {
   background: var(--sky-glass-accent);

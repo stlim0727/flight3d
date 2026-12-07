@@ -22,6 +22,7 @@ export function getViewName(cs) {
     case cs.constructor.MODES.HUD: return 'HUD';
     case cs.constructor.MODES.DIRECTOR: return 'CINEMATIC DIRECTOR';
     case cs.constructor.MODES.BANDIT_POV: return 'BANDIT POV';
+    case cs.constructor.MODES.CAD: return 'CAD VIEW';
     default: return 'CAMERA';
   }
 }
