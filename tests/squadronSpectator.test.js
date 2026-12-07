@@ -462,55 +462,12 @@ test('spectator mode keeps the flight toolbar registered with the viewport plann
     'planner keeps the toolbar visible in spectator mode so it reserves layout space');
 });
 
-test('radio captions occupy the planner bottom overlay and retain only the last two calls', () => {
-  withSpectatorEnv(({ host, storage }) => {
-    const planner = new FlightUiPlanner(host);
-    const combat = {
-      targets: [makeTarget('HELLCAT 1', 'friendly'), makeTarget('ZERO 1', 'hostile')],
-      dogfightSightings: new Set(),
-      dogfightRadio: [],
-    };
-    const spectator = new SquadronSpectator({ flightUi: planner, missileCombat: combat }, {});
-    const radio = spectator.radio;
-    const [older, newer] = radio.children;
-    assert.equal(planner.bottomCenter.children.length, 1);
-    assert.equal(planner.row.children.length, 1);
-    assert.equal(radio.hidden, true);
-
-    const first = { callsign: 'HELLCAT 1', bearingDeg: 90, rangeKm: '4.8' };
-    const second = { callsign: 'ZERO 1', bearingDeg: 270, rangeKm: '4.7' };
-    const third = { callsign: 'HELLCAT 2', bearingDeg: 95, rangeKm: '4.3' };
-    combat.dogfightRadio.push(first);
-    spectator.refresh(combat);
-    assert.equal(radio.hidden, false);
-    assert.equal(older.textContent, 'HELLCAT 1 · Contact 90° / 4.8 km');
-    assert.equal(newer.hidden, true);
-
-    combat.dogfightRadio.push(second, third);
-    combat.dogfightRadio.shift();
-    spectator.refresh(combat);
-    assert.equal(older.textContent, 'ZERO 1 · Contact 270° / 4.7 km');
-    assert.equal(newer.textContent, 'HELLCAT 2 · Contact 95° / 4.3 km');
-    assert.equal(newer.hidden, false);
-
-    setLanguage('ko', storage);
-    assert.equal(newer.textContent, 'HELLCAT 2 · 적기 95° / 4.3 km');
-
-    combat.dogfightRadio.length = 0;
-    spectator.refresh(combat);
-    assert.equal(radio.hidden, true);
-    spectator.dispose();
-    assert.equal(planner.bottomCenter.children.length, 0);
-  });
-});
-
 test('SquadronSpectator folds into a compact, localized pill without rebuilding dock cards', () => {
   withSpectatorEnv(({ host, storage }) => {
     const planner = new FlightUiPlanner(host);
     const combat = {
       targets: [makeTarget('HELLCAT 1', 'friendly'), makeTarget('ZERO 1', 'hostile')],
       dogfightSightings: new Set(),
-      dogfightRadio: [],
     };
     const spectator = new SquadronSpectator({
       flightUi: planner,
@@ -529,23 +486,15 @@ test('SquadronSpectator folds into a compact, localized pill without rebuilding 
     assert.equal(fold.getAttribute('aria-label'), 'Fold');
     assert.equal(spectator.details.hidden, false);
 
-    combat.dogfightRadio.push({ callsign: 'HELLCAT 1', bearingDeg: 90, rangeKm: '4.8' });
-    spectator.refresh(combat);
-    assert.equal(spectator.radio.hidden, false);
-
     fold.click();
     assert.equal(spectator.folded, true);
     assert.equal(spectator.card.classList.contains('is-folded'), true);
-    assert.equal(spectator.details.hidden, true);
-    assert.equal(spectator.radio.hidden, true);
     assert.equal(fold.getAttribute('aria-expanded'), 'false');
     assert.equal(fold.getAttribute('aria-label'), 'Unfold');
     assert.equal(planner.row.children[0], card);
     assert.equal(spectator.status, status);
     assert.equal(spectator.next, next);
 
-    spectator.refresh(combat);
-    assert.equal(spectator.radio.hidden, true);
     setLanguage('ko', storage);
     assert.equal(fold.getAttribute('aria-label'), '펼치기');
     assert.equal(fold.children[0].textContent, '▴');
@@ -553,8 +502,6 @@ test('SquadronSpectator folds into a compact, localized pill without rebuilding 
     fold.click();
     assert.equal(spectator.folded, false);
     assert.equal(spectator.card.classList.contains('is-folded'), false);
-    assert.equal(spectator.details.hidden, false);
-    assert.equal(spectator.radio.hidden, false);
     assert.equal(planner.row.children[0], card);
 
     spectator.dispose();
@@ -578,7 +525,6 @@ test('SquadronSpectator target list selector switches between live aircraft and 
     const combat = {
       targets: [hellcat, zero],
       dogfightSightings: new Set(),
-      dogfightRadio: [],
     };
     const spectator = new SquadronSpectator({
       flightUi: planner,

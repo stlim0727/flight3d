@@ -16,7 +16,6 @@ export default {
   'spectator.result.sideAirborne': '{side} 편대 생존',
   'spectator.result.noneAirborne': '양측 편대 전멸',
   'spectator.following': '추적 중: {callsign}',
-  'spectator.radio.contact': '{callsign} · 적기 {bearingDeg}° / {rangeKm} km',
   'spectator.cad.toggle': 'CAD 보기',
   'spectator.cad.isometric': '등각',
   'spectator.cad.top': '상면',

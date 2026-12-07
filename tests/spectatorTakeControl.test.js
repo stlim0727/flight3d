@@ -157,7 +157,6 @@ test('SquadronSpectator suppresses built-in controls panel when mountControlsPan
     const combat = {
       targets: [f1, h1],
       dogfightSightings: new Set(['friendly']),
-      dogfightRadio: [{ callsign: 'HELLCAT 1', bearingDeg: 270, rangeKm: '5.0' }],
     };
     const taken = [];
     const banner = {
@@ -196,23 +195,16 @@ test('SquadronSpectator suppresses built-in controls panel when mountControlsPan
 
     assert.equal(doc.body.classList.contains('squadron-spectating'), true);
     assert.equal(planner.row.children.length, 1);
-    assert.equal(planner.bottomCenter.children.length, 1);
+    assert.equal(planner.bottomCenter.children.length, 0);
     assert.equal(takeControlButton.textContent, 'Take control');
     assert.equal(takeControlButton.disabled, false);
-
     spectator.refresh(combat);
-    assert.equal(spectator.radio.hidden, false);
 
     const obsEn = spectator.getObservation('en');
     assert.equal(obsEn.locale, 'en');
     assert.equal(obsEn.followed.callsign, 'HELLCAT 1');
     assert.equal(obsEn.followed.canTakeControl, true);
     assert.equal(obsEn.friendlySpotted, true);
-
-    spectator.setRadioFolded(true);
-    assert.equal(spectator.radio.hidden, true);
-    spectator.setRadioFolded(false);
-    assert.equal(spectator.radio.hidden, false);
 
     assert.equal(spectator.cycleFollowed(), h1);
     const obsZero = spectator.getObservation('ko');
@@ -549,7 +541,7 @@ test('spectator scenarios do not show a duplicate mission banner', () => {
 test('spectator panel can render a routed script action', () => {
   withSpectatorEnv(({ doc, host }) => {
     const planner = new FlightUiPlanner(host);
-    const combat = { targets: [], dogfightSightings: new Set(), dogfightRadio: [] };
+    const combat = { targets: [], dogfightSightings: new Set() };
     let invoked = null;
     const spectator = new SquadronSpectator({ flightUi: planner, missileCombat: combat, gameFlow: { returnToLobby() {} }, fly() {} }, {}, {
       onAction: action => { invoked = action; },
@@ -568,7 +560,7 @@ test('CAD view is no longer mounted in the spectator dock because it is a camera
   withSpectatorEnv(({ host }) => {
     const planner = new FlightUiPlanner(host);
     const spectator = new SquadronSpectator({ flightUi: planner, cadView: {} }, {}, { mountControlsPanel: false });
-    assert.equal(planner.owners.get('spectator').has('spectator-cad-control'), false);
+    assert.equal(planner.owners.get('spectator')?.has('spectator-cad-control') ?? false, false);
     spectator.dispose();
   });
 });
