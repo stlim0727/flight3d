@@ -873,9 +873,10 @@ body:has(
 /* Spectator mode hides pilot-HUD chrome while keeping #hud-overlay, #menu-toggle, #lobby-screen, and #flight-ui live. */
 body.squadron-spectating :is(
   .hud-strip,
-  .hud-top-actions,
+  .flight-display-toggle,
+  #btn-hud-fold,
   .flight-more-panel,
-  .flight-strip-panel,
+  .flight-strip-panel:not(#camera-strip),
   #ap-bar,
   #ap-panel,
   #pov-actions-bar,
