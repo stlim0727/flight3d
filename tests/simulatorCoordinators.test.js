@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { SimulatorAudioCoordinator } from '../src/core/SimulatorAudioCoordinator.js';
 import { SimulatorInputCoordinator } from '../src/core/SimulatorInputCoordinator.js';
 import { FLOW } from '../src/ui/GameFlowController.js';
+import { Object3D, PerspectiveCamera, Vector3 } from 'three';
+import { CameraSystem } from '../src/cameras/CameraSystem.js';
 
 describe('SimulatorAudioCoordinator', () => {
   it('delegates update to audio with distance, cockpit mode and spatial pose', () => {
@@ -59,6 +61,30 @@ describe('SimulatorAudioCoordinator', () => {
 });
 
 describe('SimulatorInputCoordinator', () => {
+  it('allows contact inspection and gaze selection on the same canvas tap', () => {
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 10000);
+    camera.updateMatrixWorld(true);
+    const target = { id: 'raider', callsign: 'RAIDER', alive: true, position: new Vector3(0, 0, -500) };
+    const cameraSystem = new CameraSystem(camera, null);
+    let inspections = 0;
+    const sim = {
+      camera, cameraSystem,
+      gameFlow: { state: FLOW.FLIGHT },
+      hudView: { inspectScenarioContact() { inspections++; return true; } },
+      renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) } },
+      missileCombat: { targets: [target] },
+      showToast() {},
+    };
+    new SimulatorInputCoordinator(sim).handleGazeCanvasClick(sim, 640, 360);
+    assert.equal(inspections, 1);
+    assert.equal(cameraSystem.gazeTarget?.id, target.id);
+    cameraSystem.update(1 / 60, new Object3D(), {}, null, true);
+    assert.equal(cameraSystem.gazePositionValid, true);
+    target.alive = false;
+    cameraSystem.update(1 / 60, new Object3D(), {}, null, true);
+    assert.equal(cameraSystem.isGazeActive(), false);
+  });
+
   it('releases all controls', () => {
     let releasedKeys = false;
     let touchStick = null;

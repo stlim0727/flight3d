@@ -397,3 +397,29 @@ test('gaze acquires a newly selected target visible in the assisted rear view', 
     }
   }
 });
+
+test('fixed spectator gaze acquires, follows, and releases a moving target', () => {
+  const camera = cameraLookingForward();
+  const system = new CameraSystem(camera, null);
+  const anchor = new THREE.Object3D();
+  const position = new THREE.Vector3(0, 0, -500);
+  let alive = true;
+  system.setGazeTarget({ getPosition: () => alive ? position : null });
+  system.update(1 / 60, anchor, {}, null, true);
+  assert.equal(system.gazePositionValid, true);
+
+  for (let frame = 1; frame <= 120; frame++) {
+    position.copy(targetAtYaw(anchor.position, frame / 120 * 1.2));
+    system.update(1 / 60, anchor, {}, null, true);
+    const projected = position.clone().project(camera);
+    assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1,
+      'the selected aircraft stays visible from the fixed viewpoint');
+    assert.deepEqual(camera.position, anchor.position);
+  }
+
+  alive = false;
+  system.update(1 / 60, anchor, {}, null, true);
+  assert.equal(system.isGazeActive(), false);
+  for (let frame = 0; frame < 180; frame++) system.update(1 / 60, anchor, {}, null, true);
+  assert.ok(camera.quaternion.angleTo(anchor.quaternion) < 1e-4, 'release restores the fixed view');
+});
