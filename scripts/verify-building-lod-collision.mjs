@@ -36,8 +36,8 @@ function candidates(colliders, pick) {
   const distance = ({ rings }) => Math.hypot(...centroid(rings[0]));
   const near = colliders.filter(collider => distance(collider) < 700 && collider.rings.length === 1);
   return pick === 'nearest gable'
-    ? near.filter(({ gable }) => gable).sort((a, b) => distance(a) - distance(b))
-    : near.filter(({ gable }) => !gable).sort((a, b) => (b.roof - b.low) - (a.roof - a.low));
+    ? near.filter(({ pitchedRoof }) => pitchedRoof?.shape === 'gabled').sort((a, b) => distance(a) - distance(b))
+    : near.filter(({ pitchedRoof }) => !pitchedRoof).sort((a, b) => (b.roof - b.low) - (a.roof - a.low));
 }
 
 // Roof points 1 m inside the outline, and wall points whose probes cannot
@@ -164,7 +164,7 @@ async function verifyRegion({ name, latitude, longitude, pick }) {
       .filter(([tag]) => ['height', 'num_floors', 'roof_shape', 'class', 'subtype'].includes(tag))) : null,
     tier,
     heightM: +(sample.roof - sample.low).toFixed(1),
-    gable: Boolean(sample.gable),
+    gable: sample.pitchedRoof?.shape === 'gabled',
     footprintM2: Math.round(footprintM2),
     centre: (({ latitude: lat, longitude: lon }) => [+lat.toFixed(6), +lon.toFixed(6)])(localToWgs84(cx, cz, origin)),
     probes: { interior: interior.length, walls: walls.length },
