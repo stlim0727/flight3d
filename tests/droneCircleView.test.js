@@ -330,5 +330,53 @@ describe('Drone Orbit View & Demo Pre/Post-Flight Integration', () => {
       assert.strictEqual(mockBanner.style.display, 'none');
       assert.strictEqual(mockOpenBtn.style.display, 'none');
     });
+
+    it('should not minimize banner when clicking interactive controls or spectator controls inside bannerEl', () => {
+      const sim = createMockSimulator();
+      const director = new DemoFlightDirector(sim);
+      const listeners = new Map();
+      const mockBanner = {
+        style: { display: 'flex' },
+        classList: { toggle() {}, add() {}, remove() {} },
+        querySelector: () => null,
+        addEventListener(type, fn) { listeners.set(type, fn); },
+      };
+      const prevDoc = globalThis.document;
+      globalThis.document = {
+        getElementById: id => (id === 'demo-banner' ? mockBanner : null),
+      };
+      try {
+        director.initUI();
+      } finally {
+        globalThis.document = prevDoc;
+      }
+
+      const onClick = listeners.get('click');
+      assert.strictEqual(typeof onClick, 'function');
+
+      director.isActive = true;
+      director.isBannerMinimized = false;
+
+      onClick({
+        target: {
+          closest: selector => (selector.includes('select') ? {} : null),
+        },
+      });
+      assert.strictEqual(director.isBannerMinimized, false, 'select click must not minimize banner');
+
+      onClick({
+        target: {
+          closest: selector => (selector.includes('.spectator-banner-controls') ? {} : null),
+        },
+      });
+      assert.strictEqual(director.isBannerMinimized, false, 'spectator-banner-controls click must not minimize banner');
+
+      onClick({
+        target: {
+          closest: () => null,
+        },
+      });
+      assert.strictEqual(director.isBannerMinimized, true, 'non-interactive banner click should toggle/minimize banner');
+    });
   });
 });

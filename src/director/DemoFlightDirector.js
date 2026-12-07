@@ -124,10 +124,12 @@ export class DemoFlightDirector {
       });
     }
 
-    // Toggle demo on banner click (excluding buttons)
+    // Toggle banner only on non-interactive banner regions (not buttons, selects, or spectator controls)
     if (this.bannerEl) {
       this.bannerEl.addEventListener('click', (e) => {
-        if (e.target !== this.skipBtn && e.target !== this.closeBtn && !this.skipBtn?.contains(e.target) && !this.closeBtn?.contains(e.target)) {
+        const target = e.target;
+        if (target?.closest?.('button, select, input, textarea, a, .spectator-banner-controls')) return;
+        if (target !== this.skipBtn && target !== this.closeBtn && !this.skipBtn?.contains(target) && !this.closeBtn?.contains(target)) {
           this.toggleBanner();
         }
       });

@@ -1049,10 +1049,12 @@ body.squadron-spectating .flight-ui-overflow {
 
 .flight-ui-card.mission-banner-card {
   display: block;
-  width: min(440px, calc(100vw - var(--edge-left, 8px) - var(--edge-right, 8px)));
+  width: min(560px, calc(100vw - var(--edge-left, 8px) - var(--edge-right, 8px)));
   max-width: calc(100% - var(--edge-left) - var(--edge-right));
   height: auto;
   max-height: none;
+  overflow: visible;
+  white-space: normal;
   padding: 0;
   background: none;
   backdrop-filter: none;
