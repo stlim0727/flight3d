@@ -301,15 +301,15 @@ class SimulatorHudAndBindingsMethods {
       }
     }
     if (elPapi && elPapiItem) {
-      const pacific = this.activePackState?.pack?.id === 'pacific-war-1942';
+      const hasFlightDeck = (this.addonVessels?.vessels ?? []).some(vessel => vessel?.descriptor?.flightDeck);
       const objective = this.addonScenarioRunner?.currentObjective;
-      const carrier = pacific && !this.isCrashed && !this.squadronSpectator
+      const carrier = hasFlightDeck && !this.isCrashed && !this.squadronSpectator
         ? carrierApproachIndicator(this.addonVessels?.vessels ?? [], this.currentAircraftId, {
           position: this.position, telemetry: this.telemetry, wind: this.aero?.windWorld,
           targets: this.missileCombat?.targets,
           vesselId: objective?.type === 'land-on-vessel' ? objective.vesselId : null,
         }) : null;
-      const papi = reflector || pacific ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
+      const papi = reflector || carrier ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
         x: this.position.x, z: this.position.z,
         altitudeFt: this.telemetry.altitudeFt,
         headingDeg: this.telemetry.headingDeg,

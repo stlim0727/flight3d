@@ -11,9 +11,12 @@ import {
 } from './baseAddonRegistry.js';
 import {
   DEFAULT_EXCLUSIVE_PACKS,
+  findRegisteredPack,
+  loadExternalPackRegistry,
   parseExclusivePackParam,
   resolvePackTarget,
 } from './packRegistry.js';
+import { setBehaviorApprovalUrls } from './runtime/loadApprovedAddonBehavior.js';
 import {
   hasExplicitAddonParams,
   loadSavedPackMode,
@@ -47,6 +50,8 @@ export class PackModeController {
     addonApiVersion = ADDON_API_VERSION,
     coreVersion = addonApiVersion,
     registeredPacks = DEFAULT_EXCLUSIVE_PACKS,
+    packRegistryUrl = null,
+    packRegistrySha256 = null,
     verifyAsset = null,
     loadDefaultBaseCatalog = null,
     stageMode = null,
@@ -60,6 +65,8 @@ export class PackModeController {
     this.addonApiVersion = coreVersion;
     this.coreVersion = coreVersion;
     this.registeredPacks = registeredPacks;
+    this.packRegistryUrl = packRegistryUrl;
+    this.packRegistrySha256 = packRegistrySha256;
     this.verifyAsset = verifyAsset;
     this.loadDefaultBaseCatalog = loadDefaultBaseCatalog
       ?? (() => loadDefaultBaseAddonCatalog({ fetchImpl: this.fetchImpl }));
@@ -192,14 +199,23 @@ export class PackModeController {
   }
 
   async _prepareExclusiveState(targetOrCatalog, { catalogUrl = '' } = {}) {
+    if ((!this.registeredPacks || this.registeredPacks.length === 0) && this.packRegistryUrl) {
+      this.registeredPacks = await loadExternalPackRegistry(this.packRegistryUrl, {
+        fetchImpl: this.fetchImpl,
+        expectedSha256: this.packRegistrySha256,
+      });
+    }
     let catalog;
     let resolvedUrl = catalogUrl;
+    let registeredPack = null;
     if (targetOrCatalog && typeof targetOrCatalog === 'object' && Array.isArray(targetOrCatalog.addons)) {
       catalog = targetOrCatalog;
       resolvedUrl = resolvedUrl || '';
+      registeredPack = resolvedUrl ? findRegisteredPack(resolvedUrl, this.registeredPacks) : null;
     } else {
       const target = resolvePackTarget(targetOrCatalog, { registeredPacks: this.registeredPacks });
       resolvedUrl = target.catalogUrl;
+      registeredPack = target.registeredPack;
       catalog = await loadAddonCatalog(resolvedUrl, { fetchImpl: this.fetchImpl });
     }
     const resolved = await resolveExclusivePackCatalog(catalog, {
@@ -208,12 +224,18 @@ export class PackModeController {
       fetchImpl: this.fetchImpl,
       verifyAsset: this.verifyAsset,
     });
+    const approvalUrls = [
+      registeredPack?.behaviorApprovalsUrl,
+      catalog?.pack?.behaviorApprovalsUrl,
+      resolved?.pack?.behaviorApprovalsUrl,
+    ].filter(Boolean);
     const aircraftDescriptors = new Map();
     for (const descriptor of resolved.aircrafts) {
       if (descriptor?.id) aircraftDescriptors.set(descriptor.id, descriptor);
     }
     return Object.freeze({
       ...resolved,
+      approvalUrls: Object.freeze([...new Set(approvalUrls)]),
       aircraftDescriptors,
       hud: resolved.pack.hud,
     });
@@ -247,6 +269,7 @@ export class PackModeController {
         await this.disposeActive(previousActive, previousStaged);
       }
       await this.commitMode?.(prepared, staged, previousActive);
+      setBehaviorApprovalUrls(prepared.mode === 'exclusive' ? (prepared.approvalUrls ?? []) : []);
       this._active = prepared;
       this._activeStaged = staged;
       this._loading = null;

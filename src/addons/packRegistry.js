@@ -1,21 +1,62 @@
+import { sha256Hex } from './addonContract.js';
 import { resolveCatalogUrl } from './addonCatalogBrowser.js';
 
+const PACK_REGISTRY_SCHEMA_VERSION = 1;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
 /**
- * Declarative default Exclusive Pack registry.
- * Pack content lives in external repositories; Flight3D core only stores
- * declarative card metadata and alias-to-catalog resolution here.
+ * Default built-in Exclusive Pack registry is empty.
+ * Featured packs are loaded from an external pinned/signed registry or
+ * provided explicitly by the host.
  */
-export const DEFAULT_EXCLUSIVE_PACKS = Object.freeze([
-  Object.freeze({
-    id: 'pacific-war-1942',
-    alias: 'pacific',
-    title: 'Pacific War 1942',
-    repo: 'stlim0727/flight3d-pacific-war',
-    catalogUrl: 'https://stlim0727.github.io/flight3d-pacific-war/catalog.json',
-    behaviorApprovalsUrl: 'https://raw.githubusercontent.com/stlim0727/flight3d-pacific-war/main/behavior-approvals.json',
-    mode: 'exclusive',
-  }),
-]);
+export const DEFAULT_EXCLUSIVE_PACKS = Object.freeze([]);
+
+export function validatePackRegistry(doc) {
+  if (!doc || typeof doc !== 'object' || doc.schemaVersion !== PACK_REGISTRY_SCHEMA_VERSION || !Array.isArray(doc.packs)) {
+    throw new Error('invalid pack registry');
+  }
+  return Object.freeze(doc.packs.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id
+      || typeof entry.title !== 'string' || !entry.title
+      || typeof entry.catalogUrl !== 'string' || !entry.catalogUrl) {
+      throw new Error(`invalid pack registry entry at index ${index}`);
+    }
+    if (entry.behaviorApprovalsUrl !== undefined && typeof entry.behaviorApprovalsUrl !== 'string') {
+      throw new Error(`invalid behaviorApprovalsUrl for pack ${entry.id}`);
+    }
+    return Object.freeze({ ...entry });
+  }));
+}
+
+export async function loadExternalPackRegistry(registryUrl, {
+  fetchImpl = globalThis.fetch,
+  expectedSha256 = null,
+} = {}) {
+  if (!registryUrl || typeof registryUrl !== 'string') {
+    throw new Error('pack registry URL is required');
+  }
+  const response = await fetchImpl(registryUrl, { redirect: 'error', credentials: 'omit' });
+  if (!response.ok) {
+    throw new Error(`pack registry fetch failed (${response.status}): ${registryUrl}`);
+  }
+  const buffer = await response.arrayBuffer();
+  if (expectedSha256) {
+    if (!SHA256_RE.test(expectedSha256)) {
+      throw new Error('invalid pack registry sha256 pin');
+    }
+    const actualSha256 = await sha256Hex(buffer);
+    if (actualSha256 !== expectedSha256) {
+      throw new Error(`pack registry checksum mismatch for ${registryUrl}`);
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(buffer));
+  } catch {
+    throw new Error(`malformed pack registry JSON: ${registryUrl}`);
+  }
+  return validatePackRegistry(parsed);
+}
 
 const OWNER_REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+$/;
 const LEGACY_ADDON_PARAMS = ['profile', 'addonManifest', 'addonSha256', 'addonPr'];

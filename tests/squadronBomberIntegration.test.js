@@ -9,7 +9,7 @@ import { VulcanCannon } from '../src/weapons/VulcanCannon.js';
 
 const formation = {
   id: 'd3a-strike', faction: 'hostile', aircraftId: 'd3a1-val', count: 1, pattern: 'finger-four',
-  pilotPersonaId: 'd3a1-val-bomber', role: 'cap',
+  pilotPersonaId: 'd3a1-val-bomber', pilotKind: 'bomber', role: 'cap',
   strikeTarget: { kind: 'world', x: 0, y: 0, z: -4000 },
   start: { latitude: 28, longitude: -177, altitudeM: 1800, headingDeg: 0, speedKnots: 140 },
 };
@@ -95,7 +95,7 @@ test('an escort screens a pending strike, engages a visible defender and resumes
   const combat = new AirToAirMissileSystem({ banditCount: 0 });
   const [bomber] = combat.spawnFormation({ ...formation, pilotProfile: legacyFormationPilotProfile(formation) });
   const escortFormation = {
-    ...formation, id: 'escort', aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight', role: 'escort',
+    ...formation, id: 'escort', aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight', pilotKind: 'dogfight', role: 'escort',
   };
   const [escort] = combat.spawnFormation({
     ...escortFormation, pilotProfile: legacyFormationPilotProfile(escortFormation),
