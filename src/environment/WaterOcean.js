@@ -277,7 +277,13 @@ export class WaterOcean {
         }
       `,
       transparent: false,
-      depthWrite: true
+      depthWrite: true,
+      // Presets without logarithmicDepthBuffer (performance, ultraLow) use a standard 24-bit
+      // depth buffer where wave crests and sea-level terrain (y >= 1.05) quantize to the same
+      // depth beyond ~2 km. Positive polygonOffset keeps water behind terrain without disabling Early-Z.
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 4
     });
 
     this.mesh = new THREE.Mesh(this.geometry, this.material);
