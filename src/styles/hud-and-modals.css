@@ -938,3 +938,15 @@ body.booting .audio-start-hint { display: none; }
 .btn-voice-skip:hover {
   background: linear-gradient(135deg, #0369a1, #075985);
 }
+
+.carrier-approach-cue {
+  width: 32px;
+  height: 20px;
+  flex: none;
+}
+
+.papi-lights[data-kind="lso"],
+.papi-lights[data-kind="chakkan"] {
+  gap: 4px;
+  white-space: nowrap;
+}

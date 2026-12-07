@@ -1,5 +1,6 @@
 import { APPROACH_DATA } from '../config/approachData.js';
 import { papiIndicator } from './papiIndicator.js';
+import { carrierApproachIndicator, drawCarrierApproachCue } from './carrierApproachIndicator.js';
 import { recoverSimulatorFlightStart } from '../core/simulatorFlightStart.js';
 import { t, bindText } from '../i18n/index.js';
 import { SHADOW_VIEWS } from '../director/CockpitShadowDemo.js';
@@ -296,14 +297,46 @@ class SimulatorHudAndBindingsMethods {
       }
     }
     if (elPapi && elPapiItem) {
-      const papi = reflector ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
+      const pacific = this.activePackState?.pack?.id === 'pacific-war-1942';
+      const objective = this.addonScenarioRunner?.currentObjective;
+      const carrier = pacific && !this.isCrashed && !this.squadronSpectator
+        ? carrierApproachIndicator(this.addonVessels?.vessels ?? [], this.currentAircraftId, {
+          position: this.position, telemetry: this.telemetry, wind: this.aero?.windWorld,
+          targets: this.missileCombat?.targets,
+          vesselId: objective?.type === 'land-on-vessel' ? objective.vesselId : null,
+        }) : null;
+      const papi = reflector || pacific ? null : papiIndicator(APPROACH_DATA[this.telemetry.airportKey], {
         x: this.position.x, z: this.position.z,
         altitudeFt: this.telemetry.altitudeFt,
         headingDeg: this.telemetry.headingDeg,
         onGround: this.telemetry.onGround,
       });
-      elPapiItem.hidden = !papi;
-      if (papi) {
+      const kind = carrier?.kind ?? 'papi';
+      const visibilityChanged = elPapiItem.hidden !== (!carrier && !papi);
+      elPapiItem.hidden = !carrier && !papi;
+      const label = document.getElementById('hud-approach-label');
+      if (label) {
+        const text = t(kind === 'papi' ? 'ui.hud.papi' : `ui.hud.carrier.${kind}`);
+        if (label.textContent !== text) label.textContent = text;
+      }
+      if (elPapi.dataset.kind !== kind) {
+        elPapi.replaceChildren();
+        elPapi.dataset.kind = kind;
+      }
+      if (carrier) {
+        if (elPapi.childElementCount === 0) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 64;
+          canvas.height = 40;
+          canvas.className = 'carrier-approach-cue';
+          canvas.setAttribute('aria-hidden', 'true');
+          elPapi.append(canvas, document.createElement('span'));
+        }
+        const text = t(`ui.hud.carrier.${carrier.state}`);
+        if (elPapi.lastElementChild.textContent !== text) elPapi.lastElementChild.textContent = text;
+        elPapi.setAttribute('aria-label', text);
+        drawCarrierApproachCue(elPapi.firstElementChild, carrier, this.totalSimTime ?? 0);
+      } else if (papi) {
         if (elPapi.childElementCount !== papi.lights.length) {
           elPapi.replaceChildren(...papi.lights.map(() => document.createElement('span')));
         }
@@ -312,6 +345,7 @@ class SimulatorHudAndBindingsMethods {
         });
         elPapi.setAttribute('aria-label', `PAPI: ${papi.whiteCount} white, ${papi.lights.length - papi.whiteCount} red`);
       }
+      if (visibilityChanged) this.flightUi?.requestLayout?.();
     }
     const warning = document.getElementById('hud-warning');
     if (warning) {

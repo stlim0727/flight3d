@@ -3,7 +3,11 @@
 import { PeerRoom } from '/src/multiplayer/PeerRoom.js';
 import { VoiceLink } from '/src/multiplayer/VoiceLink.js';
 import { DEFAULT_CONFIG } from '/src/multiplayer/protocol.js';
+// The distributed ghost test serves this fixture without the Vite build environment.
 const signalPort = Number(new URLSearchParams(location.search).get('signalPort'));
+const localOptions = signalPort ? {
+  host: '127.0.0.1', port: signalPort, secure: false, path: '/flight3d', config: { iceServers: [] },
+} : undefined;
 let prepareResolve;
 window.fixture = {
   flights: 0, prepared: [], ended: [], hold: false,
@@ -15,7 +19,7 @@ window.fixture = {
       return destination.stream;
     } });
     this.room = new PeerRoom({ room, name: room ? 'Guest' : 'Host', config: DEFAULT_CONFIG, voice: this.voice, waitingMs,
-      options: new URLSearchParams(location.search).has('public') ? undefined : { host: '127.0.0.1', port: signalPort, secure: false, path: '/flight3d', config: { iceServers: [] } },
+      options: localOptions,
       prepare: async (c, slot) => { this.prepared.push({ c, slot }); if (this.hold) await new Promise(r => { prepareResolve = r; }); },
       fly: () => this.flights++, ended: reason => this.ended.push(reason),
       remoteStream: stream => {

@@ -1,7 +1,7 @@
 // Real WebRTC data + audio, no WebGL or public service. Runs in ordinary hosted CI.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -18,7 +18,10 @@ try {
   signaling = spawn(process.execPath, ['--input-type=module', '-e', `import { PeerServer } from 'peer'; PeerServer({host:'127.0.0.1',port:${signalPort},path:'/flight3d',allow_discovery:false});`], { stdio: ['ignore', 'pipe', 'pipe'] });
   signaling.stderr.on('data', b => process.stderr.write(b));
   await until(async () => { try { return (await fetch(`http://127.0.0.1:${signalPort}/flight3d`)).ok; } catch { return false; } }, 'local PeerServer');
-  if (!publicMode) process.env.VITE_MULTIPLAYER_SIGNAL_URL = `http://127.0.0.1:${signalPort}/flight3d`;
+  if (!publicMode) {
+    process.env.VITE_MULTIPLAYER_SIGNAL_URL = `http://127.0.0.1:${signalPort}/flight3d`;
+    process.env.VITE_MULTIPLAYER_ICE_SERVERS = '[]';
+  }
   vite = await createServer({ server: { host: '127.0.0.1', port: vitePort, strictPort: true }, logLevel: 'error' }); await vite.listen();
   const gpuAngle = detectGpuAngle();
   const needsNoSandbox = Boolean(process.env.CI || process.env.GITHUB_ACTIONS || process.env.CHROME_NO_SANDBOX === '1' || (typeof process.getuid === 'function' && process.getuid() === 0));
@@ -27,6 +30,9 @@ try {
     '--headless=new', '--window-size=1280,900', `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`,
     '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required',
     '--disable-dev-shm-usage',
+    // All test peers must continue running their heartbeat and lease timers
+    // while CDP drives a different tab.
+    '--disable-background-timer-throttling',
     '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
     ...(needsNoSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
     '--use-gl=angle',
@@ -36,7 +42,7 @@ try {
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   chrome.stderr.on('data', b => { chromeLog = (chromeLog + b).slice(-8000); });
   await until(async () => { try { return (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).ok; } catch { return false; } }, 'Chrome CDP');
-  async function page(path = `/tests/fixtures/multiplayer.html?signalPort=${signalPort}${publicMode ? "&public=1" : ""}`, ready = 'Boolean(window.fixture)') {
+  async function page(path = '/tests/fixtures/multiplayer.html', ready = 'Boolean(window.fixture)') {
     const tab = await (await fetch(`http://127.0.0.1:${cdpPort}/json/new?${encodeURIComponent(`http://127.0.0.1:${vitePort}${path}`)}`, { method: 'PUT' })).json();
     const client = await connectCdp(tab.webSocketDebuggerUrl); browsers.push(client); await client.send('Runtime.enable');
     await until(() => client.evaluate(ready), 'page initialization', 90000); return client;
@@ -66,7 +72,7 @@ try {
   const restoredUi = await page('/tests/fixtures/multiplayer-ui.html', 'Boolean(window.uiFixture)');
   assert.deepEqual(await restoredUi.evaluate(`Object.fromEntries(['name','airport','aircraft','scenario'].map(key=>[key,document.getElementById('mp-'+key).value]))`),
     { name: 'Wing', airport: 'neon', aircraft: 'F16', scenario: 'runway' }, 'setup preferences restored in a new page');
-  const ghost = await page(`/tests/fixtures/ghost-host.html?signalPort=${signalPort}${publicMode ? '&public=1' : ''}`, 'Boolean(window.startFixtureGhost)');
+  const ghost = await page('/tests/fixtures/ghost-host.html', 'Boolean(window.startFixtureGhost)');
   const ghostCode = await ghost.evaluate('startFixtureGhost()');
   await until(() => ghost.evaluate('ghostHost.registered'), 'ghost registered');
   const companion = await page();
@@ -88,11 +94,11 @@ try {
   console.log('PASS ghost host: ordinary peer joins, automatic ready barrier, real AI movement, disconnect and same-code rejoin. No renderer.');
 
   // Ghost Host + Ghost Guest flying together with bidirectional voice (speaking and listening)
-  const ghostLeader = await page(`/tests/fixtures/ghost-host.html?signalPort=${signalPort}&voice=1`, 'Boolean(window.startFixtureGhost)');
+  const ghostLeader = await page('/tests/fixtures/ghost-host.html?voice=1', 'Boolean(window.startFixtureGhost)');
   const pairRoomCode = await ghostLeader.evaluate('startFixtureGhost({ voice: true, name: "Maverick" })');
   await until(() => ghostLeader.evaluate('ghostHost.registered'), 'ghost leader registered');
 
-  const ghostWingman = await page(`/tests/fixtures/ghost-host.html?signalPort=${signalPort}&voice=1`, 'Boolean(window.startFixtureGhostGuest)');
+  const ghostWingman = await page('/tests/fixtures/ghost-host.html?voice=1', 'Boolean(window.startFixtureGhostGuest)');
   await ghostWingman.evaluate(`startFixtureGhostGuest(${JSON.stringify(pairRoomCode)}, true)`);
 
   await until(async () => {

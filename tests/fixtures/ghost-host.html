@@ -10,9 +10,6 @@ window.startFixtureGhost = (options = {}) => {
     role: (typeof options === 'object' && options.role) || 'host',
     name: typeof options === 'object' ? options.name : undefined,
     voice: (typeof options === 'object' && options.voice !== undefined) ? options.voice : query.has('voice'),
-    options: query.has('public') ? undefined : {
-      host: '127.0.0.1', port: Number(query.get('signalPort')), path: '/flight3d', secure: false,
-    }
   });
   return room;
 };
