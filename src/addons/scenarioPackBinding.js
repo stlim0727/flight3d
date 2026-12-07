@@ -1,5 +1,4 @@
 import { validateAddonManifest } from './addonContract.js';
-import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
 
 function freezeCopy(value) {
   if (!value || typeof value !== 'object') return value;
@@ -102,7 +101,7 @@ export function scenarioPackFromProfile(profile, packId, { coreVersion } = {}) {
     objectives: freezeCopy(scenario.objectives ?? []),
     events: freezeCopy(scenario.events ?? []),
     formations: freezeCopy((scenario.formations ?? []).map(formation => {
-      const pilotProfile = formation.pilotProfile ?? legacyFormationPilotProfile(formation);
+      const pilotProfile = formation.pilotProfile ?? null;
       // Inline profiles inherit their owning formation's aircraft.
       return pilotProfile
         ? { ...formation, pilotKind: formation.pilotKind ?? pilotProfile.pilotKind ?? 'dogfight',

@@ -9,7 +9,6 @@ import { BanditFlightModel } from '../src/weapons/BanditFlightModel.js';
 import { buildGunSpec, M61A1_VULCAN, VulcanCannon } from '../src/weapons/VulcanCannon.js';
 import { presentCombatEvent } from '../src/weapons/combatPresentation.js';
 import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
-import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { getLanguage, setLanguage } from '../src/i18n/index.js';
 import { FlightRecorder } from '../src/core/FlightRecorder.js';
 import { ReplayRecorder } from '../src/core/ReplayRecorder.js';
@@ -245,7 +244,14 @@ test('AirToAirMissileSystem removeTarget preserves remaining targets cleanly and
     allowRespawn: false,
   });
 
-  const persona = legacyFormationPilotProfile({ aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight' });
+  const persona = {
+    aircraftId: 'a6m2-zero',
+    stallSpeedKnots: 78,
+    reactionSec: { nominal: 0.4, startleMaximum: 1 },
+    perception: { opticalRangeM: 5500, opticalBearingErrorDeg: 2, contactTtlSec: 1.4 },
+    control: { bankLimitDeg: 65, loadLimitG: 6.5, pitchRateLimitDegS: 19, smoothSeconds: 0.18, vibrationRms: 0.035 },
+    guidance: { pursuitSpeedOffsetMps: -8, searchSpeedOffsetMps: -8, cruiseStallFactor: 1.65, closingStallFactor: 1.65 },
+  };
   f16b.flight = new BanditFlightModel(f16b.position, f16b.velocity);
   f16b.quaternion = f16b.flight.quaternion;
   f16b.pilotPerception = { sample: values => ({ instruments: {

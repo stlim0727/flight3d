@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
-import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { SquadronDogfightPilot, canFightDogfight } from '../src/persona/SquadronDogfight.js';
 
-const profile = legacyFormationPilotProfile({ aircraftId: 'f6f-hellcat', pilotPersonaId: 'f6f-dogfight' });
+const profile = {
+  aircraftId: 'f6f-hellcat',
+  stallSpeedKnots: 84,
+  reactionSec: { nominal: 0.5, startleMaximum: 1.2 },
+  perception: { opticalRangeM: 5000, opticalBearingErrorDeg: 3, contactTtlSec: 1.2 },
+  control: { bankLimitDeg: 60, loadLimitG: 7, pitchRateLimitDegS: 20, smoothSeconds: 0.2, vibrationRms: 0.04 },
+  guidance: {
+    pursuitSpeedOffsetMps: 12, searchSpeedOffsetMps: 0, cruiseStallFactor: 0, closingStallFactor: 1.8,
+    extension: { stallFactor: 1.55, lostContactRangeM: 1000, durationSec: 5, speedOffsetMps: 18, bankLimitDeg: 25 },
+  },
+};
 const makePilot = () => new SquadronDogfightPilot(profile, 1, 37, 0, 1800, 100, new Vector3(45, 0, 35));
 const makePlane = (key, faction, z) => ({
   key, faction, alive: true, position: new Vector3(0, 1800, z),
@@ -311,7 +320,14 @@ test('Hellcat interceptors start leveling before crossing a pending strike', () 
 });
 
 test('Zeros and Hellcats lead oncoming climbs and turns before switching to gun alignment', () => {
-  const zero = legacyFormationPilotProfile({ aircraftId: 'a6m2-zero', pilotPersonaId: 'a6m2-dogfight' });
+  const zero = {
+    aircraftId: 'a6m2-zero',
+    stallSpeedKnots: 78,
+    reactionSec: { nominal: 0.4, startleMaximum: 1 },
+    perception: { opticalRangeM: 5500, opticalBearingErrorDeg: 2, contactTtlSec: 1.4 },
+    control: { bankLimitDeg: 65, loadLimitG: 6.5, pitchRateLimitDegS: 19, smoothSeconds: 0.18, vibrationRms: 0.035 },
+    guidance: { pursuitSpeedOffsetMps: -8, searchSpeedOffsetMps: -8, cruiseStallFactor: 1.65, closingStallFactor: 1.65 },
+  };
   for (const fighter of [zero, profile]) {
     const pilot = new SquadronDogfightPilot(fighter, 0, 37, 0, 1800, 100, new Vector3());
     pilot.intercept = fighter === profile;

@@ -263,6 +263,13 @@ function buildPacificFixture({
           count: 4,
           pattern: 'finger-four',
           role: 'escort',
+          pilotProfile: {
+            stallSpeedKnots: 84,
+            reactionSec: { nominal: 0.5, startleMaximum: 1.2 },
+            perception: { opticalRangeM: 5000, opticalBearingErrorDeg: 3, contactTtlSec: 1.2 },
+            control: { bankLimitDeg: 60, loadLimitG: 7, pitchRateLimitDegS: 20, smoothSeconds: 0.2, vibrationRms: 0.04 },
+            guidance: { pursuitSpeedOffsetMps: 12, searchSpeedOffsetMps: 0, cruiseStallFactor: 0, closingStallFactor: 1.8 },
+          },
           start: { latitude: 28.2, longitude: -177.34, altitudeM: 1850, headingDeg: 270, speedKnots: 195 },
         },
         {
@@ -272,6 +279,13 @@ function buildPacificFixture({
           count: 4,
           pattern: 'v-formation',
           role: 'intercept',
+          pilotProfile: {
+            stallSpeedKnots: 78,
+            reactionSec: { nominal: 0.4, startleMaximum: 1 },
+            perception: { opticalRangeM: 5500, opticalBearingErrorDeg: 2, contactTtlSec: 1.4 },
+            control: { bankLimitDeg: 65, loadLimitG: 6.5, pitchRateLimitDegS: 19, smoothSeconds: 0.18, vibrationRms: 0.035 },
+            guidance: { pursuitSpeedOffsetMps: -8, searchSpeedOffsetMps: -8, cruiseStallFactor: 1.65, closingStallFactor: 1.65 },
+          },
           start: { latitude: 28.21, longitude: -177.45, altitudeM: 2000, headingDeg: 90, speedKnots: 180 },
         },
       ],

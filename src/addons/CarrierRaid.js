@@ -24,7 +24,7 @@ export class CarrierRaid {
     this.escorts = 0;
     this.log = [];
     this.attackers = Array.from({ length: launchOnly ? 0 : rules.attackers }, (_, i) => ({
-      id: 'd3a-' + (i + 1), index: i,
+      id: `${rules.attackerIdPrefix ?? 'attacker'}-${i + 1}`, index: i,
       entry: rules.approachTurns ? rules.approachTurns + Math.floor(i / 4) : 1 + i * 3,
       phase: 'waiting', payload: true,
     }));

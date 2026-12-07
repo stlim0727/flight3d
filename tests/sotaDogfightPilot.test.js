@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { legacyFormationPilotProfile } from '../src/content/compatibility/legacyFormationPilots.js';
 import { SquadronDogfightPilot } from '../src/persona/SquadronDogfight.js';
 
-const base = legacyFormationPilotProfile({ aircraftId: 'f6f-hellcat', pilotPersonaId: 'f6f-dogfight' });
+const base = {
+  aircraftId: 'f6f-hellcat',
+  stallSpeedKnots: 84,
+  reactionSec: { nominal: 0.5, startleMaximum: 1.2 },
+  perception: { opticalRangeM: 5000, opticalBearingErrorDeg: 3, contactTtlSec: 1.2 },
+  control: { bankLimitDeg: 60, loadLimitG: 7, pitchRateLimitDegS: 20, smoothSeconds: 0.2, vibrationRms: 0.04 },
+  guidance: {
+    pursuitSpeedOffsetMps: 12, searchSpeedOffsetMps: 0, cruiseStallFactor: 0, closingStallFactor: 1.8,
+    extension: { stallFactor: 1.55, lostContactRangeM: 1000, durationSec: 5, speedOffsetMps: 18, bankLimitDeg: 25 },
+  },
+};
 
 test('SOTA sight-follow settings are inert by default and bounded when enabled', () => {
   const standard = new SquadronDogfightPilot(base, 1, 37, 0, 1800, 100, new Vector3(45, 0, 35));

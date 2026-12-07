@@ -1,6 +1,5 @@
 import { validateScenarioScripts } from './scenarioScripts.js';
 import { isFormationPilotProfile } from './formationPilotProfile.js';
-import { legacyFormationPilotProfile } from '../content/compatibility/legacyFormationPilots.js';
 import { isBomberPilotProfile, isBomberStrike } from '../persona/SquadronBomber.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
 import {
@@ -666,8 +665,10 @@ function validateScenarioFormations(formations, errors) {
       errors.push(`${where}.pilotProgram requires a pinned formation pilot with scoped observation and control capabilities`);
     }
     const pilotProfile = formation.pilotProfile;
-    const bomber = formation.pilotKind === 'bomber' || formation.task === 'strike'
-      || formation.pilotPersonaId === 'd3a1-val-bomber';
+    const bomber = formation.pilotKind === 'bomber' || formation.task === 'strike';
+    if (pilotProfile === undefined && formation.pilotProgram === undefined) {
+      errors.push(`${where} requires an inline pilotProfile or pinned pilotProgram`);
+    }
     if (pilotProfile !== undefined && !bomber && !isFormationPilotProfile(pilotProfile)) {
       errors.push(`${where}.pilotProfile requires bounded flight, perception, and guidance settings`);
     }
@@ -678,9 +679,8 @@ function validateScenarioFormations(formations, errors) {
       errors.push(`${where}.pilotProfile.aircraftId must match the formation aircraftId`);
     }
     if (formation.pilotPersonaId !== undefined && (typeof formation.pilotPersonaId !== 'string'
-      || !IDENTIFIER.test(formation.pilotPersonaId)
-      || (formation.pilotProfile === undefined && !legacyFormationPilotProfile(formation)))) {
-      errors.push(`${where}.pilotPersonaId must be a dogfight persona for its aircraftId`);
+      || !IDENTIFIER.test(formation.pilotPersonaId))) {
+      errors.push(`${where}.pilotPersonaId must be a valid identifier`);
     }
     if (formation.pilotKind !== undefined && !['dogfight', 'bomber'].includes(formation.pilotKind)) {
       errors.push(`${where}.pilotKind must be dogfight or bomber`);
@@ -949,7 +949,7 @@ function validateScenarioDeclaration(scenario, errors) {
   if (scenario.spectator === true) {
     const formations = Array.isArray(scenario.formations) ? scenario.formations : [];
     if (!['friendly', 'hostile'].every(faction => formations.some(formation => formation?.faction === faction))
-      || formations.some(formation => !(formation?.pilotProfile || formation?.pilotPersonaId
+      || formations.some(formation => !(formation?.pilotProfile
         || isFormationPilotProgram(formation?.pilotProgram)) || formation.respawn)
       || new Set(formations.map(formation => formation?.id)).size !== formations.length) {
       errors.push('scenario.spectator needs distinct persona formations on both factions with respawn disabled');
