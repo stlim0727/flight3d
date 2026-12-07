@@ -25,12 +25,18 @@
 // history (e.g. `git show 6dc9d814:public/models/c172.glb`).
 //
 // Regenerate: npm run build:textures [-- --dry-run]
-import { readFile, writeFile } from 'node:fs/promises';
+// KTX2 prototype (not shipped, see asset-lod.md):
+//   node scripts/optimize-glb-textures.mjs --format ktx2 --input <source.glb> --output <out.glb>
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Logger, PropertyType } from '@gltf-transform/core';
-import { KHRDracoMeshCompression } from '@gltf-transform/extensions';
-import { prune, textureCompress } from '@gltf-transform/functions';
+import { KHRDracoMeshCompression, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { getTextureColorSpace, listTextureSlots, prune, textureCompress } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
 import sharp from 'sharp';
 import * as THREE from 'three';
@@ -48,6 +54,14 @@ export const COLOR_WEBP_QUALITY = 85;
 export const NORMAL_WEBP_QUALITY = 60;
 // Largest per-channel spread (0-255) of a map still treated as one colour.
 export const NEAR_SOLID_TOLERANCE = 4;
+
+// KTX2 (KHR_texture_basisu) encoding, opt-in with --format ktx2. Colour, emissive
+// and metal/roughness maps use ETC1S (BasisLZ) at the highest quality level;
+// normal maps use UASTC + Zstandard, because ETC1S normal mode splits X/Y into
+// RGB/A, which three.js normal mapping does not read. RDO beyond lambda 1 saved
+// under 8% of the normal bytes while the 99.9th-percentile error grew from 7° to 31°.
+export const KTX2_ETC1S_ARGS = ['--encode', 'basis-lz', '--qlevel', '255', '--clevel', '4'];
+export const KTX2_UASTC_ARGS = ['--encode', 'uastc', '--uastc-quality', '2', '--uastc-rdo', '--uastc-rdo-l', '1', '--zstd', '18'];
 
 export const TEXTURE_TARGETS = [
   {
@@ -126,18 +140,87 @@ export async function flattenNearSolidTextures(document, { tolerance = NEAR_SOLI
   return flattened;
 }
 
+const execFileAsync = promisify(execFile);
+
+/** Locates the KTX-Software `ktx` CLI (KTX_CLI, PATH, or the default Windows install). */
+export function findKtxCli() {
+  if (process.env.KTX_CLI) return process.env.KTX_CLI;
+  const windowsDefault = 'C:/Program Files/KTX-Software/bin/ktx.exe';
+  return process.platform === 'win32' && existsSync(windowsDefault) ? windowsDefault : 'ktx';
+}
+
+/**
+ * Re-encodes every PNG/JPEG texture as KTX2 with the `ktx create` CLI (ETC1S for
+ * colour and data maps, UASTC for normal maps, full mip chains) and marks
+ * KHR_texture_basisu as required. Returns per-texture codec choices.
+ */
+export async function encodeKtx2Textures(document, { ktx = findKtxCli() } = {}) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'flight3d-ktx2-'));
+  const encoded = [];
+  try {
+    for (const [index, texture] of document.getRoot().listTextures().entries()) {
+      if (!/^image\/(png|jpeg)$/.test(texture.getMimeType())) continue;
+      const normal = listTextureSlots(texture).includes('normalTexture');
+      const srgb = getTextureColorSpace(texture) === 'srgb';
+      const image = sharp(Buffer.from(texture.getImage())).toColourspace('srgb');
+      const { channels } = await image.clone().stats();
+      const opaque = channels.length < 4 || channels[3].min === 255;
+      const input = path.join(directory, `${index}.png`);
+      const output = path.join(directory, `${index}.ktx2`);
+      await (opaque ? image.removeAlpha() : image.ensureAlpha()).png().toFile(input);
+      const format = `${opaque ? 'R8G8B8' : 'R8G8B8A8'}_${srgb ? 'SRGB' : 'UNORM'}`;
+      await execFileAsync(ktx, [
+        'create', '--format', format, '--assign-tf', srgb ? 'srgb' : 'linear', '--generate-mipmap',
+        ...(normal ? KTX2_UASTC_ARGS : KTX2_ETC1S_ARGS), input, output,
+      ]);
+      texture.setImage(new Uint8Array(await readFile(output))).setMimeType('image/ktx2');
+      encoded.push({ name: texture.getName(), codec: normal ? 'uastc' : 'etc1s', format });
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+  if (encoded.length) document.createExtension(KHRTextureBasisu).setRequired(true);
+  return encoded;
+}
+
+const WEBP_TRANSFORMS = [
+  textureCompress({
+    encoder: sharp,
+    targetFormat: 'webp',
+    formats: /^image\/(png|jpeg)$/,
+    slots: /^(?!normalTexture$).*/,
+    quality: COLOR_WEBP_QUALITY,
+    effort: 100,
+  }),
+  textureCompress({
+    encoder: sharp,
+    targetFormat: 'webp',
+    formats: /^image\/(png|jpeg)$/,
+    slots: /^normalTexture$/,
+    nearLossless: true,
+    quality: NORMAL_WEBP_QUALITY,
+    effort: 100,
+  }),
+];
+
 export async function optimizeGlbTextures({
   modelsDirectory = MODELS_DIRECTORY,
   targets = TEXTURE_TARGETS,
+  format = 'webp',
+  input = null,
+  output = null,
   dryRun = false,
 } = {}) {
+  if (format !== 'webp' && format !== 'ktx2') throw new Error(`Unknown texture format: ${format}`);
+  if ((input || output) && targets.length !== 1) throw new Error('--input/--output need exactly one target');
   const decoder = await draco3d.createDecoderModule({});
   const encoder = await draco3d.createEncoderModule({});
   const io = createGltfIO({ decoder, encoder }).setLogger(new Logger(Logger.Verbosity.WARN));
   const report = [];
 
   for (const target of targets) {
-    const sourcePath = path.join(modelsDirectory, target.file);
+    const sourcePath = input ? path.resolve(input) : path.join(modelsDirectory, target.file);
+    const outputPath = output ? path.resolve(output) : sourcePath;
     const sourceBytes = (await readFile(sourcePath)).byteLength;
     const document = await io.read(sourcePath);
     const entry = {
@@ -166,24 +249,9 @@ export async function optimizeGlbTextures({
         keepIndices: true,
         keepSolidTextures: false,
       }),
-      textureCompress({
-        encoder: sharp,
-        targetFormat: 'webp',
-        formats: /^image\/(png|jpeg)$/,
-        slots: /^(?!normalTexture$).*/,
-        quality: COLOR_WEBP_QUALITY,
-        effort: 100,
-      }),
-      textureCompress({
-        encoder: sharp,
-        targetFormat: 'webp',
-        formats: /^image\/(png|jpeg)$/,
-        slots: /^normalTexture$/,
-        nearLossless: true,
-        quality: NORMAL_WEBP_QUALITY,
-        effort: 100,
-      }),
+      ...(format === 'webp' ? WEBP_TRANSFORMS : []),
     );
+    entry.encodedTextures = format === 'ktx2' ? await encodeKtx2Textures(document) : [];
 
     const usesDraco = document
       .getRoot()
@@ -200,7 +268,8 @@ export async function optimizeGlbTextures({
     entry.textures = document.getRoot().listTextures().length;
     entry.textureBytes = textureBytes(document);
     entry.bytes = bytes.byteLength;
-    if (!dryRun) await writeFile(sourcePath, bytes);
+    entry.output = path.relative(ROOT_DIR, outputPath);
+    if (!dryRun) await writeFile(outputPath, bytes);
     report.push(entry);
   }
   return report;
@@ -212,13 +281,24 @@ function formatBytes(bytes) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const args = process.argv.slice(2);
-  for (const arg of args) {
-    if (arg !== '--dry-run') throw new Error(`Unknown argument: ${arg}`);
+  const options = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    const next = () => {
+      const value = args[++i];
+      if (value === undefined) throw new Error(`Missing value for ${arg}`);
+      return value;
+    };
+    if (arg === '--dry-run') options.dryRun = true;
+    else if (arg === '--format') options.format = next();
+    else if (arg === '--input') options.input = next();
+    else if (arg === '--output') options.output = next();
+    else throw new Error(`Unknown argument: ${arg}`);
   }
-  const dryRun = args.includes('--dry-run');
-  for (const entry of await optimizeGlbTextures({ dryRun })) {
+  const { dryRun } = options;
+  for (const entry of await optimizeGlbTextures(options)) {
     console.log(
-      `${entry.source}: ${formatBytes(entry.sourceBytes)} -> ${formatBytes(entry.bytes)} ` +
+      `${entry.source} -> ${entry.output}: ${formatBytes(entry.sourceBytes)} -> ${formatBytes(entry.bytes)} ` +
       `(textures ${entry.sourceTextures} / ${formatBytes(entry.sourceTextureBytes)} -> ` +
       `${entry.textures} / ${formatBytes(entry.textureBytes)}; removed ${entry.removedNodes.length} hidden node(s), ` +
       `flattened ${entry.flattenedTextures.length} near-solid map(s))` +
