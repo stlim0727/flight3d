@@ -106,7 +106,7 @@ export class DemoFlightDirector {
 
     if (this.skipBtn) {
       this.skipBtn.addEventListener('click', () => {
-        this.requestManualControl();
+        this.missionDialogueAction?.();
       });
     }
 

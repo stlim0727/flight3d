@@ -28,7 +28,7 @@ function createElements() {
     titleEl: { textContent: '' },
     descEl: { textContent: '' },
     badgeTextEl: { textContent: '' },
-    skipBtn: { style: {} },
+    skipBtn: { style: {}, setAttribute(name, value) { this[name] = value; } },
     openBtn: { style: {} },
     pillTextEl: { textContent: '' },
   };
@@ -37,16 +37,25 @@ function createElements() {
 test('demo and addon missions use the same banner with mode-specific badge and controls', () => {
   const elements = createElements();
 
+  let takeoverCount = 0;
   showMissionDialogue(elements, {
     title: 'Carrier Landing',
     description: 'Trap the deck.',
+    primaryAction: {
+      labelKey: 'spectator.action.takeControl',
+      onInvoke: () => { takeoverCount += 1; },
+      enabled: () => true,
+    },
   });
   assert.equal(elements.bannerEl.style.display, 'flex');
   assert.equal(elements.titleEl.textContent, 'Carrier Landing');
   assert.equal(elements.descEl.textContent, 'Trap the deck.');
   assert.equal(elements.badgeTextEl.textContent, 'MISSION');
   assert.equal(elements.pillTextEl.textContent, 'MISSION ▾');
-  assert.equal(elements.skipBtn.style.display, 'none');
+  assert.equal(elements.skipBtn.style.display, '');
+  assert.equal(elements.skipBtn.textContent, 'Take control');
+  elements.missionDialogueAction();
+  assert.equal(takeoverCount, 1);
   assert.equal(elements.bannerEl.classList.contains('mission-dialogue'), true);
 
   updateMissionDialogue(elements, {
@@ -55,9 +64,12 @@ test('demo and addon missions use the same banner with mode-specific badge and c
   });
   assert.equal(elements.descEl.textContent, 'Cleared to land.');
 
+  elements.requestManualControl = () => { takeoverCount += 1; };
   setMissionDialogueMode(elements, 'demo');
   assert.equal(elements.badgeTextEl.textContent, 'AUTO DEMO');
   assert.equal(elements.skipBtn.style.display, '');
+  elements.missionDialogueAction();
+  assert.equal(takeoverCount, 2);
   assert.equal(elements.bannerEl.classList.contains('mission-dialogue'), false);
 
   updateMissionDialogue(elements, { title: '[2/9] Pushback', description: 'Tug connected.' });

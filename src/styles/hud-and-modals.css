@@ -184,9 +184,6 @@ body, html {
   box-shadow: 0 0 8px #fbbf24;
 }
 
-.demo-banner.mission-dialogue .btn-demo-skip {
-  display: none;
-}
 
 .demo-badge {
   display: flex;

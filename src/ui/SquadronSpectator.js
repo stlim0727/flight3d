@@ -1,6 +1,7 @@
 import { Object3D } from 'three';
 import { bindText, getLanguage, inLanguage, t } from '../i18n/index.js';
 import { spectatorCombatState } from '../addons/scenarioEncounter.js';
+import { hideMissionDialogue, refreshMissionDialogueAction, showMissionDialogue, updateMissionDialogue } from './missionDialogue.js';
 
 const CONTACT_MARKER_MODES = ['minimal', 'full', 'off'];
 
@@ -38,7 +39,7 @@ export class SquadronSpectator {
     };
     this.status = null;
     this.followLabel = null;
-    this.takeControlBtn = null;
+    this.takeControlBtn = sim.demoDirector?.skipBtn ?? null;
     this.next = null;
     this.radio = null;
     this.radioCalls = [];
@@ -109,8 +110,8 @@ export class SquadronSpectator {
         };
         this.actionButtons.length = 0;
 
-        let takeControlBtn = null;
-        if (this.onTakeControl) {
+        let takeControlBtn = this.sim.demoDirector?.skipBtn ?? null;
+        if (!takeControlBtn && this.onTakeControl) {
           takeControlBtn = button('spectator.action.takeControl', () => {
             if (this.canTakeControl()) this.onTakeControl(this.followed);
           });
@@ -169,7 +170,7 @@ export class SquadronSpectator {
           this.followLabel = null;
           this.targetSelect = null;
           this.contactMarkerButton = null;
-          this.takeControlBtn = null;
+          this.takeControlBtn = this.sim.demoDirector?.skipBtn ?? null;
           this.next = null;
           this.fold = null;
           this.foldGlyph = null;
@@ -229,6 +230,17 @@ export class SquadronSpectator {
       ? [this.panelDescriptor, this.radioPanelDescriptor]
       : [this.radioPanelDescriptor, ...(this.sim.cadView ? [cadPanel] : [])];
     this.sim.flightUi?.setPanels('spectator', initialPanels);
+    showMissionDialogue(this.sim.demoDirector ?? {}, {
+      title: () => this.descriptor?.title || t('spectator.title'),
+      description: () => this._formatStatus(),
+      primaryAction: this.onTakeControl ? {
+        labelKey: 'spectator.action.takeControl',
+        onInvoke: () => {
+          if (this.canTakeControl()) this.onTakeControl(this.followed);
+        },
+        enabled: () => this.canTakeControl(),
+      } : null,
+    });
     globalThis.document?.body?.classList?.add('squadron-spectating');
     this.sim.flightUi?.layout?.();
   }
@@ -297,6 +309,7 @@ export class SquadronSpectator {
     this._syncText();
     this._syncTargetList(targets);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
+    refreshMissionDialogueAction(this.sim.demoDirector ?? {});
     return this.followed;
   }
 
@@ -311,6 +324,7 @@ export class SquadronSpectator {
     this._syncText();
     this._syncTargetList(live);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
+    refreshMissionDialogueAction(this.sim.demoDirector ?? {});
     return this.followed;
   }
 
@@ -466,6 +480,10 @@ export class SquadronSpectator {
       const label = this._formatFollow();
       if (this.followLabel.textContent !== label) this.followLabel.textContent = label;
     }
+    updateMissionDialogue(this.sim.demoDirector ?? {}, {
+      title: () => this.descriptor?.title || t('spectator.title'),
+      description: () => this._formatStatus(),
+    });
   }
 
   _formatCall(index) {
@@ -514,12 +532,14 @@ export class SquadronSpectator {
     this._syncRadio(combat.dogfightRadio ?? []);
     this._syncTargetList(followable);
     if (this.takeControlBtn) this.takeControlBtn.disabled = !this.canTakeControl();
+    refreshMissionDialogueAction(this.sim.demoDirector ?? {});
     if (this.next) this.next.disabled = followable.length < 2;
     return this.anchor;
   }
 
   dispose() {
     this.sim.flightUi?.setPanels('spectator');
+    hideMissionDialogue(this.sim.demoDirector ?? {});
     globalThis.document?.body?.classList?.remove('squadron-spectating');
   }
 }
