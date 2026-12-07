@@ -25,6 +25,7 @@ const WRECK_SPIN_RAD_PER_S = 2.6;
 const WRECK_MAX_AGE_S = 20;
 const WRECK_GROUND_CLEARANCE_M = 2;
 let smokeTexture = null;
+let billowySmokeTexture = null;
 let flareTexture = null;
 
 function mostDamagedZone(damageZones) {
@@ -38,6 +39,77 @@ function mostDamagedZone(damageZones) {
     }
   }
   return bestZone;
+}
+
+function hashStringSeed(str) {
+  let h = 2166136261;
+  const s = String(str ?? '0');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+/**
+ * Derive per-aircraft, per-frame smoke emission parameters from damage state
+ * so damaged aircraft do not all emit identical uniform grey trails.
+ */
+export function damageSmokeProfile(target, elapsedSec = 0) {
+  const seed = hashStringSeed(target.id ?? target.callsign);
+  const dmg = Math.max(0, Math.min(1, target.damage ?? 0));
+  const engineDmg = target.localizedDamage?.zones?.engine ?? target.damageZones?.engine ?? 0;
+  const fuselageDmg = target.localizedDamage?.zones?.fuselage ?? target.damageZones?.fuselage ?? 0;
+  const onFire = Boolean(
+    target.localizedDamage
+      ? target.localizedDamage.burning
+      : dmg > 0.55 || engineDmg > 0.45 || fuselageDmg > 0.55,
+  );
+  const pulse = 0.72 + 0.28 * Math.sin(elapsedSec * (3.0 + seed * 2.4) + seed * 12.56);
+
+  if (onFire) {
+    return {
+      onFire: true,
+      r: 0.16 + seed * 0.05,
+      g: 0.15 + seed * 0.04,
+      b: 0.15 + seed * 0.04,
+      alpha: Math.min(0.74, (0.52 + dmg * 0.2) * (0.84 + 0.16 * pulse)),
+      sizeScale: 1.05 + dmg * 0.45,
+      spread: 5.2 + seed * 1.2,
+      life: 4.4 + seed * 1.1,
+      spacing: 2.4,
+      turbulence: 2.9,
+      buoyancy: 3.1,
+    };
+  }
+  if (engineDmg > 0.3 || dmg > 0.35) {
+    return {
+      onFire: false,
+      r: 0.24 + seed * 0.06,
+      g: 0.23 + seed * 0.05,
+      b: 0.22 + seed * 0.05,
+      alpha: Math.min(0.62, (0.38 + dmg * 0.24) * pulse),
+      sizeScale: 0.85 + dmg * 0.45,
+      spread: 4.5 + seed * 1.1,
+      life: 3.5 + seed * 1.0,
+      spacing: 2.8,
+      turbulence: 2.4,
+      buoyancy: 2.4,
+    };
+  }
+  return {
+    onFire: false,
+    r: 0.72 + seed * 0.08,
+    g: 0.75 + seed * 0.07,
+    b: 0.79 + seed * 0.06,
+    alpha: Math.min(0.40, (0.20 + dmg * 0.35) * pulse),
+    sizeScale: 0.58 + dmg * 0.4,
+    spread: 3.4 + seed * 0.8,
+    life: 2.3 + seed * 0.7,
+    spacing: 3.4,
+    turbulence: 1.8,
+    buoyancy: 1.5,
+  };
 }
 
 function zoneEmitWorldPosition(target, zone, out) {
@@ -70,6 +142,35 @@ function smokeMap() {
   smokeTexture = new THREE.CanvasTexture(canvas);
   smokeTexture.needsUpdate = true;
   return smokeTexture;
+}
+
+/** Multi-lobe organic puff texture for spreading aircraft damage smoke. */
+function billowySmokeMap() {
+  if (billowySmokeTexture || typeof document === 'undefined') return billowySmokeTexture;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const lobes = [
+    [64, 64, 46, 0.52],
+    [48, 52, 34, 0.44],
+    [82, 54, 32, 0.40],
+    [54, 80, 34, 0.42],
+    [78, 78, 30, 0.36],
+    [64, 42, 28, 0.34],
+    [40, 68, 26, 0.32],
+  ];
+  for (const [cx, cy, r, peak] of lobes) {
+    const grad = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+    grad.addColorStop(0, `rgba(255,255,255,${peak})`);
+    grad.addColorStop(0.45, `rgba(242,244,248,${(peak * 0.55).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(220,224,230,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  billowySmokeTexture = new THREE.CanvasTexture(canvas);
+  billowySmokeTexture.needsUpdate = true;
+  return billowySmokeTexture;
 }
 
 /** Warm additive glow sprite map for ejected IR flares. */
@@ -127,29 +228,143 @@ function disposeGeometry(object) {
 
 const scratchTrailCenter = new THREE.Vector3();
 
-/** Bounded smoke trail behind damaged aircraft, flares, and falling wrecks. */
+const scratchSmokeColor = new THREE.Color();
+
+/** Bounded smoke/fire trail behind damaged aircraft, flares, and falling wrecks. */
 export class SmokeTrail {
-  constructor(scene, { max = 96, size = 4.2, color = 0xf2f2f2, opacity = 0.5, spacing = 2.0 } = {}) {
+  constructor(scene, {
+    max = 160,
+    size = 3.2,
+    color = 0x52555a,
+    opacity = 0.5,
+    spacing = 2.6,
+    life = 4.2,
+    spread = 4.8,
+    blending = THREE.NormalBlending,
+    buoyancy = 2.4,
+    turbulence = 2.2,
+  } = {}) {
     this.max = max;
+    this.size = size;
     this.opacity = opacity;
     this.spacing = spacing;
+    this.life = life;
+    this.spread = spread;
+    this.buoyancy = buoyancy;
+    this.turbulence = turbulence;
+    this.defaultColor = scratchSmokeColor.set(color).clone();
+
     this.positions = new Float32Array(this.max * 3);
+    this.colors = new Float32Array(this.max * 4);
+    this.ages = new Float32Array(this.max);
+    this.lifetimes = new Float32Array(this.max);
+    this.initialAlphas = new Float32Array(this.max);
+    this.ageFracs = new Float32Array(this.max);
+    this.sizeScales = new Float32Array(this.max);
+    this.spreads = new Float32Array(this.max);
+    this.velocities = new Float32Array(this.max * 3);
+    this.seeds = new Float32Array(this.max);
+
     this.geometry = new THREE.BufferGeometry();
-    const attribute = new THREE.BufferAttribute(this.positions, 3);
-    attribute.setUsage(THREE.DynamicDrawUsage);
-    this.geometry.setAttribute('position', attribute);
+    const posAttr = new THREE.BufferAttribute(this.positions, 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('position', posAttr);
+
+    const colAttr = new THREE.BufferAttribute(this.colors, 4);
+    colAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('color', colAttr);
+
+    const addDynamicAttr = (name, array, itemSize) => {
+      const attr = new THREE.BufferAttribute(array, itemSize);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      this.geometry.setAttribute(name, attr);
+    };
+    addDynamicAttr('aAgeFrac', this.ageFracs, 1);
+    addDynamicAttr('aLife', this.lifetimes, 1);
+    addDynamicAttr('aSizeScale', this.sizeScales, 1);
+    addDynamicAttr('aSpread', this.spreads, 1);
+    addDynamicAttr('aVelocity', this.velocities, 3);
+    addDynamicAttr('aSeed', this.seeds, 1);
+
     this.geometry.setDrawRange(0, 0);
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
     this.material = new THREE.PointsMaterial({
-      color,
-      map: smokeMap(),
+      color: 0xffffff,
+      vertexColors: true,
+      map: billowySmokeMap() ?? smokeMap(),
       size,
       transparent: true,
-      opacity,
-      alphaTest: 0.02,
+      opacity: 1.0,
+      alphaTest: 0.01,
+      blending,
       depthWrite: false,
       sizeAttenuation: true,
     });
+    this.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          'void main() {',
+          [
+            'attribute float aAgeFrac;',
+            'attribute float aLife;',
+            'attribute float aSizeScale;',
+            'attribute float aSpread;',
+            'attribute vec3 aVelocity;',
+            'attribute float aSeed;',
+            'varying float vSeed;',
+            'varying float vLifeFrac;',
+            'varying float vDistFade;',
+            'void main() {',
+          ].join('\n'),
+        )
+        .replace(
+          '#include <begin_vertex>',
+          [
+            '#include <begin_vertex>',
+            'float lifeFrac = clamp(aAgeFrac, 0.0, 1.0);',
+            'float ageSec = lifeFrac * aLife;',
+            'vSeed = aSeed;',
+            'vLifeFrac = lifeFrac;',
+            'transformed += aVelocity * ageSec;',
+            'float swirl = lifeFrac * aSpread * 0.42;',
+            'transformed.x += sin(ageSec * 2.1 + aSeed * 6.2831853) * swirl;',
+            'transformed.z += cos(ageSec * 1.7 + aSeed * 6.2831853) * swirl;',
+          ].join('\n'),
+        )
+        .replace(
+          'gl_PointSize = size;',
+          [
+            'float spreadScale = mix(1.0, max(1.0, aSpread), pow(lifeFrac, 0.68));',
+            'gl_PointSize = size * max(0.25, aSizeScale) * spreadScale;',
+            'vDistFade = mix(0.32, 1.0, smoothstep(4800.0, 1400.0, -mvPosition.z));',
+          ].join('\n'),
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          'void main() {',
+          [
+            'varying float vSeed;',
+            'varying float vLifeFrac;',
+            'varying float vDistFade;',
+            'void main() {',
+          ].join('\n'),
+        )
+        .replace(
+          '#include <map_particle_fragment>',
+          [
+            '#if defined( USE_MAP )',
+            '  vec2 centered = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);',
+            '  float angle = vSeed * 6.2831853 + vLifeFrac * (vSeed - 0.5) * 2.4;',
+            '  float ca = cos(angle);',
+            '  float sa = sin(angle);',
+            '  vec2 rotUv = vec2(centered.x * ca - centered.y * sa, centered.x * sa + centered.y * ca) + 0.5;',
+            '  vec2 uv = ( uvTransform * vec3( rotUv, 1.0 ) ).xy;',
+            '  diffuseColor *= texture2D( map, uv );',
+            '#endif',
+            'diffuseColor.a *= vDistFade;',
+          ].join('\n'),
+        );
+    };
     this.points = new THREE.Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.name = 'SmokeTrail';
@@ -161,44 +376,140 @@ export class SmokeTrail {
     this.lastPosition = null;
   }
 
-  emit(position) {
-    if (this.count >= this.max) {
+  emit(position, opts = null) {
+    let index;
+    if (this.count < this.max) {
+      index = this.count;
+      this.count++;
+    } else {
       this.positions.copyWithin(0, 3);
-      this.count = this.max - 1;
+      this.colors.copyWithin(0, 4);
+      this.ages.copyWithin(0, 1);
+      this.lifetimes.copyWithin(0, 1);
+      this.initialAlphas.copyWithin(0, 1);
+      this.ageFracs.copyWithin(0, 1);
+      this.sizeScales.copyWithin(0, 1);
+      this.spreads.copyWithin(0, 1);
+      this.velocities.copyWithin(0, 3);
+      this.seeds.copyWithin(0, 1);
+      index = this.max - 1;
     }
-    const offset = this.count * 3;
-    this.positions[offset] = position.x;
-    this.positions[offset + 1] = position.y;
-    this.positions[offset + 2] = position.z;
-    this.count++;
-    // Three.js sorts the whole trail using this center. Only emitted vertices
-    // count, since the unused portion of the particle buffer is at the origin.
-    const middle = (this.count - 1) / 2;
-    this.geometry.boundingSphere.center.fromArray(this.positions, Math.floor(middle) * 3);
-    if (this.count % 2 === 0) {
-      this.geometry.boundingSphere.center.lerp(
-        scratchTrailCenter.fromArray(this.positions, Math.ceil(middle) * 3), 0.5
-      );
+
+    const jitter = opts?.jitter ?? 0.35;
+    const posOffset = index * 3;
+    this.positions[posOffset] = position.x + (Math.random() - 0.5) * jitter;
+    this.positions[posOffset + 1] = position.y + (Math.random() - 0.5) * jitter;
+    this.positions[posOffset + 2] = position.z + (Math.random() - 0.5) * jitter;
+
+    const r = opts?.r ?? this.defaultColor.r;
+    const g = opts?.g ?? this.defaultColor.g;
+    const b = opts?.b ?? this.defaultColor.b;
+    const alpha = opts?.alpha ?? this.opacity;
+    const colOffset = index * 4;
+    this.colors[colOffset] = r;
+    this.colors[colOffset + 1] = g;
+    this.colors[colOffset + 2] = b;
+    this.colors[colOffset + 3] = alpha;
+
+    const lifeJitter = 0.82 + Math.random() * 0.36;
+    const sizeJitter = 0.85 + Math.random() * 0.32;
+    this.ages[index] = 0;
+    this.lifetimes[index] = Math.max(0.15, (opts?.life ?? this.life) * lifeJitter);
+    this.initialAlphas[index] = alpha;
+    this.ageFracs[index] = 0;
+    this.sizeScales[index] = (opts?.sizeScale ?? 1.0) * sizeJitter;
+    this.spreads[index] = opts?.spread ?? this.spread;
+    this.seeds[index] = Math.random();
+
+    const turb = opts?.turbulence ?? this.turbulence;
+    const buoy = opts?.buoyancy ?? this.buoyancy;
+    this.velocities[posOffset] = (opts?.vx ?? 0) + (Math.random() - 0.5) * turb * 2;
+    this.velocities[posOffset + 1] = (opts?.vy ?? buoy) + (Math.random() - 0.35) * turb;
+    this.velocities[posOffset + 2] = (opts?.vz ?? 0) + (Math.random() - 0.5) * turb * 2;
+
+    this._syncBuffers();
+  }
+
+  _syncBuffers() {
+    if (this.count > 0) {
+      const middle = (this.count - 1) / 2;
+      this.geometry.boundingSphere.center.fromArray(this.positions, Math.floor(middle) * 3);
+      if (this.count % 2 === 0) {
+        this.geometry.boundingSphere.center.lerp(
+          scratchTrailCenter.fromArray(this.positions, Math.ceil(middle) * 3), 0.5,
+        );
+      }
     }
     this.geometry.setDrawRange(0, this.count);
     this.geometry.attributes.position.needsUpdate = true;
+    this.geometry.attributes.color.needsUpdate = true;
+    this.geometry.attributes.aAgeFrac.needsUpdate = true;
+    this.geometry.attributes.aLife.needsUpdate = true;
+    this.geometry.attributes.aSizeScale.needsUpdate = true;
+    this.geometry.attributes.aSpread.needsUpdate = true;
+    this.geometry.attributes.aVelocity.needsUpdate = true;
+    this.geometry.attributes.aSeed.needsUpdate = true;
   }
 
-  update(dt, position, emitting) {
+  update(dt, position, emitting, emitOpts = null) {
+    if (dt > 0 && this.count > 0) {
+      let writeIdx = 0;
+      for (let i = 0; i < this.count; i++) {
+        this.ages[i] += dt;
+        const life = this.lifetimes[i] || this.life;
+        if (this.ages[i] < life) {
+          const t = this.ages[i] / life;
+          // Smooth fade-in over first 6% of life, then gradual exponential fade-out.
+          const fadeIn = Math.min(1, t / 0.06);
+          const fadeOut = Math.pow(Math.max(0, 1 - t), 1.55);
+          this.colors[i * 4 + 3] = this.initialAlphas[i] * fadeIn * fadeOut;
+          this.ageFracs[i] = t;
+
+          if (writeIdx !== i) {
+            this.positions[writeIdx * 3] = this.positions[i * 3];
+            this.positions[writeIdx * 3 + 1] = this.positions[i * 3 + 1];
+            this.positions[writeIdx * 3 + 2] = this.positions[i * 3 + 2];
+
+            this.colors[writeIdx * 4] = this.colors[i * 4];
+            this.colors[writeIdx * 4 + 1] = this.colors[i * 4 + 1];
+            this.colors[writeIdx * 4 + 2] = this.colors[i * 4 + 2];
+            this.colors[writeIdx * 4 + 3] = this.colors[i * 4 + 3];
+
+            this.ages[writeIdx] = this.ages[i];
+            this.lifetimes[writeIdx] = this.lifetimes[i];
+            this.initialAlphas[writeIdx] = this.initialAlphas[i];
+            this.ageFracs[writeIdx] = this.ageFracs[i];
+            this.sizeScales[writeIdx] = this.sizeScales[i];
+            this.spreads[writeIdx] = this.spreads[i];
+            this.seeds[writeIdx] = this.seeds[i];
+
+            this.velocities[writeIdx * 3] = this.velocities[i * 3];
+            this.velocities[writeIdx * 3 + 1] = this.velocities[i * 3 + 1];
+            this.velocities[writeIdx * 3 + 2] = this.velocities[i * 3 + 2];
+          }
+          writeIdx++;
+        }
+      }
+      this.count = writeIdx;
+    }
+
+    const spacing = emitOpts?.spacing ?? this.spacing;
     if (emitting && position) {
+      this.fade = 0;
+      this.done = false;
       if (!this.lastPosition) {
         this.lastPosition = position.clone();
-        this.emit(position);
+        this.emit(position, emitOpts);
       } else {
         const dist = position.distanceTo(this.lastPosition);
         if (dist > 250) {
           this.lastPosition.copy(position);
-          this.emit(position);
-        } else if (dist >= this.spacing) {
-          const steps = Math.min(32, Math.floor(dist / this.spacing));
+          this.emit(position, emitOpts);
+        } else if (dist >= spacing) {
+          const steps = Math.min(32, Math.floor(dist / spacing));
           for (let i = 1; i <= steps; i++) {
             scratchInterpPos.lerpVectors(this.lastPosition, position, i / steps);
-            this.emit(scratchInterpPos);
+            this.emit(scratchInterpPos, emitOpts);
           }
           this.lastPosition.copy(position);
         }
@@ -206,9 +517,10 @@ export class SmokeTrail {
     } else {
       this.lastPosition = null;
       this.fade += dt;
-      this.material.opacity = Math.max(0, this.opacity * (1 - this.fade / 3.0));
-      if (this.fade > 3.0) this.done = true;
+      if (this.count === 0) this.done = true;
     }
+
+    this._syncBuffers();
   }
 
   dispose() {
@@ -527,9 +839,11 @@ export class MissileCombatView {
     this.detachedWrecks = [];
     this.trails = [];
     this._missileModelsPreloaded = false;
+    this._elapsedSec = 0;
   }
 
   sync(dt) {
+    if (dt > 0) this._elapsedSec += dt;
     this._syncBombs(this.system.bombs ?? []);
     if (!this._missileModelsPreloaded && typeof window !== 'undefined'
       && ((this.system.missiles?.length ?? 0) > 0 || (this.system.targets?.length ?? 0) > 0)) {
@@ -620,28 +934,30 @@ export class MissileCombatView {
         scratchDirection.copy(target.velocity).normalize();
         view.mesh.quaternion.setFromUnitVectors(FORWARD, scratchDirection);
       }
-      // A damaged drone bleeds dark smoke (and fire on heavy/engine damage)
-      // from its most damaged zone until it is destroyed.
+      // A damaged drone bleeds smoke (and fire on heavy/engine damage)
+      // tailored to its damage severity and zone until it is destroyed.
       if (target.damage > 0.12 || target.localizedDamage?.burning || target.localizedDamage?.zones.engine > 0) {
         const zone = target.localizedDamage?.burning ? 'fuselage'
           : target.localizedDamage?.zones.engine > 0 ? 'engine' : mostDamagedZone(target.damageZones);
         const emitPos = zoneEmitWorldPosition(target, zone, scratchEmitPos);
+        const profile = damageSmokeProfile(target, this._elapsedSec);
         if (!view.trail) {
           view.trail = new SmokeTrail(this.scene, {
-            max: 72, size: 3.0 + target.damage * 1.4, color: 0x3f3f3f, opacity: 0.48,
+            max: 160, size: 3.4, spacing: profile.spacing, life: profile.life, spread: profile.spread,
           });
         }
-        view.trail.update(dt, emitPos, true);
-        const onFire = target.localizedDamage ? target.localizedDamage.burning : target.damage > 0.55 || (target.damageZones?.engine ?? 0) > 0.45 || (target.damageZones?.fuselage ?? 0) > 0.55;
-        if (onFire) {
+        view.trail.update(dt, emitPos, true, profile);
+        if (profile.onFire) {
           if (!view.fireTrail) {
             view.fireTrail = new SmokeTrail(this.scene, {
-              max: 48, size: 2.4, color: 0xff7722, opacity: 0.78, life: 0.65,
+              max: 64, size: 2.4, color: 0xff7722, opacity: 0.78, life: 0.55,
+              spread: 1.7, spacing: 1.8, blending: THREE.AdditiveBlending, buoyancy: 1.2, turbulence: 1.6,
             });
           }
           view.fireTrail.update(dt, emitPos, true);
         } else if (view.fireTrail) {
           view.fireTrail.update(dt, null, false);
+          if (view.fireTrail.done) { view.fireTrail.dispose(); view.fireTrail = null; }
         }
       } else {
         if (view.trail) {
@@ -838,11 +1154,17 @@ export class MissileCombatView {
     }
 
     if (!view.fireTrail) {
-      view.fireTrail = new SmokeTrail(this.scene, { max: 64, size: 4.2, color: 0xff7722, opacity: 0.85 });
+      view.fireTrail = new SmokeTrail(this.scene, {
+        max: 72, size: 3.6, color: 0xff7722, opacity: 0.82, life: 0.75,
+        spread: 1.8, spacing: 2.2, blending: THREE.AdditiveBlending, buoyancy: 1.6, turbulence: 2.0,
+      });
     }
     view.fireTrail.update(dt, emitPos, true);
     if (!view.trail) {
-      view.trail = new SmokeTrail(this.scene, { max: 96, size: 7, color: 0x242424, opacity: 0.62 });
+      view.trail = new SmokeTrail(this.scene, {
+        max: 180, size: 5.2, color: 0x242220, opacity: 0.64, life: 5.5,
+        spread: 5.6, spacing: 2.8, buoyancy: 3.2, turbulence: 3.2,
+      });
     }
     view.trail.update(dt, emitPos, true);
 
@@ -1087,10 +1409,14 @@ export class MissileCombatView {
   syncPlayerDamage(dt, state, position, quaternion) {
     const smoking = state?.burning || state?.zones.engine > 0;
     if (smoking) {
-      this.playerSmoke ??= new SmokeTrail(this.scene, { max: 72, size: 2.4, color: 0x333333 });
+      this.playerSmoke ??= new SmokeTrail(this.scene, {
+        max: 140, size: 2.6, color: 0x333333, opacity: 0.52, life: 3.8, spread: 4.6,
+      });
       const zone = state.burning ? 'fuselage' : 'engine';
       const emit = zoneEmitWorldPosition({ position, quaternion }, zone, scratchEmitPos);
-      this.playerSmoke.update(dt, emit, true);
+      this.playerSmoke.update(dt, emit, true, state.burning
+        ? { r: 0.18, g: 0.17, b: 0.16, alpha: 0.62, spread: 5.2 }
+        : { r: 0.30, g: 0.29, b: 0.28, alpha: 0.44, spread: 4.2 });
     } else if (this.playerSmoke) {
       this.playerSmoke.update(dt, null, false);
       if (this.playerSmoke.done) {
