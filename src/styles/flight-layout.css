@@ -1071,6 +1071,23 @@ body.squadron-spectating .flight-ui-overflow {
   box-sizing: border-box;
   max-width: none;
 }
+.demo-banner .spectator-banner-controls {
+  order: 4;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 12px;
+  line-height: 1.25;
+}
+.demo-banner .spectator-banner-controls .spectator-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 
 #canvas-container .spectator-cad-canvas {
   position: absolute;

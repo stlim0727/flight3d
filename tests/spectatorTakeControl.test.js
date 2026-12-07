@@ -688,3 +688,63 @@ test('recovery scenarios show Take control in mission banner and hand over contr
   assert.equal(sim.demoDirector.skipBtn.style.display, 'none');
   driver.stop();
 });
+
+test('SquadronSpectator unifies spectator controls into the single mission banner when bannerEl is present', () => {
+  withSpectatorEnv(({ doc, host }) => {
+    const planner = new FlightUiPlanner(host);
+    const f1 = makeStubTarget('HELLCAT 1', 'friendly', 'f6f-hellcat');
+    const h1 = makeStubTarget('ZERO 1', 'hostile', 'a6m2-zero');
+    const combat = {
+      targets: [f1, h1],
+      dogfightSightings: new Set(['friendly']),
+      dogfightRadio: [],
+    };
+    const bannerEl = doc.createElement('div');
+    const actionsEl = doc.createElement('div');
+    actionsEl.className = 'demo-actions';
+    const toolbar = doc.createElement('div');
+    const skipBtn = doc.createElement('button');
+    toolbar.append(skipBtn);
+    bannerEl.append(actionsEl);
+    bannerEl.querySelector = selector => (selector === '.demo-actions' ? actionsEl : null);
+
+    const sim = {
+      flightUi: planner,
+      missileCombat: combat,
+      demoDirector: {
+        flightUi: planner,
+        bannerEl,
+        titleEl: doc.createElement('div'),
+        descEl: doc.createElement('div'),
+        badgeTextEl: doc.createElement('span'),
+        skipBtn,
+        openBtn: doc.createElement('button'),
+      },
+      canTakeControlOfAircraft: id => id === 'f6f-hellcat',
+      fly() {},
+      gameFlow: { returnToLobby() {} },
+    };
+
+    const spectator = new SquadronSpectator(sim, {
+      title: 'USS Enterprise Carrier Defense',
+      formations: [
+        { id: 'hellcat', faction: 'friendly', aircraftId: 'f6f-hellcat' },
+        { id: 'zero', faction: 'hostile', aircraftId: 'a6m2-zero' },
+      ],
+    }, {
+      mountControlsPanel: true,
+      onTakeControl: () => {},
+    });
+
+    assert.equal(planner.row.children.length, 1, 'only mission-banner should be mounted in the top row');
+    assert.ok(planner.owners.get('mission-banner')?.has('mission-banner'));
+    assert.equal(Boolean(planner.owners.get('spectator')?.has('spectator-controls')), false);
+    assert.ok(bannerEl.contains(spectator.followLabel));
+    assert.ok(bannerEl.contains(spectator.targetSelect));
+    assert.equal(spectator.status, null);
+    assert.equal(spectator.fold, null);
+
+    spectator.dispose();
+    assert.equal(bannerEl.contains(spectator.followLabel), false);
+  });
+});
