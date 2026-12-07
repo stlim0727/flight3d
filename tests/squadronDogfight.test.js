@@ -310,6 +310,16 @@ test('Zeros and Hellcats lead oncoming climbs and turns before switching to gun 
     pilot.fresh = true;
     pilot.contact = { ...target, range: 4200, seen: 1, strikePending: true };
 
+    target.position.set(0, 1350, -5000);
+    target.velocity.y = 0;
+    assert.equal(pilot.guidance(self, null, 0.8).altitude, self.position.y,
+      'holds altitude while a distant low contact builds an observable climb');
+    target.velocity.y = 22;
+    assert.ok(pilot.guidance(self, null, 0.9).altitude > self.position.y,
+      'a long crossing prediction starts climbing even while the contact is still below');
+
+    target.position.set(0, 1550, -4200);
+    target.velocity.y = 27;
     const inbound = pilot.guidance(self, null, 1);
     assert.ok(inbound.heading > 0.1, 'the heading leads the crossing target');
     assert.ok(inbound.altitude > self.position.y, 'the target is expected to cross above the fighter');

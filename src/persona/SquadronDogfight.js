@@ -6,7 +6,8 @@ const headingOf = v => Math.atan2(v.x, -v.z);
 export const DOGFIGHT_SAMPLE_SEC = 0.2;
 const LOOKOUT_HALF_ANGLE = degToRad(115);
 const CONTACT_PREDICTION_SEC = 3;
-const MERGE_PREDICTION_SEC = 15;
+const MERGE_HEADING_PREDICTION_SEC = 15;
+const MERGE_ALTITUDE_PREDICTION_SEC = 28;
 export const WITHDRAW_DAMAGE = 0.8;
 const TRACK_VELOCITY_SMOOTHING = 0.1;
 const PURSUIT_STANDOFF_M = 400;
@@ -182,6 +183,7 @@ export class SquadronDogfightPilot {
         seen: time,
         sample,
         position: measured,
+        initialBelowM: track?.initialBelowM ?? self.position.y - measured.y,
         range: measuredRange,
         bearing: wrap(bearing + error),
         velocity: track?.sample === sample - 1
@@ -337,16 +339,28 @@ export class SquadronDogfightPilot {
       const horizontalClosure = -(relative.x * relativeVelocity.x + relative.z * relativeVelocity.z) / contactRange;
       if ((this.escort || this.intercept) && crossing && horizontalClosure > 35 && horizontalRange > settings.trackRangeM) {
         // Predict the contact at gun-tracking range and fade into the short-range firing solution.
-        const leadTime = Math.min(MERGE_PREDICTION_SEC, (horizontalRange - settings.trackRangeM) / horizontalClosure);
-        const intercept = relative.clone().addScaledVector(contact.velocity, leadTime);
-        const blend = clamp(leadTime / 3, 0, 1);
+        const timeToTrack = (horizontalRange - settings.trackRangeM) / horizontalClosure;
+        const headingLead = Math.min(MERGE_HEADING_PREDICTION_SEC, timeToTrack);
+        const intercept = relative.clone().addScaledVector(contact.velocity, headingLead);
         const lateralSpeed = Math.abs(relative.x * contact.velocity.z - relative.z * contact.velocity.x) / contactRange;
         const headingWeight = clamp((horizontalRange - 3000) / 1000, 0, 1)
           * clamp((lateralSpeed - 10) / 15, 0, 1);
-        const altitudeWeight = blend * clamp((Math.abs(relative.y) - 150) / 100, 0, 1);
         heading += wrap(headingOf(intercept) - heading) * headingWeight;
-        const verticalError = intercept.y - self.velocity.y * Math.min(leadTime, 5);
-        altitude = MathUtils.lerp(altitude, self.position.y + clamp(verticalError, -250, 250), altitudeWeight);
+
+        // Remember the acquisition geometry as a climbing contact closes the initial altitude gap.
+        const lowContactWeight = clamp(((contact.initialBelowM ?? -relative.y) - 150) / 100, 0, 1);
+        const altitudeLead = Math.min(timeToTrack,
+          MathUtils.lerp(MERGE_HEADING_PREDICTION_SEC, MERGE_ALTITUDE_PREDICTION_SEC, lowContactWeight));
+        const climbWeight = lowContactWeight * clamp((contact.velocity.y - 20) / 15, 0, 1);
+        const altitudeWeight = clamp(timeToTrack / 3, 0, 1)
+          * Math.max(climbWeight, clamp((Math.abs(relative.y) - 150) / 100, 0, 1));
+        const verticalError = relative.y + contact.velocity.y * altitudeLead
+          - self.velocity.y * Math.min(altitudeLead, 5);
+        // Give a low, level or climbing contact time to establish its climb before committing to a dive.
+        const descentReserve = lowContactWeight * clamp((timeToTrack - 6) / 12, 0, 1)
+          * clamp(1 + contact.velocity.y / 5, 0, 1);
+        const altitudeStep = clamp(verticalError, -250 * (1 - descentReserve), 250);
+        altitude = MathUtils.lerp(altitude, self.position.y + altitudeStep, altitudeWeight);
       }
       if (this.intercept && this.profile.aircraftId === 'f6f-hellcat' && contact.strikePending) {
         const age = clamp(time - contact.seen, 0, CONTACT_PREDICTION_SEC);
