@@ -16,6 +16,7 @@ import { WaterDitching } from '../physics/WaterDitching.js';
 import { bodyScrapeState, crashImpactCue, bodyContactKnockSeverity, structuralSnapSeverity, waterImpactSeverity } from '../audio/impactSoundState.js';
 import { createGroundSurfaceQueries, validateTerrainProviderOverride } from '../environment/TerrainProvider.js';
 import { ObstacleContactState } from '../physics/obstacleContact.js';
+import { classifyImpactSurface } from '../effects/CrashAftermath.js';
 
 const GEAR_LABELS = {
   nose: 'nose.gear',
@@ -522,8 +523,10 @@ export class PhysicsIntegratorMethods {
     });
 
     // 1. Spawn Visual Explosion Particles, Fireball, Smoke & Dynamic Light Flash
+    const isOnRunway = (x, z) => Boolean(this.currentAirport?.isOnRunway?.(x, z));
+    const surface = this.crashAftermath ? classifyImpactSurface(crashResult, isOnRunway, this.currentTerrain) : null;
     this.explosionSystem.spawnExplosion(crashResult, impactVelocity,
-      this.crashAftermath ? { persistentFoam: false } : undefined);
+      this.crashAftermath ? { persistentFoam: false, snow: surface === 'snow' } : undefined);
 
     // 2. Procedural Audio: detonation plus the struck surface (tree crunch,
     // structural snap, water slap/spray/hiss), scaled by the same impact speed.
@@ -538,7 +541,8 @@ export class PhysicsIntegratorMethods {
       time: this.totalSimTime ?? 0,
       waterLevel: this.water?.mesh?.visible ? this.water.waterLevel : null,
       scale: (this.aircraftBreakup?.radius ?? 10) / 10,
-      isOnRunway: (x, z) => Boolean(this.currentAirport?.isOnRunway?.(x, z)),
+      isOnRunway,
+      terrain: this.currentTerrain,
     });
 
     // 4. Catastrophic Camera Trauma Shake
@@ -554,6 +558,21 @@ export class PhysicsIntegratorMethods {
     this.linearVelocity.multiplyScalar(0.25);
     if (this.linearVelocity.y < 0) this.linearVelocity.y = 0;
     // The recorded sortie's debrief reports the collision after the crash scene (#454).
+  }
+
+  /**
+   * Wreckage striking the ground or sea again (#1381): dust, snow mist, sparks
+   * or a splash where it struck, and one knock or slap for the hardest of the step.
+   */
+  presentDebrisContacts(cues) {
+    let loudest = null;
+    for (const cue of cues) {
+      this.explosionSystem?.spawnDebrisContact?.(cue);
+      if (!loudest || cue.closing > loudest.closing) loudest = cue;
+    }
+    if (loudest) {
+      this.audio?.playDebrisContact?.(bodyContactKnockSeverity([{ sinkRate: loudest.closing }]), loudest.surface);
+    }
   }
 
   clearCrashState() {

@@ -37,6 +37,7 @@ const SCORCH_FUEL_SHARE = 0.35 + 0.65 * 0.5;
 const SCORCH_GROW = 1.2;
 const SCORCH_LIFE = 30;
 const MARK_EMBER = new THREE.Color(0xff6a1f);
+const SNOW_MIST = 0xeef3f8;
 const MARK_SOOT = new THREE.Color(0x1c1916);
 const MARK_TEXTURE_SIZE = 64;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -338,6 +339,8 @@ export class ExplosionSystem {
       if (frame) for (const c of this.cometDebris.slice(cometStart)) c.vel.applyQuaternion(frame);
     }
     this.spawnSmokePlume(origin, Math.ceil(20 + 30 * spread), crashResult.type);
+    // Snow ground throws up white powder, not earth (#1381).
+    if (options.snow) for (const p of this.smokePuffs.slice(smokeStart)) p.sprite.material.color.set(SNOW_MIST);
     this.spawnShrapnel(origin, Math.ceil(15 + 25 * spread), false);
     // Material ejection inherits momentum instead of a symmetric explosion.
     for (const p of [...this.smokePuffs.slice(smokeStart), ...this.debrisParticles.slice(debrisStart)]) {
@@ -413,6 +416,55 @@ export class ExplosionSystem {
   }
 
   /** Brief, bounded contact flare; its sprite is depth-clipped by the struck surface. */
+  /**
+   * Wreckage striking the ground or sea again after the impact (#1381), from a
+   * `CrashAftermath` cue: a small splash on water; elsewhere a low puff (earth
+   * dust, grey runway grit or white snow mist) with a few clods, metal
+   * fragments or snow clumps. Ejecta keep part of the piece's horizontal motion.
+   */
+  spawnDebrisContact(cue) {
+    this.ensureTextures();
+    const pos = cue.point.clone();
+    const strength = THREE.MathUtils.clamp((cue.closing ?? 0) / 6, 0.25, 1.5);
+    const scale = THREE.MathUtils.clamp((cue.size ?? 2) / 4, 0.3, 1.5);
+    const carried = (cue.velocity ?? new THREE.Vector3()).clone();
+    carried.y = 0;
+    if (cue.surface === 'water') {
+      const start = this.waterPlumes.length;
+      this.spawnWaterGeyser(pos, Math.ceil(3 + 5 * strength), carried, 0.3 + 0.25 * strength);
+      for (const p of this.waterPlumes.slice(start)) {
+        p.sprite.position.sub(pos).multiplyScalar(0.25 * scale).add(pos);
+        p.scale *= 0.5 + 0.3 * scale;
+        p.sprite.scale.set(p.scale, p.scale, 1);
+      }
+      return;
+    }
+    const snow = cue.surface === 'snow';
+    const smokeStart = this.smokePuffs.length;
+    const debrisStart = this.debrisParticles.length;
+    this.spawnSmokePlume(pos, Math.ceil(2 + 3 * strength), cue.surface === 'runway' ? 'RUNWAY' : 'TERRAIN');
+    for (const p of this.smokePuffs.slice(smokeStart)) {
+      // A low puff where the piece struck, not a rising plume.
+      p.sprite.position.sub(pos).multiplyScalar(0.3 * scale).add(pos);
+      p.vel.multiplyScalar(0.3).addScaledVector(carried, 0.4);
+      p.scale *= (0.3 + 0.15 * strength) * (snow ? 1.3 : 1) * Math.max(0.6, scale);
+      p.growth *= 0.5;
+      p.maxLife = Math.min(p.maxLife, snow ? 3.2 : 2.4);
+      p.sprite.scale.set(p.scale, p.scale, 1);
+      if (snow) {
+        p.sprite.material.color.set(SNOW_MIST);
+        p.sprite.material.opacity = 0.75;
+      }
+    }
+    this.spawnShrapnel(pos, Math.ceil(2 + 4 * strength), false);
+    const clod = snow ? 0xf4f7fa : cue.surface === 'terrain' ? 0x5b4630 : null;
+    for (const p of this.debrisParticles.slice(debrisStart)) {
+      p.vel.multiplyScalar(0.12 + 0.08 * strength).addScaledVector(carried, 0.6);
+      p.maxLife = Math.min(p.maxLife, 1.0);
+      if (clod !== null) p.sprite.material.color.set(clod);
+    }
+  }
+
   spawnContactFlash(point, normal, power) {
     if (this.contactFlashes.length >= MAX_CONTACT_FLASHES) {
       const oldest = this.contactFlashes.shift();

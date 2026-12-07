@@ -33,7 +33,9 @@ export function stepPhysics(simulation) {
     // Aftermath samples the debris once per fixed step, so its marks do not
     // depend on how a deterministic request is split.
     simulation.crashAftermath?.update(simulation.physicsDt, simulation.aircraftBreakup?.pieces,
-      simulation.currentTerrain, waterLevel);
+      simulation.currentTerrain, waterLevel, simulation.aircraftBreakup?.takeContactEvents?.());
+    const cues = simulation.crashAftermath?.takeCues?.();
+    if (cues?.length) simulation.presentDebrisContacts?.(cues);
   }
   simulation.devRunner?.afterPhysics(simulation.physicsDt);
 }

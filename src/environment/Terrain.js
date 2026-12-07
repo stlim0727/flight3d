@@ -65,8 +65,8 @@ export class Terrain {
    * Analytical height function for terrain at world (x, z)
    * CONTRACT: Analytical source of truth for all physics, collision, and placement systems.
    */
-  getHeight(x, z) {
-    // 1. Check distance to airport bounds for flat plateau carving
+  /** Airport mesa blend: 1 on the plateau, easing to 0 over 500 m (as the shader). */
+  airportWeight(x, z) {
     const dx = Math.abs(x - this.airportCenter.x);
     const dz = Math.abs(z - this.airportCenter.y);
 
@@ -74,15 +74,19 @@ export class Terrain {
     const halfW = this.airportWidth * 0.5;
     const blendMargin = 500.0;
 
-    let airportWeight = 0;
-    if (dx < halfL && dz < halfW) {
-      airportWeight = 1.0;
-    } else if (dx < halfL + blendMargin && dz < halfW + blendMargin) {
+    if (dx < halfL && dz < halfW) return 1.0;
+    if (dx < halfL + blendMargin && dz < halfW + blendMargin) {
       const qx = Math.max(0, dx - halfL) / blendMargin;
       const qz = Math.max(0, dz - halfW) / blendMargin;
       const d = Math.min(1.0, Math.sqrt(qx * qx + qz * qz));
-      airportWeight = 0.5 * (1.0 + Math.cos(d * Math.PI));
+      return 0.5 * (1.0 + Math.cos(d * Math.PI));
     }
+    return 0;
+  }
+
+  getHeight(x, z) {
+    // 1. Check distance to airport bounds for flat plateau carving
+    const airportWeight = this.airportWeight(x, z);
 
     // 2. Multi-octave natural terrain noise
     // Ocean basin in positive Z (South), Mountain range in negative Z (North) and East
@@ -672,5 +676,27 @@ export class Terrain {
 
   getTerrainNormal(x, z) {
     return this.getNormal(x, z);
+  }
+
+  /**
+   * Snow share of the ground at (x, z), 0–1: the high-quality material's
+   * normalized snow weight (elevation 340–420 m, gentle slopes, none on the
+   * airport mesa), so crash wreckage reads the same ground the player sees.
+   * The low and ultra-low materials draw no snow layer (that ground is rock or
+   * grass), so they report none.
+   */
+  getSnowCover(x, z) {
+    if (this.quality !== 'high') return 0;
+    const smooth = THREE.MathUtils.smoothstep;
+    const y = this.getHeight(x, z);
+    const ny = this.getNormal(x, z).y;
+    const snow = smooth(y, 340, 420) * smooth(ny, 0.40, 0.65);
+    if (snow <= 0) return 0;
+    const sand = 1 - smooth(y, 1.5, 7.5);
+    const slopeCliff = 1 - smooth(ny, 0.55, 0.68);
+    const rock = THREE.MathUtils.clamp(Math.max(slopeCliff, smooth(y, 180, 320)) * (1 - snow * 0.85), 0, 1);
+    const grass = Math.max(0, 1 - sand - rock - snow);
+    const total = sand + grass + rock + snow;
+    return (total > 1e-4 ? snow / total : 0) * (1 - this.airportWeight(x, z));
   }
 }

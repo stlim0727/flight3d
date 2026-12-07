@@ -28,7 +28,7 @@ export class FlightAudio {
     this.isMuted = this.isPaused = this.isInitialized = this.crashed = this.touchdownActive = this.isReplayPaused = false;
     this.volume = this.engineVolume = 1.0;
     this.lastTouchdownTime = -Infinity;
-    this._lastImpactCue = { snap: -Infinity, knock: -Infinity };
+    this._lastImpactCue = { snap: -Infinity, knock: -Infinity, debris: -Infinity };
     this._alertId = null;
     this._threatLevel = 0;
     this.remoteEngines = null;
@@ -65,7 +65,7 @@ export class FlightAudio {
 
   reset() {
     this.combat?.reset(); this.crashed = this.touchdownActive = false; this.lastTouchdownTime = -Infinity;
-    this._lastImpactCue.snap = this._lastImpactCue.knock = -Infinity;
+    this._lastImpactCue.snap = this._lastImpactCue.knock = this._lastImpactCue.debris = -Infinity;
     this.remoteEngines?.stopAll();
     this.impacts?.silence(this.ctx?.currentTime ?? 0);
     this._listenerPosition = null;
@@ -360,6 +360,19 @@ export class FlightAudio {
   /** A body patch first touching the ground, e.g. a wingtip or tail strike. */
   playBodyContactKnock(severity = 1) {
     if (this._impactCueReady('knock', severity)) this.impacts.playKnock(severity);
+  }
+
+  /**
+   * Wreckage striking the ground (a knock) or the sea (a small slap) after the
+   * crash. Heard outside like the crash itself, so it does not wait for reset.
+   */
+  playDebrisContact(severity = 1, surface = 'ground') {
+    if (!this.ctx || !this.impacts || this.effectiveVolume === 0 || !(severity > 0)) return;
+    const now = this.ctx.currentTime;
+    if (now - this._lastImpactCue.debris < IMPACT_CUE_COALESCE_S) return;
+    this._lastImpactCue.debris = now;
+    if (surface === 'water') this.impacts.playWaterImpact(0.25 * severity, this.masterGain);
+    else this.impacts.playKnock(severity, this.masterGain);
   }
 
   _impactCueReady(kind, severity) {

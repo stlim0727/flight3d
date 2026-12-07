@@ -58,6 +58,13 @@ function fbm(x, z) {
  * ribbon, plus deterministic noise so the bands read as rock and earth instead
  * of an airbrush: patchy vegetation, per-vertex grain, strata on steep faces,
  * damp pockets on the floor. Judging and collision never see any of this. */
+export function valleySnowCover(y, ny) {
+  const relY = y - VALLEY_FLOOR_REFERENCE_M;
+  if (!(relY > 320)) return 0;
+  const cliff = ny < 0.78 ? Math.min(1, (0.78 - ny) / 0.45) * 0.75 : 0;
+  return Math.min(1, (relY - 320) / 300) * (1 - cliff);
+}
+
 function shadeSurfaceVertex(color, y, ny, x, z) {
   const relY = y - VALLEY_FLOOR_REFERENCE_M;
   if (relY < 60) {
@@ -409,6 +416,11 @@ export class GeneratedValleyTerrain {
 
   getNormal(x, z) {
     return this.terrain.getNormal ? this.terrain.getNormal(x, z) : new THREE.Vector3(0, 1, 0);
+  }
+
+  /** Snow share of the ground, 0–1, matching the snow band of `shadeSurfaceVertex`. */
+  getSnowCover(x, z) {
+    return valleySnowCover(this.getHeight(x, z), this.getNormal(x, z).y);
   }
 
   dispose(sim = null) {
