@@ -250,8 +250,11 @@ export class SquadronDogfightPilot {
 
   // A bounded game turn breaks an unproductive chase. A shot, a lost contact
   // or a different assignment starts a fresh turn; no hidden tracks are used.
+  // Intercept fighters are exempt: their assignment is the raid itself, and a
+  // regroup timer that pulls them back every turn would keep them outside gun
+  // range for the whole staged launch.
   raidRegroup(self, leader, time) {
-    if (!self.canFight) return null;
+    if (!self.canFight || this.intercept) return null;
     if (time < (this.regroupUntil ?? 0)) {
       this.mode = 'rejoin';
       return this.formationGuidance(self, leader);
