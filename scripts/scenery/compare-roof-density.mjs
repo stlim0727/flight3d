@@ -61,14 +61,64 @@ function report(rows) {
   return result;
 }
 
-const results = [];
-for (const region of ['Songdo', 'Seongsan']) {
-  const rows = holdout.filter(s => s.region === region);
-  assert.ok(new Set(references.filter(s => s.region === region).map(s => s.block)).size >= 3);
-  for (const [round, batch] of Map.groupBy(rows, s => s.round)) {
-    const counts = report(batch);
-    assert.ok(counts.judged > 0);
-    results.push({ region, round, ...counts });
+async function reportIndependent() {
+  const { pilot, samples: rows } = JSON.parse(await readFile(
+    new URL('../../docs/development/data/seongsan-independent-roofs.json', import.meta.url), 'utf8'));
+  const previous = [...samples, ...pilot];
+  const usedBlocks = new Set(previous.map(s => s.block));
+  const ids = new Set(previous.map(s => s.id));
+  const labels = [...shapes, 'other', 'unknown'];
+  assert.ok(rows.length > 0, 'empty independent sample');
+  for (const s of rows) {
+    assert.ok(s.region === 'Seongsan' && !usedBlocks.has(s.block) && !ids.has(s.id), 'reused block or ID');
+    assert.ok(labels.includes(s.readerA) && labels.includes(s.readerB), 'invalid independent reading');
+    const distance = Math.min(...pilot.map(p => separationMetres(s, p)));
+    assert.ok(Math.abs(s.priorDistanceM - distance) < 2, 'pilot distance inconsistent with coordinates');
+    assert.equal(s.cohort, s.priorDistanceM >= 65 ? 'primary' : 'boundary');
+    ids.add(s.id);
   }
+  const results = [];
+  for (const cohort of ['primary', 'boundary']) {
+    const batch = rows.filter(s => s.cohort === cohort);
+    assert.ok(batch.length > 0, 'missing cohort');
+    const counts = { cohort, selected: batch.length, agreement: 0, judged: 0, blocksJudged: 0,
+      baseline: 0, candidate: 0, gained: 0, lost: 0 };
+    const blocks = new Set();
+    for (const s of batch) {
+      const candidate = predict(s, references, false);
+      const agree = s.readerA === s.readerB;
+      if (process.argv.includes('--rows')) {
+        console.log(s.index, s.id, s.block, cohort, s.readerA, s.readerB, s.baseline, candidate);
+      }
+      counts.agreement += Number(agree);
+      if (!agree || s.readerA === 'unknown') continue;
+      blocks.add(s.block);
+      counts.judged++;
+      const baseHit = s.baseline === s.readerA;
+      const candidateHit = candidate === s.readerA;
+      counts.baseline += Number(baseHit);
+      counts.candidate += Number(candidateHit);
+      counts.gained += Number(!baseHit && candidateHit);
+      counts.lost += Number(baseHit && !candidateHit);
+    }
+    counts.blocksJudged = blocks.size;
+    results.push(counts);
+  }
+  console.table(results);
 }
-console.table(results);
+
+if (process.argv.includes('--independent')) {
+  await reportIndependent();
+} else {
+  const results = [];
+  for (const region of ['Songdo', 'Seongsan']) {
+    const rows = holdout.filter(s => s.region === region);
+    assert.ok(new Set(references.filter(s => s.region === region).map(s => s.block)).size >= 3);
+    for (const [round, batch] of Map.groupBy(rows, s => s.round)) {
+      const counts = report(batch);
+      assert.ok(counts.judged > 0);
+      results.push({ region, round, ...counts });
+    }
+  }
+  console.table(results);
+}
