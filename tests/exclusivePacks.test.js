@@ -53,6 +53,8 @@ const TEST_REGISTERED_PACKS = Object.freeze([
     mode: 'exclusive',
   }),
 ]);
+const SHIPPED_PACK_REGISTRY_PATH = resolve('public/pack-registry.json');
+const SHIPPED_PACK_REGISTRY_SHA256 = '9ce2e409b1d7ed4e8f9f069526a8c2411672ceefe2782e784497a8f7f1ef23e0';
 const BASE_ADDON_URL = 'https://addons.example.test/catalog.json';
 
 function makeStorage(initial = {}) {
@@ -583,6 +585,15 @@ test('C04: resolve registered alias, owner/repo, supported catalog URL, and unkn
     }),
     /checksum mismatch/i,
   );
+
+  const shippedBytes = readFileSync(SHIPPED_PACK_REGISTRY_PATH);
+  assert.equal(crypto.createHash('sha256').update(shippedBytes).digest('hex'), SHIPPED_PACK_REGISTRY_SHA256);
+  const shippedRegistry = await loadExternalPackRegistry('https://flight3d.example/pack-registry.json', {
+    expectedSha256: SHIPPED_PACK_REGISTRY_SHA256,
+    fetchImpl: async () => new Response(shippedBytes),
+  });
+  assert.equal(resolvePackTarget('pacific', { registeredPacks: shippedRegistry }).catalogUrl,
+    'https://stlim0727.github.io/flight3d-pacific-war/catalog.json');
 
   // Booting with an unknown alias produces a usable Base fallback and visible error.
   const storage = makeStorage();
