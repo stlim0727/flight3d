@@ -456,6 +456,21 @@ test('spectator CSS scopes hiding away from #hud-overlay and configures #flight-
     'a minimized spectator mission banner remains reopenable');
 });
 
+test('spectator mission banner never scrolls and keeps the status line visible', async () => {
+  const layoutCss = await readFile(new URL('../src/styles/flight-layout.css', import.meta.url), 'utf8');
+
+  const spectatorBannerRules = layoutCss.match(
+    /body\.squadron-spectating \.flight-ui-card\.mission-banner-card[\s\S]*?(?=\n\S)/g,
+  ) ?? [];
+  assert.ok(spectatorBannerRules.length >= 2, 'spectator mission banner has dedicated layout rules');
+  assert.match(spectatorBannerRules.join('\n'), /max-height:\s*none/,
+    'the planner must not clip the spectator mission banner');
+  assert.match(spectatorBannerRules.join('\n'), /overflow:\s*visible/,
+    'the spectator mission banner must not scroll');
+  assert.match(layoutCss, /body\.squadron-spectating \.flight-ui-card\.mission-banner-card \.demo-stage-desc\s*\{\s*display:\s*block;\s*\}/,
+    'the spectator status line stays visible in compact layouts');
+});
+
 test('spectator mode keeps the flight toolbar registered with the viewport planner', async () => {
   const source = await readFile(new URL('../src/ui/FlightPanels.js', import.meta.url), 'utf8');
   const match = source.match(/id: 'flight-toolbar',[\s\S]*?isVisible: (el => [^,]+),\n/);

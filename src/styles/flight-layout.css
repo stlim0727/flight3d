@@ -1074,6 +1074,18 @@ body.squadron-spectating .flight-ui-overflow {
   box-sizing: border-box;
   max-width: none;
 }
+/* Spectator mode hosts the whole spectator UI in the mission banner: compact
+   layout rules cap and scroll the raw banner, so undo them there and keep the
+   spectator status line visible. */
+body.squadron-spectating .flight-ui-card.mission-banner-card {
+  max-height: none !important;
+  overflow: visible;
+}
+body.squadron-spectating .flight-ui-card.mission-banner-card .demo-banner {
+  max-height: none;
+  overflow: visible;
+}
+body.squadron-spectating .flight-ui-card.mission-banner-card .demo-stage-desc { display: block; }
 .demo-banner .spectator-banner-controls {
   order: 4;
   width: 100%;
