@@ -466,3 +466,51 @@ test('predictive bursts supplement alignment only while the sight is closing', (
     assert.ok(Math.abs(diverging.shotUntil - 1.64) < 1e-9);
   }
 });
+
+test('search clears dead or expired lastContact instead of circling forever', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  assert.ok(pilot.lastContact);
+
+  // Dead target clears lastContact immediately and returns to formation.
+  enemy.alive = false;
+  pilot.observe(self, [self, enemy], 2.8, 14);
+  assert.equal(pilot.lastContact, null);
+  pilot.guidance(self, null, 2.8);
+  assert.equal(pilot.mode, 'formation');
+
+  // An unseen live target expires after 20s so the fighter stops orbiting stale coordinates.
+  enemy.alive = true;
+  for (let tick = 20; tick <= 27; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  assert.ok(pilot.lastContact);
+  enemy.position.z = -9000;
+  pilot.observe(self, [self, enemy], 30, 150);
+  assert.equal(pilot.lastContact, null);
+  pilot.guidance(self, null, 30);
+  assert.equal(pilot.mode, 'formation');
+});
+
+test('sightFollowSecure engages from sightSince even before pipper enters acceptanceM', () => {
+  const pilot = new SquadronDogfightPilot({
+    ...profile,
+    gunnery: {
+      ballisticFireGate: true,
+      acceptanceM: 5,
+      sightHeadingGain: 0.65,
+      sightAltitudeGain: 0,
+      sightFollowSecureSec: 0.2,
+    },
+  }, 1, 37, 0, 1800, 100, new Vector3());
+  const self = makePlane(1, 'friendly', 0);
+  const enemy = makePlane(2, 'hostile', -400);
+  for (let tick = 0; tick <= 7; tick++) pilot.observe(self, [self, enemy], tick * 0.2, tick);
+  const offSight = {
+    key: 2, inRange: true, rangeM: 400,
+    point: enemy.position.clone().add(new Vector3(20, 0, 0)),
+  };
+  const first = pilot.guidance(self, null, 1.4, offSight);
+  const secured = pilot.guidance(self, null, 1.8, offSight);
+  assert.ok(secured.heading > first.heading, 'sight following steers toward right pipper offset after sightFollowSecureSec');
+});

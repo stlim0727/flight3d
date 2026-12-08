@@ -232,6 +232,12 @@ export class SquadronDogfightPilot {
       const turn = wrap(selected.bearing - self.heading);
       if (Math.abs(turn) > degToRad(12)) this.searchSide = Math.sign(turn);
     }
+    if (this.lastContact) {
+      const tracked = aircraft.find(other => other.key === this.lastContact.key);
+      if ((tracked && !tracked.alive) || time - this.lastContact.seen > 20) {
+        this.lastContact = null;
+      }
+    }
     this.contact = selected ?? confirmed.find(track => track.key === this.lastContact?.key) ?? null;
     this.fresh = Boolean(selected);
   }
@@ -326,7 +332,7 @@ export class SquadronDogfightPilot {
       let heading = headingOf(aim);
       let altitude = self.position.y + (horizontalRange < settings.trackRangeM
         ? clamp(noseLead, -130, 130) : clamp(aim.y, -250, 250) - (contact.range < 550 ? 25 : 0));
-      const sightFollowSecure = time - this.solutionSince >= settings.sightFollowSecureSec;
+      const sightFollowSecure = time - this.sightSince >= settings.sightFollowSecureSec;
       if (this.mode === 'gun-track' && error && sightFollowSecure && sight.rangeM <= settings.trackRangeM) {
         const sightCorrectionM = clamp(Math.hypot(error.rightM, error.upM), 0, settings.maxSightCorrectionM);
         const sightRange = Math.max(50, sight.rangeM);

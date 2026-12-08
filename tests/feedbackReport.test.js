@@ -423,3 +423,40 @@ test('feedback preserves pitch input and response from live and completed sortie
   assert.equal(gatherFeedbackDiagnostics(sim).recentPitchSamples.length, 0);
   assert.equal(held.recentPitchSamples.length, 480);
 });
+
+test('diagnostics include active demo, addonScenario, and combat seed', () => {
+  const sim = {
+    currentAircraftId: 'f6f-hellcat',
+    lastPresetType: 'cruise',
+    lobby: { demoProfile: 'classic' },
+    demoDirector: { active: false },
+    squadronSpectator: { active: true },
+    missileCombat: { pilotSeed: 72 },
+    addonScenarioRunner: {
+      active: true,
+      elapsedSec: 42.5,
+      scenario: {
+        packId: 'pacific/scenario/carrier-defense',
+        id: 'carrier-defense',
+        title: 'USS Enterprise Carrier Defense',
+        kind: 'challenge',
+        objectives: [{ id: 'defend', seed: 72 }],
+      },
+    },
+  };
+  const diagnostics = gatherFeedbackDiagnostics(sim);
+  assert.equal(diagnostics.seed, 72);
+  assert.deepEqual(diagnostics.demo, {
+    profile: 'classic',
+    demoDirectorActive: false,
+    spectatorActive: true,
+  });
+  assert.deepEqual(diagnostics.addonScenario, {
+    packId: 'pacific/scenario/carrier-defense',
+    id: 'carrier-defense',
+    title: 'USS Enterprise Carrier Defense',
+    kind: 'challenge',
+    active: true,
+    elapsedSec: 42.5,
+  });
+});
