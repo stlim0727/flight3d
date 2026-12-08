@@ -1,10 +1,19 @@
 import * as THREE from 'three';
+import { getDefaultVerifiedGltfLoader } from './verifiedGltfLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyAircraftLivery } from './applyAircraftLivery.js';
 import { pistonRpmFromN1, rpmToDegPerSec } from '../physics/visualRpm.js';
 import { clearPropBlur, createPropBlurDisc, disposePropBlur, updatePropBlur } from './propBlur.js';
 
 const DEG_TO_RAD = Math.PI / 180;
+
+function verifiedLoaderFor(asset, verifiedGltfLoader) {
+  const Loader = verifiedGltfLoader ?? getDefaultVerifiedGltfLoader();
+  if (!Loader) return new GLTFLoader();
+  const loader = new Loader();
+  loader.assetForUrl = url => (asset && url === asset.url ? asset : null);
+  return loader;
+}
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -21,8 +30,9 @@ function box(group, name, size, position, material) {
 }
 
 export class AddonAircraft {
-  constructor(descriptor, { pfdCanvas, ndCanvas } = {}) {
+  constructor(descriptor, { pfdCanvas, ndCanvas, verifiedGltfLoader = null } = {}) {
     this.descriptor = descriptor;
+    this.verifiedGltfLoader = verifiedGltfLoader;
     const propulsion = descriptor.config?.propulsion ?? {};
     const audio = descriptor.config?.audio ?? {};
     this.rpmProfile = {
@@ -93,7 +103,7 @@ export class AddonAircraft {
   loadGltfModel(url) {
     let settle;
     this.ready = new Promise(resolve => { settle = resolve; });
-    const loader = new GLTFLoader();
+    const loader = verifiedLoaderFor(this.descriptor.model, this.verifiedGltfLoader);
     loader.load(url, gltf => {
       const nodes = new Map();
       gltf.scene.traverse(node => {
@@ -197,7 +207,7 @@ export class AddonAircraft {
   ensureCockpitModel() {
     if (!this.descriptor.cockpit || this.cockpit.cockpitModelLoading || this.cockpit.gltfCockpitLoaded) return false;
     this.cockpit.cockpitModelLoading = true;
-    const loader = new GLTFLoader();
+    const loader = verifiedLoaderFor(this.descriptor.cockpit, this.verifiedGltfLoader);
     loader.load(this.descriptor.cockpit.url, gltf => {
       gltf.scene.traverse(node => {
         if (!node.isMesh) return;

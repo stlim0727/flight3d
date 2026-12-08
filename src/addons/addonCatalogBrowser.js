@@ -227,7 +227,7 @@ export function createCachedAssetVerifier({ fetchImpl = globalThis.fetch } = {})
       if (digest !== asset.sha256) {
         throw new Error(`asset sha256 mismatch for ${asset.url}`);
       }
-      return true;
+      return buffer;
     })().catch(error => {
       verified.delete(key);
       throw error;
@@ -245,7 +245,6 @@ export async function resolveExclusivePackCatalog(catalog, {
   catalogUrl = '',
   coreVersion,
   fetchImpl = globalThis.fetch,
-  verifyAsset = null,
 } = {}) {
   const check = validateCatalog(catalog);
   if (!check.ok) throw new Error(`invalid catalog: ${check.errors.join('; ')}`);
@@ -276,29 +275,6 @@ export async function resolveExclusivePackCatalog(catalog, {
       if (!pinned || pinned.version !== req.version) {
         throw new Error(`scenario "${scenario.packId}" missing required addon ${req.id}@${req.version}`);
       }
-    }
-  }
-
-  if (typeof verifyAsset === 'function') {
-    const seen = new Set();
-    const verifyUnique = async (asset, pin) => {
-      if (!asset?.url || !asset?.sha256) return;
-      const key = `${asset.url}#${asset.sha256}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      await verifyAsset(asset, pin);
-    };
-    for (const pin of addonPack.profile?.pins ?? []) {
-      for (const asset of pin.manifest?.assets ?? []) {
-        await verifyUnique(asset, pin);
-      }
-      await verifyUnique(pin.manifest?.aircraft?.model, pin);
-      await verifyUnique(pin.manifest?.aircraft?.cockpit, pin);
-      await verifyUnique(pin.manifest?.vessel?.model, pin);
-      await verifyUnique(pin.manifest?.scenario?.uiController, pin);
-      await verifyUnique(pin.manifest?.scenario?.behavior, pin);
-      await verifyUnique(pin.manifest?.scenario?.effects, pin);
-      await verifyUnique(pin.manifest?.scenario?.pilotProgram, pin);
     }
   }
 

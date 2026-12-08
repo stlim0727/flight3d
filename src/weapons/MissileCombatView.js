@@ -858,6 +858,7 @@ export class MissileCombatView {
         const aircraft = new BanditAircraftView(target.callsign, {
           aircraftId: target.aircraftId ?? 'F16',
           aircraftDescriptor: this.resolveAircraftDescriptor?.(target.aircraftId) ?? null,
+          verifiedGltfLoader: this.verifiedGltfLoader,
         });
         const mesh = aircraft.mesh;
         this.scene.add(mesh);
@@ -892,6 +893,7 @@ export class MissileCombatView {
         const aircraft = new BanditAircraftView(target.callsign, {
           aircraftId: target.aircraftId ?? 'F16',
           aircraftDescriptor: this.resolveAircraftDescriptor?.(target.aircraftId) ?? null,
+          verifiedGltfLoader: this.verifiedGltfLoader,
         });
         view.mesh = aircraft.mesh;
         view.aircraft = aircraft;
