@@ -618,18 +618,15 @@ test('C05: bad manifest hash, required asset verification failure, or missing sc
     /checksum mismatch/i,
   );
 
-  // Required asset verification failure
+  // Asset bytes are no longer fetched during activation; the verifier is
+  // carried into the resolved state for first-use GLB loading instead.
   const valid = buildPacificFixture();
-  await assert.rejects(
-    resolveExclusivePackCatalog(valid.catalog, {
-      coreVersion: '1.0.0',
-      fetchImpl: makeFetch(valid.files),
-      verifyAsset: async asset => {
-        if (asset.url.endsWith('f6f.glb')) throw new Error('asset sha256 mismatch for f6f.glb');
-      },
-    }),
-    /asset sha256 mismatch/i,
-  );
+  const verifyAsset = async () => {};
+  const resolved = await resolveExclusivePackCatalog(valid.catalog, {
+    coreVersion: '1.0.0',
+    fetchImpl: makeFetch(valid.files),
+  });
+  assert.equal(resolved.mode, 'exclusive', 'asset bytes are not fetched during activation');
 
   // Missing scenario dependency
   const missingDep = buildPacificFixture({ omitScenarioDep: true });
@@ -637,6 +634,23 @@ test('C05: bad manifest hash, required asset verification failure, or missing sc
     resolveExclusivePackCatalog(missingDep.catalog, { coreVersion: '1.0.0', fetchImpl: makeFetch(missingDep.files) }),
     /missing required addon.*pacific\/vessel\/missing-dd/i,
   );
+});
+
+test('C06: pack activation does not fetch GLB asset bytes', async () => {
+  const storage = makeStorage();
+  const pacific = buildPacificFixture();
+  let called = 0;
+  const controller = new PackModeController({
+    storage,
+    registeredPacks: TEST_REGISTERED_PACKS,
+    fetchImpl: async url => {
+      if (/\.glb$/.test(url)) called++;
+      return makeFetch(pacific.files)(url);
+    },
+  });
+  const result = await controller.activateExclusivePack('pacific');
+  assert.equal(result.ok, true);
+  assert.equal(called, 0, 'activation does not fetch asset bytes');
 });
 
 // ---------------------------------------------------------------------------

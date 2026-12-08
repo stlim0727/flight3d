@@ -52,7 +52,6 @@ export class PackModeController {
     registeredPacks = DEFAULT_EXCLUSIVE_PACKS,
     packRegistryUrl = null,
     packRegistrySha256 = null,
-    verifyAsset = null,
     loadDefaultBaseCatalog = null,
     stageMode = null,
     disposeStaged = null,
@@ -67,7 +66,6 @@ export class PackModeController {
     this.registeredPacks = registeredPacks;
     this.packRegistryUrl = packRegistryUrl;
     this.packRegistrySha256 = packRegistrySha256;
-    this.verifyAsset = verifyAsset;
     this.loadDefaultBaseCatalog = loadDefaultBaseCatalog
       ?? (() => loadDefaultBaseAddonCatalog({ fetchImpl: this.fetchImpl }));
     this.stageMode = stageMode;
@@ -222,7 +220,6 @@ export class PackModeController {
       catalogUrl: resolvedUrl,
       coreVersion: this.coreVersion,
       fetchImpl: this.fetchImpl,
-      verifyAsset: this.verifyAsset,
     });
     const approvalUrls = [
       registeredPack?.behaviorApprovalsUrl,

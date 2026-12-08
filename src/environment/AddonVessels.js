@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { getDefaultVerifiedGltfLoader } from '../aircraft/verifiedGltfLoader.js';
 import { wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -156,7 +157,7 @@ export class VesselInstance {
  * adapter for LandingGear / CollisionDetector.
  */
 export class AddonVesselLayer {
-  constructor(scene = null, { water = null } = {}) {
+  constructor(scene = null, { water = null, verifiedGltfLoader = null } = {}) {
     this.scene = scene;
     this.water = water;
     this.group = new THREE.Group();
@@ -166,7 +167,10 @@ export class AddonVesselLayer {
     this.views = new Map();
     this._clearGeneration = 0;
     this._nextInstanceId = 0;
-    this._loader = typeof window !== 'undefined' ? new GLTFLoader() : null;
+    this._assetPins = new Map();
+    this._loader = typeof window !== 'undefined'
+      ? new (verifiedGltfLoader ?? getDefaultVerifiedGltfLoader() ?? GLTFLoader)()
+      : null;
   }
 
   checkCollision(worldProbes) {
@@ -236,6 +240,8 @@ export class AddonVesselLayer {
 
     const gen = this._clearGeneration;
     if (this._loader && descriptor.model?.url) {
+      this._assetPins.set(descriptor.model.url, descriptor.model);
+      this._loader.assetForUrl = url => this._assetPins.get(url) ?? null;
       this._loader.load(descriptor.model.url, gltf => {
         if (gen !== this._clearGeneration || this.views.get(instance.id) !== root) {
           this._disposeObjectTree(gltf.scene);

@@ -101,6 +101,7 @@ import { AddonAircraft } from './aircraft/AddonAircraft.js';
 import { hasExplicitAddonParams, loadSavedPackMode, resolveAddonSearch, savedAddonSearchParams } from './addons/savedAddonProfile.js';
 import { ADDON_API_VERSION } from './addons/addonContract.js';
 import { createCachedAssetVerifier } from './addons/addonCatalogBrowser.js';
+import { createVerifiedGltfLoader, setDefaultVerifiedGltfLoader } from './aircraft/verifiedGltfLoader.js';
 import { PackModeController } from './addons/packModeController.js';
 import { findRegisteredPack, parseExclusivePackParam } from './addons/packRegistry.js';
 import { applyRegionPalette, applyRegionPaletteIfChanged, regionPackForOrigin } from './addons/regionVisuals.js';
@@ -237,9 +238,15 @@ class FlightSimulator {
       document.body.dataset.lobbyMode = 'theater';
     }
 
+    // Bootstrap checks the catalog/manifests and their hashes. GLBs are hashed
+    // on first use by VerifiedGltfLoader, using the same cached asset verifier.
+    // Cache survives pack switches because the verifier is created once here.
+    this.assetVerifier = createCachedAssetVerifier();
+    this.verifiedGltfLoader = createVerifiedGltfLoader(() => this.assetVerifier);
+    setDefaultVerifiedGltfLoader(this.verifiedGltfLoader);
     this.packController = new PackModeController({
       addonApiVersion: ADDON_API_VERSION,
-      verifyAsset: createCachedAssetVerifier(),
+      verifyAsset: this.assetVerifier,
       packRegistryUrl: new URL(PACK_REGISTRY_PATH, document.baseURI).href,
       packRegistrySha256: PACK_REGISTRY_SHA256,
       commitMode: (prepared, _staged, previous) => this._commitPackMode(prepared, previous),
@@ -494,7 +501,10 @@ class FlightSimulator {
     this.applyingPendingStart = false;
 
     // 7. Collision Detection & Explosion & Tire Smoke Particle Systems
-    this.addonVessels = new AddonVesselLayer(this.scene, { water: this.water });
+    this.addonVessels = new AddonVesselLayer(this.scene, {
+      water: this.water,
+      verifiedGltfLoader: this.verifiedGltfLoader,
+    });
     this.addonVessels.replayRecorder = this.replayRecorder;
     this.collisionDetector = new CollisionDetector(
       null,
@@ -517,6 +527,7 @@ class FlightSimulator {
       camera: this.camera,
       waterLevel: () => (this.water?.mesh?.visible ? this.water.waterLevel : null),
       resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
+      verifiedGltfLoader: this.verifiedGltfLoader,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
     this.antiAirTracerView = new AntiAirTracerView(this.scene, this.renderer);
@@ -1445,7 +1456,11 @@ class FlightSimulator {
     const useAddonVisuals = Boolean(addon && (addon.model || addon.cockpit || !addon.baseAircraftId));
     const visualId = addon && !useAddonVisuals ? addon.baseAircraftId : aircraftId;
     const instance = useAddonVisuals
-      ? new AddonAircraft(addon, { pfdCanvas: this.pfdCanvas, ndCanvas: this.ndCanvas })
+      ? new AddonAircraft(addon, {
+        pfdCanvas: this.pfdCanvas,
+        ndCanvas: this.ndCanvas,
+        verifiedGltfLoader: this.verifiedGltfLoader,
+      })
       : visualId === 'F16'
       ? new F16()
       : visualId === 'C172'
