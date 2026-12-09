@@ -1,0 +1,41 @@
+# Gwanggyo Lake Park water (#1170)
+
+Procedural lake water for the two reservoirs of Gwanggyo Lake Park, Suwon.
+Stage 1 (#1442) fixes the source data, the views and the Before baseline; later
+stages replace the tinted ground with one flat water surface per lake.
+
+## Source data
+
+Overture `base.pmtiles` 2026-11-18, `water` layer (from OpenStreetMap), maximum
+zoom 13. Both lakes are tagged `class: reservoir` with names:
+
+| Lake | Overture name (OSM id) | Outer-ring bounding box | Area | Rings |
+| --- | --- | --- | --- | --- |
+| Woncheon (원천호수) | 원천저수지 (way 480950645) | 37.2759–37.2857 N, 127.0600–127.0653 E | ~330,000 m² | 1 |
+| Sindae (신대호수) | 신대저수지 (relation 10744610) | 37.2836–37.2935 N, 127.0690–127.0780 E | ~243,000 m² | 7 (6 island holes) |
+
+Smaller unnamed `water`/`river` polygons sit beside both lakes (feeder streams
+and ponds); they are not part of either lake.
+
+## Current behaviour
+
+`OpenWorldTerrain.readWaterMask` fills these polygons into a 256 × 256 mask per
+zoom-11 tile (about 61 m per sample here). Wet vertices get the sea tint, and
+`getWaterLevel` returns the DEM height at each wet point. Terrarium z14 DEM
+heights inside each lake vary by more than 14 m, so the flight model sees a
+sloping lake:
+
+| Lake | DEM inside the lake (min / p10 / median / p90 / max) | Shore DEM p10 |
+| --- | --- | --- |
+| Woncheon | 37.3 / 40.2 / 42.4 / 47.0 / 51.1 m | 43.1 m |
+| Sindae | 51.2 / 54.2 / 57.1 / 60.9 / 65.6 m | 53.8 m |
+
+## Capture
+
+`scripts/capture-gwanggyo-lake.mjs` starts the existing `suwon` cruise, freezes
+the aircraft and renders three fixed views (overhead ~650 m above ground, low
+oblique ~150 m, surface skim ~25 m). It records CPU and GPU frame time, draw
+calls and triangles per view (`RUNS` repeats for the run-to-run spread), saves
+each canvas, and samples `getWaterLevel` on a 40 m grid inside both lakes. Run
+it with a hardware GPU (see [browser GPU policy](browser-gpu.md)), once with
+`LABEL=before` on the base commit and once with `LABEL=after` on the change.
