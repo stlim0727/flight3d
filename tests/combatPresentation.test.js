@@ -182,3 +182,18 @@ test('syncCombatAudio feeds bandit engines to the spatial layer and stops them w
   syncCombatAudio({ missiles: [], targets }, { audio, camera, paused: true });
   assert.deepEqual(calls, [{ count: 2, sameCamera: true }, { count: 0, sameCamera: true }]);
 });
+
+test('presentCombatEvent routes aaBurst to spatial AA burst audio', () => {
+  const calls = [];
+  const audio = {
+    playAntiAirBurst(distance, options) { calls.push([Math.round(distance), options]); },
+  };
+  const camera = { position: new THREE.Vector3(0, 0, 0) };
+  assert.equal(presentCombatEvent({
+    type: 'aaBurst',
+    position: new THREE.Vector3(0, 0, 500),
+    heavy: true,
+    rounds: 1,
+  }, { audio, camera }), 'aaBurst');
+  assert.deepEqual(calls, [[500, { heavy: true, rounds: 1 }]]);
+});

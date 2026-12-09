@@ -394,7 +394,9 @@ export class FlightAudio {
   playChaffDispense(d = 0) { this.combat?.playChaffDispense(d, this.isMuted, this.volume); }
   syncMissileFlight(m, c = null) { this.combat?.syncMissileFlight(m, c, this.isMuted, this.volume); }
   stopMissileFlight() { this.combat?.stopMissileFlight(); }
-  playRemoteExplosion(d = 0, w = false) { this.combat?.playRemoteExplosion(d, w, this.isMuted); }
+  playRemoteExplosion(d = 0, w = false, options = null) { this.combat?.playRemoteExplosion(d, w, this.isMuted, options); }
+  playAntiAirBurst(d = 0, options = null) { this.combat?.playAntiAirBurst(d, this.isMuted, this.volume, options); }
+  playRaidSiren(d = 0) { this.combat?.playRaidSiren(d, this.isMuted, this.volume); }
   /** Ditching: the layered water impact, with the engine and wind smothered. */
   playWaterSplash(severity = 1) {
     this.cancelSpeech();

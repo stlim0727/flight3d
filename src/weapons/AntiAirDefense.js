@@ -248,6 +248,7 @@ export function stepAntiAirDefense(vessels, targets, {
         events.push({
           type: 'aaBurst', source: battery.id, target, position: muzzle.clone(),
           rounds: battery.roundsPerBurst, timeSec: elapsed, aimPoint: track.aim.point.clone(),
+          heavy: (battery.gunSpec?.projectileDiameterM ?? 0) >= 0.08,
         });
       }
       battery.gun.setTrigger(Boolean(target && track?.aim) && elapsed < battery.burstEndSec);

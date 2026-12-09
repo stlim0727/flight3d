@@ -47,9 +47,11 @@ export function createAddonScenarioDriver(sim, {
   let scriptAbort = null;
   let scriptSeq = 0;
   let scriptNextStepSec = 0;
+  let raidSiren = { count: 0, nextSec: 0, elapsed: 0 };
 
   function resetScripts() {
     scriptSeq += 1;
+    raidSiren = { count: 0, nextSec: 0, elapsed: 0 };
     scriptAbort?.abort();
     scriptAbort = null;
     for (const entry of scriptHosts) {
@@ -75,9 +77,17 @@ export function createAddonScenarioDriver(sim, {
     const descriptors = scenarioDescriptor?.scripts;
     if (!Array.isArray(descriptors) || descriptors.length === 0 || sim.rankedMode === true) return;
     if (sim.scene && descriptors.some(script => script.capabilities.includes('entities.spawn'))) {
-      // The approach can show eight D3As alongside the battery and payload visuals.
+      // The approach can show eight D3As alongside the battery and payload visuals,
+      // and carriers like CV-6 declare 44 AA mounts.
       const raidApproach = sim.missileCombat?.raid?.rules.approachTurns;
-      scriptEntities = createEntities(sim.scene, raidApproach ? { maxPending: 12 } : undefined);
+      const antiAirCount = (sim.addonVessels?.vessels ?? []).reduce((sum, v) => sum + (v.antiAir?.length ?? 0), 0);
+      const needed = antiAirCount + (raidApproach ? 12 : 0);
+      scriptEntities = createEntities(
+        sim.scene,
+        needed > 0
+          ? { maxPending: Math.max(12, needed), maxActive: Math.max(16, needed), maxSpawns: Math.max(64, needed + 32) }
+          : undefined,
+      );
     }
     if (sim.scene && descriptors.some(script => script.capabilities.includes('fx.emit'))) {
       scriptEffects = createScenarioEffects(sim.scene);
@@ -513,6 +523,28 @@ export function createAddonScenarioDriver(sim, {
     if (raid?.status === 'active' && sim.isCrashed) {
       raid.status = 'failed';
       raid.record('player-lost', 'player', raid.rules.vesselId, sim.playerFaction);
+    }
+    if (Number.isFinite(dt) && dt > 0 && sim.audio?.playRaidSiren) {
+      raidSiren.elapsed += dt;
+      if (raidSiren.count < 3 && raidSiren.elapsed >= raidSiren.nextSec) {
+        const vessels = sim.addonVessels?.vessels ?? [];
+        const targetVessel = (raid?.status === 'active'
+          ? vessels.find(v => v.id === raid.rules?.vesselId)
+          : null) ?? vessels.find(v => v.antiAir?.some(b => b?.lastBurst));
+        if (targetVessel?.position) {
+          const camPos = sim.camera?.position;
+          const dist = camPos ? Math.hypot(
+            targetVessel.position.x - camPos.x,
+            (targetVessel.position.y + 35) - camPos.y,
+            targetVessel.position.z - camPos.z,
+          ) : 0;
+          if (dist < 5000) {
+            sim.audio.playRaidSiren(dist);
+            raidSiren.count += 1;
+            raidSiren.nextSec = raidSiren.elapsed + 12;
+          }
+        }
+      }
     }
     const events = sim.addonScenarioRunner.update(dt, {
       latitude,

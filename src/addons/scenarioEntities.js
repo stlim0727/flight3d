@@ -33,6 +33,8 @@ function disposeModel(model) {
 export function createScenarioEntities(scene, {
   loadModel = loadScenarioEntityModel,
   maxPending = DEFAULT_MAX_PENDING,
+  maxActive = MAX_ACTIVE,
+  maxSpawns = MAX_SPAWNS,
 } = {}) {
   const entities = new Map();
   let elapsed = 0;
@@ -99,7 +101,7 @@ export function createScenarioEntities(scene, {
         const entity = entities.get(key);
         switch (operation.op) {
           case 'spawn':
-            if (entity || entities.size >= MAX_ACTIVE || pending >= maxPending || spawns >= MAX_SPAWNS) break;
+            if (entity || entities.size >= maxActive || pending >= maxPending || spawns >= maxSpawns) break;
             void spawn(key, owner, assets.find(asset => asset.id === operation.assetId), operation.pose);
             break;
           case 'setPose':

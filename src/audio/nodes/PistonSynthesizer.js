@@ -76,4 +76,14 @@ export class PistonSynthesizer {
     this.propGain?.gain.setTargetAtTime(0, now, timeConstant);
     this.propModGain?.gain.setTargetAtTime(0, now, timeConstant);
   }
+
+  dispose(when = this.ctx?.currentTime ?? 0) {
+    for (const source of [this.pistonPulse, this.propNoise, this.propBeat]) {
+      try {
+        source?.stop(when);
+      } catch (error) {
+        void error;
+      }
+    }
+  }
 }

@@ -1,5 +1,5 @@
 export const SCENARIO_CUE_CAPABILITIES = Object.freeze(['fx.emit', 'audio.playSound']);
-export const SCENARIO_SOUND_PRESETS = Object.freeze(['chime', 'hiss', 'rumble']);
+export const SCENARIO_SOUND_PRESETS = Object.freeze(['chime', 'hiss', 'rumble', 'siren']);
 
 function position(value) {
   if (!value || ![value.x, value.y, value.z].every(n => Number.isFinite(n) && Math.abs(n) <= 1_000_000)) return null;

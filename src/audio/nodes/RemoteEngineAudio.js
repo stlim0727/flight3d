@@ -1,4 +1,6 @@
 import { TurbofanSynthesizer } from './TurbofanSynthesizer.js';
+import { PistonSynthesizer } from './PistonSynthesizer.js';
+import { resolveAircraftConfig } from '../../config/aircraftConfigs.js';
 import {
   remoteEngineGain, remoteEngineCutoff, dopplerFactor, stereoPan,
 } from '../distanceAcoustics.js';
@@ -80,9 +82,25 @@ export class RemoteEngineAudio {
     for (let index = 0; index < count; index++) {
       const entry = this._selection[index];
       this._seen.add(entry.id);
-      const voice = this.voices.get(entry.id) ?? this._createVoice(entry.id, now);
-      voice.synth.update({ engine1: { n1: engineN1(entry.target) } }, now,
-        listener ? dopplerFactor(entry.target.position, entry.target.velocity, listener, listenerVelocity) : 1);
+      const cfg = entry.target?.aircraftId ? resolveAircraftConfig(entry.target.aircraftId) : null;
+      const isPiston = cfg?.audio?.engineType === 'piston' && typeof this.ctx.createPeriodicWave === 'function';
+      let voice = this.voices.get(entry.id);
+      if (voice && voice.isPiston !== isPiston) {
+        this.voices.delete(entry.id);
+        this._retire(voice, now);
+        voice = null;
+      }
+      if (!voice) voice = this._createVoice(entry.id, now, isPiston, cfg);
+      const doppler = listener
+        ? dopplerFactor(entry.target.position, entry.target.velocity, listener, listenerVelocity)
+        : 1;
+      const n1 = engineN1(entry.target);
+      if (voice.isPiston) {
+        const iasKnots = (entry.target?.velocity?.length?.() ?? 0) * 1.94384;
+        voice.synth.update({ engine1: { n1 }, iasKnots }, now, voice.profile, doppler);
+      } else {
+        voice.synth.update({ engine1: { n1 } }, now, doppler);
+      }
       voice.filter.frequency.setTargetAtTime(remoteEngineCutoff(entry.distance), now, 0.08);
       voice.gain.gain.setTargetAtTime(entry.gain, now, 0.08);
       voice.panner?.pan.setTargetAtTime(stereoPan(entry.target.position, listener, right), now, 0.06);
@@ -111,7 +129,7 @@ export class RemoteEngineAudio {
     return Math.hypot(dx, dy, dz);
   }
 
-  _createVoice(id, now) {
+  _createVoice(id, now, isPiston = false, cfg = null) {
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(remoteEngineCutoff(0), now);
@@ -127,8 +145,20 @@ export class RemoteEngineAudio {
       filter.connect(gain);
       gain.connect(this.bus);
     }
-    const synth = new TurbofanSynthesizer(this.ctx, filter, this.noiseBuffer);
-    const voice = { id, synth, filter, gain, panner };
+    const audioCfg = cfg?.audio ?? {};
+    const profile = isPiston ? {
+      engineType: 'piston',
+      idleN1: cfg?.propulsion?.idleN1Percent ?? 22,
+      maxN1: cfg?.propulsion?.togaN1Percent ?? 100,
+      idleRpm: audioCfg.idleRpm ?? 650,
+      maxRpm: audioCfg.maxRpm ?? 2700,
+      cylinders: audioCfg.cylinders ?? 14,
+      propellerBlades: audioCfg.propellerBlades ?? 3,
+    } : null;
+    const synth = isPiston
+      ? new PistonSynthesizer(this.ctx, filter, this.noiseBuffer)
+      : new TurbofanSynthesizer(this.ctx, filter, this.noiseBuffer);
+    const voice = { id, isPiston, profile, synth, filter, gain, panner };
     this.voices.set(id, voice);
     return voice;
   }
