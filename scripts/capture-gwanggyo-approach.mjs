@@ -1,8 +1,9 @@
 // Approach-flight capture for the Gwanggyo lake water (#1170, stage 4 #1445).
 //
 // Starts the existing `suwon` cruise in a hardware-GPU Chrome, then flies the
-// camera on a fixed path from ~10 km south-west at 1500 m down to the surface
-// skim view over Woncheon while tiles stream in real time. Every frame records
+// camera on a fixed path from ~24 km south-west at 3000 m (past the 20 km lake
+// water range) down to the surface skim view over Woncheon while tiles stream
+// in real time, after only PREROLL frames at the start. Every frame records
 // CPU frame time, GPU time (EXT_disjoint_timer_query), streamed tile counts,
 // the lake water meshes and their visibility, and each lake's level. The report
 // lists level moves, water appearing or vanishing over a lake centre (flicker),
@@ -11,8 +12,9 @@
 //
 // Usage (Vite already running, e.g. `npm run dev -- --port 5317`):
 //   APP_URL=http://127.0.0.1:5317 GPU_ANGLE=d3d11 node scripts/capture-gwanggyo-approach.mjs
-// Optional: OUT_DIR, LABEL (subfolder), QUALITY=balanced, RUNS=2, FRAMES=900,
-// SHOT_EVERY=90 (frames between saved images, 0 for none), HOUR=15.
+// Optional: OUT_DIR, LABEL (subfolder), QUALITY=balanced, RUNS=2, FRAMES=1200,
+// PREROLL=5 (frames at the start before flying), SHOT_EVERY=90 (frames between
+// saved images, 0 for none), HOUR=15.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { withBrowserSession, detectGpuAngle } from './lib/browserHarness.mjs';
@@ -21,7 +23,8 @@ const LABEL = process.env.LABEL || 'approach';
 const OUT_DIR = resolve(process.env.OUT_DIR || 'review-artifacts/gwanggyo-lake', LABEL);
 const QUALITY = process.env.QUALITY || 'balanced';
 const RUNS = Math.max(1, Number(process.env.RUNS || 2));
-const FRAMES = Math.max(60, Number(process.env.FRAMES || 900));
+const FRAMES = Math.max(60, Number(process.env.FRAMES || 1200));
+const PREROLL = Math.max(1, Number(process.env.PREROLL || 5));
 const SHOT_EVERY = Number(process.env.SHOT_EVERY ?? 90);
 const HOUR = Number(process.env.HOUR || 15);
 const WIDTH = 1600;
@@ -29,14 +32,16 @@ const HEIGHT = 900;
 
 // Latitude, longitude, metres above sea level. The path ends on capture-gwanggyo-lake's skim view.
 const PATH = Object.freeze({
-  from: { eye: [37.2000, 126.9900, 1500], target: [37.2846, 127.0690, 50] },
+  from: { eye: [37.1200, 126.8800, 3000], target: [37.2846, 127.0690, 50] },
   to: { eye: [37.2772, 127.0614, 67], target: [37.2840, 127.0636, 42] },
   fov: 60,
 });
-// Points well inside each reservoir: water must not come and go over them.
+// Each reservoir's outer-ring bounding box (capture-gwanggyo-lake.mjs). The probe
+// is a point of a 40 m grid in it that the lake registry places well inside the
+// lake, found once the lake is known: water must not come and go over it.
 const PROBES = Object.freeze({
-  woncheon: [37.2805, 127.0625],
-  sindae: [37.2885, 127.0735],
+  woncheon: { south: 37.2759, west: 127.0600, north: 37.2857, east: 127.0653 },
+  sindae: { south: 37.2836, west: 127.0690, north: 37.2935, east: 127.0780 },
 });
 
 if (detectGpuAngle() === 'swiftshader' && process.env.ALLOW_SOFTWARE_GPU !== '1') {
@@ -52,7 +57,7 @@ const PRELUDE = `
 `;
 
 // Runs in the page: flies the path and returns the per-frame trace.
-async function flyApproach({ path, probes, frames, shotEvery }) {
+async function flyApproach({ path, probes, frames, preroll, shotEvery }) {
   const s = window.simulator;
   const { projectToLocal } = await import('/src/geospatial/incheon.js');
   const gl = s.renderer.getContext();
@@ -64,10 +69,29 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
   };
   const from = { eye: local(path.from.eye), target: local(path.from.target) };
   const to = { eye: local(path.to.eye), target: local(path.to.target) };
-  const probePoints = Object.fromEntries(Object.entries(probes).map(([id, [lat, lon]]) => {
-    const [x, , z] = local([lat, lon, 0]);
-    return [id, [x, z]];
+  const probeBoxes = Object.fromEntries(Object.entries(probes).map(([id, box]) => {
+    const [x0, , z0] = local([box.south, box.west, 0]);
+    const [x1, , z1] = local([box.north, box.east, 0]);
+    return [id, [Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]];
   }));
+  const probePoints = {};
+  const findProbe = (id, lakes) => {
+    const [minX, minZ, maxX, maxZ] = probeBoxes[id];
+    // The lake covering most of the box, and a point of it well inside.
+    const counts = new Map();
+    for (let x = minX; x <= maxX; x += 40) {
+      for (let z = minZ; z <= maxZ; z += 40) {
+        const lake = lakes.lakeAt(x, z);
+        if (lake) counts.set(lake, [...(counts.get(lake) ?? []), [x, z]]);
+      }
+    }
+    const [lake, points] = [...counts].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+    if (!lake) return null;
+    const inner = points.filter(([x, z]) => [[-40, 0], [40, 0], [0, -40], [0, 40]]
+      .every(([dx, dz]) => lakes.lakeAt(x + dx, z + dz) === lake));
+    const pool = inner.length ? inner : points;
+    return pool[Math.floor(pool.length / 2)];
+  };
   const view = { eye: [...from.eye], target: [...from.target] };
   s.performanceTelemetryEnabled = false;
   const cameraUpdate = s.cameraSystem.update.bind(s.cameraSystem);
@@ -109,9 +133,9 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
     s.angularVelocity.set(0, 0, 0);
   };
 
-  // Start streaming at the first camera position, then fly.
+  // Start streaming at the first camera position, then fly while it streams.
   place(0);
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < preroll; i++) {
     await frame();
     s.animate();
   }
@@ -123,7 +147,17 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
     const water = world?.lakeWater;
     const levels = {};
     const shown = {};
-    for (const [id, [x, z]] of Object.entries(probePoints)) {
+    const distance = {};
+    for (const id of Object.keys(probeBoxes)) {
+      if (!probePoints[id] && world?.lakes) probePoints[id] = findProbe(id, world.lakes);
+      if (!probePoints[id]) {
+        levels[id] = null;
+        shown[id] = false;
+        distance[id] = null;
+        continue;
+      }
+      const [x, z] = probePoints[id];
+      distance[id] = Math.round(Math.hypot(view.eye[0] - x, view.eye[2] - z));
       const lake = world?.lakes?.lakeAt(x, z);
       levels[id] = lake?.level ?? null;
       let visible = false;
@@ -134,7 +168,7 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
       }
       shown[id] = visible;
     }
-    return { levels, shown };
+    return { levels, shown, distance };
   };
   s.renderer.info.autoReset = false;
   for (let i = 0; i < frames; i++) {
@@ -149,7 +183,7 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
     const cpu = performance.now() - t0;
     measuring = null;
     const after = ow();
-    const { levels, shown } = lakeState();
+    const { levels, shown, distance } = lakeState();
     trace.push({
       frame: i,
       cpuMs: +cpu.toFixed(2),
@@ -165,6 +199,7 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
       altitude: Math.round(view.eye[1]),
       levels,
       shown,
+      distance,
     });
     if (shotEvery > 0 && i % shotEvery === shotEvery - 1) {
       shots.push({ frame: i, image: s.renderer.domElement.toDataURL('image/jpeg', 0.85) });
@@ -184,6 +219,7 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
   return {
     gpu: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL),
     timerQuery: Boolean(ext),
+    probes: probePoints,
     trace,
     shots,
   };
@@ -217,7 +253,9 @@ function analyse(trace, shotEvery) {
       if (before !== null && after !== null && Math.abs(after - before) > 0.01) {
         levelChanges.push({ lake: id, frame: i, from: +before.toFixed(2), to: +after.toFixed(2) });
       }
-      if (trace[i].shown[id] && firstShown[id] === undefined) firstShown[id] = i;
+      if (trace[i].shown[id] && firstShown[id] === undefined) {
+        firstShown[id] = { frame: i, altitude: trace[i].altitude, distanceM: trace[i].distance[id] };
+      }
       if (trace[i - 1].shown[id] && !trace[i].shown[id]) flicker.push({ lake: id, frame: i, altitude: trace[i].altitude });
     }
   }
@@ -230,9 +268,10 @@ function analyse(trace, shotEvery) {
     lakeBuilds: trace.reduce((sum, r) => sum + r.lakeBuilds, 0),
     lakeSyncMs: pick(trace.filter(r => r.lakeBuilds > 0), 'lakeSyncMs'),
     levelMovesUnderShownWater: trace.at(-1)?.levelMoves ?? 0,
+    levelMovesDuringFlight: (trace.at(-1)?.levelMoves ?? 0) - (trace[0]?.levelMoves ?? 0),
     levelChanges,
     waterVanished: flicker,
-    firstShownFrame: firstShown,
+    firstShown,
     cpu: { all: pick(timed, 'cpuMs'), tileEntry: pick(entryRows, 'cpuMs'), steady: pick(steadyRows, 'cpuMs') },
     gpu: { all: pick(timed, 'gpuMs'), tileEntry: pick(entryRows, 'gpuMs'), steady: pick(steadyRows, 'gpuMs') },
     finalDrawCalls: trace.at(-1)?.calls,
@@ -287,10 +326,10 @@ for (let run = 0; run < RUNS; run++) {
       window.__rafStub = true;
       await new Promise(r => setTimeout(r, 200));
     })()`);
-    const flown = await evaluate(`(${flyApproach})(${JSON.stringify({ path: PATH, probes: PROBES, frames: FRAMES, shotEvery: SHOT_EVERY })})`);
+    const flown = await evaluate(`(${flyApproach})(${JSON.stringify({ path: PATH, probes: PROBES, frames: FRAMES, preroll: PREROLL, shotEvery: SHOT_EVERY })})`);
     if (/swiftshader|llvmpipe|software/i.test(flown.gpu)) throw new Error(`Software renderer detected: ${flown.gpu}`);
     return {
-      gpu: flown.gpu, gpuAngle, timerQuery: flown.timerQuery, trace: flown.trace, shots: flown.shots,
+      gpu: flown.gpu, gpuAngle, timerQuery: flown.timerQuery, probes: flown.probes, trace: flown.trace, shots: flown.shots,
       pageExceptions: exceptions.slice(0, 20),
       consoleErrors: consoleMessages.filter(message => message.type === 'error')
         .map(message => message.args.map(arg => arg.value ?? arg.description ?? '').join(' ').slice(0, 2000)).slice(0, 20),
@@ -302,13 +341,14 @@ for (let run = 0; run < RUNS; run++) {
   }
   const summary = analyse(result.trace, SHOT_EVERY);
   console.log(`run ${run + 1}: ${result.gpu} | cpu ${JSON.stringify(summary.cpu)} | gpu ${JSON.stringify(summary.gpu)}`);
-  console.log(`  level changes ${summary.levelChanges.length} | water vanished ${summary.waterVanished.length} | lake builds ${summary.lakeBuilds} | sync ${JSON.stringify(summary.lakeSyncMs)}`);
+  console.log(`  tile-entry frames ${summary.tileEntryFrames} | level changes ${summary.levelChanges.length} | water vanished ${summary.waterVanished.length} | first shown ${JSON.stringify(summary.firstShown)}`);
+  console.log(`  lake builds ${summary.lakeBuilds} | level moves in flight ${summary.levelMovesDuringFlight} | sync ${JSON.stringify(summary.lakeSyncMs)}`);
   await writeFile(resolve(OUT_DIR, `run${run + 1}-trace.json`), `${JSON.stringify(result.trace)}\n`);
-  runs.push({ gpu: result.gpu, gpuAngle: result.gpuAngle, timerQuery: result.timerQuery, summary,
+  runs.push({ gpu: result.gpu, gpuAngle: result.gpuAngle, timerQuery: result.timerQuery, probes: result.probes, summary,
     pageExceptions: result.pageExceptions, consoleErrors: result.consoleErrors });
 }
 
-const report = { capturedAt: new Date().toISOString(), label: LABEL, quality: QUALITY, frames: FRAMES,
+const report = { capturedAt: new Date().toISOString(), label: LABEL, quality: QUALITY, frames: FRAMES, preroll: PREROLL,
   viewport: [WIDTH, HEIGHT], timeOfDay: HOUR, path: PATH, probes: PROBES, runs };
 await writeFile(resolve(OUT_DIR, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
 console.log(`Wrote ${resolve(OUT_DIR, 'report.json')}`);

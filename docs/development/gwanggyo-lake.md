@@ -91,8 +91,10 @@ the same frame it swaps the terrain, and a lake's level only moves when a new
 tile adds shoreline. `LakeWater.stats` counts mesh builds, level moves under
 shown water and the last sync time.
 
-`scripts/capture-gwanggyo-approach.mjs` flies a fixed camera path from ~10 km
-south-west at 1500 m down to the skim view while tiles stream, one cold page per
-run. Its report lists level changes and water vanishing over each lake centre,
+`scripts/capture-gwanggyo-approach.mjs` flies a fixed camera path from ~24 km
+south-west at 3000 m (outside the 20 km water range) down to the skim view
+while tiles stream, one cold page per run and only a few frames before it
+moves, so tiles and lake shores arrive during the flight. Probe points are
+picked inside each lake as the registry learns it. Its report lists level changes and water vanishing over each lake centre,
 and CPU/GPU frame time on tile-entry frames (a tile or lake mesh arrived, ±2
 frames) against the rest.
