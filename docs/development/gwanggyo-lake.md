@@ -50,3 +50,16 @@ shoreline (vertices on a tile clip are skipped). Inside the polygon
 tile mesh levels the bed to it, which also keeps the native-DEM refinement off
 those blocks. When a later tile moves a lake's level by more than 0.1 m, tiles
 already built for that lake are rebuilt. Rivers and other water are unchanged.
+
+## Lake surface (stage 3, #1444)
+
+`src/environment/LakeWater.js` draws each registered lake piece as a flat mesh
+at its lake's level, triangulated from the mapped polygon (islands are holes),
+so the shoreline follows the map rather than the ~120 m terrain grid. The bed
+under it is graded to `LAKE_BED_DEPTH_M` (1.5 m) below the level, so water and
+bed never share a depth; `sample` and `sampleContact` still report the level.
+The shader reuses the sea's `oceanSurfaceColor`, ripple filter and height
+fog with darker, greener colours and short weak ripples only (no swell, no rim),
+and `updateOpenWorldTerrain` copies the sea's clock, sun and haze uniforms into
+it each frame. `ultraLow` gets the flat-normal path and no shadow lookup. A tile
+reload replaces its piece's mesh; `OpenWorldTerrain.dispose` releases them all.

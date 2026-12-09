@@ -91,7 +91,7 @@ test('streamed terrain levels the lake bed and reports one water level', async (
     const [px, pz] = local(fx, fy);
     assert.deepEqual(world.sample(px, pz), { height: level, water: true });
     assert.equal(world.waterMaskAt(px, pz), true);
-    assert.ok(Math.abs(world.sampleContact(px, pz).height - level) < 1e-3, 'the rendered bed sits at the level');
+    assert.ok(Math.abs(world.sampleContact(px, pz).height - level) < 1e-3, 'contact is the water surface, not the bed under it');
   }
   const [dryX, dryZ] = local(0.8, 0.5);
   assert.equal(world.sample(dryX, dryZ).water, false);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { overtureBase as waterArchive, isWaterPolygon } from '../geospatial/overtureWater.js';
+import { LakeWater, LAKE_BED_DEPTH_M } from './LakeWater.js';
 import { LakeRegistry, readLakeFeatures } from './lakeSurfaces.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
@@ -791,6 +792,8 @@ export class OpenWorldTerrain {
     this.pendingWater = null;
     this.project = (latitude, longitude) => wgs84ToLocal(latitude, longitude, origin);
     this.lakes = new LakeRegistry({ project: this.project, zoom });
+    this.lakeWater = new LakeWater({ quality: this.renderQuality });
+    this.group.add(this.lakeWater.group);
     if (localSurface) {
       const sources = Array.isArray(localSurface.geometries)
         ? localSurface.geometries
@@ -1421,6 +1424,7 @@ export class OpenWorldTerrain {
         void this.load({ x: ox, y: oy, key: other });
       }
     }
+    this.lakeWater.sync(this.lakes);
   }
 
   updateImageryDetail(camera, viewportHeight, now = performance.now()) {
@@ -1695,10 +1699,11 @@ export class OpenWorldTerrain {
       const blendDistance = 1200;
       const world = this.world;
       const blendHeight = (px, pz, height) => {
-        // A lake bed is levelled to its water: the near-camera DEM refinement
-        // skips graded blocks, so the bed cannot poke through the level later.
+        // A lake bed is levelled just under its water surface (LakeWater): the
+        // near-camera DEM refinement skips graded blocks, so the bed cannot
+        // poke through the level later.
         const lakeLevel = this.lakes.levelAt(px, pz);
-        if (lakeLevel !== undefined) return lakeLevel;
+        if (lakeLevel !== undefined) return lakeLevel - LAKE_BED_DEPTH_M;
         if (local) {
           const distance = Math.max(Math.abs(px), Math.abs(pz)) - half;
           if (distance < blendDistance) {
@@ -1862,6 +1867,7 @@ export class OpenWorldTerrain {
     this.anchorHole?.value.set(...NO_ANCHOR_HOLE);
     this.silhouettePatch = null;
     this.patchJob = null;
+    this.lakeWater.dispose();
     this.group.removeFromParent();
   }
 }
@@ -1968,6 +1974,7 @@ export function updateOpenWorldTerrain(sim) {
     surface.openWorld.setImageryQuality(sim.renderQuality, maxAnisotropy);
     surface.openWorld.update(sim.position, sim.linearVelocity, sim.camera, height,
       sim.renderQuality === 'ultraLow');
+    surface.openWorld.lakeWater.syncAtmosphere(sim.water);
   }
   const world = surface?.openWorld;
   const farVisible = Boolean(frame && world?.farOpacity.value && world.farTiles.size);
