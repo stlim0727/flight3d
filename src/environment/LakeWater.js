@@ -4,9 +4,10 @@ import { OCEAN_SURFACE_GLSL } from './WaterOcean.js';
 /**
  * Procedural lake water (#1170, #1444).
  *
- * Every mapped lake piece the LakeRegistry holds becomes a flat mesh at its
- * lake's level, triangulated from the mapped polygon itself, so the shoreline
- * follows the map rather than the 120 m terrain grid. The shading is the sea's
+ * Every mapped lake piece the LakeRegistry holds is triangulated from the
+ * mapped polygon itself at its lake's level, so the shoreline follows the map
+ * rather than the 120 m terrain grid; the pieces of a loaded terrain tile share
+ * one mesh and one draw call. The shading is the sea's
  * (OCEAN_SURFACE_GLSL) with short, weak wind ripples, no swell and no rim.
  */
 
@@ -83,15 +84,29 @@ export function triangulateLakePiece(rings) {
   return { positions: new Float32Array(positions), indices };
 }
 
-export function lakeWaterGeometry(rings) {
-  const triangulated = triangulateLakePiece(rings);
-  if (!triangulated) return null;
+/**
+ * One geometry for every lake piece of a tile, each at its lake's level, so a
+ * tile costs one draw call however many ponds it maps.
+ */
+export function lakeWaterGeometry(parts) {
+  const positions = [];
+  const indices = [];
+  for (const { rings, level } of parts) {
+    const triangulated = triangulateLakePiece(rings);
+    if (!triangulated) continue;
+    const base = positions.length / 3;
+    for (let i = 0; i < triangulated.positions.length; i += 3) {
+      positions.push(triangulated.positions[i], level, triangulated.positions[i + 2]);
+    }
+    for (const index of triangulated.indices) indices.push(base + index);
+  }
+  if (!indices.length) return null;
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(triangulated.positions, 3));
-  const normals = new Float32Array(triangulated.positions.length);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const normals = new Float32Array(positions.length);
   for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geometry.setIndex(triangulated.indices);
+  geometry.setIndex(positions.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(indices, 1) : new THREE.Uint16BufferAttribute(indices, 1));
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();
   return geometry;
@@ -220,39 +235,46 @@ export class LakeWater {
     this.group = new THREE.Group();
     this.group.name = 'Lake water';
     this.material = createLakeWaterMaterial(quality);
-    // Registry piece → its mesh; a piece replaced by a reloaded tile gets a new mesh.
-    this.meshes = new Map();
+    // Tile key → { mesh, parts }: one merged mesh per terrain tile.
+    this.tiles = new Map();
   }
 
-  /** Match the meshes to the registry's pieces and levels. */
-  sync(registry) {
-    const current = new Set();
+  /**
+   * Match the meshes to the registry's pieces and levels. Only tiles in
+   * `shown` (the loaded terrain tiles; anything with has(key)) get water:
+   * without its tile the levelled bed and the shore around it are gone.
+   */
+  sync(registry, shown = null) {
+    const wanted = new Map();
     for (const lake of registry.lakes.values()) {
       if (lake.level === undefined) continue;
-      for (const piece of lake.pieces.values()) {
-        current.add(piece);
-        let mesh = this.meshes.get(piece);
-        if (mesh === undefined) {
-          const geometry = lakeWaterGeometry(piece.rings);
-          mesh = geometry ? new THREE.Mesh(geometry, this.material) : null;
-          if (mesh) {
-            mesh.name = `Lake ${lake.name ?? lake.id}`;
-            mesh.receiveShadow = this.quality !== 'ultraLow';
-            mesh.matrixAutoUpdate = false;
-            this.group.add(mesh);
-          }
-          this.meshes.set(piece, mesh);
-        }
-        if (mesh && mesh.position.y !== lake.level) {
-          mesh.position.y = lake.level;
-          mesh.updateMatrix();
-        }
+      for (const [key, piece] of lake.pieces) {
+        if (shown && !shown.has(key)) continue;
+        let parts = wanted.get(key);
+        if (!parts) wanted.set(key, parts = []);
+        parts.push({ piece, rings: piece.rings, level: lake.level });
       }
     }
-    for (const [piece, mesh] of this.meshes) {
-      if (current.has(piece)) continue;
-      this.release(mesh);
-      this.meshes.delete(piece);
+    for (const [key, current] of this.tiles) {
+      if (wanted.has(key)) continue;
+      this.release(current.mesh);
+      this.tiles.delete(key);
+    }
+    for (const [key, parts] of wanted) {
+      const current = this.tiles.get(key);
+      if (current && current.parts.length === parts.length
+        && current.parts.every((part, i) => part.piece === parts[i].piece && part.level === parts[i].level)) continue;
+      if (current) this.release(current.mesh);
+      const geometry = lakeWaterGeometry(parts);
+      let mesh = null;
+      if (geometry) {
+        mesh = new THREE.Mesh(geometry, this.material);
+        mesh.name = `Lake water ${key}`;
+        mesh.receiveShadow = this.quality !== 'ultraLow';
+        mesh.matrixAutoUpdate = false;
+        this.group.add(mesh);
+      }
+      this.tiles.set(key, { mesh, parts });
     }
   }
 
@@ -279,7 +301,7 @@ export class LakeWater {
       this.material.defines.WATER_FLAT = flat;
       this.material.needsUpdate = true;
     }
-    for (const mesh of this.meshes.values()) if (mesh) mesh.receiveShadow = !flat;
+    for (const { mesh } of this.tiles.values()) if (mesh) mesh.receiveShadow = !flat;
   }
 
   release(mesh) {
@@ -289,8 +311,8 @@ export class LakeWater {
   }
 
   dispose() {
-    for (const mesh of this.meshes.values()) this.release(mesh);
-    this.meshes.clear();
+    for (const { mesh } of this.tiles.values()) this.release(mesh);
+    this.tiles.clear();
     this.material.dispose();
     this.group.removeFromParent();
   }

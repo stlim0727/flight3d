@@ -20,6 +20,10 @@ export function prepareStreamedDem(tile, sources) {
   const eligible = new Uint8Array(blocksPerTile ** 2).fill(1);
   const offsets = tile.cellOffsets;
   const indices = tile.fullGeometry.index.array;
+  // A lake bed is graded on the native grid too (updateStreamedDetail), so it
+  // does not hold its block to the coarse triangulation.
+  const graded = vertex => position.getY(vertex) !== rawHeight.getX(vertex)
+    && tile.lakeBed?.(position.getX(vertex), position.getZ(vertex)) === undefined;
   // A clipped or graded cell keeps its entire block's original triangulation.
   for (let row = 0; row < size / 2; row++) {
     for (let col = 0; col < size / 2; col++) {
@@ -29,10 +33,7 @@ export function prepareStreamedDem(tile, sources) {
       const cell = row * (size / 2) + col;
       if (offsets && (offsets[cell + 1] - offsets[cell] !== 6 || indices[offsets[cell]] !== nw
         || indices[offsets[cell] + 3] !== nw + stride + 1)
-        || position.getY(nw) !== rawHeight.getX(nw)
-        || position.getY(nw + 1) !== rawHeight.getX(nw + 1)
-        || position.getY(nw + stride) !== rawHeight.getX(nw + stride)
-        || position.getY(nw + stride + 1) !== rawHeight.getX(nw + stride + 1)) eligible[id] = 0;
+        || graded(nw) || graded(nw + 1) || graded(nw + stride) || graded(nw + stride + 1)) eligible[id] = 0;
     }
   }
   return { sources, eligible };
@@ -151,14 +152,17 @@ export function updateStreamedDetail(tile, rect) {
       const b = nw + (col & 1);
       const rim = ((row === top || row === bottom) && (col & 1))
         || ((col === left || col === right) && (row & 1));
-      const h = rim ? (coarse.getY(a) + coarse.getY(b)) / 2 : vertexHeight(dem, col, row);
-      positions[i * 3] = (coarse.getX(a) + coarse.getX(b)) / 2;
+      const x = (coarse.getX(a) + coarse.getX(b)) / 2, z = (coarse.getZ(a) + coarse.getZ(b)) / 2;
+      // Native DEM inside a mapped lake would rise through its level surface (#1444).
+      const bed = rim ? undefined : tile.lakeBed?.(x, z);
+      const h = bed ?? (rim ? (coarse.getY(a) + coarse.getY(b)) / 2 : vertexHeight(dem, col, row));
+      positions[i * 3] = x;
       positions[i * 3 + 1] = h;
-      positions[i * 3 + 2] = (coarse.getZ(a) + coarse.getZ(b)) / 2;
+      positions[i * 3 + 2] = z;
       uvs[i * 2] = col / size;
       uvs[i * 2 + 1] = 1 - row / size;
       const pixel = Math.min(row, size - 1) * size + Math.min(col, size - 1);
-      const wet = tile.water ? tile.water[pixel * 4 + 3] >= 128 : h <= 0;
+      const wet = bed !== undefined || (tile.water ? tile.water[pixel * 4 + 3] >= 128 : h <= 0);
       wetness[i] = Number(wet);
       terrainVertexColor(h, wet).toArray(colors, i * 3);
     }

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { LakeRegistry } from '../src/environment/lakeSurfaces.js';
 import { LAKE_BED_DEPTH_M, LakeWater, triangulateLakePiece } from '../src/environment/LakeWater.js';
 import { OpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
+import { updateStreamedDetail } from '../src/environment/streamedDemDetail.js';
 import { WaterOcean } from '../src/environment/WaterOcean.js';
 import { tileToWgs84, wgs84ToLocal } from '../src/geospatial/TileCoordinateSystem.js';
 
@@ -40,28 +41,40 @@ test('a lake piece triangulates around its islands, every triangle facing up', (
   assert.equal(triangulateLakePiece([flat([[0, 0], [1, 1], [2, 2], [0, 0]])]), null, 'degenerate');
 });
 
-test('lake meshes sit at the level and follow the registry', () => {
+function heights(mesh) {
+  const position = mesh.geometry.attributes.position;
+  return new Set(Array.from({ length: position.count }, (_, i) => position.getY(i)));
+}
+
+test('the lakes of a tile share one mesh at their levels and follow the registry', () => {
   const lakes = new LakeRegistry({ project, zoom });
   const water = new LakeWater();
-  lakes.addTile(`${x}/${y}`, x, y, [{ id: 'w1', rings: [square(0.4, 0.4, 0.6, 0.6)] }], sloped());
+  const key = `${x}/${y}`;
+  lakes.addTile(key, x, y, [
+    { id: 'w1', rings: [square(0.4, 0.4, 0.5, 0.5)] },
+    { id: 'p1', rings: [square(0.7, 0.4, 0.75, 0.45)] },
+  ], sloped());
   water.sync(lakes);
+  assert.equal(water.group.children.length, 1, 'one draw call for the tile');
   const [mesh] = water.group.children;
-  const level = lakes.lakes.get('w1').level;
-  assert.equal(water.group.children.length, 1);
-  assert.equal(mesh.position.y, level);
-  assert.equal(mesh.matrix.elements[13], level);
-  mesh.geometry.computeBoundingBox();
-  const { min, max } = mesh.geometry.boundingBox;
-  assert.equal(min.y, 0);
-  assert.equal(max.y, 0);
-  // The same tile again replaces its piece: one mesh, the old geometry released.
+  assert.deepEqual([...heights(mesh)].sort(), [lakes.lakes.get('w1').level, lakes.lakes.get('p1').level].map(Math.fround).sort());
+  // Unchanged pieces and levels keep the mesh.
+  water.sync(lakes);
+  assert.equal(water.group.children[0], mesh);
+  // The same tile again replaces its pieces: one mesh, the old geometry released.
   let disposed = false;
   mesh.geometry.addEventListener('dispose', () => { disposed = true; });
-  lakes.addTile(`${x}/${y}`, x, y, [{ id: 'w1', rings: [square(0.4, 0.4, 0.6, 0.6)] }], new Float32Array(256 ** 2).fill(20));
+  lakes.addTile(key, x, y, [{ id: 'w1', rings: [square(0.4, 0.4, 0.5, 0.5)] }, { id: 'p1', rings: [square(0.7, 0.4, 0.75, 0.45)] }],
+    new Float32Array(256 ** 2).fill(20));
   water.sync(lakes);
   assert.equal(water.group.children.length, 1);
   assert.ok(disposed);
-  assert.equal(water.group.children[0].position.y, 20);
+  assert.deepEqual([...heights(water.group.children[0])], [20]);
+  // A tile that is not shown has no water.
+  water.sync(lakes, new Set());
+  assert.equal(water.group.children.length, 0);
+  water.sync(lakes, new Set([key]));
+  assert.equal(water.group.children.length, 1);
   water.dispose();
   assert.equal(water.group.children.length, 0);
 });
@@ -99,7 +112,7 @@ test('streamed terrain shows the lake surface over a bed just below it', async (
   const level = world.lakes.lakes.get('w1').level;
   const [mesh] = world.lakeWater.group.children;
   assert.equal(world.lakeWater.group.parent, world.group);
-  assert.equal(mesh.position.y, level);
+  assert.deepEqual([...heights(mesh)], [Math.fround(level)]);
   // Terrain vertices inside the lake are graded to just under the water.
   const { geometry } = world.tiles.get(`${x}/${y}`).mesh;
   const position = geometry.attributes.position;
@@ -109,6 +122,23 @@ test('streamed terrain shows the lake surface over a bed just below it', async (
   }
   assert.ok(bed.length > 0);
   assert.ok(bed.every(height => Math.abs(height - (level - LAKE_BED_DEPTH_M)) < 1e-3), 'bed under the water');
+  // The native-DEM refinement near the camera grades the bed the same way
+  // instead of raising the reservoir floor through the surface.
+  const tile = world.tiles.get(`${x}/${y}`);
+  assert.ok(tile.dem.eligible.some(Boolean));
+  updateStreamedDetail(tile, [0, 0, 256, 256]);
+  const patch = tile.demPatch.geometry.attributes.position;
+  let inside = 0;
+  for (let i = 0; i < patch.count; i++) {
+    const px = patch.getX(i), pz = patch.getZ(i);
+    if (world.lakes.levelAt(px, pz) === undefined) continue;
+    inside++;
+    assert.ok(patch.getY(i) <= level - LAKE_BED_DEPTH_M + 1e-3, `native vertex ${patch.getY(i)} above the bed`);
+  }
+  assert.ok(inside > 100, `${inside} native vertices in the lake`);
+  // An unloaded tile takes its water with it.
+  world.release(`${x}/${y}`, tile);
+  assert.equal(world.lakeWater.group.children.length, 0);
   world.dispose();
   assert.equal(world.lakeWater.group.parent, null);
   assert.equal(world.lakeWater.group.children.length, 0);

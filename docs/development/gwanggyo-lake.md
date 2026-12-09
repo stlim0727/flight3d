@@ -53,11 +53,16 @@ already built for that lake are rebuilt. Rivers and other water are unchanged.
 
 ## Lake surface (stage 3, #1444)
 
-`src/environment/LakeWater.js` draws each registered lake piece as a flat mesh
-at its lake's level, triangulated from the mapped polygon (islands are holes),
-so the shoreline follows the map rather than the ~120 m terrain grid. The bed
-under it is graded to `LAKE_BED_DEPTH_M` (1.5 m) below the level, so water and
-bed never share a depth; `sample` and `sampleContact` still report the level.
+`src/environment/LakeWater.js` triangulates each registered lake piece from
+the mapped polygon (islands are holes) at its lake's level, so the shoreline
+follows the map rather than the ~120 m terrain grid. All pieces of a loaded
+terrain tile share one mesh (one draw call per tile, not per pond), and a
+released tile takes its water with it. The bed under the water is graded to
+`LAKE_BED_DEPTH_M` (1.5 m) below the level on the coarse grid and, through
+`entry.lakeBed`, on the near-camera native-DEM blocks too; without the latter
+the native reservoir floor rose through the surface in square blocks. Lake
+grading alone does not hold a block to the coarse grid. `sample` and
+`sampleContact` still report the level.
 The shader reuses the sea's `oceanSurfaceColor`, ripple filter and height
 fog with darker, greener colours and short weak ripples only (no swell, no rim),
 and `updateOpenWorldTerrain` copies the sea's clock, sun and haze uniforms into

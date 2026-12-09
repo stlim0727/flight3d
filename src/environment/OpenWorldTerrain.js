@@ -1424,7 +1424,6 @@ export class OpenWorldTerrain {
         void this.load({ x: ox, y: oy, key: other });
       }
     }
-    this.lakeWater.sync(this.lakes);
   }
 
   updateImageryDetail(camera, viewportHeight, now = performance.now()) {
@@ -1698,12 +1697,15 @@ export class OpenWorldTerrain {
       const half = local?.size / 2;
       const blendDistance = 1200;
       const world = this.world;
-      const blendHeight = (px, pz, height) => {
-        // A lake bed is levelled just under its water surface (LakeWater): the
-        // near-camera DEM refinement skips graded blocks, so the bed cannot
-        // poke through the level later.
+      const lakeBed = (px, pz) => {
         const lakeLevel = this.lakes.levelAt(px, pz);
-        if (lakeLevel !== undefined) return lakeLevel - LAKE_BED_DEPTH_M;
+        return lakeLevel === undefined ? undefined : lakeLevel - LAKE_BED_DEPTH_M;
+      };
+      const blendHeight = (px, pz, height) => {
+        // A lake bed is levelled just under its water surface (LakeWater); the
+        // native-DEM refinement grades it the same way through entry.lakeBed.
+        const bed = lakeBed(px, pz);
+        if (bed !== undefined) return bed;
         if (local) {
           const distance = Math.max(Math.abs(px), Math.abs(pz)) - half;
           if (distance < blendDistance) {
@@ -1753,6 +1755,7 @@ export class OpenWorldTerrain {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
       entry = { x, y, mesh, fullGeometry: geometry, cellOffsets, runwayCutouts: cutouts, runwayVisibilityKey: this.runwayVisibilityKey(), detail, water, raster, waterRetryAt: performance.now() + 8000, baseMap: null, detailLevel: zoom, bounds };
+      entry.lakeBed = lakeBed;
       entry.dem = prepareStreamedDem(entry, [raster, east, south, southeast]);
       if (this.localImagery) {
         const [west, north, eastEdge, southEdge] = bounds;
@@ -1804,6 +1807,7 @@ export class OpenWorldTerrain {
       }
       this.tiles.set(key, entry);
       this.group.add(mesh);
+      this.lakeWater.sync(this.lakes, this.tiles);
       if (previous && previous !== entry) {
         this.releaseEntry(previous);
       }
@@ -1832,6 +1836,7 @@ export class OpenWorldTerrain {
   release(key, entry) {
     this.tiles.delete(key);
     this.releaseEntry(entry);
+    this.lakeWater.sync(this.lakes, this.tiles);
   }
 
   releaseEntry({ mesh, localMesh, patchMesh, demPatch, fullGeometry, reducedGeometry, baseMap, detailMap, previousDetailMap, waterRequest }) {
