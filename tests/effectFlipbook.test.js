@@ -216,6 +216,31 @@ test('exaggerated air explosions spawn comet-like flame tails within budgets and
     assert.equal(system.cometDebris.length, 0);
     assert.equal(system.cometTailParticles.length, 0);
     assert.equal(system.group.children.length, system.lightPool.length);
+
+    // Water bomb detonation spawns water geyser, shockwave, and mist without an orange fireball
+    system.spawnExplosion(
+      { type: 'WATER', point: new THREE.Vector3(0, 0, 0), speedKnots: 200 },
+      new THREE.Vector3(0, -100, 0),
+      { detonation: true, exaggerated: true, intensity: 1.9 },
+    );
+    assert.equal(system.shockwaves.length, 1);
+    assert.ok(system.waterPlumes.length > 0, 'water bomb detonation spawns water geyser');
+    assert.equal(system.fireballs.length, 0, 'water bomb detonation has no orange fireball');
+    assert.ok(system.smokePuffs.length > 0, 'water bomb detonation spawns sea mist');
+    system.clear();
+
+    // Hard-surface bomb detonation spawns shockwave, fireball, comet sparks, and dark smoke
+    system.spawnExplosion(
+      { type: 'TERRAIN', point: new THREE.Vector3(0, 20, 0), normal: new THREE.Vector3(0, 1, 0), speedKnots: 200 },
+      new THREE.Vector3(0, -100, 0),
+      { detonation: true, exaggerated: true, intensity: 1.9 },
+    );
+    assert.equal(system.shockwaves.length, 1);
+    assert.equal(system.waterPlumes.length, 0, 'hard-surface bomb detonation has no water plume');
+    assert.ok(system.fireballs.length > 0, 'hard-surface bomb detonation spawns fireball');
+    assert.ok(system.cometDebris.length > 0, 'hard-surface bomb detonation spawns comet sparks');
+    assert.ok(system.smokePuffs.length > 0, 'hard-surface bomb detonation spawns smoke plume');
+    system.clear();
     system.dispose();
   } finally {
     ExplosionSystem.prototype.createSparkTexture = original;

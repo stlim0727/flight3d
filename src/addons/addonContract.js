@@ -233,6 +233,22 @@ function validatePropulsion(propulsion, errors) {
   }
 }
 
+function validateAudio(audio, errors) {
+  if (audio === undefined) return;
+  if (!audio || typeof audio !== 'object' || Array.isArray(audio)) {
+    errors.push('aircraft.physics.audio must be an object');
+    return;
+  }
+  if (audio.engineType !== undefined && !['jet', 'piston'].includes(audio.engineType)) {
+    errors.push('aircraft.physics.audio.engineType must be jet or piston');
+  }
+  for (const field of ['cylinders', 'propellerBlades', 'idleRpm', 'maxRpm']) {
+    if (audio[field] !== undefined && (!Number.isFinite(audio[field]) || audio[field] <= 0)) {
+      errors.push(`aircraft.physics.audio.${field} must be positive`);
+    }
+  }
+}
+
 function validateLandingGear(gear, errors) {
   if (gear === undefined) return;
   if (!gear || typeof gear !== 'object' || Array.isArray(gear)) {
@@ -382,6 +398,7 @@ function validateAircraftBinding(aircraft, errors, manifest) {
     validateMassProperties(aircraft.physics.massProperties, errors);
     validateAerodynamics(aircraft.physics.aerodynamics, errors);
     validatePropulsion(aircraft.physics.propulsion, errors);
+    validateAudio(aircraft.physics.audio, errors);
     validateLandingGear(aircraft.physics.landingGear, errors);
     validatePerformanceEnvelope(aircraft.physics.specs?.performanceEnvelope, errors);
   }

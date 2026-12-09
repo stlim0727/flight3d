@@ -1365,8 +1365,20 @@ export class MissileCombatView {
           [0.18, 0.13], [0.12, 0.33], [0.06, 0.56], [0, 0.56],
         ].map(([radius, axis]) => new THREE.Vector2(radius, axis));
         const geometry = new THREE.LatheGeometry(profile, 12).rotateX(Math.PI / 2);
-        const material = new THREE.MeshStandardMaterial({ color: 0x494d49, roughness: 0.85 });
+        const material = new THREE.MeshStandardMaterial({
+          color: 0x3a3e3a,
+          roughness: 0.65,
+          metalness: 0.35,
+          emissive: 0x1a1408,
+          emissiveIntensity: 0.35,
+        });
         mesh = new THREE.Mesh(geometry, material);
+        const band = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.185, 0.185, 0.14, 12).rotateX(Math.PI / 2),
+          new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.5, emissive: 0x664400, emissiveIntensity: 0.4 }),
+        );
+        band.position.z = -0.18;
+        mesh.add(band);
         const fins = new THREE.BoxGeometry(0.39, 0.025, 0.24);
         for (const roll of [0, Math.PI / 2]) {
           const fin = new THREE.Mesh(roll === 0 ? fins : fins.clone(), material);
@@ -1374,6 +1386,7 @@ export class MissileCombatView {
           fin.rotation.z = roll;
           mesh.add(fin);
         }
+        mesh.scale.setScalar(1.8);
         this.scene.add(mesh);
         this.bombViews.set(bomb, mesh);
       }
@@ -1399,12 +1412,13 @@ export class MissileCombatView {
     explosionSystem.spawnExplosion({
       point: event.position,
       type: bombImpact ? (event.water ? 'WATER' : 'TERRAIN') : 'AIR',
+      ...(bombImpact && !event.water ? { normal: new THREE.Vector3(0, 1, 0) } : {}),
       name: bombImpact ? 'BOMB IMPACT' : 'MISSILE DETONATION',
       speedKnots: velocity.length() * 1.94384,
     }, velocity, {
       detonation: bombImpact,
-      exaggerated: isKill,
-      intensity: isKill ? 1.5 : 1.1,
+      exaggerated: bombImpact || isKill,
+      intensity: bombImpact ? 1.9 : isKill ? 1.5 : 1.1,
     });
   }
 

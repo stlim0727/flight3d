@@ -283,8 +283,25 @@ export class ExplosionSystem {
     if (isWater) {
       // A bomb's contact point already sits on the sampled water surface.
       pos.y = options.detonation ? pos.y + 0.08 : 0.08;
-      this.spawnShockwave(pos, true, spread);
-      this.spawnWaterGeyser(pos, Math.ceil(35 + 35 * spread), velocity, spread);
+      const waterSpread = options.detonation ? spread * intensity : spread;
+      this.spawnShockwave(pos, true, waterSpread);
+      this.spawnWaterGeyser(pos, Math.ceil((options.detonation ? 90 : 35) + (options.detonation ? 50 : 35) * waterSpread), velocity, waterSpread);
+      if (options.detonation) {
+        const flash = this.getAvailableLight();
+        flash.light.position.copy(pos).setY(pos.y + 2);
+        flash.light.color.set(0xc8e8ff);
+        flash.light.intensity = 14 * intensity;
+        flash.light.distance = 110;
+        flash.light.visible = true;
+        flash.life = 0;
+        flash.maxLife = 0.25;
+        const mistStart = this.smokePuffs.length;
+        this.spawnSmokePlume(pos, Math.ceil(16 + 18 * waterSpread), 'WATER');
+        for (const p of this.smokePuffs.slice(mistStart)) {
+          p.sprite.material.color.set(0xeef6ff);
+          p.sprite.material.opacity = 0.72;
+        }
+      }
       // A local crash hands its lasting white water to `CrashAftermath`.
       if (options.detonation || options.persistentFoam === false) return;
       const waterWreckage = {
@@ -336,8 +353,8 @@ export class ExplosionSystem {
       if (normal) this.spawnContactFlash(pos, normal, impactPower(speed));
     }
     if (heat > 0) {
-      if (isAir) {
-        this.spawnShockwave(pos, false, spread * intensity, velocity);
+      if (isAir || options.detonation) {
+        this.spawnShockwave(origin, false, spread * intensity, velocity);
       }
       this.spawnFireballCore(origin, Math.ceil(14 * heat), false, isAir);
       for (const f of this.fireballs.slice(fireStart)) {

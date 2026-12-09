@@ -274,3 +274,39 @@ test('entity poses carry pitch and roll so scripted aircraft can dive and bank',
   assert.ok(new Vector3(1, 0, 0).applyQuaternion(root.quaternion).distanceTo(new Vector3(0, -1, 0)) < 1e-8);
   entities.dispose();
 });
+
+test('driver scales entity budgets so all 44 CV-6 AA mounts render', async () => {
+  const scene = new Scene();
+  const antiAir = Array.from({ length: 44 }, (_, index) => ({ id: `aa-${index}` }));
+  const sim = {
+    scene, gameFlow: { state: FLOW.FLIGHT }, demoDirector: {},
+    addonVessels: { vessels: [{ id: 'cv6', antiAir }], clear() {} },
+  };
+  let spawned = false;
+  const driver = createAddonScenarioDriver(sim, {
+    createEntities: (graph, options) => createScenarioEntities(graph, {
+      ...options,
+      loadModel: async () => new Mesh(new BoxGeometry(), new MeshBasicMaterial()),
+    }),
+    loadScript: async () => ({
+      create: () => ({}),
+      step: async () => {
+        if (spawned) return null;
+        spawned = true;
+        return {
+          entities: antiAir.map(b => ({ op: 'spawn', id: b.id, assetId: 'marker', pose: origin })),
+        };
+      },
+      dispose() {},
+    }),
+  });
+  driver.start(null, {
+    id: 'cv6-aa', scripts: [script],
+    objectives: [{ id: 'survive', type: 'survive', durationSec: 10 }],
+  });
+  await flush();
+  driver.update(0.1);
+  await flush();
+  assert.equal(scene.children.length, 44);
+  driver.stop();
+});

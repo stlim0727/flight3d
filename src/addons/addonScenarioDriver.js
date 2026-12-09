@@ -75,9 +75,17 @@ export function createAddonScenarioDriver(sim, {
     const descriptors = scenarioDescriptor?.scripts;
     if (!Array.isArray(descriptors) || descriptors.length === 0 || sim.rankedMode === true) return;
     if (sim.scene && descriptors.some(script => script.capabilities.includes('entities.spawn'))) {
-      // The approach can show eight D3As alongside the battery and payload visuals.
+      // The approach can show eight D3As alongside the battery and payload visuals,
+      // and carriers like CV-6 declare 44 AA mounts.
       const raidApproach = sim.missileCombat?.raid?.rules.approachTurns;
-      scriptEntities = createEntities(sim.scene, raidApproach ? { maxPending: 12 } : undefined);
+      const antiAirCount = (sim.addonVessels?.vessels ?? []).reduce((sum, v) => sum + (v.antiAir?.length ?? 0), 0);
+      const needed = antiAirCount + (raidApproach ? 12 : 0);
+      scriptEntities = createEntities(
+        sim.scene,
+        needed > 0
+          ? { maxPending: Math.max(12, needed), maxActive: Math.max(16, needed), maxSpawns: Math.max(64, needed + 32) }
+          : undefined,
+      );
     }
     if (sim.scene && descriptors.some(script => script.capabilities.includes('fx.emit'))) {
       scriptEffects = createScenarioEffects(sim.scene);

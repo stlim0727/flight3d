@@ -554,7 +554,8 @@ class FlightSimulator {
         targetViews: this.missileCombatView?.targetViews ?? null,
       };
     });
-    this._combatTerrainHeight = (x, z) => this.currentTerrain?.getHeight(x, z) ?? 0;
+    const baseCombatTerrainHeight = (x, z) => this.currentTerrain?.getHeight(x, z) ?? 0;
+    this._combatTerrainHeight = this.addonVessels.wrapTerrainHeight(baseCombatTerrainHeight);
     this._bombWaterHeight = (x, z) => {
       const terrain = this.currentTerrain;
       const mappedLevel = terrain?.getWaterLevel?.(x, z);

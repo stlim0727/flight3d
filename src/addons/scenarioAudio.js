@@ -9,6 +9,7 @@ const PRESETS = {
   chime: { duration: 0.55, frequency: 660, noiseMix: 0 },
   hiss: { duration: 0.7, frequency: 260, noiseMix: 1 },
   rumble: { duration: 1.1, frequency: 54, noiseMix: 0.4 },
+  siren: { duration: 2.6, frequency: 440, noiseMix: 0 },
 };
 
 function synthesize(context, preset) {
@@ -18,8 +19,20 @@ function synthesize(context, preset) {
   const data = buffer.getChannelData(0);
   let seed = 42;
   let noise = 0;
+  let phase = 0;
   for (let index = 0; index < data.length; index++) {
     const time = index / rate;
+    if (preset === 'siren') {
+      const cycle = time / duration;
+      const hz = cycle < 0.48
+        ? 380 + (760 - 380) * (cycle / 0.48)
+        : 760 - (760 - 410) * ((cycle - 0.48) / 0.52);
+      phase += (2 * Math.PI * hz) / rate;
+      const horn = 0.65 * Math.sin(phase) + 0.25 * Math.sin(phase * 2) + 0.1 * Math.sin(phase * 3);
+      const env = Math.min(1, time / 0.06) * Math.min(1, (duration - time) / 0.12);
+      data[index] = env * horn;
+      continue;
+    }
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     noise += (preset === 'rumble' ? 0.035 : 0.3) * (seed / 0x80000000 - 1 - noise);
     const tone = Math.sin(2 * Math.PI * frequency * time);
@@ -49,8 +62,9 @@ export function createScenarioAudio(audio, getCamera) {
 
   function mix(voice, now) {
     const distance = listener.distanceTo(voice.position);
+    const maxDistance = voice.preset === 'siren' ? 4000 : MAX_DISTANCE;
     voice.gain.gain.setTargetAtTime(
-      distance < MAX_DISTANCE ? voice.volume * MAX_GAIN * exteriorDistanceGain(distance) : 0, now, 0.02);
+      distance < maxDistance ? voice.volume * MAX_GAIN * exteriorDistanceGain(distance) : 0, now, 0.02);
     voice.filter.frequency.setTargetAtTime(exteriorAirCutoff(distance), now, 0.02);
     voice.pan?.pan.setTargetAtTime(stereoPan(voice.position, listener, right), now, 0.02);
   }
@@ -69,8 +83,9 @@ export function createScenarioAudio(audio, getCamera) {
 
   return {
     play(owner, spec) {
+      const maxDistance = spec.preset === 'siren' ? 4000 : MAX_DISTANCE;
       if (tokens < 1 || voices.size >= MAX_VOICES || spec.volume === 0 || !outputReady()
-        || !sampleCamera() || listener.distanceTo(spec.position) >= MAX_DISTANCE) return;
+        || !sampleCamera() || listener.distanceTo(spec.position) >= maxDistance) return;
       const context = audio.ctx;
       if (bufferContext !== context) {
         buffers.clear();
