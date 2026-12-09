@@ -527,6 +527,7 @@ class FlightSimulator {
       camera: this.camera,
       waterLevel: () => (this.water?.mesh?.visible ? this.water.waterLevel : null),
       resolveAircraftDescriptor: id => this.addonAircraftDescriptors?.get(id) ?? null,
+      resolveBombDescriptor: bomb => resolveAircraftConfig(bomb.aircraftId ?? this.currentAircraftId)?.weapons?.bomb ?? null,
       verifiedGltfLoader: this.verifiedGltfLoader,
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);

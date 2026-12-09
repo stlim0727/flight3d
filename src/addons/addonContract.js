@@ -601,6 +601,12 @@ function validateAircraftWeapons(weapons, errors) {
         || !bomb.mount.every(value => Number.isFinite(value) && Math.abs(value) <= 20)) {
         errors.push('aircraft.weapons.bomb.mount must be a bounded [x, y, z] offset in meters');
       }
+      if (bomb.model !== undefined) {
+        validResource(bomb.model, errors, 'aircraft.weapons.bomb.model');
+        if (Number.isFinite(bomb.model.lengthM) && (bomb.model.lengthM < 0.1 || bomb.model.lengthM > 10)) {
+          errors.push('aircraft.weapons.bomb.model.lengthM must be between 0.1 and 10 meters');
+        }
+      }
     }
   }
   if (weapons.guns !== undefined) {

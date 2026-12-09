@@ -571,6 +571,7 @@ export class AirToAirMissileSystem {
 
   _releaseBomb(aircraft, spec, source, targetRef, events) {
     const bomb = new BombFlight(aircraft, spec);
+    bomb.aircraftId = spec?.aircraftId ?? aircraft.aircraftId ?? aircraft.id ?? null;
     bomb.id = this.nextBombId++;
     this.bombs.push(bomb);
     events.push({ type: 'bombRelease', bombId: bomb.id, source, targetRef, position: bomb.position.clone(), timeSec: this.elapsed });
