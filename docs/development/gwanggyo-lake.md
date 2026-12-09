@@ -59,9 +59,12 @@ follows the map rather than the ~120 m terrain grid. All pieces of a loaded
 terrain tile share one mesh (one draw call per tile, not per pond), and a
 released tile takes its water with it. The bed under the water is graded to
 `LAKE_BED_DEPTH_M` (1.5 m) below the level on the coarse grid and, through
-`entry.lakeBed`, on the near-camera native-DEM blocks too; without the latter
-the native reservoir floor rose through the surface in square blocks. Lake
-grading alone does not hold a block to the coarse grid. `sample` and
+`entry.lakeGrade`, on the near-camera native-DEM blocks too; without the
+latter the native reservoir floor rose through the surface in square blocks.
+Vertices within one grid cell outside the polygon share triangles with the bed,
+so their bank is capped `LAKE_SHORE_LIFT_M` (0.3 m) above the level; otherwise
+the DEM bank cut through the water in teeth along the shore. Lake grading alone
+does not hold a block to the coarse grid. `sample` and
 `sampleContact` still report the level.
 The shader reuses the sea's `oceanSurfaceColor`, ripple filter and height
 fog with darker, greener colours and short weak ripples only (no swell, no rim),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { LakeRegistry } from '../src/environment/lakeSurfaces.js';
-import { LAKE_BED_DEPTH_M, LakeWater, triangulateLakePiece } from '../src/environment/LakeWater.js';
+import { LAKE_BED_DEPTH_M, LAKE_SHORE_LIFT_M, LakeWater, triangulateLakePiece } from '../src/environment/LakeWater.js';
 import { OpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
 import { updateStreamedDetail } from '../src/environment/streamedDemDetail.js';
 import { WaterOcean } from '../src/environment/WaterOcean.js';
@@ -136,6 +136,20 @@ test('streamed terrain shows the lake surface over a bed just below it', async (
     assert.ok(patch.getY(i) <= level - LAKE_BED_DEPTH_M + 1e-3, `native vertex ${patch.getY(i)} above the bed`);
   }
   assert.ok(inside > 100, `${inside} native vertices in the lake`);
+  // The bank one native cell around the lake stays just above the water, so
+  // its DEM does not cut through the surface in teeth along the shore.
+  const cell = (patch.getX(1) - patch.getX(0));
+  let shore = 0;
+  for (let i = 0; i < patch.count; i++) {
+    const px = patch.getX(i), pz = patch.getZ(i);
+    if (world.lakes.levelAt(px, pz) !== undefined) continue;
+    const near = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]
+      .some(([dx, dz]) => world.lakes.levelAt(px + dx * cell, pz + dz * cell) !== undefined);
+    if (!near) continue;
+    shore++;
+    assert.ok(patch.getY(i) <= level + LAKE_SHORE_LIFT_M + 1e-3, `shore vertex ${patch.getY(i)} over the water`);
+  }
+  assert.ok(shore > 20, `${shore} shore vertices`);
   // An unloaded tile takes its water with it.
   world.release(`${x}/${y}`, tile);
   assert.equal(world.lakeWater.group.children.length, 0);

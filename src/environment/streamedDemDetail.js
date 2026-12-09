@@ -20,10 +20,10 @@ export function prepareStreamedDem(tile, sources) {
   const eligible = new Uint8Array(blocksPerTile ** 2).fill(1);
   const offsets = tile.cellOffsets;
   const indices = tile.fullGeometry.index.array;
-  // A lake bed is graded on the native grid too (updateStreamedDetail), so it
-  // does not hold its block to the coarse triangulation.
+  // Lake beds and banks are graded on the native grid too (updateStreamedDetail),
+  // so they do not hold a block to the coarse triangulation.
   const graded = vertex => position.getY(vertex) !== rawHeight.getX(vertex)
-    && tile.lakeBed?.(position.getX(vertex), position.getZ(vertex)) === undefined;
+    && tile.lakeGrade?.(position.getX(vertex), position.getZ(vertex), rawHeight.getX(vertex)) === undefined;
   // A clipped or graded cell keeps its entire block's original triangulation.
   for (let row = 0; row < size / 2; row++) {
     for (let col = 0; col < size / 2; col++) {
@@ -153,16 +153,16 @@ export function updateStreamedDetail(tile, rect) {
       const rim = ((row === top || row === bottom) && (col & 1))
         || ((col === left || col === right) && (row & 1));
       const x = (coarse.getX(a) + coarse.getX(b)) / 2, z = (coarse.getZ(a) + coarse.getZ(b)) / 2;
-      // Native DEM inside a mapped lake would rise through its level surface (#1444).
-      const bed = rim ? undefined : tile.lakeBed?.(x, z);
-      const h = bed ?? (rim ? (coarse.getY(a) + coarse.getY(b)) / 2 : vertexHeight(dem, col, row));
+      // Native DEM inside and along a mapped lake would rise through its level surface (#1444).
+      const native = rim ? (coarse.getY(a) + coarse.getY(b)) / 2 : vertexHeight(dem, col, row);
+      const h = (rim ? undefined : tile.lakeGrade?.(x, z, native, true)) ?? native;
       positions[i * 3] = x;
       positions[i * 3 + 1] = h;
       positions[i * 3 + 2] = z;
       uvs[i * 2] = col / size;
       uvs[i * 2 + 1] = 1 - row / size;
       const pixel = Math.min(row, size - 1) * size + Math.min(col, size - 1);
-      const wet = bed !== undefined || (tile.water ? tile.water[pixel * 4 + 3] >= 128 : h <= 0);
+      const wet = (!rim && tile.inLake?.(x, z)) || (tile.water ? tile.water[pixel * 4 + 3] >= 128 : h <= 0);
       wetness[i] = Number(wet);
       terrainVertexColor(h, wet).toArray(colors, i * 3);
     }

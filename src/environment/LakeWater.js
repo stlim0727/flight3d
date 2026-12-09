@@ -17,6 +17,8 @@ export const LAKE_SHALLOW_COLOR = 0x2a5a52;
 export const LAKE_ROUGHNESS = 0.22;
 // The levelled bed sits this far under the surface, so the two never share a depth.
 export const LAKE_BED_DEPTH_M = 1.5;
+// Terrain just outside the mapped shore is capped this far above the level.
+export const LAKE_SHORE_LIFT_M = 0.3;
 
 const signedArea = ring => {
   let area = 0;

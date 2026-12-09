@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { overtureBase as waterArchive, isWaterPolygon } from '../geospatial/overtureWater.js';
-import { LakeWater, LAKE_BED_DEPTH_M } from './LakeWater.js';
+import { LakeWater, LAKE_BED_DEPTH_M, LAKE_SHORE_LIFT_M } from './LakeWater.js';
 import { LakeRegistry, readLakeFeatures } from './lakeSurfaces.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
@@ -1413,6 +1413,27 @@ export class OpenWorldTerrain {
   }
 
   /**
+   * Terrain height at a vertex near a mapped lake, or undefined to keep it.
+   * Inside the polygon the bed sits LAKE_BED_DEPTH_M under the level. A vertex
+   * within one grid cell outside it shares a triangle with the bed, and its
+   * DEM bank would cut through the water in teeth along the shore: it is
+   * capped just above the level, so the shore runs close to the mapped edge.
+   */
+  lakeGrade(px, pz, height, cell) {
+    const level = this.lakes.levelAt(px, pz);
+    if (level !== undefined) return level - LAKE_BED_DEPTH_M;
+    let cap = Infinity;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const near = this.lakes.levelAt(px + dx * cell, pz + dz * cell);
+        if (near !== undefined) cap = Math.min(cap, near + LAKE_SHORE_LIFT_M);
+      }
+    }
+    return height > cap ? cap : undefined;
+  }
+
+  /**
    * Register a tile's lake polygons and rebuild other loaded tiles whose share
    * of a lake was levelled before this piece of its shoreline arrived.
    */
@@ -1697,15 +1718,14 @@ export class OpenWorldTerrain {
       const half = local?.size / 2;
       const blendDistance = 1200;
       const world = this.world;
-      const lakeBed = (px, pz) => {
-        const lakeLevel = this.lakes.levelAt(px, pz);
-        return lakeLevel === undefined ? undefined : lakeLevel - LAKE_BED_DEPTH_M;
-      };
+      const [westX, , eastX] = projectedBounds(x, y, this.project);
+      const coarseCell = (eastX - westX) / segments;
       const blendHeight = (px, pz, height) => {
-        // A lake bed is levelled just under its water surface (LakeWater); the
-        // native-DEM refinement grades it the same way through entry.lakeBed.
-        const bed = lakeBed(px, pz);
-        if (bed !== undefined) return bed;
+        // A lake bed is levelled just under its water surface (LakeWater) and
+        // its banks are kept from rising through it; the native-DEM refinement
+        // grades them the same way through entry.lakeGrade.
+        const graded = this.lakeGrade(px, pz, height, coarseCell);
+        if (graded !== undefined) return graded;
         if (local) {
           const distance = Math.max(Math.abs(px), Math.abs(pz)) - half;
           if (distance < blendDistance) {
@@ -1755,7 +1775,9 @@ export class OpenWorldTerrain {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
       entry = { x, y, mesh, fullGeometry: geometry, cellOffsets, runwayCutouts: cutouts, runwayVisibilityKey: this.runwayVisibilityKey(), detail, water, raster, waterRetryAt: performance.now() + 8000, baseMap: null, detailLevel: zoom, bounds };
-      entry.lakeBed = lakeBed;
+      entry.lakeGrade = (px, pz, height, native = false) =>
+        this.lakeGrade(px, pz, height, native ? coarseCell / 2 : coarseCell);
+      entry.inLake = (px, pz) => this.lakes.levelAt(px, pz) !== undefined;
       entry.dem = prepareStreamedDem(entry, [raster, east, south, southeast]);
       if (this.localImagery) {
         const [west, north, eastEdge, southEdge] = bounds;
