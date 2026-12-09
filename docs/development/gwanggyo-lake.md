@@ -39,3 +39,14 @@ calls and triangles per view (`RUNS` repeats for the run-to-run spread), saves
 each canvas, and samples `getWaterLevel` on a 40 m grid inside both lakes. Run
 it with a hardware GPU (see [browser GPU policy](browser-gpu.md)), once with
 `LABEL=before` on the base commit and once with `LABEL=after` on the change.
+
+## One level per lake (stage 2, #1443)
+
+`src/environment/lakeSurfaces.js` keeps every `lake`, `pond` and `reservoir`
+polygon of the water tiles as a whole lake, merged across z11 tiles by its
+Overture id. Its level is the 10th percentile of the DEM along the mapped
+shoreline (vertices on a tile clip are skipped). Inside the polygon
+`OpenWorldTerrain.sample` and `waterMaskAt` report that level as water, and the
+tile mesh levels the bed to it, which also keeps the native-DEM refinement off
+those blocks. When a later tile moves a lake's level by more than 0.1 m, tiles
+already built for that lake are rebuilt. Rivers and other water are unchanged.
