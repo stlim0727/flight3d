@@ -19,6 +19,14 @@ export const LAKE_ROUGHNESS = 0.22;
 export const LAKE_BED_DEPTH_M = 1.5;
 // Terrain just outside the mapped shore is capped this far above the level.
 export const LAKE_SHORE_LIFT_M = 0.3;
+// Ripple steepness and the slope variance they leave once none is resolved:
+// 0.5·s²·|gradient|², with the cross modulation's mean |gradient|² = 1 + 0.258²/2.
+export const LAKE_RIPPLE_STEEPNESS = Object.freeze([0.006, 0.012, 0.016, 0.020]);
+export const LAKE_UNRESOLVED_VARIANCE = LAKE_RIPPLE_STEEPNESS
+  .reduce((sum, steepness) => sum + 0.5 * steepness ** 2 * (1 + 0.258 ** 2 / 2), 0);
+// Beyond this the lake is fog and the graded, water-tinted terrain under it
+// stands in; hidden again only past LAKE_WATER_FAR_M × 1.1 so it cannot flicker.
+export const LAKE_WATER_FAR_M = 20000;
 
 const signedArea = ring => {
   let area = 0;
@@ -117,7 +125,10 @@ export function lakeWaterGeometry(parts) {
 export function createLakeWaterMaterial(quality = 'high') {
   return new THREE.ShaderMaterial({
     name: 'Lake water',
-    defines: { WATER_FLAT: quality === 'ultraLow' ? 1 : 0 },
+    defines: {
+      WATER_FLAT: quality === 'ultraLow' ? 1 : 0,
+      LAKE_UNRESOLVED_VARIANCE: LAKE_UNRESOLVED_VARIANCE.toFixed(8),
+    },
     lights: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
@@ -172,8 +183,10 @@ export function createLakeWaterMaterial(quality = 'high') {
       ${OCEAN_SURFACE_GLSL}
 
       // The sea's ripple filter: ripples finer than a few pixels per cycle turn
-      // into roughness instead of shimmering (see WaterOcean).
-      vec3 rippleSlope(vec2 direction, float steepness, float wavelength, float speed) {
+      // into roughness instead of shimmering (see WaterOcean). The phase change
+      // per pixel is k·gradient·dp, taken from the pixel footprint dpdx/dpdy, so
+      // no derivative sits inside the distance branch below.
+      vec3 rippleSlope(vec2 direction, float steepness, float wavelength, float speed, vec2 dpdx, vec2 dpdy) {
         vec2 dir = normalize(direction);
         float k = 6.2831853 / wavelength;
         vec2 p = vWorldPos.xz;
@@ -181,7 +194,7 @@ export function createLakeWaterMaterial(quality = 'high') {
         float crossPhase = dot(p, crossDir) * k * 0.43 + uTime * 0.13;
         float phase = k * (dot(dir, p) - sqrt(9.8 / k) * speed * uTime) + 0.6 * sin(crossPhase);
         vec2 gradient = dir + 0.258 * cos(crossPhase) * crossDir;
-        float phasePerPixel = length(vec2(dFdx(phase), dFdy(phase)));
+        float phasePerPixel = k * length(vec2(dot(gradient, dpdx), dot(gradient, dpdy)));
         float resolved = 1.0 - smoothstep(0.52, 2.09, phasePerPixel);
         vec2 slope = gradient * steepness * cos(phase) * resolved;
         float variance = 0.5 * steepness * steepness * dot(gradient, gradient) * (1.0 - resolved * resolved);
@@ -196,10 +209,20 @@ export function createLakeWaterMaterial(quality = 'high') {
           vec3 normal = vec3(0.0, 1.0, 0.0);
         #else
           // Sheltered water: catspaw ripples only, weaker than the sea's.
-          vec3 ripples = rippleSlope(vec2(-0.6, 0.8), 0.006, 2.4, 1.0)
-                       + rippleSlope(vec2(0.2, -1.0), 0.012, 1.1, 1.0)
-                       + rippleSlope(vec2(0.8, 0.6), 0.016, 0.57, 0.9)
-                       + rippleSlope(vec2(-0.9, 0.3), 0.020, 0.31, 0.8);
+          vec2 dpdx = dFdx(vWorldPos.xz), dpdy = dFdy(vWorldPos.xz);
+          float footprint = max(length(dpdx), length(dpdy));
+          vec3 ripples;
+          // Far away even the longest ripple (2.4 m, k 2.62) is under three pixels
+          // a cycle and the filter leaves only its roughness: a plain reflection
+          // with that roughness looks the same without the four wave evaluations.
+          if (footprint * 2.62 > 2.4) {
+            ripples = vec3(0.0, 0.0, LAKE_UNRESOLVED_VARIANCE);
+          } else {
+            ripples = rippleSlope(vec2(-0.6, 0.8), 0.006, 2.4, 1.0, dpdx, dpdy)
+                    + rippleSlope(vec2(0.2, -1.0), 0.012, 1.1, 1.0, dpdx, dpdy)
+                    + rippleSlope(vec2(0.8, 0.6), 0.016, 0.57, 0.9, dpdx, dpdy)
+                    + rippleSlope(vec2(-0.9, 0.3), 0.020, 0.31, 0.8, dpdx, dpdy);
+          }
           vec3 normal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
         #endif
         float roughness = pow(pow(uRoughness * 0.714, 4.0) + ripples.z, 0.25);
@@ -228,6 +251,9 @@ export function createLakeWaterMaterial(quality = 'high') {
   });
 }
 
+const eye = new THREE.Vector3();
+const center = new THREE.Vector3();
+
 // Uniforms the sea keeps current with the sky and the clock.
 const SHARED_UNIFORMS = ['uTime', 'uSunDir', 'uSunColor', 'uFogColor', 'uFogHeightFalloff', 'uBaseFogDensity', 'uDaylightScale'];
 
@@ -239,6 +265,9 @@ export class LakeWater {
     this.material = createLakeWaterMaterial(quality);
     // Tile key → { mesh, parts }: one merged mesh per terrain tile.
     this.tiles = new Map();
+    // Streaming bookkeeping for captures: meshes built, and lakes whose level
+    // moved under a mesh already shown.
+    this.stats = { builds: 0, levelMoves: 0, lastSyncMs: 0 };
   }
 
   /**
@@ -247,6 +276,7 @@ export class LakeWater {
    * without its tile the levelled bed and the shore around it are gone.
    */
   sync(registry, shown = null) {
+    const started = performance.now();
     const wanted = new Map();
     for (const lake of registry.lakes.values()) {
       if (lake.level === undefined) continue;
@@ -266,8 +296,12 @@ export class LakeWater {
       const current = this.tiles.get(key);
       if (current && current.parts.length === parts.length
         && current.parts.every((part, i) => part.piece === parts[i].piece && part.level === parts[i].level)) continue;
-      if (current) this.release(current.mesh);
+      if (current) {
+        this.release(current.mesh);
+        if (current.parts.some((part, i) => parts[i] && part.level !== parts[i].level)) this.stats.levelMoves++;
+      }
       const geometry = lakeWaterGeometry(parts);
+      this.stats.builds++;
       let mesh = null;
       if (geometry) {
         mesh = new THREE.Mesh(geometry, this.material);
@@ -277,6 +311,24 @@ export class LakeWater {
         this.group.add(mesh);
       }
       this.tiles.set(key, { mesh, parts });
+    }
+    this.stats.lastSyncMs = performance.now() - started;
+  }
+
+  /**
+   * Hide lakes past LAKE_WATER_FAR_M from the camera, where fog has taken them
+   * and the water-tinted bed stands in, with a 10% band so the edge cannot flicker.
+   */
+  updateVisibility(camera) {
+    if (!camera) return;
+    camera.getWorldPosition(eye);
+    for (const { mesh } of this.tiles.values()) {
+      if (!mesh) continue;
+      const sphere = mesh.geometry.boundingSphere;
+      center.copy(sphere.center).applyMatrix4(mesh.matrixWorld);
+      const distance = Math.max(0, center.distanceTo(eye) - sphere.radius);
+      if (mesh.visible && distance > LAKE_WATER_FAR_M * 1.1) mesh.visible = false;
+      else if (!mesh.visible && distance < LAKE_WATER_FAR_M) mesh.visible = true;
     }
   }
 

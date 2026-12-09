@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { LakeRegistry } from '../src/environment/lakeSurfaces.js';
-import { LAKE_BED_DEPTH_M, LAKE_SHORE_LIFT_M, LakeWater, triangulateLakePiece } from '../src/environment/LakeWater.js';
+import { LAKE_BED_DEPTH_M, LAKE_SHORE_LIFT_M, LAKE_UNRESOLVED_VARIANCE, LAKE_WATER_FAR_M, LakeWater, createLakeWaterMaterial, triangulateLakePiece } from '../src/environment/LakeWater.js';
 import { OpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
 import { updateStreamedDetail } from '../src/environment/streamedDemDetail.js';
 import { WaterOcean } from '../src/environment/WaterOcean.js';
@@ -163,4 +163,40 @@ test('streamed terrain shows the lake surface over a bed just below it', async (
   world.dispose();
   assert.equal(world.lakeWater.group.parent, null);
   assert.equal(world.lakeWater.group.children.length, 0);
+});
+
+test('far lakes give way to the terrain without flickering at the edge', () => {
+  const lakes = new LakeRegistry({ project, zoom });
+  const water = new LakeWater();
+  lakes.addTile(`${x}/${y}`, x, y, [{ id: 'w1', rings: [square(0.45, 0.45, 0.55, 0.55)] }], sloped());
+  water.sync(lakes);
+  water.group.updateMatrixWorld(true);
+  const [mesh] = water.group.children;
+  const { center, radius } = mesh.geometry.boundingSphere;
+  const camera = new THREE.PerspectiveCamera();
+  const at = distance => {
+    camera.position.set(center.x + radius + distance, center.y, center.z);
+    camera.updateMatrixWorld(true);
+    water.updateVisibility(camera);
+    return mesh.visible;
+  };
+  assert.equal(at(1000), true);
+  assert.equal(at(LAKE_WATER_FAR_M * 1.05), true, 'inside the band it stays shown');
+  assert.equal(at(LAKE_WATER_FAR_M * 1.2), false);
+  assert.equal(at(LAKE_WATER_FAR_M * 1.05), false, 'inside the band it stays hidden');
+  assert.equal(at(LAKE_WATER_FAR_M * 0.9), true);
+  water.dispose();
+});
+
+test('the far-lake shortcut keeps the roughness the ripple filter would leave', () => {
+  // Every ripple unresolved: rippleSlope returns 0.5·s²·|g|², |g|² averaging 1 + 0.258²/2.
+  const expected = [0.006, 0.012, 0.016, 0.020].reduce((sum, s) => sum + 0.5 * s * s * (1 + 0.258 ** 2 / 2), 0);
+  assert.ok(Math.abs(LAKE_UNRESOLVED_VARIANCE - expected) < 1e-12);
+  const material = createLakeWaterMaterial();
+  assert.equal(Number(material.defines.LAKE_UNRESOLVED_VARIANCE), Number(LAKE_UNRESOLVED_VARIANCE.toFixed(8)));
+  for (const steepness of [0.006, 0.012, 0.016, 0.020]) {
+    assert.ok(material.fragmentShader.includes(`${steepness.toFixed(3)}, `), `shader ripple ${steepness}`);
+  }
+  assert.ok(!/rippleSlope[^]*dFdx\(phase/.test(material.fragmentShader), 'no derivative inside the distance branch');
+  material.dispose();
 });
