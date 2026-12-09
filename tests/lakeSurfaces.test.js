@@ -98,3 +98,35 @@ test('streamed terrain levels the lake bed and reports one water level', async (
   assert.ok(Math.abs(world.sample(dryX, dryZ).height - (30 + 0.8 * 256 * 0.2)) < 1);
   world.dispose();
 });
+
+test('the lookup grid agrees with the exact polygon test everywhere', () => {
+  const lakes = new LakeRegistry({ project, zoom });
+  // A jagged ring with a hole, like a reservoir with an island.
+  const outer = Array.from({ length: 41 }, (_, i) => {
+    const angle = (i % 40) / 40 * 2 * Math.PI;
+    const radius = 0.05 * (1 + 0.35 * Math.sin(angle * 7));
+    return [0.5 + radius * Math.cos(angle), 0.5 + radius * Math.sin(angle)];
+  });
+  lakes.addTile(`${x}/${y}`, x, y, [{ id: 'jagged', rings: [outer, square(0.49, 0.49, 0.51, 0.51)] }], sloped());
+  const [piece] = lakes.lakes.get('jagged').pieces.values();
+  const exact = (px, pz) => {
+    let inside = false;
+    for (const ring of piece.rings) {
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        if ((ring[i + 1] > pz) !== (ring[j + 1] > pz)
+          && px < (ring[j] - ring[i]) * (pz - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) inside = !inside;
+      }
+    }
+    return inside;
+  };
+  const [minX, minZ, maxX, maxZ] = piece.bbox;
+  let seed = 7, checked = 0;
+  const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 20000; i++) {
+    const px = minX - 50 + random() * (maxX - minX + 100);
+    const pz = minZ - 50 + random() * (maxZ - minZ + 100);
+    assert.equal(lakes.levelAt(px, pz) !== undefined, exact(px, pz), `${px}, ${pz}`);
+    checked++;
+  }
+  assert.equal(checked, 20000);
+});

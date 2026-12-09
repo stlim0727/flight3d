@@ -916,9 +916,7 @@ export class OpenWorldTerrain {
   sample(x, z, { unblended = false } = {}) {
     const sample = this.sampleSurface(x, z, unblended);
     if (!sample) return undefined;
-    // Inside a mapped lake the water surface, not the uneven DEM bed, is the level.
-    const lakeLevel = this.lakes.levelAt(x, z);
-    if (lakeLevel !== undefined) return { height: lakeLevel, water: true };
+    if (sample.lake) return { height: sample.height, water: true };
     return { height: Math.max(0, sample.height), water: sample.water || sample.height <= 0 };
   }
 
@@ -931,6 +929,10 @@ export class OpenWorldTerrain {
     const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
     const tile = this.tiles.get(keyOf(wrapX(tx), ty));
     if (!tile) return undefined;
+    // Inside a mapped lake the water level, not the uneven DEM, is the surface,
+    // and the levelled bed would otherwise need the slower triangle search.
+    const lakeLevel = this.lakes.levelAt(x, z);
+    if (lakeLevel !== undefined) return { height: lakeLevel, water: true, lake: true };
     const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
       ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
     if (height === undefined) return undefined;

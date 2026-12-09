@@ -16,6 +16,11 @@ const SHORE_PERCENTILE = 0.1;
 // A level change smaller than this does not rebuild tiles already showing the lake.
 export const LAKE_LEVEL_TOLERANCE_M = 0.1;
 const CELL_M = 1000;
+// Lookup grid inside each lake piece: most queries are decided by one cell.
+const GRID_M = 16;
+const OUTSIDE = 0, INSIDE = 1, EDGE = 2;
+// Numeric hash keys: a string key per query costs more than the lookup itself.
+const cellKey = (cx, cz) => (cx + 1048576) * 2097152 + cz + 1048576;
 
 export function isLakeFeature(properties = {}) {
   return LAKE_SUBTYPES.has(properties.subtype) || LAKE_SUBTYPES.has(properties.class);
@@ -68,6 +73,52 @@ function insideRings(rings, x, z) {
   return inside;
 }
 
+// Cells crossed by a ring edge need the exact test; every other cell is wholly
+// inside or outside, decided once at its centre.
+function buildPieceGrid({ rings, bbox: [minX, minZ, maxX, maxZ] }) {
+  const cols = Math.max(1, Math.ceil((maxX - minX) / GRID_M));
+  const rows = Math.max(1, Math.ceil((maxZ - minZ) / GRID_M));
+  const cells = new Uint8Array(cols * rows);
+  const col = x => Math.min(cols - 1, Math.max(0, Math.floor((x - minX) / GRID_M)));
+  const row = z => Math.min(rows - 1, Math.max(0, Math.floor((z - minZ) / GRID_M)));
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+      const c0 = col(Math.min(ring[i], ring[j])), c1 = col(Math.max(ring[i], ring[j]));
+      const r0 = row(Math.min(ring[i + 1], ring[j + 1])), r1 = row(Math.max(ring[i + 1], ring[j + 1]));
+      // An edge's cells along its length, widened by one cell for rounding.
+      const steps = Math.max(c1 - c0, r1 - r0) * 2 + 1;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const cx = col(ring[j] + (ring[i] - ring[j]) * t), cz = row(ring[j + 1] + (ring[i + 1] - ring[j + 1]) * t);
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const x = cx + dx, z = cz + dz;
+            if (x >= 0 && x < cols && z >= 0 && z < rows) cells[z * cols + x] = EDGE;
+          }
+        }
+      }
+    }
+  }
+  for (let z = 0; z < rows; z++) {
+    for (let x = 0; x < cols; x++) {
+      const index = z * cols + x;
+      if (cells[index] === EDGE) continue;
+      cells[index] = insideRings(rings, minX + (x + 0.5) * GRID_M, minZ + (z + 0.5) * GRID_M) ? INSIDE : OUTSIDE;
+    }
+  }
+  return { cols, rows, cells };
+}
+
+function pieceContains(piece, x, z) {
+  const [minX, minZ, maxX, maxZ] = piece.bbox;
+  if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
+  piece.grid ??= buildPieceGrid(piece);
+  const { cols, rows, cells } = piece.grid;
+  const cell = cells[Math.min(rows - 1, Math.floor((z - minZ) / GRID_M)) * cols
+    + Math.min(cols - 1, Math.floor((x - minX) / GRID_M))];
+  return cell === EDGE ? insideRings(piece.rings, x, z) : cell === INSIDE;
+}
+
 export class LakeRegistry {
   constructor({ project, zoom }) {
     this.project = project;
@@ -110,6 +161,7 @@ export class LakeRegistry {
         this.lakes.set(id, lake);
       }
       lake.pieces.set(key, { rings, bbox, shore });
+      lake.pieceList = [...lake.pieces.values()];
       this.index(lake, bbox);
       const previous = lake.level;
       const samples = [...lake.pieces.values()].flatMap(piece => piece.shore);
@@ -122,22 +174,23 @@ export class LakeRegistry {
   index(lake, [minX, minZ, maxX, maxZ]) {
     for (let cx = Math.floor(minX / CELL_M); cx <= Math.floor(maxX / CELL_M); cx++) {
       for (let cz = Math.floor(minZ / CELL_M); cz <= Math.floor(maxZ / CELL_M); cz++) {
-        const cell = `${cx}/${cz}`;
-        if (!this.cells.has(cell)) this.cells.set(cell, new Set());
-        this.cells.get(cell).add(lake);
+        const cell = cellKey(cx, cz);
+        const lakes = this.cells.get(cell);
+        if (!lakes) this.cells.set(cell, [lake]);
+        else if (!lakes.includes(lake)) lakes.push(lake);
       }
     }
   }
 
   /** The lake whose mapped polygon contains (x, z), if its level is known. */
   lakeAt(x, z) {
-    const candidates = this.cells.get(`${Math.floor(x / CELL_M)}/${Math.floor(z / CELL_M)}`);
+    const candidates = this.cells.get(cellKey(Math.floor(x / CELL_M), Math.floor(z / CELL_M)));
     if (!candidates) return undefined;
-    for (const lake of candidates) {
+    for (let i = 0; i < candidates.length; i++) {
+      const lake = candidates[i];
       if (lake.level === undefined) continue;
-      for (const { rings, bbox } of lake.pieces.values()) {
-        if (x < bbox[0] || x > bbox[2] || z < bbox[1] || z > bbox[3]) continue;
-        if (insideRings(rings, x, z)) return lake;
+      for (let j = 0; j < lake.pieceList.length; j++) {
+        if (pieceContains(lake.pieceList[j], x, z)) return lake;
       }
     }
     return undefined;
