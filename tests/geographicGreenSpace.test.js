@@ -234,3 +234,24 @@ test('sea-level land keeps parks above the streamed terrain floor while mapped s
   assert.equal(buildGeographicGreenTile(park(), tile, project, { ...land, isWater: () => true }), null);
   assert.equal(buildGeographicGreenTile(park(), tile, project, { getHeight: () => 0 }), null);
 });
+
+test('a park edge follows the terrain graded under a lake, not the DEM bank', () => {
+  const plain = buildGeographicGreenTile(data(), tile, project, terrain);
+  const xs = Array.from({ length: plain.attributes.position.count }, (_, i) => plain.attributes.position.getX(i));
+  const shore = (Math.min(...xs) + Math.max(...xs)) / 2;
+  // West of the shore is lake: the streamed terrain draws its bed at 40 m there.
+  const lakeside = {
+    getHeight: () => 44,
+    isWater: x => x < shore,
+    openWorld: { renderHeight: (x, z, height) => (x < shore ? 40 : height) },
+  };
+  const geometry = buildGeographicGreenTile(data(), tile, project, lakeside);
+  const position = geometry.attributes.position;
+  let under = 0;
+  for (let i = 0; i < position.count; i++) {
+    if (position.getX(i) >= shore) continue;
+    under++;
+    assert.ok(Math.abs(position.getY(i) - 40.2) < 1e-4, `vertex over the lake at ${position.getY(i)}`);
+  }
+  assert.ok(under > 0, 'the park reaches the lake');
+});

@@ -148,8 +148,11 @@ export function buildGeographicGreenTile(data, tile, project, terrain, exclude =
 
   const addVertex = (x, z, u, v) => {
     const height = terrain.getHeight(x, z);
-    // Streamed terrain renders no lower than its sea floor, which sea-level land shares.
-    const ground = terrain.openWorld && Number.isFinite(height) ? Math.max(OPEN_WORLD_RENDER_MIN_Y, height) : height;
+    // Streamed terrain renders no lower than its sea floor, which sea-level land shares,
+    // and grades lake beds and banks under the lake surface (#1444): a park edge
+    // following the DEM bank would reach out over the water.
+    const drawn = terrain.openWorld?.renderHeight?.(x, z, height) ?? height;
+    const ground = terrain.openWorld && Number.isFinite(drawn) ? Math.max(OPEN_WORLD_RENDER_MIN_Y, drawn) : drawn;
     positions.push(x, ground + surfaceOffset, z);
     colors.push(color.r, color.g, color.b);
     uvs.push(u, v);

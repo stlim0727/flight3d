@@ -50,3 +50,27 @@ shoreline (vertices on a tile clip are skipped). Inside the polygon
 tile mesh levels the bed to it, which also keeps the native-DEM refinement off
 those blocks. When a later tile moves a lake's level by more than 0.1 m, tiles
 already built for that lake are rebuilt. Rivers and other water are unchanged.
+
+## Lake surface (stage 3, #1444)
+
+`src/environment/LakeWater.js` triangulates each registered lake piece from
+the mapped polygon (islands are holes) at its lake's level, so the shoreline
+follows the map rather than the ~120 m terrain grid. All pieces of a loaded
+terrain tile share one mesh (one draw call per tile, not per pond), and a
+released tile takes its water with it. The bed under the water is graded to
+`LAKE_BED_DEPTH_M` (1.5 m) below the level on the coarse grid and, through
+`entry.lakeGrade`, on the near-camera native-DEM blocks too; without the
+latter the native reservoir floor rose through the surface in square blocks.
+Vertices within one grid cell outside the polygon share triangles with the bed,
+so their bank is capped `LAKE_SHORE_LIFT_M` (0.3 m) above the level; otherwise
+the DEM bank cut through the water in teeth along the shore. Lake grading alone
+does not hold a block to the coarse grid. `sample` and
+`sampleContact` still report the level.
+The shader reuses the sea's `oceanSurfaceColor`, ripple filter and height
+fog with darker, greener colours and short weak ripples only (no swell, no rim),
+and `updateOpenWorldTerrain` copies the sea's clock, sun and haze uniforms into
+it each frame. `ultraLow` gets the flat-normal path and no shadow lookup. A tile
+reload replaces its piece's mesh; `OpenWorldTerrain.dispose` releases them all.
+Park overlays (`GeographicGreenSpace`) drape on `OpenWorldTerrain.renderHeight`,
+the same graded height, so a park polygon ending at the DEM bank does not reach
+out over the water.

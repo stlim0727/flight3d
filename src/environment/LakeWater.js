@@ -1,0 +1,321 @@
+import * as THREE from 'three';
+import { OCEAN_SURFACE_GLSL } from './WaterOcean.js';
+
+/**
+ * Procedural lake water (#1170, #1444).
+ *
+ * Every mapped lake piece the LakeRegistry holds is triangulated from the
+ * mapped polygon itself at its lake's level, so the shoreline follows the map
+ * rather than the 120 m terrain grid; the pieces of a loaded terrain tile share
+ * one mesh and one draw call. The shading is the sea's
+ * (OCEAN_SURFACE_GLSL) with short, weak wind ripples, no swell and no rim.
+ */
+
+// Inland water is darker and greener than the open sea.
+export const LAKE_DEEP_COLOR = 0x0f2a2c;
+export const LAKE_SHALLOW_COLOR = 0x2a5a52;
+export const LAKE_ROUGHNESS = 0.22;
+// The levelled bed sits this far under the surface, so the two never share a depth.
+export const LAKE_BED_DEPTH_M = 1.5;
+// Terrain just outside the mapped shore is capped this far above the level.
+export const LAKE_SHORE_LIFT_M = 0.3;
+
+const signedArea = ring => {
+  let area = 0;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    area += (ring[j] - ring[i]) * (ring[j + 1] + ring[i + 1]);
+  }
+  return area / 2;
+};
+
+function containsPoint(ring, x, z) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const xi = ring[i], zi = ring[i + 1], xj = ring[j], zj = ring[j + 1];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const toPoints = ring => {
+  const points = [];
+  for (let i = 0; i < ring.length; i += 2) points.push(new THREE.Vector2(ring[i], ring[i + 1]));
+  return points;
+};
+
+/**
+ * Triangulate one lake piece: rings are flat [x, z, x, z, ...] arrays in the
+ * order the vector tile gives them, outer rings first with their holes after.
+ * Rings wound like the first are outer rings; the others are holes of the
+ * outer ring that contains them. Returns positions (x, 0, z) with an
+ * upward-facing index buffer.
+ */
+export function triangulateLakePiece(rings) {
+  const usable = rings.filter(ring => ring.length >= 6 && signedArea(ring) !== 0);
+  if (!usable.length) return null;
+  const outerSign = Math.sign(signedArea(usable[0]));
+  const polygons = [];
+  for (const ring of usable) {
+    if (Math.sign(signedArea(ring)) === outerSign) {
+      polygons.push({ outer: ring, holes: [] });
+      continue;
+    }
+    const owner = polygons.find(({ outer }) => containsPoint(outer, ring[0], ring[1])) ?? polygons.at(-1);
+    owner?.holes.push(ring);
+  }
+  const positions = [];
+  const indices = [];
+  for (const { outer, holes } of polygons) {
+    const contour = toPoints(outer);
+    const holePoints = holes.map(toPoints);
+    const base = positions.length / 3;
+    // triangulateShape drops closing points that repeat the first, in place,
+    // so the flattened vertex list below matches its indices.
+    const triangles = THREE.ShapeUtils.triangulateShape(contour, holePoints);
+    const flat = [contour, ...holePoints].flat();
+    for (const point of flat) positions.push(point.x, 0, point.y);
+    for (const [a, b, c] of triangles) {
+      const pa = flat[a], pb = flat[b], pc = flat[c];
+      // In the xz plane, an upward normal needs (b - a) × (c - a) to have a positive y.
+      const up = (pc.x - pa.x) * (pb.y - pa.y) - (pb.x - pa.x) * (pc.y - pa.y) > 0;
+      if (up) indices.push(base + a, base + b, base + c);
+      else indices.push(base + a, base + c, base + b);
+    }
+  }
+  if (!indices.length) return null;
+  return { positions: new Float32Array(positions), indices };
+}
+
+/**
+ * One geometry for every lake piece of a tile, each at its lake's level, so a
+ * tile costs one draw call however many ponds it maps.
+ */
+export function lakeWaterGeometry(parts) {
+  const positions = [];
+  const indices = [];
+  for (const { rings, level } of parts) {
+    const triangulated = triangulateLakePiece(rings);
+    if (!triangulated) continue;
+    const base = positions.length / 3;
+    for (let i = 0; i < triangulated.positions.length; i += 3) {
+      positions.push(triangulated.positions[i], level, triangulated.positions[i + 2]);
+    }
+    for (const index of triangulated.indices) indices.push(base + index);
+  }
+  if (!indices.length) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const normals = new Float32Array(positions.length);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setIndex(positions.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(indices, 1) : new THREE.Uint16BufferAttribute(indices, 1));
+  geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
+  return geometry;
+}
+
+export function createLakeWaterMaterial(quality = 'high') {
+  return new THREE.ShaderMaterial({
+    name: 'Lake water',
+    defines: { WATER_FLAT: quality === 'ultraLow' ? 1 : 0 },
+    lights: true,
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4).normalize() },
+      uDeepColor: { value: new THREE.Color(LAKE_DEEP_COLOR) },
+      uShallowColor: { value: new THREE.Color(LAKE_SHALLOW_COLOR) },
+      uRoughness: { value: LAKE_ROUGHNESS },
+      uDaylightScale: { value: 1.0 },
+      uSunColor: { value: new THREE.Color(0xffeedd) },
+      uFogColor: { value: new THREE.Color(0xc8def4) },
+      uFogHeightFalloff: { value: 0.00068 },
+      uBaseFogDensity: { value: 0.00020 },
+    },
+    vertexShader: /* glsl */`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      #include <shadowmap_pars_vertex>
+
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPosition.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+        #include <logdepthbuf_vertex>
+        vec3 transformedNormal = normalMatrix * normal;
+        #include <shadowmap_vertex>
+      }
+    `,
+    fragmentShader: /* glsl */`
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      #include <bsdfs>
+      #include <lights_pars_begin>
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
+
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uDeepColor;
+      uniform vec3 uShallowColor;
+      uniform float uRoughness;
+      uniform float uDaylightScale;
+      uniform vec3 uSunColor;
+      uniform vec3 uFogColor;
+      uniform float uFogHeightFalloff;
+      uniform float uBaseFogDensity;
+
+      varying vec3 vWorldPos;
+
+      ${OCEAN_SURFACE_GLSL}
+
+      // The sea's ripple filter: ripples finer than a few pixels per cycle turn
+      // into roughness instead of shimmering (see WaterOcean).
+      vec3 rippleSlope(vec2 direction, float steepness, float wavelength, float speed) {
+        vec2 dir = normalize(direction);
+        float k = 6.2831853 / wavelength;
+        vec2 p = vWorldPos.xz;
+        vec2 crossDir = vec2(-dir.y, dir.x);
+        float crossPhase = dot(p, crossDir) * k * 0.43 + uTime * 0.13;
+        float phase = k * (dot(dir, p) - sqrt(9.8 / k) * speed * uTime) + 0.6 * sin(crossPhase);
+        vec2 gradient = dir + 0.258 * cos(crossPhase) * crossDir;
+        float phasePerPixel = length(vec2(dFdx(phase), dFdy(phase)));
+        float resolved = 1.0 - smoothstep(0.52, 2.09, phasePerPixel);
+        vec2 slope = gradient * steepness * cos(phase) * resolved;
+        float variance = 0.5 * steepness * steepness * dot(gradient, gradient) * (1.0 - resolved * resolved);
+        return vec3(slope, variance);
+      }
+
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        #if defined(WATER_FLAT) && WATER_FLAT == 1
+          vec3 ripples = vec3(0.0);
+          vec3 normal = vec3(0.0, 1.0, 0.0);
+        #else
+          // Sheltered water: catspaw ripples only, weaker than the sea's.
+          vec3 ripples = rippleSlope(vec2(-0.6, 0.8), 0.006, 2.4, 1.0)
+                       + rippleSlope(vec2(0.2, -1.0), 0.012, 1.1, 1.0)
+                       + rippleSlope(vec2(0.8, 0.6), 0.016, 0.57, 0.9)
+                       + rippleSlope(vec2(-0.9, 0.3), 0.020, 0.31, 0.8);
+          vec3 normal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
+        #endif
+        float roughness = pow(pow(uRoughness * 0.714, 4.0) + ripples.z, 0.25);
+        vec3 lightDir = normalize(uSunDir);
+        float sunVisibility = mix(1.0, getShadowMask(), smoothstep(-0.04, 0.15, lightDir.y));
+        vec3 color = oceanSurfaceColor(viewDir, normal, roughness, sunVisibility,
+          lightDir, uSunColor, uFogColor, uDeepColor, uShallowColor, uDaylightScale);
+
+        // The sea's height-weighted haze, so lake and sea fade alike.
+        float dist = length(cameraPosition - vWorldPos);
+        float camY = max(0.0, cameraPosition.y);
+        float ptY = max(0.0, vWorldPos.y);
+        float deltaY = abs(camY - ptY);
+        float hWeight = deltaY < 2.0
+          ? exp(-uFogHeightFalloff * camY)
+          : (exp(-uFogHeightFalloff * min(camY, ptY)) - exp(-uFogHeightFalloff * max(camY, ptY))) / (uFogHeightFalloff * deltaY);
+        float fogExp = uBaseFogDensity * hWeight * dist;
+        float fogFactor = clamp(1.0 - exp(-fogExp * fogExp), 0.0, 1.0);
+
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uFogColor, 1.0)).rgb, fogFactor);
+      }
+    `,
+  });
+}
+
+// Uniforms the sea keeps current with the sky and the clock.
+const SHARED_UNIFORMS = ['uTime', 'uSunDir', 'uSunColor', 'uFogColor', 'uFogHeightFalloff', 'uBaseFogDensity', 'uDaylightScale'];
+
+export class LakeWater {
+  constructor({ quality = 'high' } = {}) {
+    this.quality = quality;
+    this.group = new THREE.Group();
+    this.group.name = 'Lake water';
+    this.material = createLakeWaterMaterial(quality);
+    // Tile key → { mesh, parts }: one merged mesh per terrain tile.
+    this.tiles = new Map();
+  }
+
+  /**
+   * Match the meshes to the registry's pieces and levels. Only tiles in
+   * `shown` (the loaded terrain tiles; anything with has(key)) get water:
+   * without its tile the levelled bed and the shore around it are gone.
+   */
+  sync(registry, shown = null) {
+    const wanted = new Map();
+    for (const lake of registry.lakes.values()) {
+      if (lake.level === undefined) continue;
+      for (const [key, piece] of lake.pieces) {
+        if (shown && !shown.has(key)) continue;
+        let parts = wanted.get(key);
+        if (!parts) wanted.set(key, parts = []);
+        parts.push({ piece, rings: piece.rings, level: lake.level });
+      }
+    }
+    for (const [key, current] of this.tiles) {
+      if (wanted.has(key)) continue;
+      this.release(current.mesh);
+      this.tiles.delete(key);
+    }
+    for (const [key, parts] of wanted) {
+      const current = this.tiles.get(key);
+      if (current && current.parts.length === parts.length
+        && current.parts.every((part, i) => part.piece === parts[i].piece && part.level === parts[i].level)) continue;
+      if (current) this.release(current.mesh);
+      const geometry = lakeWaterGeometry(parts);
+      let mesh = null;
+      if (geometry) {
+        mesh = new THREE.Mesh(geometry, this.material);
+        mesh.name = `Lake water ${key}`;
+        mesh.receiveShadow = this.quality !== 'ultraLow';
+        mesh.matrixAutoUpdate = false;
+        this.group.add(mesh);
+      }
+      this.tiles.set(key, { mesh, parts });
+    }
+  }
+
+  /** Follow the sea's clock, sun and haze; a missing sea leaves the defaults. */
+  syncAtmosphere(water) {
+    const source = water?.material?.uniforms;
+    if (source) {
+      const target = this.material.uniforms;
+      for (const name of SHARED_UNIFORMS) {
+        const value = source[name]?.value;
+        if (value === undefined) continue;
+        if (typeof value === 'number') target[name].value = value;
+        else target[name].value.copy(value);
+      }
+    }
+    const quality = water?.quality ?? this.quality;
+    if (quality !== this.quality) this.setQuality(quality);
+  }
+
+  setQuality(quality) {
+    this.quality = quality;
+    const flat = quality === 'ultraLow' ? 1 : 0;
+    if (this.material.defines.WATER_FLAT !== flat) {
+      this.material.defines.WATER_FLAT = flat;
+      this.material.needsUpdate = true;
+    }
+    for (const { mesh } of this.tiles.values()) if (mesh) mesh.receiveShadow = !flat;
+  }
+
+  release(mesh) {
+    if (!mesh) return;
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+  }
+
+  dispose() {
+    for (const { mesh } of this.tiles.values()) this.release(mesh);
+    this.tiles.clear();
+    this.material.dispose();
+    this.group.removeFromParent();
+  }
+}
