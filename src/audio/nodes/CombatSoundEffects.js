@@ -510,41 +510,4 @@ export class CombatSoundEffects {
     source.start(at);
     if (at > now) this.pendingExplosions.push({ sources: [source], endAt: at + duration + 0.05 });
   }
-
-  playRaidSiren(distance = 0, isMuted = false, volume = 1) {
-    if (!this.ctx || isMuted || volume === 0) return;
-    const safeDistance = Math.max(0, Number.isFinite(distance) ? distance : 0);
-    if (safeDistance >= 5000) return;
-    const now = this.ctx.currentTime;
-    const duration = 2.6;
-    const rate = this.ctx.sampleRate;
-    const length = Math.max(1, Math.floor(rate * duration));
-    const buffer = this.ctx.createBuffer(1, length, rate);
-    const data = buffer.getChannelData(0);
-    let phase = 0;
-    for (let i = 0; i < length; i++) {
-      const time = i / rate;
-      const cycle = time / duration;
-      const hz = cycle < 0.48
-        ? 380 + (760 - 380) * (cycle / 0.48)
-        : 760 - (760 - 410) * ((cycle - 0.48) / 0.52);
-      phase += (2 * Math.PI * hz) / rate;
-      const horn = 0.65 * Math.sin(phase) + 0.25 * Math.sin(phase * 2) + 0.1 * Math.sin(phase * 3);
-      const env = Math.min(1, time / 0.06) * Math.min(1, (duration - time) / 0.12);
-      data[i] = env * horn;
-    }
-    const source = this.ctx.createBufferSource();
-    source.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.max(500, 2600 - safeDistance * 0.4), now);
-    const attenuation = Math.min(1.0, Math.max(0.05, 1 / (1 + safeDistance / 1200)));
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.32 * attenuation, now);
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    source.start(now);
-    this.pendingExplosions.push({ sources: [source], endAt: now + duration + 0.1 });
-  }
 }

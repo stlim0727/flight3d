@@ -47,11 +47,9 @@ export function createAddonScenarioDriver(sim, {
   let scriptAbort = null;
   let scriptSeq = 0;
   let scriptNextStepSec = 0;
-  let raidSiren = { count: 0, nextSec: 0, elapsed: 0 };
 
   function resetScripts() {
     scriptSeq += 1;
-    raidSiren = { count: 0, nextSec: 0, elapsed: 0 };
     scriptAbort?.abort();
     scriptAbort = null;
     for (const entry of scriptHosts) {
@@ -523,28 +521,6 @@ export function createAddonScenarioDriver(sim, {
     if (raid?.status === 'active' && sim.isCrashed) {
       raid.status = 'failed';
       raid.record('player-lost', 'player', raid.rules.vesselId, sim.playerFaction);
-    }
-    if (Number.isFinite(dt) && dt > 0 && sim.audio?.playRaidSiren) {
-      raidSiren.elapsed += dt;
-      if (raidSiren.count < 3 && raidSiren.elapsed >= raidSiren.nextSec) {
-        const vessels = sim.addonVessels?.vessels ?? [];
-        const targetVessel = (raid?.status === 'active'
-          ? vessels.find(v => v.id === raid.rules?.vesselId)
-          : null) ?? vessels.find(v => v.antiAir?.some(b => b?.lastBurst));
-        if (targetVessel?.position) {
-          const camPos = sim.camera?.position;
-          const dist = camPos ? Math.hypot(
-            targetVessel.position.x - camPos.x,
-            (targetVessel.position.y + 35) - camPos.y,
-            targetVessel.position.z - camPos.z,
-          ) : 0;
-          if (dist < 5000) {
-            sim.audio.playRaidSiren(dist);
-            raidSiren.count += 1;
-            raidSiren.nextSec = raidSiren.elapsed + 12;
-          }
-        }
-      }
     }
     const events = sim.addonScenarioRunner.update(dt, {
       latitude,
