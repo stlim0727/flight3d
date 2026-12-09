@@ -4,6 +4,7 @@ import { createMissileMesh, preloadMissileModels } from './missileGeometry.js';
 import { ZONE_LOCAL_CENTERS } from '../physics/combatDamage.js';
 import { catmullRom } from '../replay/TrackSampler.js';
 import { AircraftBreakup } from '../effects/AircraftBreakup.js';
+import { loadBombModel } from './bombModel.js';
 
 const FORWARD = new THREE.Vector3(0, 0, -1);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -222,7 +223,11 @@ function createChaffCloudPoints() {
 /** Materials are shared; only the per-model geometry is owned by a view. */
 function disposeGeometry(object) {
   object.traverse(node => {
-    if (node.isMesh) node.geometry?.dispose();
+    if (!node.isMesh) return;
+    for (let parent = node; parent; parent = parent.parent) {
+      if (parent.userData?.sharedBombTemplate) return;
+    }
+    node.geometry?.dispose();
   });
 }
 
@@ -821,6 +826,7 @@ export class MissileCombatView {
     waterLevel = null,
     createBreakup = s => new AircraftBreakup(s),
     resolveAircraftDescriptor = null,
+    resolveBombDescriptor = null,
   } = {}) {
     this.scene = scene;
     this.system = system;
@@ -831,6 +837,8 @@ export class MissileCombatView {
     this.waterLevel = waterLevel;
     this.createBreakup = createBreakup;
     this.resolveAircraftDescriptor = resolveAircraftDescriptor;
+    this.resolveBombDescriptor = resolveBombDescriptor;
+    this.bombTemplates = new Map();
     this.targetViews = new Map();
     this.missileViews = new Map();
     this.bombViews = new Map();
@@ -1358,49 +1366,74 @@ export class MissileCombatView {
 
   _syncBombs(bombs) {
     for (const bomb of bombs) {
-      let mesh = this.bombViews.get(bomb);
-      if (!mesh) {
-        const profile = [
-          [0, -0.57], [0.08, -0.51], [0.16, -0.38], [0.18, -0.16],
-          [0.18, 0.13], [0.12, 0.33], [0.06, 0.56], [0, 0.56],
-        ].map(([radius, axis]) => new THREE.Vector2(radius, axis));
-        const geometry = new THREE.LatheGeometry(profile, 12).rotateX(Math.PI / 2);
-        const material = new THREE.MeshStandardMaterial({
-          color: 0x3a3e3a,
-          roughness: 0.65,
-          metalness: 0.35,
-          emissive: 0x1a1408,
-          emissiveIntensity: 0.35,
-        });
-        mesh = new THREE.Mesh(geometry, material);
-        const band = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.185, 0.185, 0.14, 12).rotateX(Math.PI / 2),
-          new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.5, emissive: 0x664400, emissiveIntensity: 0.4 }),
-        );
-        band.position.z = -0.18;
-        mesh.add(band);
-        const fins = new THREE.BoxGeometry(0.39, 0.025, 0.24);
-        for (const roll of [0, Math.PI / 2]) {
-          const fin = new THREE.Mesh(roll === 0 ? fins : fins.clone(), material);
-          fin.position.z = 0.43;
-          fin.rotation.z = roll;
-          mesh.add(fin);
+      let view = this.bombViews.get(bomb);
+      if (!view) {
+        const descriptor = this.resolveBombDescriptor?.(bomb) ?? null;
+        const model = descriptor?.model;
+        let modelPromise = null;
+        if (model?.url && model?.sha256) {
+          if (!this.bombTemplates.has(model.url)) {
+            this.bombTemplates.set(model.url, loadBombModel(model, {
+              verifiedGltfLoader: this.verifiedGltfLoader,
+              lengthM: Number.isFinite(model.lengthM) ? model.lengthM : 2.5,
+            }));
+          }
+          modelPromise = this.bombTemplates.get(model.url);
         }
-        mesh.scale.setScalar(1.8);
-        this.scene.add(mesh);
-        this.bombViews.set(bomb, mesh);
+        view = new THREE.Group();
+        this.scene.add(view);
+        this.bombViews.set(bomb, view);
+        if (modelPromise) {
+          modelPromise.then(template => {
+            if (!template || !this.bombViews.has(bomb)) return;
+            // The model arrives while the store is already falling; add it
+            // once to the same oriented group, replacing the placeholder.
+            if (view.children.length) view.remove(view.children[0]);
+            view.add(template.clone(true));
+          }).catch(() => {});
+          view.add(this._proceduralBomb());
+        } else {
+          view.add(this._proceduralBomb());
+        }
       }
-      mesh.position.copy(bomb.position);
       const direction = bomb.velocity.lengthSq() > 0.01 ? bomb.velocity : bomb.forward;
-      mesh.quaternion.setFromUnitVectors(FORWARD, scratchDirection.copy(direction).normalize());
+      view.position.copy(bomb.position);
+      view.quaternion.setFromUnitVectors(FORWARD, scratchDirection.copy(direction).normalize());
     }
-    for (const [bomb, mesh] of this.bombViews) {
+    for (const [bomb, view] of this.bombViews) {
       if (bombs.includes(bomb)) continue;
-      this.scene.remove(mesh);
-      disposeGeometry(mesh);
-      mesh.material.dispose();
+      this.scene.remove(view);
+      disposeGeometry(view);
       this.bombViews.delete(bomb);
     }
+  }
+
+  _proceduralBomb() {
+    const profile = [
+      [0, -0.57], [0.08, -0.51], [0.16, -0.38], [0.18, -0.16],
+      [0.18, 0.13], [0.12, 0.33], [0.06, 0.56], [0, 0.56],
+    ].map(([radius, axis]) => new THREE.Vector2(radius, axis));
+    const geometry = new THREE.LatheGeometry(profile, 12).rotateX(Math.PI / 2);
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x3a3e3a, roughness: 0.65, metalness: 0.35,
+      emissive: 0x1a1408, emissiveIntensity: 0.35,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.185, 0.185, 0.14, 12).rotateX(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.5, emissive: 0x664400, emissiveIntensity: 0.4 }),
+    );
+    band.position.z = -0.18;
+    mesh.add(band);
+    const fins = new THREE.BoxGeometry(0.39, 0.025, 0.24);
+    for (const roll of [0, Math.PI / 2]) {
+      const fin = new THREE.Mesh(roll === 0 ? fins : fins.clone(), material);
+      fin.position.z = 0.43;
+      fin.rotation.z = roll;
+      mesh.add(fin);
+    }
+    mesh.scale.setScalar(1.8);
+    return mesh;
   }
 
   spawnExplosion(explosionSystem, event) {
