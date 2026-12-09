@@ -1330,6 +1330,22 @@ export function validateAddonManifest(manifest, { addonApiVersion, coreVersion }
   if (type === 'scenario') {
     validateScenarioDeclaration(manifest.scenario, errors);
     validateScenarioFormations(manifest.scenario?.formations, errors);
+    if (manifest.scenario?.soundAssets !== undefined) {
+      const assets = manifest.scenario.soundAssets;
+      if (!Array.isArray(assets) || assets.length === 0 || assets.length > 8) {
+        errors.push('scenario.soundAssets must contain 1-8 entries');
+      } else {
+        const names = new Set();
+        assets.forEach((asset, index) => {
+          const where = `scenario.soundAssets[${index}]`;
+          if (typeof asset?.id !== 'string' || !IDENTIFIER.test(asset.id) || names.has(asset.id)) {
+            errors.push(`${where}.id must be a unique identifier`);
+          }
+          names.add(asset.id);
+          validResource(asset, errors, where);
+        });
+      }
+    }
     if (manifest.assets !== undefined) validAssetSet(manifest.assets, errors, 'assets');
   }
   if (type === 'vessel') {

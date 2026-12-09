@@ -20,7 +20,7 @@ export const SCRIPT_STEP_HZ = 10;
 export const SCRIPT_MAX_CONSECUTIVE_FAULTS = 3;
 
 export const SCRIPT_WORLD_CAPABILITIES = Object.freeze([
-  'world.clock', 'world.player', 'world.aircraft', 'world.vessels', 'world.raid',
+  'world.clock', 'world.player', 'world.aircraft', 'world.vessels', 'world.raid', 'world.soundAssets',
 ]);
 export const SCRIPT_WRITE_CAPABILITIES = Object.freeze(['flightUi.panel.set', 'raid.cover', ...ENTITY_CAPABILITIES, ...SCENARIO_CUE_CAPABILITIES]);
 export const ALL_SCRIPT_CAPABILITIES = Object.freeze([
@@ -80,6 +80,11 @@ export function buildScriptObservation(sim, capabilities, { tick, elapsedSec, st
   const observation = {};
   if (granted.has('world.clock')) {
     observation.clock = { tick, elapsedSec: round(elapsedSec, 2), status };
+  }
+  if (granted.has('world.soundAssets')) {
+    observation.soundAssets = (sim.addonScenarioRunner?.scenario?.soundAssets ?? [])
+      .filter(asset => asset?.id && typeof asset.id === 'string')
+      .map(asset => ({ id: asset.id }));
   }
   if (granted.has('world.raid')) {
     const raid = sim.missileCombat?.raid;
