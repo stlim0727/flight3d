@@ -246,6 +246,9 @@ const report = await withBrowserSession({
   timeoutMs: SETTLE_TIMEOUT_MS * 4,
 }, async ({ send, evaluate, origin, gpuAngle, exceptions, consoleMessages }) => {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PRELUDE });
+  // Headless Chrome reports no window focus, and the simulator holds its first
+  // frame (and so startup) while the browser looks backgrounded.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await send('Page.navigate', { url: `${origin}/` });
   if (!await waitFor(evaluate, 'Boolean(window.simulator?.startupReady)')) throw new Error('simulator did not boot');
   if (!await waitFor(evaluate, "Boolean(document.querySelector('#lobby-map-point option[value=\"suwon\"]'))")) {
