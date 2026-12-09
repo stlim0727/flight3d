@@ -150,6 +150,13 @@ test('streamed terrain shows the lake surface over a bed just below it', async (
     assert.ok(patch.getY(i) <= level + LAKE_SHORE_LIFT_M + 1e-3, `shore vertex ${patch.getY(i)} over the water`);
   }
   assert.ok(shore > 20, `${shore} shore vertices`);
+  // Overlays draped on the terrain (parks) get the same graded height.
+  const [inX, inZ] = project(...Object.values(tileToWgs84(x + 0.5, y + 0.5, zoom)).slice(0, 2));
+  assert.equal(world.renderHeight(inX, inZ, 55), level - LAKE_BED_DEPTH_M);
+  const [farX, farZ] = project(...Object.values(tileToWgs84(x + 0.9, y + 0.5, zoom)).slice(0, 2));
+  assert.equal(world.renderHeight(farX, farZ, 55), 55);
+  const [bankX, bankZ] = project(...Object.values(tileToWgs84(x + 0.6, y + 0.5, zoom)).slice(0, 2));
+  assert.equal(world.renderHeight(bankX + world.lakeNativeCell / 2, bankZ, 70), level + LAKE_SHORE_LIFT_M);
   // An unloaded tile takes its water with it.
   world.release(`${x}/${y}`, tile);
   assert.equal(world.lakeWater.group.children.length, 0);

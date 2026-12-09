@@ -792,6 +792,8 @@ export class OpenWorldTerrain {
     this.pendingWater = null;
     this.project = (latitude, longitude) => wgs84ToLocal(latitude, longitude, origin);
     this.lakes = new LakeRegistry({ project: this.project, zoom });
+    // One native DEM sample at the origin, the shore margin near the camera.
+    this.lakeNativeCell = 40075016.686 * Math.cos(this.origin.latitude * Math.PI / 180) / 2 ** zoom / samples;
     this.lakeWater = new LakeWater({ quality: this.renderQuality });
     this.group.add(this.lakeWater.group);
     if (localSurface) {
@@ -1431,6 +1433,14 @@ export class OpenWorldTerrain {
       }
     }
     return height > cap ? cap : undefined;
+  }
+
+  /**
+   * The height the near-camera terrain is drawn at around mapped lakes, for
+   * overlays draped on it (parks): DEM banks there are graded under the water.
+   */
+  renderHeight(px, pz, height) {
+    return this.lakeGrade(px, pz, height, this.lakeNativeCell) ?? height;
   }
 
   /**

@@ -71,3 +71,6 @@ fog with darker, greener colours and short weak ripples only (no swell, no rim),
 and `updateOpenWorldTerrain` copies the sea's clock, sun and haze uniforms into
 it each frame. `ultraLow` gets the flat-normal path and no shadow lookup. A tile
 reload replaces its piece's mesh; `OpenWorldTerrain.dispose` releases them all.
+Park overlays (`GeographicGreenSpace`) drape on `OpenWorldTerrain.renderHeight`,
+the same graded height, so a park polygon ending at the DEM bank does not reach
+out over the water.
