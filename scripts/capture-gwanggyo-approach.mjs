@@ -142,7 +142,7 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
     await frame();
     s.renderer.info.reset();
     const world = ow();
-    const builds = world?.lakeWater?.stats.builds ?? 0;
+    const builds = world?.lakeWater?.stats?.builds ?? 0;
     measuring = i;
     const t0 = performance.now();
     s.animate();
@@ -159,9 +159,9 @@ async function flyApproach({ path, probes, frames, shotEvery }) {
       tiles: after?.tiles?.size ?? 0,
       pending: after?.pending?.size ?? 0,
       lakeMeshes: after?.lakeWater?.tiles.size ?? 0,
-      lakeBuilds: (after?.lakeWater?.stats.builds ?? 0) - builds,
-      lakeSyncMs: +(after?.lakeWater?.stats.lastSyncMs ?? 0).toFixed(2),
-      levelMoves: after?.lakeWater?.stats.levelMoves ?? 0,
+      lakeBuilds: (after?.lakeWater?.stats?.builds ?? 0) - builds,
+      lakeSyncMs: +(after?.lakeWater?.stats?.lastSyncMs ?? 0).toFixed(2),
+      levelMoves: after?.lakeWater?.stats?.levelMoves ?? 0,
       altitude: Math.round(view.eye[1]),
       levels,
       shown,
