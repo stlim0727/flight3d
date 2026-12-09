@@ -23,6 +23,7 @@ import {
   NO_ANCHOR_HOLE, PATCH_BAND_CELLS, PATCH_RECENTER_CELLS, advanceBuild, buildPatchTileGeometry, clipSide, clipToTile,
   excludeSourceRect, installAnchorPatchHole, silhouettePatchRect, silhouettePatchSteps,
 } from './terrainSilhouettePatch.js';
+import { prepareStreamedDem, streamedDemHeight, streamedDetailRect, streamedDetailWindow, terrainVertexColor, updateStreamedDetail } from './streamedDemDetail.js';
 
 export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
 
@@ -35,7 +36,6 @@ const tilesAcross = 2 ** zoom;
 const samples = 256;
 const segments = 128;
 const stride = segments + 1;
-const sampleStep = samples / segments;
 const isolatedHeightDelta = 180;
 const elevationUrl = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 
@@ -68,8 +68,12 @@ function repairElevationSpikes(heights) {
   // Compare the same samples the mesh uses. Read from the original raster so
   // a repair cannot propagate through nearby samples or depend on tile order.
   // Leave raster edges intact because their neighborhoods cross tile boundaries.
-  for (let row = sampleStep; row < samples - sampleStep; row += sampleStep) {
-    for (let col = sampleStep; col < samples - sampleStep; col += sampleStep) {
+  for (let row = 1; row < samples - 1; row++) {
+    for (let col = 1; col < samples - 1; col++) {
+      // Preserve the established even-grid filter; inspect newly exposed native
+      // samples with their immediate neighbours.
+      const sampleStep = row % 2 || col % 2 ? 1 : 2;
+      if (row + sampleStep >= samples || col + sampleStep >= samples) continue;
       const index = row * samples + col;
       const height = heights[index];
       let lower = 0, higher = 0;
@@ -585,19 +589,18 @@ export function buildOpenTerrainTile({ x, y, raster, east, south, southeast, wat
     west < bounds[2] && east > bounds[0] && north < bounds[3] && south > bounds[1]);
   const vertices = [];
   const indices = [];
-  const cellOffsets = (localSurface && overlaps.length) || runwayCutouts.length
+  const cellOffsets = overlaps.length || runwayCutouts.length
     ? new Uint32Array(segments ** 2 + 1) : null;
   const mapCoordinates = [];
   const colors = [];
   const wetness = [];
-  const groundColor = new THREE.Color();
   const rawHeights = [];
   const appendVertex = ([localX, height, localZ, u, v, wet, sourceHeight], rawHeight = sourceHeight ?? height) => {
     const index = vertices.length / 3;
     vertices.push(localX, height, localZ);
     rawHeights.push(rawHeight);
     mapCoordinates.push(u, 1 - v);
-    groundColor.set(wet >= 0.5 ? 0x426982 : height > 550 ? 0x637153 : 0x78816a);
+    const groundColor = terrainVertexColor(height, wet >= 0.5);
     colors.push(groundColor.r, groundColor.g, groundColor.b);
     wetness.push(wet >= 0.5 ? 1 : 0);
     return index;
@@ -906,10 +909,28 @@ export class OpenWorldTerrain {
   }
 
   sample(x, z, { unblended = false } = {}) {
+    const sample = this.sampleSurface(x, z, unblended);
+    if (!sample) return undefined;
+    return { height: Math.max(0, sample.height), water: sample.water || sample.height <= 0 };
+  }
+
+  sampleContact(x, z) {
+    return this.sampleSurface(x, z, false);
+  }
+
+  sampleSurface(x, z, unblended) {
     if (this.protects(x, z)) return undefined;
     const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
     const tile = this.tiles.get(keyOf(wrapX(tx), ty));
     if (!tile) return undefined;
+    const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
+      ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
+    if (height === undefined) return undefined;
+    const pixel = (Math.floor(fy * samples) * samples + Math.floor(fx * samples)) * 4 + 3;
+    return { height, water: (tile.water?.[pixel] ?? 0) >= 128 };
+  }
+
+  sampleCoarseHeight(tile, x, z, fx, fy, unblended) {
     const col = Math.min(segments - 1, Math.floor(fx * segments));
     const row = Math.min(segments - 1, Math.floor(fy * segments));
     const geometry = tile.fullGeometry ?? tile.mesh.geometry;
@@ -932,42 +953,7 @@ export class OpenWorldTerrain {
           ?? heightOnTriangle(positions, x, z, nw + stride + 1, nw + 1, nw + stride, heights);
       }
     }
-    if (height === undefined) return undefined;
-    const pixel = (Math.floor(fy * samples) * samples + Math.floor(fx * samples)) * 4 + 3;
-    const water = height <= 0 || (tile.water?.[pixel] ?? 0) >= 128;
-    return { height: Math.max(0, height), water };
-  }
-
-  sampleContact(x, z) {
-    if (this.protects(x, z)) return undefined;
-    const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
-    const tile = this.tiles.get(keyOf(wrapX(tx), ty));
-    if (!tile) return undefined;
-    const col = Math.min(segments - 1, Math.floor(fx * segments));
-    const row = Math.min(segments - 1, Math.floor(fy * segments));
-    const geometry = tile.fullGeometry ?? tile.mesh.geometry;
-    const positions = geometry.attributes.position;
-    let height;
-    for (let dz = -1; dz <= 1 && height === undefined; dz++) {
-      for (let dx = -1; dx <= 1 && height === undefined; dx++) {
-        if (row + dz < 0 || row + dz >= segments || col + dx < 0 || col + dx >= segments) continue;
-        if (tile.cellOffsets) {
-          const cell = (row + dz) * segments + col + dx;
-          const indices = geometry.index.array;
-          for (let i = tile.cellOffsets[cell]; i < tile.cellOffsets[cell + 1] && height === undefined; i += 3) {
-            height = heightOnTriangle(positions, x, z, indices[i], indices[i + 1], indices[i + 2]);
-          }
-          continue;
-        }
-        const nw = (row + dz) * stride + col + dx;
-        height = heightOnTriangle(positions, x, z, nw, nw + stride, nw + 1)
-          ?? heightOnTriangle(positions, x, z, nw + stride + 1, nw + 1, nw + stride);
-      }
-    }
-    if (height === undefined) return undefined;
-    const pixel = (Math.floor(fy * samples) * samples + Math.floor(fx * samples)) * 4 + 3;
-    const water = (tile.water?.[pixel] ?? 0) >= 128;
-    return { height, water };
+    return height;
   }
 
   sampleRaw(x, z) {
@@ -1070,6 +1056,8 @@ export class OpenWorldTerrain {
 
   update(position, velocity, camera, viewportHeight, reducedGeometry = false) {
     this.syncRunwayVisibility();
+    this.updateGrainAnchor(position, camera);
+    this.updateStreamedDemWindow();
     const center = this.coordinate(position.x, position.z);
     const detailedKey = reducedGeometry ? keyOf(wrapX(center.x), center.y) : null;
     if (this.reducedGeometry !== reducedGeometry || this.detailedKey !== detailedKey) {
@@ -1098,7 +1086,6 @@ export class OpenWorldTerrain {
       for (const [key, controller] of this.pending) if (!keys.has(key)) controller.abort();
       for (const key of this.retry.keys()) if (!keys.has(key)) this.retry.delete(key);
     }
-    this.updateGrainAnchor(position, camera);
     this.updateSilhouettePatch(position, camera);
     this.updateImageryDetail(camera, viewportHeight);
     this.updateTileResources();
@@ -1124,6 +1111,21 @@ export class OpenWorldTerrain {
       eye.set(position.x, position.y, position.z);
     }
     terrainDetailAnchors(eye.x, eye.z, this.grain.terrainDetailAnchor.value);
+  }
+
+  updateStreamedDemWindow() {
+    const radius = RENDER_QUALITY[this.renderQuality].streamedDemBlockRadius;
+    const eye = radius ? this.coordinate(grainEye.x, grainEye.z) : null;
+    const window = streamedDetailWindow(this.demWindow, eye, radius, tilesAcross);
+    if (window === this.demWindow) return;
+    this.demWindow = window;
+    for (const tile of this.tiles.values()) this.updateStreamedTile(tile);
+  }
+
+  updateStreamedTile(tile) {
+    if (!tile.dem) return;
+    const rect = streamedDetailRect(tile.x, tile.y, this.demWindow);
+    updateStreamedDetail(tile, rect);
   }
 
   /**
@@ -1710,7 +1712,8 @@ export class OpenWorldTerrain {
       if (local) applyFarSunShadow(material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
-      entry = { mesh, fullGeometry: geometry, cellOffsets, runwayCutouts: cutouts, runwayVisibilityKey: this.runwayVisibilityKey(), detail, water, raster, waterRetryAt: performance.now() + 8000, baseMap: null, detailLevel: zoom, bounds };
+      entry = { x, y, mesh, fullGeometry: geometry, cellOffsets, runwayCutouts: cutouts, runwayVisibilityKey: this.runwayVisibilityKey(), detail, water, raster, waterRetryAt: performance.now() + 8000, baseMap: null, detailLevel: zoom, bounds };
+      entry.dem = prepareStreamedDem(entry, [raster, east, south, southeast]);
       if (this.localImagery) {
         const [west, north, eastEdge, southEdge] = bounds;
         const extent = local?.extent ?? (half > 0 ? { minX: -half, maxX: half, minZ: -half, maxZ: half } : null);
@@ -1729,6 +1732,7 @@ export class OpenWorldTerrain {
         this.releaseEntry(entry);
         return;
       }
+      this.updateStreamedTile(entry);
       this.updateRenderGeometry(entry, key);
       const previous = this.tiles.get(key);
       if (previous?.baseMap) {
@@ -1790,13 +1794,14 @@ export class OpenWorldTerrain {
     this.releaseEntry(entry);
   }
 
-  releaseEntry({ mesh, localMesh, patchMesh, fullGeometry, reducedGeometry, baseMap, detailMap, previousDetailMap, waterRequest }) {
+  releaseEntry({ mesh, localMesh, patchMesh, demPatch, fullGeometry, reducedGeometry, baseMap, detailMap, previousDetailMap, waterRequest }) {
     waterRequest?.abort();
     mesh.removeFromParent();
     (fullGeometry ?? mesh.geometry).dispose();
     reducedGeometry?.dispose();
     localMesh?.geometry.dispose();
     patchMesh?.geometry.dispose();
+    demPatch?.geometry.dispose();
     baseMap?.dispose();
     detailMap?.dispose();
     previousDetailMap?.dispose();

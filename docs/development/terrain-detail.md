@@ -287,6 +287,50 @@ GPU time of `renderScene()`, medians in ms:
   also happens on stage 0: something outside the visible scene (not the terrain
   layers) still links on the first draw.
 
+## Stage 4 outside the Lukla anchor (#1321)
+
+Ordinary streamed z11 ground supplies contact, raw-height queries and terrain
+perception from the 256-sample Terrarium DEM on every preset. Heights follow
+the same SW–NE triangle diagonal as the visual mesh. At Lukla's latitude
+the interval is about 68 m. A 32 × 32 native-cell block containing a clipped
+cell or a graded vertex retains its original triangles for contact and rendering.
+This keeps airport surfaces, cutouts and the local terrain boundary consistent.
+Odd samples along tile edges and against excluded blocks stay on the existing
+edge segment. The outer rim of the moving visual patch meets the coarse mesh.
+
+The camera window covers 5 × 5 blocks on high and 3 × 3 on balanced.
+It crosses a block boundary with a one-eighth-block hysteresis margin.
+At a four-tile junction, duplicated boundary vertices bring the maximum
+additional vertex counts to 26,244 and 9,604 respectively. Including position,
+normal, colour, UV, wetness and 16-bit indices, these windows use at most
+1.50 MiB and 0.55 MiB of additional GPU geometry buffers.
+
+### Everest ridge measurement, 2026-12-09
+
+Terrain-only scene with the production streamed mesh and material, two Terrarium
+tiles (z11, x=1518, y=857–858), vertex colours, 1280 × 720, DPR 1, installed
+Chrome 158 on Intel Arc 140V/D3D11. The camera was 320 m above the DEM at tile
+coordinate (1518.51, 858.13), looking north. Each GPU time is the median of 25
+warmed disjoint-timer queries. CPU recenter times cover 12 alternating block
+crossings and exclude rendering.
+
+| Preset | GPU ms, coarse → selected | Additional vertices | Additional GPU buffers | CPU recenter median / max |
+|---|---:|---:|---:|---:|
+| high | 1.08 → 1.12 | 26,082 | 1,559,136 B | 7.8 / 13.3 ms |
+| balanced | 1.08 → 1.12 | 9,409 | 562,224 B | 4.9 / 6.7 ms |
+| performance | 0.94 | 0 | 0 | — |
+| ultraLow | 0.88 | 0 | 0 | — |
+
+At 41 points along a 1 km north/south transect through the camera, the maximum
+difference between a raycast against the drawn mesh and the contact height fell
+from 11.34 m to 0.0002 m. A forward terrain-perception ray returned terrain at
+all 91 stations on a separate 2.25 km transect at 80 m above ground. These
+measurements isolate the terrain pass on one GPU.
+
+| Coarse mesh | Balanced near-camera mesh |
+|---|---|
+| ![Everest ridge at 128 subdivisions](terrain-ridge-coarse.png) | ![Everest ridge at native DEM spacing](terrain-ridge-native.png) |
+
 ## Limitations
 
 - One integrated GPU at device pixel ratio 1, as for the baseline.
