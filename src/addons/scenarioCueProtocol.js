@@ -1,5 +1,6 @@
 export const SCENARIO_CUE_CAPABILITIES = Object.freeze(['fx.emit', 'audio.playSound']);
-export const SCENARIO_SOUND_PRESETS = Object.freeze(['chime', 'hiss', 'rumble', 'siren']);
+export const SCENARIO_SOUND_PRESETS = Object.freeze(['chime', 'hiss', 'rumble', 'siren', 'sample']);
+export const SAMPLE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 function position(value) {
   if (!value || ![value.x, value.y, value.z].every(n => Number.isFinite(n) && Math.abs(n) <= 1_000_000)) return null;
@@ -30,7 +31,12 @@ function sound(value) {
   const { preset, volume = 1, pitch = 1 } = value ?? {};
   const at = position(value?.position);
   if (!at || !SCENARIO_SOUND_PRESETS.includes(preset) || !inRange(volume, 0, 1) || !inRange(pitch, 0.5, 2)) return null;
-  return { preset, position: at, volume, pitch };
+  const result = { preset, position: at, volume, pitch };
+  if (preset === 'sample') {
+    if (typeof value.name !== 'string' || !SAMPLE_NAME.test(value.name)) return null;
+    result.name = value.name;
+  }
+  return result;
 }
 
 export function validateScenarioCues(command, capabilities, result) {

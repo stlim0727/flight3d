@@ -12,6 +12,7 @@ import { installVesselDeckSurface, clearVesselDeckSurface } from '../arena/missi
 import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
 import { createScenarioEffects } from './scenarioEffects.js';
 import { createScenarioAudio } from './scenarioAudio.js';
+import { createScenarioSampleLoader } from './scenarioSampleLoader.js';
 import { createScenarioEntities } from './scenarioEntities.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
 import { installScenarioEncounter, scenarioCombatObservation } from './scenarioEncounter.js';
@@ -44,6 +45,7 @@ export function createAddonScenarioDriver(sim, {
   let scriptEntities = null;
   let scriptEffects = null;
   let scriptAudio = null;
+  let audioResolve = sound => sound;
   let scriptAbort = null;
   let scriptSeq = 0;
   let scriptNextStepSec = 0;
@@ -59,6 +61,7 @@ export function createAddonScenarioDriver(sim, {
     }
     scriptAudio?.dispose();
     scriptAudio = null;
+    audioResolve = sound => sound;
     scriptEffects?.dispose();
     scriptEffects = null;
     scriptEntities?.dispose();
@@ -91,7 +94,15 @@ export function createAddonScenarioDriver(sim, {
       scriptEffects = createScenarioEffects(sim.scene);
     }
     if (sim.audio && descriptors.some(script => script.capabilities.includes('audio.playSound'))) {
-      scriptAudio = createScenarioAudio(sim.audio, () => sim.camera);
+      const soundAssets = Array.isArray(scenarioDescriptor.soundAssets) ? scenarioDescriptor.soundAssets : [];
+      const byId = new Map(soundAssets.filter(asset => asset?.id && asset.url && asset.sha256)
+        .map(asset => [asset.id, asset]));
+      const sampleLoader = createScenarioSampleLoader({ fetchImpl: sim.fetchImpl ?? globalThis.fetch });
+      const resolveSound = sound => sound?.preset === 'sample'
+        ? { ...sound, ...(byId.get(sound.name) ?? {}) }
+        : sound;
+      scriptAudio = createScenarioAudio(sim.audio, () => sim.camera, { sampleLoader });
+      audioResolve = resolveSound;
     }
     const pool = scriptPool = createAddonBehaviorWorkerPool();
     const seq = scriptSeq;
@@ -114,7 +125,7 @@ export function createAddonScenarioDriver(sim, {
               if (command.entities) scriptEntities?.apply(entry.owner, descriptor.entityAssets, command.entities);
               for (const effect of command.fx ?? []) scriptEffects?.emit(entry.owner, effect);
               if (sim.gameFlow?.state === FLOW.FLIGHT && !sim.replayDirector?.active) {
-                for (const sound of command.sounds ?? []) scriptAudio?.play(entry.owner, sound);
+                for (const sound of command.sounds ?? []) scriptAudio?.play(entry.owner, audioResolve(sound));
               }
               if (!command.panel) return;
               if (sim.squadronSpectator) {

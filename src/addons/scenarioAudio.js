@@ -42,7 +42,7 @@ function synthesize(context, preset) {
   return buffer;
 }
 
-export function createScenarioAudio(audio, getCamera) {
+export function createScenarioAudio(audio, getCamera, { sampleLoader = null } = {}) {
   const voices = new Set();
   const buffers = new Map();
   const listener = new Vector3();
@@ -81,35 +81,48 @@ export function createScenarioAudio(audio, getCamera) {
       && !audio.isPaused && !audio.isReplayPaused && audio.effectiveVolume > 0;
   }
 
+  function startVoice(owner, spec, buffer) {
+    const maxDistance = spec.preset === 'siren' ? 4000 : MAX_DISTANCE;
+    if (tokens < 1 || voices.size >= MAX_VOICES || spec.volume === 0 || !outputReady()
+      || !sampleCamera() || listener.distanceTo(spec.position) >= maxDistance) return;
+    const context = audio.ctx;
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    const pan = context.createStereoPanner?.();
+    const voice = { owner, ...spec, source, filter, gain, pan };
+    source.buffer = buffer;
+    source.playbackRate.value = spec.pitch;
+    filter.type = 'lowpass';
+    gain.gain.value = 0;
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(pan ?? audio.masterGain);
+    pan?.connect(audio.masterGain);
+    mix(voice, context.currentTime);
+    voices.add(voice);
+    source.onended = () => release(voice, false);
+    source.start();
+    tokens--;
+  }
+
   return {
     play(owner, spec) {
-      const maxDistance = spec.preset === 'siren' ? 4000 : MAX_DISTANCE;
-      if (tokens < 1 || voices.size >= MAX_VOICES || spec.volume === 0 || !outputReady()
-        || !sampleCamera() || listener.distanceTo(spec.position) >= maxDistance) return;
-      const context = audio.ctx;
+      if (spec.preset === 'sample') {
+        if (!sampleLoader || !spec.name || !audio?.ctx || !outputReady()) return;
+        void sampleLoader.load(audio.ctx, spec)
+          .then(buffer => startVoice(owner, spec, buffer))
+          .catch(() => {});
+        return;
+      }
+      const context = audio?.ctx;
+      if (!context || !outputReady()) return;
       if (bufferContext !== context) {
         buffers.clear();
         bufferContext = context;
       }
       if (!buffers.has(spec.preset)) buffers.set(spec.preset, synthesize(context, spec.preset));
-      const source = context.createBufferSource();
-      const filter = context.createBiquadFilter();
-      const gain = context.createGain();
-      const pan = context.createStereoPanner?.();
-      const voice = { owner, ...spec, source, filter, gain, pan };
-      source.buffer = buffers.get(spec.preset);
-      source.playbackRate.value = spec.pitch;
-      filter.type = 'lowpass';
-      gain.gain.value = 0;
-      source.connect(filter);
-      filter.connect(gain);
-      gain.connect(pan ?? audio.masterGain);
-      pan?.connect(audio.masterGain);
-      mix(voice, context.currentTime);
-      voices.add(voice);
-      source.onended = () => release(voice, false);
-      source.start();
-      tokens--;
+      startVoice(owner, spec, buffers.get(spec.preset));
     },
     update(dt) {
       tokens = Math.min(MAX_VOICES, tokens + dt * VOICES_PER_SECOND);
