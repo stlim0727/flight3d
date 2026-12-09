@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { overtureBase as waterArchive, isWaterPolygon } from '../geospatial/overtureWater.js';
+import { LakeRegistry, readLakeFeatures } from './lakeSurfaces.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { applyFarSunShadow } from './FarSunShadow.js';
@@ -119,7 +120,10 @@ function readWaterMask(data) {
     }
     context.fill('evenodd');
   }
-  return context.getImageData(0, 0, samples, samples).data;
+  const mask = context.getImageData(0, 0, samples, samples).data;
+  // Lake polygons travel with the mask so lakes get one level each (#1443).
+  mask.lakes = readLakeFeatures(layer, isWaterPolygon);
+  return mask;
 }
 
 const viewportSize = new THREE.Vector2();
@@ -786,6 +790,7 @@ export class OpenWorldTerrain {
     this.pendingImagery = null;
     this.pendingWater = null;
     this.project = (latitude, longitude) => wgs84ToLocal(latitude, longitude, origin);
+    this.lakes = new LakeRegistry({ project: this.project, zoom });
     if (localSurface) {
       const sources = Array.isArray(localSurface.geometries)
         ? localSurface.geometries
@@ -911,6 +916,9 @@ export class OpenWorldTerrain {
   sample(x, z, { unblended = false } = {}) {
     const sample = this.sampleSurface(x, z, unblended);
     if (!sample) return undefined;
+    // Inside a mapped lake the water surface, not the uneven DEM bed, is the level.
+    const lakeLevel = this.lakes.levelAt(x, z);
+    if (lakeLevel !== undefined) return { height: lakeLevel, water: true };
     return { height: Math.max(0, sample.height), water: sample.water || sample.height <= 0 };
   }
 
@@ -967,6 +975,7 @@ export class OpenWorldTerrain {
    */
   waterMaskAt(x, z) {
     if (this.protects(x, z)) return undefined;
+    if (this.lakes.levelAt(x, z) !== undefined) return true;
     const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
     const water = this.tiles.get(keyOf(wrapX(tx), ty))?.water;
     if (!water) return undefined;
@@ -1391,6 +1400,25 @@ export class OpenWorldTerrain {
     entry.waterRequest = null;
     entry.water = water;
     entry.waterRetryAt = performance.now() + 8000;
+    // The tile was built without its lakes; rebuild it so their beds are levelled.
+    if (water?.lakes?.length && entry.raster) {
+      this.registerLakes(tile.key, tile.x, tile.y, water, entry.raster);
+      void this.load(tile);
+    }
+  }
+
+  /**
+   * Register a tile's lake polygons and rebuild other loaded tiles whose share
+   * of a lake was levelled before this piece of its shoreline arrived.
+   */
+  registerLakes(key, x, y, water, raster) {
+    for (const lake of this.lakes.addTile(key, x, y, water?.lakes, raster)) {
+      for (const other of lake.pieces.keys()) {
+        if (other === key || !this.tiles.has(other) || this.pending.has(other)) continue;
+        const [ox, oy] = other.split('/').map(Number);
+        void this.load({ x: ox, y: oy, key: other });
+      }
+    }
   }
 
   updateImageryDetail(camera, viewportHeight, now = performance.now()) {
@@ -1659,11 +1687,16 @@ export class OpenWorldTerrain {
         this.raster(x, y), this.raster(wrapX(x + 1), y), this.raster(x, y + 1), this.raster(wrapX(x + 1), y + 1), waterData,
       ]);
       if (controller.signal.aborted || this.pending.get(key) !== controller) return;
+      this.registerLakes(key, x, y, water, raster);
       const local = this.localSurface;
       const half = local?.size / 2;
       const blendDistance = 1200;
       const world = this.world;
       const blendHeight = (px, pz, height) => {
+        // A lake bed is levelled to its water: the near-camera DEM refinement
+        // skips graded blocks, so the bed cannot poke through the level later.
+        const lakeLevel = this.lakes.levelAt(px, pz);
+        if (lakeLevel !== undefined) return lakeLevel;
         if (local) {
           const distance = Math.max(Math.abs(px), Math.abs(pz)) - half;
           if (distance < blendDistance) {
