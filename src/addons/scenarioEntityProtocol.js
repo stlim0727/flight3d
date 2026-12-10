@@ -17,9 +17,9 @@ function validAsset(asset) {
   if (asset.transform === undefined) return true;
   const t = asset.transform;
   if (!t || typeof t !== 'object' || Array.isArray(t)) return false;
-  const triple = value => Array.isArray(value) && value.length === 3 && value.every(n => bounded(n, 100));
-  return (t.position === undefined || triple(t.position))
-    && (t.rotationDeg === undefined || triple(t.rotationDeg))
+  const triple = (value, max) => Array.isArray(value) && value.length === 3 && value.every(n => bounded(n, max));
+  return (t.position === undefined || triple(t.position, 100))
+    && (t.rotationDeg === undefined || triple(t.rotationDeg, 360))
     && (t.scale === undefined || (Number.isFinite(t.scale) && t.scale > 0 && t.scale <= 100));
 }
 

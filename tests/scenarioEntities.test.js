@@ -317,6 +317,7 @@ test('entity asset transforms are bounded and applied when a model mounts', asyn
     transform: { position: [-2, 0.45, -1.5], rotationDeg: [0, 90, 0], scale: 3 },
   };
   assert.deepEqual(validateScenarioScripts([{ ...script, entityAssets: [transformed] }]), []);
+  assert.deepEqual(validateScenarioScripts([{ ...script, entityAssets: [{ ...asset, transform: { rotationDeg: [0, 180, 0] } }] }]), []);
   for (const transform of [
     { position: [0, 0] }, { rotationDeg: [0, 361, 0] }, { scale: 0 }, { scale: 101 }, null,
   ]) {
