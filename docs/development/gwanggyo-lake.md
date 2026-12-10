@@ -74,3 +74,27 @@ reload replaces its piece's mesh; `OpenWorldTerrain.dispose` releases them all.
 Park overlays (`GeographicGreenSpace`) drape on `OpenWorldTerrain.renderHeight`,
 the same graded height, so a park polygon ending at the DEM bank does not reach
 out over the water.
+
+## Distance and streaming (stage 4, #1445)
+
+Near the camera the four ripples are filtered per pixel as before. Where the
+pixel footprint leaves even the 2.4 m ripple under three pixels a cycle, the
+shader skips them and uses the roughness the filter would leave
+(`LAKE_UNRESOLVED_VARIANCE`): the same plain reflection, cheaper. The filter now
+takes the phase change per pixel from the footprint (`k·gradient·dp`), so no
+derivative sits inside that branch. Past `LAKE_WATER_FAR_M` (20 km) a tile's
+lake mesh is hidden and the graded, water-tinted bed stands in; it shows again
+only inside 20 km after being hidden past 22 km, so the edge cannot flicker.
+
+Water lives with its terrain tile: a reloaded tile replaces its lake mesh in
+the same frame it swaps the terrain, and a lake's level only moves when a new
+tile adds shoreline. `LakeWater.stats` counts mesh builds, level moves under
+shown water and the last sync time.
+
+`scripts/capture-gwanggyo-approach.mjs` flies a fixed camera path from ~24 km
+south-west at 3000 m (outside the 20 km water range) down to the skim view
+while tiles stream, one cold page per run and only a few frames before it
+moves, so tiles and lake shores arrive during the flight. Probe points are
+picked inside each lake as the registry learns it. Its report lists level changes and water vanishing over each lake centre,
+and CPU/GPU frame time on tile-entry frames (a tile or lake mesh arrived, ±2
+frames) against the rest.

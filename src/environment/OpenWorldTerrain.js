@@ -2012,6 +2012,7 @@ export function updateOpenWorldTerrain(sim) {
     surface.openWorld.update(sim.position, sim.linearVelocity, sim.camera, height,
       sim.renderQuality === 'ultraLow');
     surface.openWorld.lakeWater.syncAtmosphere(sim.water);
+    surface.openWorld.lakeWater.updateVisibility(sim.camera);
   }
   const world = surface?.openWorld;
   const farVisible = Boolean(frame && world?.farOpacity.value && world.farTiles.size);
