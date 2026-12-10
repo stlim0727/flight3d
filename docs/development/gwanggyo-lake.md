@@ -98,3 +98,16 @@ moves, so tiles and lake shores arrive during the flight. Probe points are
 picked inside each lake as the registry learns it. Its report lists level changes and water vanishing over each lake centre,
 and CPU/GPU frame time on tile-entry frames (a tile or lake mesh arrived, ±2
 frames) against the rest.
+
+## Final check (stage 5, #1446)
+
+`scripts/verify-gwanggyo-lake.mjs` renders one fixed view per scene (CPU/GPU
+frame time, draw calls, triangles, image) and surveys a 60 m grid of water
+points in a box: `getWaterLevel`, the bomb splash height
+(`_bombWaterHeight`), the camera floor (`queryGroundHeight`), and whether
+`checkWater` calls a ditching 0.2 m over the level and none 3 m over it. The
+scenes are Woncheon and Sindae, Sihwa (a reservoir at sea level, the lake
+logic's edge case) and the Incheon coast from the `suwon` cruise, and Busan
+harbour from the `busan` cruise. Tire smoke reads the same `getWaterLevel`.
+Run it, `capture-gwanggyo-lake.mjs` and `capture-gwanggyo-approach.mjs` on the
+tree before the lake work and on the current one, alternating.
