@@ -310,3 +310,30 @@ test('driver scales entity budgets so all 44 CV-6 AA mounts render', async () =>
   assert.equal(scene.children.length, 44);
   driver.stop();
 });
+
+test('entity asset transforms are bounded and applied when a model mounts', async () => {
+  const transformed = {
+    ...asset,
+    transform: { position: [-2, 0.45, -1.5], rotationDeg: [0, 90, 0], scale: 3 },
+  };
+  assert.deepEqual(validateScenarioScripts([{ ...script, entityAssets: [transformed] }]), []);
+  for (const transform of [
+    { position: [0, 0] }, { rotationDeg: [0, 361, 0] }, { scale: 0 }, { scale: 101 }, null,
+  ]) {
+    assert.ok(validateScenarioScripts([{ ...script, entityAssets: [{ ...asset, transform }] }]).length);
+  }
+  const scene = new Scene();
+  let mounted;
+  const entities = createScenarioEntities(scene, {
+    loadModel: async () => {
+      mounted = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+      return mounted;
+    },
+  });
+  entities.apply('owner', [transformed], [spawn]);
+  await flush();
+  assert.deepEqual(mounted.position.toArray(), [-2, 0.45, -1.5]);
+  assert.deepEqual(mounted.scale.toArray(), [3, 3, 3]);
+  assert.ok(Math.abs(mounted.rotation.y - Math.PI / 2) < 1e-8);
+  entities.dispose();
+});

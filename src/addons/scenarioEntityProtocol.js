@@ -10,10 +10,17 @@ function validAsset(asset) {
     || typeof asset.url !== 'string' || typeof asset.sha256 !== 'string' || !SHA256.test(asset.sha256)) return false;
   try {
     const url = new URL(asset.url);
-    return url.protocol === 'https:' && !url.username && !url.password;
+    if (url.protocol !== 'https:' || url.username || url.password) return false;
   } catch {
     return false;
   }
+  if (asset.transform === undefined) return true;
+  const t = asset.transform;
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return false;
+  const triple = value => Array.isArray(value) && value.length === 3 && value.every(n => bounded(n, 100));
+  return (t.position === undefined || triple(t.position))
+    && (t.rotationDeg === undefined || triple(t.rotationDeg))
+    && (t.scale === undefined || (Number.isFinite(t.scale) && t.scale > 0 && t.scale <= 100));
 }
 
 export function validateScriptEntityAssets(assets) {
