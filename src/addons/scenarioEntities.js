@@ -82,6 +82,12 @@ export function createScenarioEntities(scene, {
         return;
       }
       entity.model = model;
+      const transform = asset.transform;
+      if (transform) {
+        if (transform.position) model.position.set(...transform.position);
+        if (transform.rotationDeg) model.rotation.set(...transform.rotationDeg.map(value => value * DEG));
+        if (Number.isFinite(transform.scale)) model.scale.setScalar(transform.scale);
+      }
       entity.root.add(model);
       scene.add(entity.root);
     } catch {
