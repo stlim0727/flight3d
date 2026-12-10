@@ -402,14 +402,26 @@ export class CombatSoundEffects {
       this.duckAmbient(1 - 0.55 * volume, 0.55);
     }
     const pendingSources = [];
+    const rate = this.ctx.sampleRate;
 
-    const boomSec = isBomb ? (isWater ? 2.8 : 3.6) : 2.5;
-    const decaySec = isBomb ? (isWater ? 0.65 : 0.85) : 0.6;
-    const bufferSize = Math.floor(this.ctx.sampleRate * boomSec);
-    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    // 1. Heavy brown-noise blast + sub-bass shockwave (avoids thin white-noise "pop").
+    const boomSec = isBomb ? (isWater ? 3.2 : 4.0) : 2.5;
+    const decaySec = isBomb ? (isWater ? 0.85 : 1.05) : 0.65;
+    const bufferSize = Math.floor(rate * boomSec);
+    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, rate);
     const data = noiseBuffer.getChannelData(0);
+    let brown = 0;
+    let subPhase = 0;
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * decaySec));
+      const t = i / rate;
+      const white = Math.random() * 2 - 1;
+      brown = brown * 0.965 + white * 0.16;
+      const subHz = isWater ? 48 - 22 * Math.min(1, t / 0.5) : 64 - 36 * Math.min(1, t / 0.45);
+      subPhase += (2 * Math.PI * subHz) / rate;
+      const sub = Math.sin(subPhase) * Math.exp(-t / (isBomb ? 0.35 : 0.22));
+      const rumble = Math.tanh((brown * 2.4 + sub * (isBomb ? 0.95 : 0.65)) * (1 + 0.4 * Math.exp(-t / 0.08)));
+      const echo = 1 + 0.18 * Math.sin(t * 7.5);
+      data[i] = rumble * Math.exp(-i / (rate * decaySec)) * echo;
     }
 
     const noiseSrc = this.ctx.createBufferSource();
@@ -417,14 +429,15 @@ export class CombatSoundEffects {
 
     const bassFilter = this.ctx.createBiquadFilter();
     bassFilter.type = 'lowpass';
-    const baseCutoff = isBomb ? (isWater ? 200 : 620) : (isWater ? 180 : 300);
-    const cutoff = Math.max(60, baseCutoff - (safeDistance / 4000) * 140);
+    bassFilter.Q.setValueAtTime(0.5, at);
+    const baseCutoff = isBomb ? (isWater ? 340 : 880) : (isWater ? 240 : 420);
+    const cutoff = Math.max(90, baseCutoff - (safeDistance / 4500) * 180);
     bassFilter.frequency.setValueAtTime(cutoff, at);
-    bassFilter.frequency.exponentialRampToValueAtTime(24, at + (isBomb ? 2.6 : 2.0));
+    bassFilter.frequency.exponentialRampToValueAtTime(75, at + (isBomb ? 2.8 : 2.0));
 
     const bassGain = this.ctx.createGain();
-    bassGain.gain.setValueAtTime((isBomb ? (isWater ? 1.4 : 1.7) : 1.2) * volume, at);
-    bassGain.gain.exponentialRampToValueAtTime(0.001, at + (isBomb ? boomSec - 0.2 : 2.2));
+    bassGain.gain.setValueAtTime((isBomb ? (isWater ? 1.55 : 1.85) : 1.25) * volume, at);
+    bassGain.gain.exponentialRampToValueAtTime(0.001, at + (isBomb ? boomSec - 0.15 : 2.2));
 
     noiseSrc.connect(bassFilter);
     bassFilter.connect(bassGain);
@@ -435,24 +448,30 @@ export class CombatSoundEffects {
     const crackRange = isBomb ? 5500 : 4000;
     const proximity = Math.max(0, 1 - safeDistance / crackRange);
     if (proximity > 0.01) {
-      // Water bombs trade the dry concussive crack for a heavy rising water-plume roar.
-      const crackSec = isBomb ? (isWater ? 1.4 : 0.9) : 0.6;
-      const crackSize = Math.floor(this.ctx.sampleRate * crackSec);
-      const crackBuffer = this.ctx.createBuffer(1, crackSize, this.ctx.sampleRate);
+      // Water bombs swell into a cascading splash roar; hard-surface bombs add sharp debris crack.
+      const crackSec = isBomb ? (isWater ? 1.9 : 1.1) : 0.6;
+      const crackSize = Math.floor(rate * crackSec);
+      const crackBuffer = this.ctx.createBuffer(1, crackSize, rate);
       const crackData = crackBuffer.getChannelData(0);
-      const crackDecay = isBomb ? (isWater ? 0.38 : 0.18) : 0.12;
+      let pink = 0;
       for (let i = 0; i < crackSize; i++) {
-        crackData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * crackDecay));
+        const t = i / rate;
+        const white = Math.random() * 2 - 1;
+        pink = pink * 0.78 + white * 0.38;
+        const env = isWater
+          ? Math.min(1, t / 0.14) * Math.exp(-Math.max(0, t - 0.1) / 0.55)
+          : Math.exp(-t / (isBomb ? 0.24 : 0.14));
+        crackData[i] = (isWater ? pink : white * 0.65 + pink * 0.55) * env;
       }
       const crackSrc = this.ctx.createBufferSource();
       crackSrc.buffer = crackBuffer;
       const crackFilter = this.ctx.createBiquadFilter();
-      crackFilter.type = isWater ? 'bandpass' : 'highpass';
-      if (isWater) crackFilter.Q.setValueAtTime(0.7, at);
-      crackFilter.frequency.setValueAtTime(isWater ? 750 : (isBomb ? 2600 : 2200), at);
-      crackFilter.frequency.exponentialRampToValueAtTime(isWater ? 140 : 380, at + crackSec * 0.9);
+      crackFilter.type = isWater ? 'lowpass' : 'highpass';
+      crackFilter.Q.setValueAtTime(0.45, at);
+      crackFilter.frequency.setValueAtTime(isWater ? 1350 : 950, at);
+      crackFilter.frequency.exponentialRampToValueAtTime(isWater ? 280 : 320, at + crackSec * 0.85);
       const crackGain = this.ctx.createGain();
-      const crackLevel = isBomb ? (isWater ? 0.95 : 1.35) : (isWater ? 0.55 : 0.9);
+      const crackLevel = isBomb ? (isWater ? 0.95 : 1.15) : (isWater ? 0.5 : 0.8);
       crackGain.gain.setValueAtTime(crackLevel * volume * proximity, at);
       crackGain.gain.exponentialRampToValueAtTime(0.001, at + crackSec);
       crackSrc.connect(crackFilter);
@@ -469,40 +488,55 @@ export class CombatSoundEffects {
     const safeDistance = Math.max(0, Number.isFinite(distance) ? distance : 0);
     if (safeDistance >= 4500) return;
     const now = this.ctx.currentTime;
-    // Coalesce simultaneous bursts across CV-6's 44 mounts so Web Audio stays clean.
-    if (now - this._lastAaBurstAt < 0.055) return;
+    // Coalesce simultaneous bursts across CV-6's 44 mounts so AA reads as heavy salvos, not rapid pops.
+    if (now - this._lastAaBurstAt < 0.11) return;
     this._lastAaBurstAt = now;
 
     const heavy = Boolean(options?.heavy);
     const attenuation = Math.min(1.0, Math.max(0.03, 1 / (1 + safeDistance / (heavy ? 1800 : 1100))));
     const at = now + propagationDelaySeconds(safeDistance);
-    const duration = heavy ? 0.65 : 0.26;
+    const duration = heavy ? 0.85 : 0.38;
     const rate = this.ctx.sampleRate;
     const length = Math.max(1, Math.floor(rate * duration));
     const buffer = this.ctx.createBuffer(1, length, rate);
     const data = buffer.getChannelData(0);
     if (heavy) {
+      let brown = 0;
+      let thumpPhase = 0;
       for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * 0.16));
+        const t = i / rate;
+        const white = Math.random() * 2 - 1;
+        brown = brown * 0.95 + white * 0.2;
+        const thumpHz = 95 - 55 * Math.min(1, t / 0.16);
+        thumpPhase += (2 * Math.PI * thumpHz) / rate;
+        const thump = Math.sin(thumpPhase) * Math.exp(-t / 0.11);
+        const snap = white * Math.exp(-t / 0.018) * 0.45;
+        data[i] = Math.tanh(brown * 1.8 + thump * 0.9 + snap) * Math.exp(-t / 0.24);
       }
     } else {
-      const pops = Math.max(1, Math.min(4, Math.round(options?.rounds ?? 3)));
-      const step = Math.max(1, Math.floor(length / pops));
+      const rounds = Math.max(1, Math.min(4, Math.round(options?.rounds ?? 3)));
+      const step = Math.max(1, Math.floor((length * 0.72) / rounds));
+      let brown = 0;
       for (let i = 0; i < length; i++) {
-        const phase = i % step;
-        const env = Math.exp(-phase / (rate * 0.025));
-        data[i] = (Math.random() * 2 - 1) * env;
+        const white = Math.random() * 2 - 1;
+        brown = brown * 0.9 + white * 0.28;
+        const idx = Math.min(rounds - 1, Math.floor(i / step));
+        const localT = (i - idx * step) / rate;
+        const punch = Math.sin(2 * Math.PI * 115 * localT) * Math.exp(-localT / 0.025);
+        const bark = (brown * 1.5 + white * 0.55 + punch * 0.75) * Math.exp(-localT / 0.045);
+        const tail = brown * 0.35 * Math.exp(-(i / rate) / 0.16);
+        data[i] = Math.tanh(bark + tail);
       }
     }
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = heavy ? 'lowpass' : 'bandpass';
-    filter.Q.setValueAtTime(heavy ? 0.7 : 1.1, at);
-    filter.frequency.setValueAtTime(heavy ? 360 : 980, at);
-    filter.frequency.exponentialRampToValueAtTime(heavy ? 55 : 260, at + duration * 0.9);
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(0.5, at);
+    filter.frequency.setValueAtTime(heavy ? 650 : 1550, at);
+    filter.frequency.exponentialRampToValueAtTime(heavy ? 120 : 420, at + duration * 0.85);
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime((heavy ? 0.72 : 0.38) * attenuation, at);
+    gain.gain.setValueAtTime((heavy ? 0.85 : 0.42) * attenuation, at);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
     source.connect(filter);
     filter.connect(gain);
