@@ -166,12 +166,12 @@ test('buildExternalTaxiwayDescriptors and createExternalTaxiwayMesh generate cor
   const override = getAirportOverride('RKPC');
   const taxiways = buildExternalTaxiwayDescriptors(override.taxiways, { x: 0, z: 0 }, 36.0);
 
-  assert.equal(taxiways.length, 2);
+  assert.equal(taxiways.length, 6);
   assert.equal(taxiways[0].name, 'Parallel Taxiway P');
   assert.equal(taxiways[0].widthM, 23);
 
   const meshGroup = createExternalTaxiwayMesh(taxiways);
-  assert.equal(meshGroup.children.length, 2);
+  assert.equal(meshGroup.children.length, 6);
   const mesh0 = meshGroup.children[0];
   assert.ok(mesh0.isMesh);
   assert.ok(mesh0.geometry.attributes.position.count > 0);
@@ -189,8 +189,8 @@ test('createExternalAirportFacilities builds towers, terminals, and handles coll
   const facilities = buildExternalFacilityDescriptors(override.facilities, 36.0);
   const result = createExternalAirportFacilities(facilities, 36.0);
 
-  assert.equal(result.group.children.length, 3, 'Must create tower, terminal and hangars');
-  assert.equal(result.gazeTargets.length, 3, 'Must expose one gaze target per facility');
+  assert.equal(result.group.children.length, 4, 'Must create tower, terminal, hangars and apron');
+  assert.equal(result.gazeTargets.length, 4, 'Must expose one gaze target per facility');
   assert.equal(result.gazeTargets[0].kind, 'tower');
   assert.equal(result.gazeTargets[1].kind, 'terminal');
 
@@ -734,4 +734,29 @@ test('hidden RKSI runway is removed from normalized map records', async () => {
   const { applyAirportOverrides } = await import('../src/config/airportOverrides.js');
   const record = { ident: 'RKSI', runways: [{ id: '346105', ends: [] }, { id: '237288', ends: [] }] };
   assert.deepEqual(applyAirportOverrides(record).runways.map(runway => runway.id), ['237288']);
+});
+
+test('Jeju apron surfaces clear both runways and support the gate equipment', () => {
+  const surface = new ExternalAirportSurface({ airport: RKPC_RECORD });
+  const aprons = surface.taxiways.filter(t => t.id.endsWith('-apron'));
+  assert.equal(aprons.length, 4);
+  for (const { id, points: [[left, z], [right]], widthM } of aprons) {
+    for (let x = left; x <= right; x++) {
+      for (let dz = -widthM / 2; dz <= widthM / 2; dz++) {
+        assert.equal(surface.isOnRunway(x, z + dz), false, id + ' at ' + [x, z + dz]);
+      }
+    }
+  }
+  const result = createExternalAirportFacilities(surface.facilities, 36);
+  const hit = (x, y, z) => result.checkCollision([{ pos: new THREE.Vector3(x, y, z) }]);
+  for (const x of [0, 60, 240, 300]) {
+    assert.ok(surface.isOnTaxiway(x, 249));
+    assert.equal(surface.getHeight(x, 249), 36);
+    assert.equal(hit(x, 40, 251).id, 'jetway');
+    assert.equal(hit(x, 37, 251), false);
+    assert.equal(hit(x + 10, 37, 239).id, 'tug');
+    assert.equal(hit(x + 10, 37, 244).id, 'cart');
+    assert.equal(hit(x - 12, 37, 240), false);
+  }
+  result.dispose();
 });

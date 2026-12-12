@@ -105,9 +105,10 @@ export const AIRPORT_OVERRIDES = {
         points: [
           [0, -100],
           [50, 150],
-          [100, 240],
+          [55, 166],
         ],
       },
+      ...rkpcScenery.aprons,
     ],
     facilities: rkpcScenery.facilities,
     lighting: {

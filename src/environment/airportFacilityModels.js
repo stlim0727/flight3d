@@ -1,3 +1,4 @@
+import { buildJejuApron } from './JejuApron.js';
 import * as THREE from 'three';
 import { createPavementMaterial, setPavementUVs } from './Pavement.js';
 
@@ -221,6 +222,7 @@ function buildWall() {
 }
 
 const BUILDERS = {
+  'rkpc-apron': buildJejuApron,
   'vnlk-terminal': buildTerminal,
   'vnlk-tower': buildTower,
   'vnlk-apron': buildApron,

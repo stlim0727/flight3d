@@ -1,11 +1,18 @@
 {
   "icao": "RKPC",
+  "aprons": [
+    { "id": "west-apron", "surface": "CON", "widthM": 40, "points": [[-269, 266], [-115, 266]] },
+    { "id": "main-apron", "surface": "CON", "widthM": 104, "points": [[-66, 218], [220, 218]] },
+    { "id": "middle-apron", "surface": "CON", "widthM": 74, "points": [[220, 233], [260, 233]] },
+    { "id": "east-apron", "surface": "CON", "widthM": 36, "points": [[260, 252], [314, 252]] }
+  ],
   "facilities": [
     {
       "id": "tower",
       "name": "Jeju Air Traffic Control Tower",
       "kind": "tower",
       "asset": "scenery/airports/RKPC/tower.glb",
+      "windowMaterials": ["Blue glazing"],
       "position": [-80, 36, 260],
       "height": 49,
       "radius": 12,
@@ -19,6 +26,7 @@
       "name": "Jeju International Passenger Terminal",
       "kind": "terminal",
       "asset": "scenery/airports/RKPC/terminal.glb",
+      "windowMaterials": ["Marine glazing"],
       "position": [150, 36, 320],
       "size": [450, 22, 120],
       "collision": { "type": "box", "halfX": 230, "halfZ": 65, "maxAltitudeM": 61 }
@@ -28,9 +36,18 @@
       "name": "Jeju Maintenance Hangars",
       "kind": "hangar",
       "asset": "scenery/airports/RKPC/hangars.glb",
+      "windowMaterials": ["Clerestory"],
       "position": [-192, 36, 320],
       "size": [140, 21, 76],
       "collision": { "type": "box", "halfX": 70, "halfZ": 38, "maxAltitudeM": 57 }
+    },
+    {
+      "id": "apron",
+      "kind": "apron",
+      "name": "Jeju passenger stands",
+      "model": "rkpc-apron",
+      "position": [125, 36, 215],
+      "size": [382, 0, 98]
     }
   ]
 }

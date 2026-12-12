@@ -195,6 +195,7 @@ export function buildExternalFacilityDescriptors(facilities, fallbackElevation =
     collision: fac.collision ?? null,
     model: fac.model ?? null,
     asset: fac.asset,
+    windowMaterials: fac.windowMaterials,
     beacon: fac.beacon ?? null,
     pitchRad: fac.pitchRad ?? null,
   }));
@@ -830,6 +831,8 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
   const gazeTargets = [];
   const colliders = [];
   const updates = [];
+  const duskUpdates = [];
+  let dusk = 0;
 
   // Preserve the gaze anchor and collision descriptor even if loading fails.
   function replaceVisual(anchor, fac, x, y, z) {
@@ -842,6 +845,15 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
       scene.position.set(x, y, z);
       disposeGroup(anchor);
       anchor.add(scene);
+      scene.traverse(node => {
+        const mat = node.material;
+        if (!mat?.isMeshStandardMaterial) return;
+        const glow = fac.windowMaterials?.includes(mat.name);
+        if (!glow) return;
+        mat.emissive.setHex(0xffcf92);
+        mat.emissiveIntensity = dusk;
+        duskUpdates.push(level => { mat.emissiveIntensity = level; });
+      });
     }).catch(error => console.warn('Keeping fallback facility', fac.asset, error));
   }
 
@@ -866,6 +878,7 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
       } else {
         gazeTargets.push({ object: modelGroup, kind: fac.kind, name: fac.name });
       }
+      if (modelResult.setDusk) duskUpdates.push(modelResult.setDusk);
       if (typeof modelResult.update === 'function') updates.push(modelResult.update);
       if (Array.isArray(modelResult.colliders) && modelResult.colliders.length > 0) {
         colliders.push(...modelResult.colliders);
@@ -1005,6 +1018,10 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
     gazeTargets,
     hasModeledBuilding,
     checkCollision,
+    setDusk(level) {
+      dusk = level;
+      for (const apply of duskUpdates) apply(level);
+    },
     update(time) {
       for (const update of updates) update(time);
     },
@@ -1012,7 +1029,7 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
   };
 }
 
-export function createExternalAirportLighting(descriptors, { apronLamps = [] } = {}) {
+export function createExternalAirportLighting(descriptors, { apronLamps = [], setDusk } = {}) {
   const group = new THREE.Group();
   group.name = 'external-airport-lighting';
   group.dispose = () => disposeGroup(group);
@@ -1343,6 +1360,7 @@ export function createExternalAirportLighting(descriptors, { apronLamps = [] } =
 
   const update = (sunHeight = 0, cameraPos = null) => {
     const dusk = nightLightLevel(sunHeight);
+    setDusk?.(dusk);
     if (material) {
       material.uniforms.brightness.value = Math.max(0.15, dusk);
     }
@@ -1414,6 +1432,7 @@ export function createExternalAirportRegion({ airport, baseOffset = [0, 0], outs
 
   const lightingResult = createExternalAirportLighting(terrain.runways, {
     apronLamps: terrain.apronLamps,
+    setDusk: facilitiesResult.setDusk,
     baseOffset: terrain.baseOffset,
   });
   if (lightingResult.group.children.length > 0) {
