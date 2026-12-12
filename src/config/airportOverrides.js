@@ -7,6 +7,8 @@
  * raw OurAirports index data needs augmentation.
  */
 
+import rkpcScenery from './rkpcScenery.json' with { type: 'json' };
+
 export const AIRPORT_OVERRIDES = {
   RKPC: {
     ident: 'RKPC',
@@ -108,22 +110,7 @@ export const AIRPORT_OVERRIDES = {
       },
     ],
     facilities: [
-      {
-        id: 'tower',
-        name: 'Jeju Air Traffic Control Tower',
-        kind: 'tower',
-        position: [-80, 36.0, 260],
-        height: 49.0,
-        radius: 12.0,
-        cabHeight: 8.0,
-        cabRadius: 11.0,
-        shaftRadius: 8.0,
-        collision: {
-          type: 'cylinder',
-          radius: 12.0,
-          maxAltitudeM: 91.0, // 36.0 + 55m
-        },
-      },
+      ...rkpcScenery.facilities,
       {
         id: 'terminal',
         name: 'Jeju International Passenger Terminal',

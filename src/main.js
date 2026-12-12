@@ -576,6 +576,9 @@ class FlightSimulator {
       scene: this.scene,
       onStatus: status => {
         this.world.setDynamicStatus(status.code, status);
+        if (status.code === 'RKPC' && status.state === 'ready' && this.activeAirport === 'jeju') {
+          this.syncJejuTowerCamera();
+        }
         if (status.state === 'failed' && this.gameFlow?.state === 'flight') {
           this.showToast(() => t('airport.stream.failed', { code: status.code }));
         }

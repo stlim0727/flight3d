@@ -1064,6 +1064,19 @@ class PresetSpawnerMethods {
     return this.incheonLoad;
   }
 
+  // The indexed airport can arrive after the Jeju preset becomes active.
+  syncJejuTowerCamera() {
+    const tower = getAirportOverride('RKPC')?.facilities?.find(f => f.kind === 'tower');
+    if (!tower || !this.cameraSystem) return;
+    const [ox, oz] = this.world.offsets.get('RKPC') ?? [0, 0];
+    this.cameraSystem.towerPos.set(
+      tower.position[0] + ox,
+      // Clear the rooftop masts, including when looking along the runway.
+      tower.collision.maxAltitudeM + 2,
+      tower.position[2] + oz,
+    );
+  }
+
   ensureJejuRegion() {
     if (this.jejuSurface) return this.jejuSurface;
     const config = REGION_SURFACES.jeju;
@@ -1325,14 +1338,7 @@ class PresetSpawnerMethods {
         const cab = this.incheonAirport?.towerCab;
         if (cab) this.cameraSystem.towerPos.set(cab.x, cab.y, cab.z);
       } else if (isJeju) {
-        const tower = getAirportOverride('RKPC')?.facilities?.find(f => f.kind === 'tower');
-        if (tower) {
-          this.cameraSystem.towerPos.set(
-            tower.position[0],
-            tower.position[1] + tower.height + (tower.cabHeight ?? 8) / 2,
-            tower.position[2],
-          );
-        }
+        this.syncJejuTowerCamera();
       } else if (isLukla) {
         const tower = getAirportOverride('VNLK')?.facilities?.find(f => f.kind === 'tower');
         if (tower) {
