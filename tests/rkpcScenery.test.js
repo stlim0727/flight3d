@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { Box3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getAirportOverride } from '../src/config/airportOverrides.js';
-import { buildExternalFacilityDescriptors, createExternalAirportFacilities } from '../src/geospatial/externalAirportSurface.js';
+import { buildExternalFacilityDescriptors, createExternalAirportFacilities, createExternalAirportLighting } from '../src/geospatial/externalAirportSurface.js';
 
 const [tower, terminal, hangars] = buildExternalFacilityDescriptors(getAirportOverride('RKPC').facilities);
 
@@ -89,3 +89,27 @@ for (const building of [terminal, hangars]) {
     assert.equal(anchor.children.length, 0);
   });
 }
+
+test('night loading, twilight and daylight update RKPC glazing and equipment together', async () => {
+  const models = await Promise.all([tower, terminal, hangars].map(readAsset));
+  const facilities = buildExternalFacilityDescriptors(getAirportOverride('RKPC').facilities);
+  const result = createExternalAirportFacilities(facilities, 36, async path =>
+    models.find((_, i) => facilities[i].asset === path));
+  const lights = createExternalAirportLighting([], { setDusk: result.setDusk });
+  lights.update(-.2);
+  await Promise.resolve();
+  const windows = models.map(({ scene }, i) =>
+    scene.children.find(child => child.material.name === facilities[i].windowMaterials[0]).material);
+  const apron = result.group.getObjectByName('rkpc-apron');
+  const lamps = apron.children.find(child => child.material.emissive.getHex() !== 0).material;
+  assert.equal(apron.children.length, 3);
+  for (const material of [...windows, lamps]) assert.ok(material.emissiveIntensity > 0);
+  lights.update(0);
+  assert.ok(lamps.emissiveIntensity > 0 && lamps.emissiveIntensity < 2);
+  for (const mat of windows) assert.equal(mat.emissiveIntensity, lamps.emissiveIntensity / 2);
+  lights.update(.5);
+  for (const material of [...windows, lamps]) assert.equal(material.emissiveIntensity, 0);
+  result.dispose();
+  lights.dispose();
+  assert.equal(apron.children.length, 0);
+});

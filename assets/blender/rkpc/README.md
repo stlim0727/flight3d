@@ -20,3 +20,13 @@ in the existing simulator frame. The sign uses Blender's built-in font.
 All three GLBs are untextured. Runtime fallbacks preserve gaze targets and
 collisions during streaming. Test with
 `node --test tests/rkpcScenery.test.js tests/airportCommonPath.test.js`.
+
+## Apron
+
+The four concrete strips in rkpcScenery.json share the airport taxiway
+surface and contact queries. JejuApron.js batches the static bridges,
+ground vehicles, cones, markings and luminous fittings into three meshes.
+These are illustrative apron layouts. Vehicles and bridges do not move.
+Bridge bodies, supports, tugs and carts have separate collision volumes.
+The cones and painted lines are decorative. Window material names must match
+the Blender exports. Existing airport dusk levels drive their emission.
