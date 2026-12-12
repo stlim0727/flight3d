@@ -189,8 +189,8 @@ test('createExternalAirportFacilities builds towers, terminals, and handles coll
   const facilities = buildExternalFacilityDescriptors(override.facilities, 36.0);
   const result = createExternalAirportFacilities(facilities, 36.0);
 
-  assert.equal(result.group.children.length, 2, 'Must create 2 facility meshes (tower and terminal)');
-  assert.equal(result.gazeTargets.length, 2, 'Must expose 2 gaze targets for camera director');
+  assert.equal(result.group.children.length, 3, 'Must create tower, terminal and hangars');
+  assert.equal(result.gazeTargets.length, 3, 'Must expose one gaze target per facility');
   assert.equal(result.gazeTargets[0].kind, 'tower');
   assert.equal(result.gazeTargets[1].kind, 'terminal');
 
