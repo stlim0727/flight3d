@@ -760,3 +760,46 @@ test('Jeju apron surfaces clear both runways and support the gate equipment', ()
   }
   result.dispose();
 });
+
+test('RKPC LOD tracks a translated camera with hysteresis, zoom and stable contacts', () => {
+  const region = createExternalAirportRegion({ airport: RKPC_RECORD });
+  region.group.position.set(4000, 0, -2000);
+  region.group.updateMatrixWorld(true);
+  const lod = region.group.getObjectByName('rkpc-lod');
+  const camera = new THREE.PerspectiveCamera();
+  const center = lod.getWorldPosition(new THREE.Vector3());
+  const tower = region.group.getObjectByName('tower-tower');
+  const anchor = tower.getWorldPosition(new THREE.Vector3());
+  const levels = lod.levels.map(level => level.object);
+  const released = new Set();
+  for (const level of levels.slice(1)) {
+    assert.equal(level.children.length, 2);
+    for (const mesh of level.children) {
+      mesh.geometry.addEventListener('dispose', () => released.add(mesh));
+    }
+  }
+  for (const [distance, zoom, expected] of [
+    [900, 1, 0], [1201, 1, 1], [1150, 1, 1], [1079, 1, 0],
+    [3501, 1, 2], [3250, 1, 2], [3149, 1, 1], [4000, 4, 0],
+  ]) {
+    camera.position.copy(center);
+    camera.position.z += distance;
+    camera.zoom = zoom;
+    camera.updateMatrixWorld();
+    lod.update(camera);
+    assert.equal(lod.getCurrentLevel(), expected);
+    assert.equal(levels.filter(l => l.visible).length, 1);
+    assert.ok(levels[expected].visible);
+    assert.ok(region.airport.hasModeledBuilding(-80, 260));
+    assert.ok(tower.getWorldPosition(new THREE.Vector3()).equals(anchor));
+  }
+  for (const sun of [-.2, .5]) {
+    region.airport.nightLighting.update(sun);
+    for (const level of levels.slice(1)) {
+      assert.equal(level.children[1].material.emissiveIntensity, sun < 0 ? 1 : 0);
+    }
+  }
+  region.dispose();
+  assert.equal(released.size, 4);
+  assert.equal(region.group.children.length, 0);
+});

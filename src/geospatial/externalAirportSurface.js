@@ -1,6 +1,7 @@
 // Runway surface and mesh generated from a single OurAirports index record.
 // Descriptors and contact queries use airport-local coordinates (metres from
 // the ARP); baseOffset translates that frame into the Incheon world frame.
+import { createJejuLod } from '../environment/JejuLod.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { projectToLocal } from './incheon.js';
@@ -1426,13 +1427,19 @@ export function createExternalAirportRegion({ airport, baseOffset = [0, 0], outs
   }
 
   const facilitiesResult = createExternalAirportFacilities(terrain.facilities, terrain.elevationM);
+  const scenery = code === 'RKPC' && !overrides
+    ? createJejuLod(facilitiesResult.group, terrain.facilities)
+    : null;
   if (facilitiesResult.group.children.length > 0) {
-    group.add(facilitiesResult.group);
+    group.add(scenery?.lod ?? facilitiesResult.group);
   }
 
   const lightingResult = createExternalAirportLighting(terrain.runways, {
     apronLamps: terrain.apronLamps,
-    setDusk: facilitiesResult.setDusk,
+    setDusk(level) {
+      facilitiesResult.setDusk(level);
+      scenery?.setDusk(level);
+    },
     baseOffset: terrain.baseOffset,
   });
   if (lightingResult.group.children.length > 0) {
