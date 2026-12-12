@@ -48,3 +48,19 @@ test('missing GLB retains the original tower', async t => {
   assert.equal(result.gazeTargets[0].object.children.length, 2);
   result.dispose();
 });
+
+test('Jeju tower camera follows the streamed offset without accumulating it', async () => {
+  const { installPresetSpawner } = await import('../src/core/PresetSpawner.js');
+  class Simulator {}
+  installPresetSpawner(Simulator);
+  const sim = new Simulator();
+  sim.world = { offsets: new Map() };
+  let position;
+  sim.cameraSystem = { towerPos: { set: (...xyz) => { position = xyz; } } };
+  sim.syncJejuTowerCamera();
+  assert.deepEqual(position, [-80, 93, 260]);
+  sim.world.offsets.set('RKPC', [-42, -84]);
+  sim.syncJejuTowerCamera();
+  sim.syncJejuTowerCamera();
+  assert.deepEqual(position, [-122, 93, 176]);
+});
