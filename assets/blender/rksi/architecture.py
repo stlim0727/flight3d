@@ -1,5 +1,6 @@
 """Build the RKSI architectural shells from the repository's frozen OSM rings."""
 import json
+import sys
 from math import ceil, cos, floor, hypot, pi, sin
 from pathlib import Path
 
@@ -36,13 +37,17 @@ C, S = .82 / hypot(.82, .572), .572 / hypot(.82, .572)
 
 def build(entry):
     feature = next(f for f in PATCH["features"] if f["id"] == entry["feature"])
-    ring = feature["parts"][0]
-    assert len(feature["parts"]) == 1 and ring[0] == ring[-1]
+    assert len(feature["parts"]) == 1
     h = feature["height"]["meters"]
-    plan = [(C*x-S*z, S*x+C*z) for x, z in ring]
-    edges = list(zip(plan, plan[1:]))
-    if sum(a*d-b*c for (a, b), (c, d) in edges) > 0:
-        edges = [(b, a) for a, b in edges]
+    edges = []
+    # Opposite winding for courtyard walls. Even-odd scanlines cut out both voids.
+    for index, ring in enumerate([feature["parts"][0], *feature.get("holes", [])]):
+        assert ring[0] == ring[-1]
+        plan = [(C*x-S*z, S*x+C*z) for x, z in ring]
+        loop = list(zip(plan, plan[1:]))
+        if (sum(a*d-b*c for (a, b), (c, d) in loop) > 0) != bool(index):
+            loop = [(b, a) for a, b in loop]
+        edges.extend(loop)
     verts, faces, slots = [], [], []
 
     def face(slot, points):
@@ -55,7 +60,7 @@ def build(entry):
 
     # Roof panels and perimeter walls share breakpoints, including concave bays.
     pitch = entry["pitchM"]
-    cuts = {u for u, v in plan}
+    cuts = {u for (u, v), _ in edges}
     for i in range(floor(min(cuts)/pitch), ceil(max(cuts)/pitch)):
         for fraction in (0, .035, .12, .26, .5, .74, .88, .965):
             cuts.add((i+fraction)*pitch)
@@ -111,10 +116,14 @@ def build(entry):
                      ((0,.1),(.46,.1),(.46,.8),(0,.8))])
 
     # Raised skylights stay within the existing collision ceiling.
-    def lantern(path, width, count):
+    def lantern(path, width, count, along_pier=False):
         def profile(i, s, lift=0):
             u, v = path(i/count)
-            return (u, v+s*width, h*(.878 + .113*(1-s*s) + lift))
+            if along_pier:
+                u += s*width
+            else:
+                v += s*width
+            return (u, v, h*(.878 + .113*(1-s*s) + lift))
 
         for i in range(count):
             for j in range(-6, 6):
@@ -142,6 +151,14 @@ def build(entry):
                 for start, stop, slot in ((0, 1, 3), (0, .09, 0)):
                     face(slot, [pier(i+start,-8), pier(i+start,8),
                                 pier(i+stop,8), pier(i+stop,-8)])
+    elif entry["id"] == "terminal2":
+        # Three bowed daylight bands over the hall and four tapered wing runs.
+        for offset, width in ((-57, 15), (0, 24), (57, 15)):
+            lantern(lambda t: (-526+578*t, -2832+offset-17*sin(pi*t)), width, 58)
+        for u, drift in ((-570, -22), (106, 12)):
+            lantern(lambda t: (u+drift*t, -2970-354*t), 7, 36, along_pier=True)
+        for u, drift in ((-651, 76), (169, -62)):
+            lantern(lambda t: (u+drift*(.65*t+.35*t*t), -2430-230*t), 6, 24, along_pier=True)
     elif entry["id"] == "transport":
         for i in range(48):
             def dome(k, r):
@@ -163,9 +180,20 @@ def build(entry):
     bpy.context.scene.collection.objects.link(bpy.data.objects.new(entry["id"], mesh))
 
 
-for facility in CONFIG["buildings"]:
-    build(facility)
-output = ROOT / "public" / CONFIG["asset"]
-output.parent.mkdir(parents=True, exist_ok=True)
-bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).with_suffix(".blend")), compress=True)
-bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_yup=True)
+def export(stem):
+    for facility in CONFIG["buildings"]:
+        build(facility)
+    output = ROOT / "public" / CONFIG["asset"]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).with_name(stem+".blend")), compress=True)
+    bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", export_yup=True)
+
+
+if "--terminal2-only" not in sys.argv:
+    export("architecture")
+    for obj in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+CONFIG = json.loads((ROOT / "src/config/rksiTerminal2.json").read_text(encoding="utf8"))
+PATCH = {"features": [CONFIG["footprint"]]}
+export("terminal2")
