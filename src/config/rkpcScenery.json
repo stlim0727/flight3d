@@ -1,0 +1,18 @@
+{
+  "icao": "RKPC",
+  "facilities": [
+    {
+      "id": "tower",
+      "name": "Jeju Air Traffic Control Tower",
+      "kind": "tower",
+      "asset": "scenery/airports/RKPC/tower.glb",
+      "position": [-80, 36, 260],
+      "height": 49,
+      "radius": 12,
+      "cabHeight": 8,
+      "cabRadius": 11,
+      "shaftRadius": 8,
+      "collision": { "type": "cylinder", "radius": 12, "maxAltitudeM": 91 }
+    }
+  ]
+}

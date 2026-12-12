@@ -9,6 +9,7 @@
     "./addon-testing": "./src/public/addon-testing.js"
   },
   "scripts": {
+    "build:airport": "node scripts/build-airport-pack.mjs",
     "build:lod": "node scripts/decimate-glb-assets.mjs",
     "build:textures": "node scripts/optimize-glb-textures.mjs",
     "build:eiffel": "node scripts/build-eiffel-assets.mjs",

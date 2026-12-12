@@ -2,6 +2,7 @@
 // Descriptors and contact queries use airport-local coordinates (metres from
 // the ARP); baseOffset translates that frame into the Incheon world frame.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { projectToLocal } from './incheon.js';
 import { wgs84ToLocal } from './TileCoordinateSystem.js';
 import { applyLogDepthOffset } from '../environment/RunwayMarkings.js';
@@ -193,6 +194,7 @@ export function buildExternalFacilityDescriptors(facilities, fallbackElevation =
     shaftRadius: fac.shaftRadius ?? 8,
     collision: fac.collision ?? null,
     model: fac.model ?? null,
+    asset: fac.asset,
     beacon: fac.beacon ?? null,
     pitchRad: fac.pitchRad ?? null,
   }));
@@ -815,7 +817,12 @@ export function createExternalTaxiwayMesh(descriptors) {
   return group;
 }
 
-export function createExternalAirportFacilities(descriptors, fallbackElevation = 0) {
+function loadFacilityAsset(path) {
+  return new GLTFLoader().loadAsync(`${import.meta.env?.BASE_URL ?? '/'}${path}`);
+}
+
+export function createExternalAirportFacilities(descriptors, fallbackElevation = 0,
+  loadAsset = typeof window === 'undefined' ? null : loadFacilityAsset) {
   const group = new THREE.Group();
   group.name = 'external-airport-facilities';
   group.dispose = () => disposeGroup(group);
@@ -875,6 +882,18 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
       }
 
       group.add(towerGroup);
+      if (fac.asset && loadAsset) {
+        // Keep the gaze anchor and collider stable while replacing only the visual.
+        loadAsset(fac.asset).then(({ scene }) => {
+          if (towerGroup.parent !== group || !scene.getObjectByProperty('isMesh', true)) {
+            disposeGroup(scene);
+            return;
+          }
+          scene.position.set(pos[0], baseElevation, pos[2]);
+          disposeGroup(towerGroup);
+          towerGroup.add(scene);
+        }).catch(error => console.warn('Keeping fallback tower', fac.asset, error));
+      }
       gazeTargets.push({ object: towerGroup, kind: 'tower', name: fac.name });
     } else {
       const size = fac.size;
