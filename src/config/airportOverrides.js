@@ -109,22 +109,7 @@ export const AIRPORT_OVERRIDES = {
         ],
       },
     ],
-    facilities: [
-      ...rkpcScenery.facilities,
-      {
-        id: 'terminal',
-        name: 'Jeju International Passenger Terminal',
-        kind: 'terminal',
-        position: [150, 36.0, 320],
-        size: [450, 22, 120],
-        collision: {
-          type: 'box',
-          halfX: 230,
-          halfZ: 65,
-          maxAltitudeM: 61.0, // 36.0 + 25m
-        },
-      },
-    ],
+    facilities: rkpcScenery.facilities,
     lighting: {
       apronLamps: [
         { x: 50, y: 36.0, z: 240, height: 20, target: [50, 39.0, 180] },

@@ -831,6 +831,20 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
   const colliders = [];
   const updates = [];
 
+  // Preserve the gaze anchor and collision descriptor even if loading fails.
+  function replaceVisual(anchor, fac, x, y, z) {
+    if (!fac.asset || !loadAsset) return;
+    loadAsset(fac.asset).then(({ scene }) => {
+      if (anchor.parent !== group || !scene.getObjectByProperty('isMesh', true)) {
+        disposeGroup(scene);
+        return;
+      }
+      scene.position.set(x, y, z);
+      disposeGroup(anchor);
+      anchor.add(scene);
+    }).catch(error => console.warn('Keeping fallback facility', fac.asset, error));
+  }
+
   for (const fac of descriptors) {
     const pos = fac.position;
     const baseElevation = pos[1] ?? fallbackElevation;
@@ -882,18 +896,7 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
       }
 
       group.add(towerGroup);
-      if (fac.asset && loadAsset) {
-        // Keep the gaze anchor and collider stable while replacing only the visual.
-        loadAsset(fac.asset).then(({ scene }) => {
-          if (towerGroup.parent !== group || !scene.getObjectByProperty('isMesh', true)) {
-            disposeGroup(scene);
-            return;
-          }
-          scene.position.set(pos[0], baseElevation, pos[2]);
-          disposeGroup(towerGroup);
-          towerGroup.add(scene);
-        }).catch(error => console.warn('Keeping fallback tower', fac.asset, error));
-      }
+      replaceVisual(towerGroup, fac, pos[0], baseElevation, pos[2]);
       gazeTargets.push({ object: towerGroup, kind: 'tower', name: fac.name });
     } else {
       const size = fac.size;
@@ -914,9 +917,20 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
       if (rotY !== 0) {
         mesh.rotation.y = rotY;
       }
-      group.add(mesh);
-
-      gazeTargets.push({ object: mesh, kind: fac.kind, name: fac.name });
+      let anchor = mesh;
+      if (fac.asset) {
+        anchor = new THREE.Group();
+        anchor.name = mesh.name;
+        anchor.position.copy(mesh.position);
+        anchor.rotation.copy(mesh.rotation);
+        mesh.name = 'fallback';
+        mesh.position.set(0, 0, 0);
+        mesh.rotation.set(0, 0, 0);
+        anchor.add(mesh);
+      }
+      group.add(anchor);
+      replaceVisual(anchor, fac, 0, -height / 2, 0);
+      gazeTargets.push({ object: anchor, kind: fac.kind, name: fac.name });
     }
 
     const modelHasColliders = modelResult && Array.isArray(modelResult.colliders)

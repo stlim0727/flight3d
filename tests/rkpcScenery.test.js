@@ -6,15 +6,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getAirportOverride } from '../src/config/airportOverrides.js';
 import { buildExternalFacilityDescriptors, createExternalAirportFacilities } from '../src/geospatial/externalAirportSurface.js';
 
-const [tower] = buildExternalFacilityDescriptors(getAirportOverride('RKPC').facilities);
+const [tower, terminal, hangars] = buildExternalFacilityDescriptors(getAirportOverride('RKPC').facilities);
 
-async function readTower() {
-  const bytes = await readFile(new URL('../public/' + tower.asset, import.meta.url));
+async function readAsset(facility) {
+  const bytes = await readFile(new URL('../public/' + facility.asset, import.meta.url));
   return new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
 }
 
 test('RKPC replaces only the visual and stays within its collision envelope', async () => {
-  const gltf = await readTower();
+  const gltf = await readAsset(tower);
   const result = createExternalAirportFacilities([tower], 0, () => Promise.resolve(gltf));
   const anchor = result.gazeTargets[0].object;
   assert.equal(anchor.children.length, 2);
@@ -30,7 +30,7 @@ test('RKPC replaces only the visual and stays within its collision envelope', as
 });
 
 test('late GLB is disposed after the tile leaves', async () => {
-  const gltf = await readTower();
+  const gltf = await readAsset(tower);
   let disposed = false;
   gltf.scene.getObjectByProperty('isMesh', true).geometry.addEventListener('dispose', () => { disposed = true; });
   const result = createExternalAirportFacilities([tower], 0, () => Promise.resolve(gltf));
@@ -64,3 +64,28 @@ test('Jeju tower camera follows the streamed offset without accumulating it', as
   sim.syncJejuTowerCamera();
   assert.deepEqual(position, [-122, 93, 176]);
 });
+
+for (const building of [terminal, hangars]) {
+  test(`RKPC ${building.id} fits its footprint and retains its gaze anchor`, async () => {
+    const gltf = await readAsset(building);
+    const result = createExternalAirportFacilities([building], 36, () => Promise.resolve(gltf));
+    const anchor = result.gazeTargets[0].object;
+    assert.equal(anchor.children[0].name, 'fallback');
+    await Promise.resolve();
+    assert.equal(anchor.children.length, 1);
+    assert.equal(anchor.children[0], gltf.scene);
+    const [x, y, z] = building.position;
+    const { halfX, halfZ, maxAltitudeM } = building.collision;
+    const { min, max } = new Box3().setFromObject(anchor);
+    assert.ok(Math.abs(min.y - y) < .001 && max.y <= maxAltitudeM);
+    assert.ok(min.x >= x - halfX && max.x <= x + halfX);
+    assert.ok(min.z >= z - halfZ && max.z <= z + halfZ);
+    assert.ok(result.hasModeledBuilding(x, z));
+    assert.ok(!result.hasModeledBuilding(x + halfX + 1, z));
+    const colors = new Set();
+    gltf.scene.traverse(obj => { if (obj.isMesh) colors.add(obj.material.color.getHex()); });
+    assert.ok(colors.size >= 4, 'Preserve distinct exported surface materials');
+    result.dispose();
+    assert.equal(anchor.children.length, 0);
+  });
+}

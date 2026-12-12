@@ -9,6 +9,7 @@ const installed = process.platform === 'win32' && existsSync(root)
   : null;
 const result = spawnSync(process.env.BLENDER_BIN || installed || 'blender', [
   '--background', '--factory-startup', '--python-exit-code', '1', '--python', 'assets/blender/rkpc/tower.py',
+  '--python', 'assets/blender/rkpc/buildings.py',
 ], { stdio: 'inherit' });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

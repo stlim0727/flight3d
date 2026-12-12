@@ -13,6 +13,24 @@
       "cabRadius": 11,
       "shaftRadius": 8,
       "collision": { "type": "cylinder", "radius": 12, "maxAltitudeM": 91 }
+    },
+    {
+      "id": "terminal",
+      "name": "Jeju International Passenger Terminal",
+      "kind": "terminal",
+      "asset": "scenery/airports/RKPC/terminal.glb",
+      "position": [150, 36, 320],
+      "size": [450, 22, 120],
+      "collision": { "type": "box", "halfX": 230, "halfZ": 65, "maxAltitudeM": 61 }
+    },
+    {
+      "id": "maintenance",
+      "name": "Jeju Maintenance Hangars",
+      "kind": "hangar",
+      "asset": "scenery/airports/RKPC/hangars.glb",
+      "position": [-192, 36, 320],
+      "size": [140, 21, 76],
+      "collision": { "type": "box", "halfX": 70, "halfZ": 38, "maxAltitudeM": 57 }
     }
   ]
 }
