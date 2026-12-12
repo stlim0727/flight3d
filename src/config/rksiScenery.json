@@ -1,0 +1,9 @@
+{
+  "icao": "RKSI",
+  "asset": "scenery/airports/RKSI/architecture.glb",
+  "buildings": [
+    { "id": "terminal1", "feature": "relation/3917466", "pitchM": 36 },
+    { "id": "transport", "feature": "way/234428610", "pitchM": 22 },
+    { "id": "concourse", "feature": "relation/6309696", "pitchM": 28 }
+  ]
+}

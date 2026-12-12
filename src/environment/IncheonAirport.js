@@ -15,7 +15,8 @@ import { createControlTower } from './IncheonControlTower.js';
 import { IncheonFlightSurface, INCHEON_AIRFIELD } from '../geospatial/IncheonFlightSurface.js';
 import { generatePlanting, pointInRing, segmentDistance } from '../geospatial/incheonDressing.js';
 import { placeBuilding } from '../previews/incheonGeometry.js';
-import { createBuildingMaterials, createTexturedBuildings, createPlantingInstances } from '../previews/incheonCityAssets.js';
+import { createIncheonBuildings } from './IncheonBuildings.js';
+import { createBuildingMaterials, createPlantingInstances } from '../previews/incheonCityAssets.js';
 
 export const INCHEON_APRON_LAMPS = [
   { x: 60, z: -215, target: [90, -202] },
@@ -71,7 +72,8 @@ export async function loadIncheonAirport(base, options = {}) {
   const tower = createControlTower(height);
   colliders.push(tower.collider);
   group.add(tower.group);
-  const texturedBuildings = createTexturedBuildings(records,createBuildingMaterials());
+  const { buildings: texturedBuildings, ready: architectureReady } =
+    createIncheonBuildings(records, createBuildingMaterials(), height, nightLighting);
   group.add(texturedBuildings);
   records.forEach(r=>r.geometry.dispose());
   group.add(createPlantingInstances(trees,height));
@@ -132,7 +134,7 @@ export async function loadIncheonAirport(base, options = {}) {
     { object: departureBridge.group, kind: 'building' },
     ...standBridgeGroups.map(bridgeGroup => ({ object: bridgeGroup, kind: 'building' })),
   ];
-  return {terrain,group,nightLighting,departureBridge,pavement,legacyRunwayDetails:runwayDetails,isOnRunway:(x,z)=>terrain.isOnRunway(x,z),isRunwaySafetyArea:(x,z)=>terrain.isRunwaySafetyArea(x,z),traffic,parked,
+  return {terrain,group,architectureReady,nightLighting,departureBridge,pavement,legacyRunwayDetails:runwayDetails,isOnRunway:(x,z)=>terrain.isOnRunway(x,z),isRunwaySafetyArea:(x,z)=>terrain.isRunwaySafetyArea(x,z),traffic,parked,
     towerCab:tower.cab,
     hasModeledBuilding(x,z){return colliders.some(c=>pointInRing(x,z,c.points));},
     getGazeTargets(){return gazeTargets;},
