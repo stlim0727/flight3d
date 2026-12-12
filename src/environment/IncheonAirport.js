@@ -15,6 +15,7 @@ import { createControlTower } from './IncheonControlTower.js';
 import { IncheonFlightSurface, INCHEON_AIRFIELD } from '../geospatial/IncheonFlightSurface.js';
 import { generatePlanting, pointInRing, segmentDistance } from '../geospatial/incheonDressing.js';
 import { placeBuilding } from '../previews/incheonGeometry.js';
+import terminal2 from '../config/rksiTerminal2.json' with { type: 'json' };
 import { createIncheonBuildings } from './IncheonBuildings.js';
 import { createBuildingMaterials, createPlantingInstances } from '../previews/incheonCityAssets.js';
 
@@ -28,6 +29,12 @@ export const INCHEON_APRON_LAMPS = [
   { x: 75, z: -302, target: [65, -345] },
   { x: 40, z: -310, target: [10, -355] },
 ];
+
+export function intersectsBuilding(c, x, z, radius = 0) {
+  if (pointInRing(x, z, c.points) && !c.holes?.some(r => pointInRing(x, z, r))) return true;
+  const near = ring => ring.some((b, i) => i > 0 && segmentDistance(x, z, ring[i-1], b) <= radius);
+  return radius > 0 && (near(c.points) || !!c.holes?.some(near));
+}
 
 function shape(points) { return new THREE.Shape(points.slice(0,-1).map(([x,z])=>new THREE.Vector2(x,-z))); }
 export async function loadIncheonAirport(base, options = {}) {
@@ -53,13 +60,15 @@ export async function loadIncheonAirport(base, options = {}) {
   group.add(departureBridge.group);
   const trees=generatePlanting(patch,dressing).filter(t=>!terrain.isRunwaySafetyArea(t.x,t.z));
   const records=[],colliders=[...sihwa.colliders];
-  for(const feature of patch.features.filter(f=>f.kind==='building')) for(const points of feature.parts) {
-    const geometry=new THREE.ExtrudeGeometry(shape(points),{depth:feature.height.meters,bevelEnabled:false,steps:1});
+  for(const feature of [...patch.features, terminal2.footprint].filter(f=>f.kind==='building')) for(const points of feature.parts) {
+    const outline = shape(points);
+    outline.holes = (feature.holes ?? []).map(shape);
+    const geometry=new THREE.ExtrudeGeometry(outline,{depth:feature.height.meters,bevelEnabled:false,steps:1});
     geometry.rotateX(-Math.PI/2);
     const {floor}=placeBuilding(geometry,height,feature.height.meters);
     records.push({feature,geometry,floor});
     geometry.computeBoundingBox();
-    colliders.push({points,top:floor+feature.height.meters,bounds:geometry.boundingBox.clone()});
+    colliders.push({points,holes:feature.holes,top:floor+feature.height.meters,bounds:geometry.boundingBox.clone()});
   }
   const nightLighting = new AirportNightLighting(group,
     INCHEON_AIRFIELD.surfaces.filter(s => s.kind === 'runway').map(s => ({
@@ -72,9 +81,13 @@ export async function loadIncheonAirport(base, options = {}) {
   const tower = createControlTower(height);
   colliders.push(tower.collider);
   group.add(tower.group);
+  const materials = createBuildingMaterials();
   const { buildings: texturedBuildings, ready: architectureReady } =
-    createIncheonBuildings(records, createBuildingMaterials(), height, nightLighting);
-  group.add(texturedBuildings);
+    createIncheonBuildings(records.filter(r => r.feature !== terminal2.footprint), materials, height, nightLighting);
+  const { buildings: t2Buildings, ready: terminal2Ready } =
+    createIncheonBuildings(records.filter(r => r.feature === terminal2.footprint), materials, height, nightLighting,
+      undefined, terminal2);
+  group.add(texturedBuildings, t2Buildings);
   records.forEach(r=>r.geometry.dispose());
   group.add(createPlantingInstances(trees,height));
   const pavement = createIncheonPavement(INCHEON_AIRFIELD);
@@ -108,7 +121,7 @@ export async function loadIncheonAirport(base, options = {}) {
   terrain.mesh.traverse(o=>{if(o.isMesh)o.receiveShadow=true;});
   const traffic=new IncheonTraffic(trafficData,height,(x,z)=>source.isLand(x,z) && !terrain.isOnRunway(x,z)
     && !colliders.some(c=>x>=c.bounds.min.x-1 && x<=c.bounds.max.x+1 && z>=c.bounds.min.z-1 && z<=c.bounds.max.z+1
-      && (pointInRing(x,z,c.points) || c.points.slice(1).some((b,i)=>segmentDistance(x,z,c.points[i],b)<1))));
+      && intersectsBuilding(c,x,z,1)));
   group.add(traffic.mesh);
   const parkedStands = planParkedAirliners(INCHEON_AIRFIELD,patch);
   const terminalPoly = patch.features.find(f=>f.id==='relation/3917466')?.parts[0];
@@ -130,13 +143,14 @@ export async function loadIncheonAirport(base, options = {}) {
   group.add(parked.group);parked.load(import.meta.env?.BASE_URL??'/');
   const gazeTargets = [
     { object: tower.group, kind: 'tower' },
+    { object: t2Buildings, kind: 'building' },
     { object: texturedBuildings, kind: 'building' },
     { object: departureBridge.group, kind: 'building' },
     ...standBridgeGroups.map(bridgeGroup => ({ object: bridgeGroup, kind: 'building' })),
   ];
-  return {terrain,group,architectureReady,nightLighting,departureBridge,pavement,legacyRunwayDetails:runwayDetails,isOnRunway:(x,z)=>terrain.isOnRunway(x,z),isRunwaySafetyArea:(x,z)=>terrain.isRunwaySafetyArea(x,z),traffic,parked,
+  return {terrain,group,architectureReady,terminal2Ready,nightLighting,departureBridge,pavement,legacyRunwayDetails:runwayDetails,isOnRunway:(x,z)=>terrain.isOnRunway(x,z),isRunwaySafetyArea:(x,z)=>terrain.isRunwaySafetyArea(x,z),traffic,parked,
     towerCab:tower.cab,
-    hasModeledBuilding(x,z){return colliders.some(c=>pointInRing(x,z,c.points));},
+    hasModeledBuilding(x,z){return colliders.some(c=>intersectsBuilding(c,x,z));},
     getGazeTargets(){return gazeTargets;},
     resetTraffic(){traffic.reset();},
     update(dt,position,time,options={}){traffic.update(dt,options.cameraPosition??position,options.quality,options.paused);parked.update(options.cameraPosition??position,options.quality);},
@@ -145,7 +159,7 @@ export async function loadIncheonAirport(base, options = {}) {
         if(p.pos.y-p.radius>c.top || p.pos.y+p.radius<c.bounds.min.y
           || p.pos.x<c.bounds.min.x-p.radius || p.pos.x>c.bounds.max.x+p.radius
           || p.pos.z<c.bounds.min.z-p.radius || p.pos.z>c.bounds.max.z+p.radius)continue;
-        if(pointInRing(p.pos.x,p.pos.z,c.points)||c.points.slice(1).some((b,i)=>segmentDistance(p.pos.x,p.pos.z,c.points[i],b)<=p.radius))return {point:p.pos.clone(),get part(){return p.desc;}};
+        if(intersectsBuilding(c,p.pos.x,p.pos.z,p.radius))return {point:p.pos.clone(),get part(){return p.desc;}};
       }
       return parked.checkCollision(probes);
     }};

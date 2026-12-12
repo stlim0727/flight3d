@@ -4,6 +4,9 @@ import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { pointInRing, segmentDistance } from '../src/geospatial/incheonDressing.js';
+import { intersectsBuilding } from '../src/environment/IncheonAirport.js';
+import { projectToLocal } from '../src/geospatial/incheon.js';
+import t2 from '../src/config/rksiTerminal2.json' with { type: 'json' };
 import pack from '../src/config/rksiScenery.json' with { type: 'json' };
 import { createIncheonBuildings } from '../src/environment/IncheonBuildings.js';
 import { AirportNightLighting } from '../src/environment/AirportNightLighting.js';
@@ -91,4 +94,51 @@ test('RKSI keeps the original shells if the pack is missing or incomplete', asyn
     assert.ok(lod.children[0].visible && lod.children[0].children.length);
   }
   assert.equal(warn.mock.callCount(), 2);
+});
+
+test('RKSI T2 uses the projected perimeter and keeps both courtyards open', async () => {
+  const source = JSON.parse(await readFile(new URL('../assets/blender/rksi/terminal2-source.json', import.meta.url)));
+  const [points, ...holes] = source.latLonRings.map(r => r.map(p => projectToLocal(...p)));
+  const feature = t2.footprint;
+  assert.deepEqual(feature.parts, [points]);
+  assert.deepEqual(feature.holes, holes);
+  assert.equal(holes.length, 2);
+  const collider = { points, holes };
+  assert.ok(intersectsBuilding(collider, ...t2.center));
+  const lighting = new AirportNightLighting(new THREE.Group(), []);
+  const load = async url => {
+    const bytes = await readFile(new URL('../public' + url, import.meta.url));
+    return new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+  };
+  const shape = ring => new THREE.Shape(ring.slice(0,-1).map(([x,z]) => new THREE.Vector2(x,-z)));
+  const outline = shape(points);
+  outline.holes = holes.map(shape);
+  const geometry = new THREE.ExtrudeGeometry(outline, { depth: feature.height.meters, bevelEnabled: false });
+  geometry.rotateX(-Math.PI / 2);
+  const record = { feature, ...placeBuilding(geometry, height, feature.height.meters) };
+  const { buildings, ready } = createIncheonBuildings([record], createBuildingMaterials(), height, lighting, load, t2);
+  assert.equal(await ready, true);
+  buildings.updateMatrixWorld(true);
+  const lod = buildings.getObjectByName('rksi-t2-architecture');
+  assert.equal(lod.children.length, 2);
+  for (const child of lod.children) {
+    const hits = (x,z) => new THREE.Raycaster(new THREE.Vector3(x,100,z),
+      new THREE.Vector3(0,-1,0)).intersectObject(child).length;
+    assert.ok(hits(...t2.center));
+    for (const ring of holes) {
+      const [x,z] = [0,1].map(i => ring.reduce((sum,p) => sum + p[i], 0) / ring.length);
+      assert.equal(hits(x,z), 0);
+      assert.equal(intersectsBuilding(collider,x,z,1), false);
+      assert.ok(intersectsBuilding(collider,x,z,40));
+    }
+  }
+  buildings.getObjectByName('terminal2').traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const pos = mesh.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);
+      assert.ok(v.y <= record.floor + feature.height.meters + .001);
+      assert.ok(intersectsBuilding(collider,v.x,v.z,.121), v.toArray().join(','));
+    }
+  });
 });
