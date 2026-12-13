@@ -70,9 +70,13 @@ test('verified GLTF loader follows the active pack verifier after a switch', asy
   loader.assetForUrl = () => asset;
   active = async () => buffer;
   let loaded = 0;
-  loader.load(asset.url, () => { loaded++; }, undefined, error => assert.fail(String(error)));
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  let failure = null;
+  // Verification hashes with crypto.subtle on the libuv threadpool, so wait for
+  // the loader's own callback instead of a fixed number of event-loop turns.
+  await new Promise(resolve => {
+    loader.load(asset.url, () => { loaded++; resolve(); }, undefined, error => { failure = error; resolve(); });
+  });
+  assert.equal(failure, null, String(failure));
   assert.equal(loaded, 1);
 });
 
@@ -104,9 +108,9 @@ test('verified GLTF loader never falls back when a pin exists but verification f
   loader.assetForUrl = () => asset;
   let loaded = 0;
   let error = null;
-  loader.load(asset.url, () => { loaded++; }, undefined, err => { error = err; });
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => {
+    loader.load(asset.url, () => { loaded++; resolve(); }, undefined, err => { error = err; resolve(); });
+  });
   assert.equal(loaded, 0);
   assert.match(String(error), /sha256 mismatch/i);
 });
