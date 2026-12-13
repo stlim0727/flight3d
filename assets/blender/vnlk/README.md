@@ -52,10 +52,19 @@ tests/airportCommonPath.test.js`. The new tests cover envelope fit,
 the tower seat on the terminal roof, the beacon after the swap, failed
 and late loading, and night glazing.
 
-In-app Chromium preview with Lukla runway start
-(`?terrain=lukla&aircraft=C172&scenario=runway&fly=1`), camera
-(20, 2858, -40) looking at (80, 2850, 2): see
-docs/development/vnlk-overview-before.jpg, vnlk-overview-day.jpg,
-vnlk-overview-night.jpg, vnlk-facade-day.jpg and vnlk-wall-day.jpg.
-The "before" image hides the GLB scene and shows the procedural models in
-the same frame. Frame rate was not measured.
+The in-app Chromium preview used the Lukla runway start
+(`?terrain=lukla&aircraft=C172&scenario=runway&fly=1`).
+docs/development/vnlk-compare-*.jpg place before and after side by side
+from the same frame. The left half hides the GLB scene and shows the
+procedural models. Cameras are in the region frame (the DEM grid sits
+7.79 m south of the facility frame):
+
+| Image | Camera | Target | Time |
+| --- | --- | --- | --- |
+| overview | (20, 2858, -40) | (80, 2850, 2) | 11:00 |
+| facade | (60, 2847.5, -14) | (74, 2847, 7) | 11:00 |
+| tower | (125, 2884, -32) | (80, 2853, 6) | 11:00 |
+| wall | (175, 2872, -108) | (224, 2869, -142) | 11:00 |
+| night | (20, 2858, -40) | (80, 2850, 2) | 21:00 |
+
+Frame rate was not measured.
