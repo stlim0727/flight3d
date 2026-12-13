@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AERIAL_SEA_GLSL } from './AerialPerspective.js';
+import { CLOUD_LIGHT_GLSL, cloudLightUniforms } from './CloudLight.js';
 
 /**
  * Sea colour, shared with the sky pass, which carries the same sea from the mesh rim to
@@ -74,6 +75,7 @@ export class WaterOcean {
       },
       lights: true,
       uniforms: {
+        ...cloudLightUniforms,
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         uTime: { value: 0 },
         uSunDir: { value: this.sunDirection },
@@ -155,6 +157,7 @@ export class WaterOcean {
         uniform float uRoughness;
         uniform float uDaylightScale;
         uniform vec3 uSunColor;
+        ${CLOUD_LIGHT_GLSL}
         uniform vec3 uFogColor;
         uniform float uFogDensity;
         uniform float uFogHeightFalloff;
@@ -274,6 +277,7 @@ export class WaterOcean {
           // on every other material. Blended before, the sea faded to a greyer colour than
           // the land beside it (#751).
           gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uFogColor, 1.0)).rgb, fogFactor);
+          gl_FragColor.rgb += airLight(-viewDir, dist, fogFactor);
         }
       `,
       transparent: false,

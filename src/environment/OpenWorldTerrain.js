@@ -5,6 +5,7 @@ import { LakeRegistry, readLakeFeatures } from './lakeSurfaces.js';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { applyFarSunShadow } from './FarSunShadow.js';
+import { addTerrainAirLight } from './CloudLight.js';
 import { TileCacheManager } from './TileCacheManager.js';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
@@ -356,6 +357,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
       }
     ` + shader.fragmentShader;
     if (grain) installTerrainDetail(shader, grain);
+    if (!material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE) addTerrainAirLight(shader);
   };
   return material;
 }

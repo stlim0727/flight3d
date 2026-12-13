@@ -1,5 +1,34 @@
 # Haze and the horizon (#751)
 
+## Directional haze and cloud shafts (#1299)
+
+`CloudLight.js` supplies the screen sky, ocean and streamed terrain. Balanced
+and high tint the existing height fog toward the sun. High also attenuates
+scattered sunlight in the shadow of the actual cumulus field. Performance
+and ultraLow keep the original colours. Only high allocates the opacity map.
+
+The 256 × 256 light plane spans 48 km. A sample of density ρ and volume V
+contributes 0.012 ρ V / A to optical depth, with V in cubic metres, A the
+texel area in square metres, and the same extinction coefficient in inverse
+metres as CloudLayer. Bilinear weights distribute each contribution. The R8
+texture holds 1 − exp(−depth). Its projection follows the sun and the deck's
+regional altitude offset. Camera motion alone does not rebuild it.
+
+Ten midpoint samples estimate the fraction of the direct scattering path
+in shadow. The path ends at the surface, the lower deck or 12 km, whichever
+comes first. Clear gaps retain the sky's brightness. Terrain and ocean apply
+the correction alongside their existing display-space fog. This is a
+bounded approximation. The map cannot separate overlapping cloud heights,
+so shafts fade out below the deck. No full-screen overlay is drawn over the
+aircraft or instruments. This does not change collision, weather or sunlight
+on the ground.
+
+Run `node --test tests/cloudLight.test.js tests/aerialPerspective.test.js
+tests/screenSky.test.js` and compare Incheon looking northeast from local
+(50, 307, 250) at noon and 17:30. Check the ocean rim, terrain silhouette,
+night, and switching from high to balanced, performance, ultraLow and back.
+Use [hardware Chrome](browser-gpu.md) for visual and timing comparisons.
+
 ## One haze law
 
 `src/environment/AerialPerspective.js` holds it, as GLSL and as JS mirrors that

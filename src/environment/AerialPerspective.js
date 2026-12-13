@@ -117,6 +117,7 @@ export function installHeightFog() {
   `;
   THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
     #ifdef USE_FOG
+      #define FLIGHT_HEIGHT_FOG
       uniform vec3 fogColor;
       varying vec3 vFogOffset;
       #ifdef FOG_EXP2
