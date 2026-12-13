@@ -84,10 +84,16 @@ test('sample cues play decoded buffers through the spatial mixer', async () => {
   const loader = createScenarioSampleLoader({
     fetchImpl: async () => ({ ok: true, body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('burst')); controller.close(); } }) }),
   });
-  const player = createScenarioAudio(audio, () => new PerspectiveCamera(), { sampleLoader: loader });
+  // play() starts the voice from a `.then` on the load promise. Fetch, stream,
+  // crypto.subtle digest (libuv threadpool) and decode take an unbounded number
+  // of event-loop turns under load, so await the load the player started. Its
+  // `.then` was registered first, so the voice exists once this await resumes.
+  const loads = [];
+  const trackedLoader = { ...loader, load: (context, asset) => { const task = loader.load(context, asset); loads.push(task); return task; } };
+  const player = createScenarioAudio(audio, () => new PerspectiveCamera(), { sampleLoader: trackedLoader });
   player.play('aa', { preset: 'sample', name: sample.id, ...sample, position: at, volume: 0.8, pitch: 1 });
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(loads.length, 1, 'play() starts one sample load');
+  await loads[0];
   assert.equal(sources.length, 1);
   assert.ok(sources[0].started);
   assert.equal(sources[0].playbackRate.value, 1);
