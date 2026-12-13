@@ -44,6 +44,7 @@ export class CloudLayer extends THREE.Group {
         densitySize: { value: CLOUD_DENSITY_SIZE },
         sunDirection: { value: new THREE.Vector3() },
         sunColor: { value: new THREE.Color() },
+        rimColor: { value: new THREE.Color() },
         ambientColor: { value: new THREE.Color() },
       },
       vertexShader: `
@@ -52,6 +53,7 @@ export class CloudLayer extends THREE.Group {
         varying vec3 localCamera;
         varying vec3 localPosition;
         varying vec3 localSun;
+        varying vec3 worldRay;
         varying float variant;
         varying vec3 worldScale;
         #include <fog_pars_vertex>
@@ -61,6 +63,8 @@ export class CloudLayer extends THREE.Group {
           localCamera = (local * vec4(cameraPosition, 1.)).xyz;
           localSun = normalize((local * vec4(sunDirection, 0.)).xyz);
           localPosition = position;
+          // Non-uniform box scales distort angles in density coordinates.
+          worldRay = (world * vec4(position, 1.)).xyz - cameraPosition;
           variant = cloudVariant;
           worldScale = vec3(length(world[0].xyz), length(world[1].xyz), length(world[2].xyz));
           vec4 mvPosition = viewMatrix * world * vec4(position, 1.);
@@ -72,10 +76,13 @@ export class CloudLayer extends THREE.Group {
         uniform sampler3D densityTexture;
         uniform float densitySize;
         uniform vec3 sunColor;
+        uniform vec3 rimColor;
+        uniform vec3 sunDirection;
         uniform vec3 ambientColor;
         varying vec3 localCamera;
         varying vec3 localPosition;
         varying vec3 localSun;
+        varying vec3 worldRay;
         varying float variant;
         varying vec3 worldScale;
         #include <fog_pars_fragment>
@@ -122,6 +129,15 @@ export class CloudLayer extends THREE.Group {
           }
           float alpha = 1. - transmittance;
           if (alpha < 0.01) discard;
+          // Henyey-Greenstein forward lobe divided by its peak. The ratio
+          // stays in [0,1] even when looking directly at the sun.
+          const float g = 0.72;
+          float mu = clamp(dot(normalize(worldRay), sunDirection), -1., 1.);
+          float peak = (1. - g) * (1. - g);
+          float ratio = peak / (peak + 2. * g * (1. - mu));
+          float forward = ratio * sqrt(ratio);
+          // T * (1 - T) favours translucent rims over opaque cores and empty air.
+          color += rimColor * (forward * transmittance * alpha);
           gl_FragColor = vec4(color / alpha, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -180,9 +196,13 @@ export class CloudLayer extends THREE.Group {
   }
 
   syncLighting(sun, ambient) {
-    this.material.uniforms.sunDirection.value.copy(sun.position).sub(sun.target.position).normalize();
-    this.material.uniforms.sunColor.value.copy(sun.color).multiplyScalar(sun.intensity * 0.3);
-    this.material.uniforms.ambientColor.value.copy(ambient.color).multiplyScalar(ambient.intensity * 0.5);
+    const { sunDirection, sunColor, rimColor, ambientColor } = this.material.uniforms;
+    sunDirection.value.copy(sun.position).sub(sun.target.position).normalize();
+    sunColor.value.copy(sun.color).multiplyScalar(sun.intensity * 0.3);
+    // Normalize the peak of T * (1 - T) at T = 0.5 and fade through twilight.
+    const daylight = THREE.MathUtils.smoothstep(sunDirection.value.y, -0.04, 0.08);
+    rimColor.value.copy(sunColor.value).multiplyScalar(4 * daylight);
+    ambientColor.value.copy(ambient.color).multiplyScalar(ambient.intensity * 0.5);
   }
 
   dispose() {
