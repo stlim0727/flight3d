@@ -141,6 +141,42 @@ export function densifyRun(points, heightAt, spacing = 25) {
   return dense;
 }
 
+// A single draped batch for local service ways omitted by the major-road
+// streamer. Test each interval separately so a gap never becomes a bridge.
+export function serviceRoadGeometry(ways, heightAt, clear) {
+  const vertices = [];
+  const indices = [];
+  for (const { line, width } of ways) {
+    if (line.length < 2) continue;
+    const run = densifyRun(line.map(([x, z]) => ({ x, z, height: heightAt(x, z) })), heightAt, 8);
+    const strip = ribbon(run, width, run.map(p => p.height), null, heightAt);
+    let previous = -1;
+    for (let i = 1; i < strip.length; i++) {
+      const a = run[i - 1], b = run[i];
+      const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
+      const ends = [strip[i - 1].left, strip[i - 1].right, strip[i].left, strip[i].right];
+      const radius = Math.max(...ends.map(p => Math.hypot(x - p.x, z - p.z)));
+      if (!clear(x, z, radius) || ends.some(p => !Number.isFinite(p.y) || !clear(p.x, p.z, 0))) {
+        previous = -1;
+        continue;
+      }
+      const base = previous >= 0 ? previous : vertices.length / 3;
+      for (let k = previous >= 0 ? 2 : 0; k < 4; k++) {
+        const p = ends[k];
+        vertices.push(p.x, p.y, p.z);
+      }
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      previous = base + 2;
+    }
+  }
+  if (!indices.length) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Both sides of a run, spaced by road class; positions are the pole bases. */
 export function roadLamps(points, width, heightAt, spacing) {
   if (points.length < 2 || !Number.isFinite(spacing)) return [];

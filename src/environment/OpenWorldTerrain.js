@@ -1339,7 +1339,8 @@ export class OpenWorldTerrain {
       const tile = [...this.wanted].sort((a, b) => (this.tiles.get(b.key)?.imageryPriority ?? 0)
         - (this.tiles.get(a.key)?.imageryPriority ?? 0)).find(({ key }) => {
         const entry = this.tiles.get(key);
-        return (entry?.mesh.geometry.index?.count || entry?.localMesh) && !entry.baseMap && now >= (entry.imageryRetryAt ?? 0);
+        return (entry?.mesh.geometry.index?.count || entry?.localMesh)
+          && (!entry.baseMap || entry.baseFromParent) && now >= (entry.imageryRetryAt ?? 0);
       });
       if (tile) {
         this.pendingImagery = this.loadBaseImagery(tile, this.tiles.get(tile.key))
@@ -1364,7 +1365,7 @@ export class OpenWorldTerrain {
     if (!image && this.fallbackImageryCache) {
       image = await this.fallbackImageryCache.getTileImage(zoom, x, y);
     }
-    if (!image) {
+    if (!image && !entry.baseFromParent) {
       // Cold-cache partial outage: use the z10 parent quadrant until the
       // preferred z11 tile succeeds on retry.
       let parent = await this.imageryCache.getTileImage(zoom - 1, Math.floor(x / 2), Math.floor(y / 2));
@@ -1381,12 +1382,17 @@ export class OpenWorldTerrain {
       entry.imageryRetryAt = performance.now() + 8000;
       return;
     }
+    const previous = entry.baseMap;
     entry.baseMap = fromParent
       ? parentImageryTexture(image, x, y, this.imageryBudget.anisotropy)
       : imageryTexture(image, this.imageryBudget.anisotropy);
     entry.baseFromParent = fromParent;
+    entry.imageryRetryAt = fromParent ? performance.now() + 8000 : 0;
     entry.detail.base.value = entry.baseMap;
-    this.applyImagery(entry, entry.baseMap);
+    if (previous && entry.detail.map?.value === previous) entry.detail.map.value = entry.baseMap;
+    // During a detail upgrade the outgoing atlas occupies material.map until the blend finishes.
+    if (!entry.previousDetailMap) this.applyImagery(entry, entry.baseMap);
+    previous?.dispose();
   }
 
   async fetchWater({ x, y }, signal) {
@@ -1480,10 +1486,20 @@ export class OpenWorldTerrain {
         }
         if (pixels >= samples * 0.85) visible.push({ key, entry, pixels });
       }
-      visible.sort((a, b) => b.pixels - a.pixels);
-      // Ranking controls new requests. A resident tile keeps its detail while
-      // it is still useful, even if another tile grows larger on screen.
       const budget = this.imageryBudget;
+      // Nearby projected spheres can all hit the pixel cap, even behind the eye.
+      // Reserve the first slot for foreground imagery well inside a tile. Keep
+      // the existing hold across a seam to avoid reloading atlases on small turns.
+      const { x, z } = camera.position;
+      const foreground = visible.find(({ entry: { bounds }, pixels }) =>
+        bounds && pixels >= 3 * samples
+        && Math.min(x - bounds[0], z - bounds[1], bounds[2] - x, bounds[3] - z) > 250);
+      if (foreground && budget.detailTileLimit > 0) {
+        foreground.entry.imageryPriority = viewportHeight * 2 + 1;
+        foreground.entry.detailLastVisibleAt = now;
+        wanted.set(foreground.key, 14); // Reconciled against all three limits below.
+      }
+      visible.sort((a, b) => b.entry.imageryPriority - a.entry.imageryPriority);
       // Reconcile resident selections against the active quality budget so
       // lowering render quality immediately shrinks retained detail tiles.
       if (wanted.size > 0) {
@@ -1812,6 +1828,8 @@ export class OpenWorldTerrain {
       const previous = this.tiles.get(key);
       if (previous?.baseMap) {
         entry.baseMap = previous.baseMap;
+        entry.baseFromParent = previous.baseFromParent;
+        entry.imageryRetryAt = previous.imageryRetryAt;
         entry.detail.base.value = previous.baseMap;
         this.applyImagery(entry, previous.baseMap);
         previous.baseMap = null;

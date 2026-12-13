@@ -194,6 +194,30 @@ test('holds the high-detail slot when straight flight changes tile ranking', () 
   world.dispose();
 });
 
+test('the foreground can reclaim a retained high-resolution slot after crossing a tile seam', () => {
+  const world = new OpenWorldTerrain({ origin });
+  world.setImageryQuality('performance', 4);
+  const camera = new PerspectiveCamera(60, 1.6, 1, 45000);
+  camera.position.set(0, 307, 300);
+  const tile = z => {
+    const mesh = new Mesh(new BoxGeometry(15000, 10, 15000));
+    mesh.position.z = z;
+    return { mesh, bounds: [-7500, z - 7500, 7500, z + 7500] };
+  };
+  world.tiles.set('behind', tile(7500));
+  world.tiles.set('ahead', tile(-7500));
+  world.updateImageryDetail(camera, 720, 200);
+  assert.equal(world.detailWanted.get('behind'), 13);
+  camera.position.z = -20;
+  world.updateImageryDetail(camera, 720, 400);
+  assert.equal(world.detailWanted.get('behind'), 13);
+  camera.position.z = -600;
+  world.updateImageryDetail(camera, 720, 600);
+  assert.equal(world.detailWanted.get('ahead'), 13);
+  assert.equal(world.detailWanted.get('behind'), 12);
+  world.dispose();
+});
+
 test('scales multi-tile z13/z14 detail budget and anisotropy with render quality', () => {
   const world = new OpenWorldTerrain({ origin });
   const camera = new PerspectiveCamera(55, 2, 1, 100000);
@@ -403,6 +427,27 @@ test('falls back to the z10 parent quadrant when a z11 image is unavailable', as
   assert.deepEqual(entry.baseMap.repeat.toArray(), [0.5, 0.5]);
   assert.deepEqual(entry.baseMap.offset.toArray(), [(x % 2) * 0.5, y % 2 === 0 ? 0.5 : 0]);
   assert.equal(entry.mesh.material.map, entry.baseMap);
+  const parent = entry.baseMap;
+  let released = 0;
+  parent.addEventListener('dispose', () => released++);
+  world.wanted = [{ x, y, key }];
+  entry.mesh.geometry = new BoxGeometry();
+  entry.water = null;
+  world.updateTileResources();
+  assert.equal(world.pendingImagery, null);
+  entry.imageryRetryAt = 0;
+  world.updateTileResources();
+  await world.pendingImagery;
+  assert.equal(entry.baseMap, parent);
+  assert.equal(released, 0);
+  assert.deepEqual(attempts.map(([z]) => z), [11, 10, 11]);
+  entry.imageryRetryAt = 0;
+  imageryCache.getTileImage = async () => ({ width: 256, height: 256 });
+  world.updateTileResources();
+  await world.pendingImagery;
+  assert.equal(entry.baseFromParent, false);
+  assert.equal(released, 1);
+  assert.equal(entry.mesh.material.map, entry.detail.base.value);
   world.dispose();
 });
 

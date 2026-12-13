@@ -13,7 +13,8 @@ import { IncheonParkedAirliners } from './IncheonParkedAirliners.js';
 import { planParkedAirliners } from '../geospatial/incheonParking.js';
 import { createControlTower } from './IncheonControlTower.js';
 import { IncheonFlightSurface, INCHEON_AIRFIELD } from '../geospatial/IncheonFlightSurface.js';
-import { generatePlanting, pointInRing, segmentDistance } from '../geospatial/incheonDressing.js';
+import { generatePlanting, pointInRing, roadWidth, segmentDistance } from '../geospatial/incheonDressing.js';
+import { serviceRoadGeometry } from './GeographicRoads.js';
 import { placeBuilding } from '../previews/incheonGeometry.js';
 import terminal2 from '../config/rksiTerminal2.json' with { type: 'json' };
 import { createIncheonBuildings } from './IncheonBuildings.js';
@@ -89,7 +90,24 @@ export async function loadIncheonAirport(base, options = {}) {
       undefined, terminal2);
   group.add(texturedBuildings, t2Buildings);
   records.forEach(r=>r.geometry.dispose());
-  group.add(createPlantingInstances(trees,height));
+  const planting = createPlantingInstances(trees,height);
+  planting.name = 'incheon-planting';
+  group.add(planting);
+  const serviceWays = patch.features
+    .filter(f => f.kind === 'road' && !f.area && f.highway === 'service')
+    .flatMap(f => f.parts.map(line => ({ line, width: roadWidth(f) })));
+  const serviceGeometry = serviceRoadGeometry(serviceWays, height, (x, z, radius) =>
+    height(x, z) > 0 && !terrain.surfaces.some(s => {
+      const margin = radius + (s.kind === 'runway' ? 60 : 0);
+      return terrain.nearby(s, x, z, margin) && terrain.distance(s, x, z) <= margin;
+    }) && !colliders.some(c => x >= c.bounds.min.x - radius && x <= c.bounds.max.x + radius
+      && z >= c.bounds.min.z - radius && z <= c.bounds.max.z + radius && intersectsBuilding(c, x, z, radius)));
+  if (serviceGeometry) {
+    const asphalt = applyLogDepthOffset(new THREE.MeshLambertMaterial({ color: 0x727579 }), 3);
+    const roads = new THREE.Mesh(serviceGeometry, asphalt);
+    roads.name = 'incheon-service-roads';
+    group.add(roads);
+  }
   const pavement = createIncheonPavement(INCHEON_AIRFIELD);
   group.add(pavement);
   const runwayDetails = new THREE.Group();
