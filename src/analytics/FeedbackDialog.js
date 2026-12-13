@@ -238,7 +238,7 @@ function renderContext(overlay, snapshot) {
   add('렌더 타일', summarizeRenderedTiles(snapshot.renderedTiles));
   add('품질', snapshot.performance?.renderer?.quality);
   const fw = snapshot.performance?.frameWindow;
-  const lt = snapshot.performance?.longTasks?.lifetime;
+  const lt = snapshot.performance?.longTasks?.retained;
   if (fw && Number.isFinite(fw.fps)) {
     const perfParts = [`${Math.round(fw.fps)} FPS`];
     if (Number.isFinite(fw.frameMs?.p95)) perfParts.push(`P95 ${Math.round(fw.frameMs.p95)}ms`);

@@ -222,7 +222,7 @@ function gatherLongTaskDiagnostics(sim) {
   const tasks = Array.isArray(state.longTasks) ? state.longTasks : [];
   return {
     last30s: longTaskSummary(state, nowMs - 30_000, nowMs),
-    lifetime: longTaskSummary(state, -Infinity, nowMs),
+    retained: longTaskSummary(state, -Infinity, nowMs),
     recent: tasks.slice(-MAX_RECENT_LONGTASKS).map(task => ({
       startMs: finite(task?.startMs),
       durationMs: finite(task?.durationMs),

@@ -59,9 +59,13 @@ export function installInputLatencyMonitor(g = globalThis) {
         if (event.repeat) return;
         const started = now();
         const pending = addFallbackSample(state, { type: event.type, clickedAtMs: started, paintedAtMs: started });
+        if (pending) pending.pending = true;
         nextPaintThen(painted => {
           if (!Number.isFinite(painted)) discardSample(state, pending.startMs);
-          else pending.totalMs = Math.max(0, Math.round(painted - started));
+          else {
+            pending.totalMs = Math.max(0, Math.round(painted - started));
+            pending.pending = false;
+          }
         });
       };
       g.document.addEventListener(type, onInput, { capture: true, passive: true });

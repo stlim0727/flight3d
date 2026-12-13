@@ -66,9 +66,9 @@ export class FlightPerformanceMonitor {
     };
   }
 
-  /** Current active window summary, falling back to the last flushed window when paused/idle. */
+  /** Current active window summary, falling back to the last flushed window only when idle. */
   snapshot() {
-    return this.buildReport('snapshot') ?? this.lastReport ?? null;
+    return this.buildReport('snapshot') ?? (this.context ? null : this.lastReport) ?? null;
   }
 
   flush(reason) {

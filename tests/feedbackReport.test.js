@@ -486,7 +486,10 @@ test('diagnostics include performance frame window, long tasks, renderer quality
           { startMs: 30_000, durationMs: 340 },
           { startMs: 42_000, durationMs: 180 },
         ],
-        samples: [{ type: 'pointerdown', startMs: 40_000, processingMs: 140, totalMs: 160 }],
+        samples: [
+          { type: 'pointerdown', startMs: 40_000, processingMs: 140, totalMs: 160 },
+          { type: 'pointerdown', startMs: 44_990, processingMs: null, totalMs: 0, source: 'fallback', pending: true },
+        ],
       },
     },
     renderer: {
@@ -506,10 +509,11 @@ test('diagnostics include performance frame window, long tasks, renderer quality
   const diagnostics = gatherFeedbackDiagnostics(sim);
   assert.equal(diagnostics.performance.frameWindow.fps, 18.5);
   assert.equal(diagnostics.performance.frameWindow.framesOver100Ms, 12);
-  assert.equal(diagnostics.performance.longTasks.lifetime.count, 3);
-  assert.equal(diagnostics.performance.longTasks.lifetime.maxMs, 340);
+  assert.equal(diagnostics.performance.longTasks.retained.count, 3);
+  assert.equal(diagnostics.performance.longTasks.retained.maxMs, 340);
   assert.equal(diagnostics.performance.longTasks.last30s.count, 2);
   assert.equal(diagnostics.performance.longTasks.recent.length, 3);
+  assert.equal(diagnostics.performance.longTasks.inputWorst30s.inputs, 1);
   assert.equal(diagnostics.performance.longTasks.inputWorst30s.worstMs, 160);
   assert.equal(diagnostics.performance.renderer.quality, 'ultraLow');
   assert.equal(diagnostics.performance.renderer.pixelRatio, 1);

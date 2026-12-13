@@ -93,4 +93,7 @@ test('snapshot returns active window summary and retains last flushed report aft
   assert.equal(afterFlush.reason, 'flight-held');
   assert.equal(afterFlush.frames, 2);
   assert.equal(afterFlush.frameMs.max, 120);
+  // First frame of a new active context must not return the previous context's report.
+  monitor.begin(200, { ...context, aircraft: 'F16' });
+  assert.equal(monitor.snapshot(), null);
 });
