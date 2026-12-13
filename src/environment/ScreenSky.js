@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OCEAN_SURFACE_GLSL } from './WaterOcean.js';
+import { CLOUD_LIGHT_GLSL, cloudLightUniforms } from './CloudLight.js';
 
 // three's Sky is a box anchored at the world origin. Once the camera is more than half
 // its size away it is outside the box and the black clear colour replaces the whole sky
@@ -53,6 +54,7 @@ export function createScreenSky() {
   // is already here: where it strikes sea level, draw the surface that lies there under
   // the haze law the meshes use.
   Object.assign(material.uniforms, {
+    ...cloudLightUniforms,
     uHazeColor: { value: new THREE.Color(0xc8def4) },
     uHazeDensity: { value: 0.0002 }, // at sea level
     uSeaRim: { value: 17100 },       // radius of the sea mesh's disc: no mesh lies beyond
@@ -65,6 +67,7 @@ export function createScreenSky() {
     uDaylightScale: { value: 1.0 },
   });
   material.fragmentShader = replaceOnce(material.fragmentShader, MAIN, `
+    ${CLOUD_LIGHT_GLSL}
 		uniform vec3 uHazeColor;
 		uniform float uHazeDensity;
 		uniform float uSeaRim;
@@ -91,6 +94,8 @@ export function createScreenSky() {
 
 			// The sky above the horizon stays as the sky model draws it: that model already
 			// depicts the atmosphere the scene is tuned for, sunsets included.
+			float airDistance = 12000.0;
+			float airHaze = 0.0;
 			if ( sea > 0.0 ) {
 				grazing2 = max( grazing2, 0.0 );
 				// Haze goes on after tone mapping, in display space, as three's fog chunk puts
@@ -113,7 +118,11 @@ export function createScreenSky() {
 				#endif
 				surface = linearToOutputTexel( surface );
 				float reach = uHazeDensity * aerialSeaReach( eyeY, direction.y, grazing2 );
+				airDistance = seaDistance;
+				airHaze = sea * (1.0 - exp(-reach * reach))
+					* (1.0 - smoothstep(rimDistance, max(horizonDistance, rimDistance + 1.0), seaDistance));
 				gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( surface.rgb, haze, 1.0 - exp( - reach * reach ) ), sea );
-			}`, 'colour output');
+			}
+			gl_FragColor.rgb += airLight(direction, airDistance, airHaze);`, 'colour output');
   return sky;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { CloudLayer } from './CloudLayer.js';
 import { createScreenSky } from './ScreenSky.js';
+import { CloudLight } from './CloudLight.js';
 import { CockpitSunShadow } from './CockpitSunShadow.js';
 import { SunShadowRefresh } from './SunShadowRefresh.js';
 import { FarSunShadow } from './FarSunShadow.js';
@@ -139,6 +140,7 @@ export class SkyAtmosphere {
 
     // Sky shader object, drawn as a screen-space background (see ScreenSky.js)
     this.sky = createScreenSky();
+    this.cloudLight = new CloudLight();
     this.scene.add(this.sky);
 
     this.sunPosition = new THREE.Vector3();
@@ -461,7 +463,8 @@ export class SkyAtmosphere {
     this.farSunShadow.setQuality(mapSize, range);
   }
 
-  prepareRender(camera, aircraftPosition = this.sunLight.target.position, groundHeightAt = null) {
+  prepareRender(camera, aircraftPosition = this.sunLight.target.position, groundHeightAt = null, quality = 'balanced') {
+    this.cloudLight.update(this.cloudLayer, this.sunPosition, quality, this.sky.visible ? this.sunAttenuation : 0);
     // Before the near map's refresh decision: this draws the scene with its own camera and
     // must not consume a refresh that decision is about to request.
     if (this.renderer) {
