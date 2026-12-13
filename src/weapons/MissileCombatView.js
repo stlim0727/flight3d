@@ -1450,6 +1450,7 @@ export class MissileCombatView {
       speedKnots: velocity.length() * 1.94384,
     }, velocity, {
       detonation: bombImpact,
+      mushroom: bombImpact,
       exaggerated: bombImpact || isKill,
       intensity: bombImpact ? 1.9 : isKill ? 1.5 : 1.1,
     });

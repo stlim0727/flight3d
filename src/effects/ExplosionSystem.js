@@ -278,29 +278,29 @@ export class ExplosionSystem {
     const isWater = crashResult.type === 'WATER';
     const speed = Math.max(velocity.length(), (crashResult.speedKnots || 0) / 1.94384);
     const intensity = THREE.MathUtils.clamp(options.intensity ?? (options.exaggerated ? 1.45 : 1.0), 0.5, 2.2);
+    const isMushroom = Boolean(options.mushroom ?? options.detonation);
     const energy = THREE.MathUtils.clamp(speed * speed / (90 * 90), 0.04, 1.5);
     const spread = Math.sqrt(energy);
     if (isWater) {
       // A bomb's contact point already sits on the sampled water surface.
       pos.y = options.detonation ? pos.y + 0.08 : 0.08;
       const waterSpread = options.detonation ? spread * intensity : spread;
-      this.spawnShockwave(pos, true, waterSpread);
+      this.spawnShockwave(pos, true, isMushroom ? waterSpread * 1.45 : waterSpread, null, {
+        maxScale: isMushroom ? 52 + 40 * waterSpread : undefined,
+        opacity: isMushroom ? 0.65 : undefined,
+        maxLife: isMushroom ? 2.4 : undefined,
+      });
       this.spawnWaterGeyser(pos, Math.ceil((options.detonation ? 90 : 35) + (options.detonation ? 50 : 35) * waterSpread), velocity, waterSpread);
       if (options.detonation) {
         const flash = this.getAvailableLight();
-        flash.light.position.copy(pos).setY(pos.y + 2);
-        flash.light.color.set(0xc8e8ff);
-        flash.light.intensity = 14 * intensity;
-        flash.light.distance = 110;
+        flash.light.position.copy(pos).setY(pos.y + 6);
+        flash.light.color.set(0xdcf0ff);
+        flash.light.intensity = 22 * intensity;
+        flash.light.distance = 200;
         flash.light.visible = true;
         flash.life = 0;
-        flash.maxLife = 0.25;
-        const mistStart = this.smokePuffs.length;
-        this.spawnSmokePlume(pos, Math.ceil(16 + 18 * waterSpread), 'WATER');
-        for (const p of this.smokePuffs.slice(mistStart)) {
-          p.sprite.material.color.set(0xeef6ff);
-          p.sprite.material.opacity = 0.72;
-        }
+        flash.maxLife = 0.55;
+        this.spawnWaterMushroomCrown(pos, waterSpread, intensity);
       }
       // A local crash hands its lasting white water to `CrashAftermath`.
       if (options.detonation || options.persistentFoam === false) return;
@@ -343,49 +343,73 @@ export class ExplosionSystem {
     if (flashHeat > 0) {
       const flash = this.getAvailableLight();
       flash.light.position.copy(origin);
-      flash.light.color.set(0xffaa66);
-      flash.light.intensity = 16 * flashHeat;
-      // A surface flash lights the struck face and its surroundings, not the block.
-      flash.light.distance = normal ? THREE.MathUtils.lerp(40, 110, Math.min(1, heat)) : 110;
-      flash.light.visible = true;
-      flash.life = 0;
-      flash.maxLife = 0.32;
-      if (normal) this.spawnContactFlash(pos, normal, impactPower(speed));
-    }
-    if (heat > 0) {
-      if (isAir || options.detonation) {
-        this.spawnShockwave(origin, false, spread * intensity, velocity);
-      }
-      this.spawnFireballCore(origin, Math.ceil(14 * heat), false, isAir);
-      for (const f of this.fireballs.slice(fireStart)) {
-        if (frame) f.vel.applyQuaternion(frame);
-        f.vel.multiplyScalar(isAir ? 0.35 : 0.32);
-        if (isAir) f.vel.addScaledVector(velocity, 0.14);
-        f.scale *= (isAir ? 0.95 : 0.55) * Math.min(1.35, intensity);
-        f.sprite.scale.set(f.scale, f.scale, 1);
-        f.growth *= (isAir ? 0.8 : 0.4) * Math.min(1.3, intensity);
-        f.maxLife = Math.min(f.maxLife, isAir ? 1.25 : 0.78);
-      }
-      const cometCount = Math.min(12, Math.ceil((isAir ? 8 : 6) * heat));
-      // Comets add inherited momentum in their +Y emission frame.
-      const cometVelocity = frame ? carried.clone().applyQuaternion(frame.clone().invert()) : velocity;
-      this.spawnCometDebris(origin, cometCount, cometVelocity, spread, isAir, intensity);
-      if (frame) for (const c of this.cometDebris.slice(cometStart)) c.vel.applyQuaternion(frame);
-    }
-    this.spawnSmokePlume(origin, Math.ceil(20 + 30 * spread), crashResult.type);
-    // Snow ground throws up white powder, not earth (#1381).
-    if (options.snow) for (const p of this.smokePuffs.slice(smokeStart)) p.sprite.material.color.set(SNOW_MIST);
-    this.spawnShrapnel(origin, Math.ceil(15 + 25 * spread), false);
-    // Material ejection inherits momentum instead of a symmetric explosion.
-    for (const p of [...this.smokePuffs.slice(smokeStart), ...this.debrisParticles.slice(debrisStart)]) {
-      if (frame) {
-        // Spread dust across the struck face and eject fragments along its normal.
-        p.sprite.position.sub(origin).applyQuaternion(frame).add(origin);
-        p.vel.applyQuaternion(frame).multiplyScalar(spread * 0.45).addScaledVector(carried, 0.12);
-        if (p.isDust) p.vel.y = Math.max(0.5, p.vel.y);
+      if (isMushroom && !isAir) {
+        flash.light.position.y += 4;
+        flash.light.color.set(0xffdfb0);
+        flash.light.intensity = 28 * intensity;
+        flash.light.distance = 240;
+        flash.life = 0;
+        flash.maxLife = 0.72;
       } else {
-        p.vel.multiplyScalar(spread * 0.45).addScaledVector(velocity, 0.12);
-        p.vel.y = Math.max(1, p.vel.y);
+        flash.light.color.set(0xffaa66);
+        flash.light.intensity = 16 * flashHeat;
+        // A surface flash lights the struck face and its surroundings, not the block.
+        flash.light.distance = normal ? THREE.MathUtils.lerp(40, 110, Math.min(1, heat)) : 110;
+        flash.life = 0;
+        flash.maxLife = 0.32;
+      }
+      flash.light.visible = true;
+      if (normal) this.spawnContactFlash(pos, normal, isMushroom ? Math.max(impactPower(speed), 1.8 * intensity) : impactPower(speed));
+    }
+    if (isMushroom && !isAir && heat > 0) {
+      this.spawnShockwave(origin, false, spread * intensity, velocity, {
+        maxScale: 58 + 48 * spread * intensity,
+        opacity: 0.78,
+        maxLife: 1.2,
+        color: 0xffe8b0,
+      });
+      this.spawnMushroomExplosion(origin, spread, intensity, { snow: Boolean(options.snow) });
+      const cometCount = Math.min(14, Math.ceil(8 * heat));
+      const cometVelocity = frame ? carried.clone().applyQuaternion(frame.clone().invert()) : velocity;
+      this.spawnCometDebris(origin, cometCount, cometVelocity, spread * 1.25, false, intensity);
+      if (frame) for (const c of this.cometDebris.slice(cometStart)) c.vel.applyQuaternion(frame);
+      this.spawnShrapnel(origin, Math.ceil(18 + 24 * spread), false);
+    } else {
+      if (heat > 0) {
+        if (isAir || options.detonation) {
+          this.spawnShockwave(origin, false, spread * intensity, velocity);
+        }
+        this.spawnFireballCore(origin, Math.ceil(14 * heat), false, isAir);
+        for (const f of this.fireballs.slice(fireStart)) {
+          if (frame) f.vel.applyQuaternion(frame);
+          f.vel.multiplyScalar(isAir ? 0.35 : 0.32);
+          if (isAir) f.vel.addScaledVector(velocity, 0.14);
+          f.scale *= (isAir ? 0.95 : 0.55) * Math.min(1.35, intensity);
+          f.sprite.scale.set(f.scale, f.scale, 1);
+          f.growth *= (isAir ? 0.8 : 0.4) * Math.min(1.3, intensity);
+          f.maxLife = Math.min(f.maxLife, isAir ? 1.25 : 0.78);
+        }
+        const cometCount = Math.min(12, Math.ceil((isAir ? 8 : 6) * heat));
+        // Comets add inherited momentum in their +Y emission frame.
+        const cometVelocity = frame ? carried.clone().applyQuaternion(frame.clone().invert()) : velocity;
+        this.spawnCometDebris(origin, cometCount, cometVelocity, spread, isAir, intensity);
+        if (frame) for (const c of this.cometDebris.slice(cometStart)) c.vel.applyQuaternion(frame);
+      }
+      this.spawnSmokePlume(origin, Math.ceil(20 + 30 * spread), crashResult.type);
+      // Snow ground throws up white powder, not earth (#1381).
+      if (options.snow) for (const p of this.smokePuffs.slice(smokeStart)) p.sprite.material.color.set(SNOW_MIST);
+      this.spawnShrapnel(origin, Math.ceil(15 + 25 * spread), false);
+      // Material ejection inherits momentum instead of a symmetric explosion.
+      for (const p of [...this.smokePuffs.slice(smokeStart), ...this.debrisParticles.slice(debrisStart)]) {
+        if (frame) {
+          // Spread dust across the struck face and eject fragments along its normal.
+          p.sprite.position.sub(origin).applyQuaternion(frame).add(origin);
+          p.vel.applyQuaternion(frame).multiplyScalar(spread * 0.45).addScaledVector(carried, 0.12);
+          if (p.isDust) p.vel.y = Math.max(0.5, p.vel.y);
+        } else {
+          p.vel.multiplyScalar(spread * 0.45).addScaledVector(velocity, 0.12);
+          p.vel.y = Math.max(1, p.vel.y);
+        }
       }
     }
     if (normal) {
@@ -590,12 +614,17 @@ export class ExplosionSystem {
     mark.mesh.material.dispose();
   }
 
-  spawnShockwave(pos, isWater, spread = 1, velocity = null) {
+  spawnShockwave(pos, isWater, spread = 1, velocity = null, options = {}) {
     if (this.shockwaves.length >= 4) return;
     const geo = new THREE.RingGeometry(0.82, 1.0, 64);
     geo.rotateX(-Math.PI * 0.5);
 
-    const mesh = new THREE.Mesh(geo, this.createShockwaveMaterial(isWater));
+    const material = this.createShockwaveMaterial(isWater);
+    if (options.color !== undefined) material.color.set(options.color);
+    const opacity = options.opacity ?? (isWater ? 0.3 : 0.42);
+    material.opacity = opacity;
+
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.copy(pos);
     if (isWater) {
       mesh.position.y += 0.25;
@@ -608,10 +637,10 @@ export class ExplosionSystem {
     this.shockwaves.push({
       mesh,
       scale: 1.0,
-      maxScale: isWater ? 12 + 18 * spread : 22 + 24 * spread,
-      opacity: isWater ? 0.3 : 0.42,
+      maxScale: options.maxScale ?? (isWater ? 12 + 18 * spread : 22 + 24 * spread),
+      opacity,
       life: 0.0,
-      maxLife: isWater ? 4.0 : 0.85
+      maxLife: options.maxLife ?? (isWater ? 4.0 : 0.85)
     });
   }
 
@@ -652,6 +681,267 @@ export class ExplosionSystem {
         life: 0.0,
         maxLife: 0.9 + Math.random() * 0.7,
         isWater
+      });
+    }
+  }
+
+  /**
+   * Dramatic, shiny mushroom-cloud detonation for bombs:
+   * - Brilliant additive thermal flash + inner white-gold core
+   * - Rising incandescent stem (fire + dark soot column)
+   * - Rolling toroidal mushroom cap (glowing underside + billowing dark crown)
+   * - Ground-hugging radial Mach-stem dust skirt
+   */
+  spawnMushroomExplosion(origin, spread = 1, intensity = 1.9, { snow = false } = {}) {
+    const scaleBoost = Math.max(1.0, intensity) * (0.85 + 0.25 * spread);
+
+    // 1. Blinding shiny thermal flash halos
+    for (let i = 0; i < 2 && this.fireballs.length < 60; i++) {
+      const flashMat = new THREE.SpriteMaterial({
+        map: this.sparkTexture,
+        color: i === 0 ? 0xfff8df : 0xffcc66,
+        transparent: true,
+        opacity: 1.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(flashMat);
+      sprite.position.copy(origin).setY(origin.y + 3 + i * 3);
+      const baseScale = (i === 0 ? 22 : 16) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      this.group.add(sprite);
+      this.fireballs.push({
+        sprite,
+        vel: new THREE.Vector3(0, 6 * scaleBoost, 0),
+        scale: baseScale,
+        growth: (i === 0 ? 95 : 58) * scaleBoost,
+        life: 0,
+        maxLife: i === 0 ? 0.42 : 0.72,
+        isWater: false,
+        isFlash: true,
+      });
+    }
+
+    // 2. Incandescent stem (tight vertical column)
+    for (let i = 0; i < 10 && this.fireballs.length < 60; i++) {
+      const frac = i / 10;
+      const additive = i < 4;
+      const mat = createFlipbookMaterial(this.fireTexture, {
+        transparent: true,
+        opacity: additive ? 0.95 : 0.98,
+        color: 0xffe49e,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      const angle = Math.random() * Math.PI * 2;
+      const r = Math.random() * 2.8 * scaleBoost;
+      sprite.position.set(
+        origin.x + Math.cos(angle) * r,
+        origin.y + 1 + frac * 8 * scaleBoost,
+        origin.z + Math.sin(angle) * r,
+      );
+      const baseScale = (6.5 + Math.random() * 4.5) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      this.group.add(sprite);
+      this.fireballs.push({
+        sprite,
+        vel: new THREE.Vector3(
+          Math.cos(angle) * (1.2 + Math.random() * 2.5),
+          (18 + frac * 22 + Math.random() * 8) * scaleBoost,
+          Math.sin(angle) * (1.2 + Math.random() * 2.5),
+        ),
+        scale: baseScale,
+        growth: (4.5 + Math.random() * 3.5) * scaleBoost,
+        life: 0,
+        maxLife: 1.6 + Math.random() * 0.9,
+        isWater: false,
+        hotColor: new THREE.Color(0xfff1b8),
+        coolColor: new THREE.Color(0xc83e0b),
+      });
+    }
+
+    // 3. Rolling incandescent mushroom cap (rises, then blooms radially at altitude)
+    const capFireCount = 14;
+    for (let i = 0; i < capFireCount && this.fireballs.length < 60; i++) {
+      const ringAngle = (i / capFireCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      const additive = i % 3 === 0;
+      const mat = createFlipbookMaterial(this.fireTexture, {
+        transparent: true,
+        opacity: 0.98,
+        color: 0xfff0b8,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(
+        origin.x + Math.cos(ringAngle) * 2.5 * scaleBoost,
+        origin.y + 4 + Math.random() * 4,
+        origin.z + Math.sin(ringAngle) * 2.5 * scaleBoost,
+      );
+      const baseScale = (8.0 + Math.random() * 5.0) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      const radialSpeed = (14 + Math.random() * 12) * scaleBoost;
+      const climbSpeed = (34 + Math.random() * 14) * scaleBoost;
+      this.group.add(sprite);
+      this.fireballs.push({
+        sprite,
+        vel: new THREE.Vector3(Math.cos(ringAngle) * 4, climbSpeed, Math.sin(ringAngle) * 4),
+        scale: baseScale,
+        growth: (8.5 + Math.random() * 5.5) * scaleBoost,
+        life: 0,
+        maxLife: 2.2 + Math.random() * 0.9,
+        isWater: false,
+        mushroomCap: true,
+        capClimbEnd: 0.24,
+        capRadialVel: new THREE.Vector3(Math.cos(ringAngle) * radialSpeed, 0, Math.sin(ringAngle) * radialSpeed),
+        hotColor: new THREE.Color(0xfff3c4),
+        coolColor: new THREE.Color(0x8c2208),
+      });
+    }
+
+    // 4. Mushroom cap billowing smoke crown (dark outer lobes lit warm from within)
+    const capSmokeCount = 16;
+    for (let i = 0; i < capSmokeCount && this.smokePuffs.length < 120; i++) {
+      const ringAngle = (i / capSmokeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const mat = createFlipbookMaterial(this.smokeTexture, {
+        transparent: true,
+        opacity: 0.86,
+        color: 0x7a5c46,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(
+        origin.x + Math.cos(ringAngle) * 3.0 * scaleBoost,
+        origin.y + 5 + Math.random() * 5,
+        origin.z + Math.sin(ringAngle) * 3.0 * scaleBoost,
+      );
+      const baseScale = (10.5 + Math.random() * 6.5) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      const radialSpeed = (16 + Math.random() * 13) * scaleBoost;
+      const climbSpeed = (32 + Math.random() * 14) * scaleBoost;
+      this.group.add(sprite);
+      this.smokePuffs.push({
+        sprite,
+        vel: new THREE.Vector3(Math.cos(ringAngle) * 4, climbSpeed, Math.sin(ringAngle) * 4),
+        scale: baseScale,
+        growth: (5.0 + Math.random() * 3.5) * scaleBoost,
+        isDust: false,
+        mushroomCap: true,
+        capClimbEnd: 0.16,
+        capRadialVel: new THREE.Vector3(Math.cos(ringAngle) * radialSpeed, 0, Math.sin(ringAngle) * radialSpeed),
+        hotColor: new THREE.Color(0x8e6648),
+        coolColor: new THREE.Color(0x2a2624),
+        life: 0,
+        maxLife: 6.2 + Math.random() * 2.2,
+      });
+    }
+
+    // 5. Rising stem smoke column
+    for (let i = 0; i < 10 && this.smokePuffs.length < 120; i++) {
+      const frac = i / 10;
+      const mat = createFlipbookMaterial(this.smokeTexture, {
+        transparent: true,
+        opacity: 0.8,
+        color: 0x4b4039,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      const angle = Math.random() * Math.PI * 2;
+      const r = Math.random() * 3.5 * scaleBoost;
+      sprite.position.set(
+        origin.x + Math.cos(angle) * r,
+        origin.y + 2 + frac * 10 * scaleBoost,
+        origin.z + Math.sin(angle) * r,
+      );
+      const baseScale = (7.0 + Math.random() * 4.5) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      this.group.add(sprite);
+      this.smokePuffs.push({
+        sprite,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 3.5,
+          (14 + frac * 18 + Math.random() * 6) * scaleBoost,
+          (Math.random() - 0.5) * 3.5,
+        ),
+        scale: baseScale,
+        growth: (2.8 + Math.random() * 2.2) * scaleBoost,
+        isDust: false,
+        life: 0,
+        maxLife: 5.5 + Math.random() * 2.0,
+      });
+    }
+
+    // 6. Ground-hugging Mach-stem dust skirt
+    const skirtCount = 12;
+    for (let i = 0; i < skirtCount && this.smokePuffs.length < 120; i++) {
+      const angle = (i / skirtCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const mat = createFlipbookMaterial(this.dustTexture, {
+        transparent: true,
+        opacity: 0.72,
+        color: snow ? SNOW_MIST : 0xb39a7d,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(
+        origin.x + Math.cos(angle) * 4 * scaleBoost,
+        origin.y + 1.5 + Math.random() * 2.5,
+        origin.z + Math.sin(angle) * 4 * scaleBoost,
+      );
+      const baseScale = (8.0 + Math.random() * 5.0) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      const outSpeed = (18 + Math.random() * 14) * scaleBoost;
+      this.group.add(sprite);
+      this.smokePuffs.push({
+        sprite,
+        vel: new THREE.Vector3(Math.cos(angle) * outSpeed, 2.0 + Math.random() * 3.0, Math.sin(angle) * outSpeed),
+        scale: baseScale,
+        growth: (4.5 + Math.random() * 3.0) * scaleBoost,
+        isDust: true,
+        life: 0,
+        maxLife: 4.0 + Math.random() * 1.8,
+      });
+    }
+  }
+
+  /**
+   * Towering mushroom-crowned sea mist plume for water bomb detonations (no orange fireball).
+   */
+  spawnWaterMushroomCrown(pos, waterSpread = 1, intensity = 1.9) {
+    const scaleBoost = Math.max(1.0, intensity) * (0.8 + 0.2 * waterSpread);
+    const mistCount = Math.ceil(18 + 14 * waterSpread);
+    for (let i = 0; i < mistCount && this.smokePuffs.length < 120; i++) {
+      const isCrown = i < Math.ceil(mistCount * 0.6);
+      const angle = (i / Math.max(1, mistCount)) * Math.PI * 2 + Math.random() * 0.35;
+      const mat = createFlipbookMaterial(this.dustTexture, {
+        transparent: true,
+        opacity: 0.82,
+        color: 0xeef6ff,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(
+        pos.x + Math.cos(angle) * (isCrown ? 2.5 : 5.0) * scaleBoost,
+        pos.y + (isCrown ? 4 : 1.5) + Math.random() * 3,
+        pos.z + Math.sin(angle) * (isCrown ? 2.5 : 5.0) * scaleBoost,
+      );
+      const baseScale = (isCrown ? 8.5 + Math.random() * 5.5 : 6.5 + Math.random() * 4.5) * scaleBoost;
+      sprite.scale.set(baseScale, baseScale, 1);
+      const radialSpeed = (isCrown ? 12 + Math.random() * 10 : 14 + Math.random() * 10) * scaleBoost;
+      this.group.add(sprite);
+      this.smokePuffs.push({
+        sprite,
+        vel: isCrown
+          ? new THREE.Vector3(Math.cos(angle) * 3, (28 + Math.random() * 12) * scaleBoost, Math.sin(angle) * 3)
+          : new THREE.Vector3(Math.cos(angle) * radialSpeed, 2.5 + Math.random() * 4, Math.sin(angle) * radialSpeed),
+        scale: baseScale,
+        growth: (isCrown ? 4.5 : 3.0) * scaleBoost,
+        isDust: !isCrown,
+        mushroomCap: isCrown,
+        capClimbEnd: 0.18,
+        capRadialVel: isCrown ? new THREE.Vector3(Math.cos(angle) * radialSpeed, 0, Math.sin(angle) * radialSpeed) : null,
+        life: 0,
+        maxLife: isCrown ? 5.2 + Math.random() * 1.8 : 3.8 + Math.random() * 1.4,
       });
     }
   }
@@ -927,11 +1217,27 @@ export class ExplosionSystem {
         f.sprite.material.dispose();
         this.fireballs.splice(i, 1);
       } else {
+        if (f.mushroomCap && f.capRadialVel) {
+          const climbEnd = f.capClimbEnd ?? 0.24;
+          if (t < climbEnd) {
+            f.vel.multiplyScalar(Math.max(0.0, 1.0 - dt * 0.65));
+          } else {
+            f.vel.y *= Math.exp(-dt * 4.2);
+            f.vel.x = f.capRadialVel.x * Math.exp(-(t - climbEnd) * 2.2);
+            f.vel.z = f.capRadialVel.z * Math.exp(-(t - climbEnd) * 2.2);
+          }
+        } else {
+          f.vel.multiplyScalar(Math.max(0.0, 1.0 - dt * 1.8)); // Air drag
+        }
         f.sprite.position.addScaledVector(f.vel, dt);
-        f.vel.multiplyScalar(Math.max(0.0, 1.0 - dt * 1.8)); // Air drag
         f.scale += f.growth * dt;
         f.sprite.scale.set(f.scale, f.scale, 1.0);
-        f.sprite.material.opacity = Math.max(0.0, (1.0 - t) * 0.95);
+        if (f.hotColor && f.coolColor) {
+          f.sprite.material.color.lerpColors(f.hotColor, f.coolColor, Math.min(1, t * 1.35));
+        }
+        f.sprite.material.opacity = f.isFlash
+          ? Math.max(0.0, (1.0 - t) * (1.0 - t))
+          : Math.max(0.0, (1.0 - t) * 0.95);
       }
     }
 
@@ -946,13 +1252,29 @@ export class ExplosionSystem {
         s.sprite.material.dispose();
         this.smokePuffs.splice(i, 1);
       } else {
-        s.sprite.position.addScaledVector(s.vel, dt);
-        s.vel.x += dt * 0.8; // Atmospheric wind drift
-        if (s.isDust) {
-          s.vel.multiplyScalar(Math.exp(-dt * 0.7));
-          s.vel.y -= dt * 0.8; // Suspended dust slows and settles rather than rising like hot smoke.
+        if (s.mushroomCap && s.capRadialVel) {
+          const climbEnd = s.capClimbEnd ?? 0.16;
+          if (t < climbEnd) {
+            s.vel.multiplyScalar(Math.exp(-dt * 0.5));
+          } else {
+            s.vel.y = Math.max(1.2, s.vel.y * Math.exp(-dt * 3.8));
+            const radialDecay = Math.exp(-(t - climbEnd) * 2.4);
+            s.vel.x = s.capRadialVel.x * radialDecay + 0.8 * t;
+            s.vel.z = s.capRadialVel.z * radialDecay;
+          }
+          s.sprite.position.addScaledVector(s.vel, dt);
         } else {
-          s.vel.y = Math.max(1.5, s.vel.y - dt * 0.5);
+          s.sprite.position.addScaledVector(s.vel, dt);
+          s.vel.x += dt * 0.8; // Atmospheric wind drift
+          if (s.isDust) {
+            s.vel.multiplyScalar(Math.exp(-dt * 0.7));
+            s.vel.y -= dt * 0.8; // Suspended dust slows and settles rather than rising like hot smoke.
+          } else {
+            s.vel.y = Math.max(1.5, s.vel.y - dt * 0.5);
+          }
+        }
+        if (s.hotColor && s.coolColor) {
+          s.sprite.material.color.lerpColors(s.hotColor, s.coolColor, Math.min(1, t * 1.8));
         }
         s.scale += s.growth * dt;
         s.sprite.scale.set(s.scale, s.scale, 1.0);
