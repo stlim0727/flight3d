@@ -8,6 +8,7 @@
  */
 
 import rkpcScenery from './rkpcScenery.json' with { type: 'json' };
+import vnlkScenery from './vnlkScenery.json' with { type: 'json' };
 
 export const AIRPORT_OVERRIDES = {
   RKPC: {
@@ -266,57 +267,7 @@ export const AIRPORT_OVERRIDES = {
         ],
       },
     ],
-    facilities: [
-      {
-        id: 'terminal',
-        name: 'Lukla Terminal',
-        kind: 'terminal',
-        model: 'vnlk-terminal',
-        position: [76.42, 2844, 1.11],
-        size: [44, 18, 24],
-        rotationY: 0.5585053606,
-        collision: { type: 'box', halfX: 22, halfZ: 12, maxAltitudeM: 2862 },
-      },
-      {
-        id: 'tower',
-        name: 'Lukla Control Tower',
-        kind: 'tower',
-        model: 'vnlk-tower',
-        position: [83.22, 2855, -3.09],
-        height: 16,
-        radius: 4.5,
-        cabHeight: 4.5,
-        cabRadius: 4.2,
-        shaftRadius: 3.8,
-        collision: { type: 'cylinder', radius: 4.5, maxAltitudeM: 2871 },
-      },
-      {
-        id: 'apron',
-        name: 'Lukla Apron',
-        kind: 'apron',
-        model: 'vnlk-apron',
-        position: [68.52, 2843.5, -11.89],
-        rotationY: -1.0122909664,
-        pitchRad: 0.1172,
-      },
-      {
-        id: 'windsock',
-        name: 'Lukla Windsock',
-        kind: 'beacon',
-        model: 'vnlk-windsock',
-        position: [28.12, 2842, 2.21],
-      },
-      {
-        id: 'upper-wall',
-        name: 'Runway 24 Retaining Wall',
-        kind: 'wall',
-        model: 'vnlk-wall',
-        position: [224.85, 2867, -148.22],
-        size: [45, 6, 3],
-        rotationY: -1.0122909664,
-        collision: { type: 'box', halfX: 22.5, halfZ: 1.75, maxAltitudeM: 2873 },
-      },
-    ],
+    facilities: vnlkScenery.facilities,
     lighting: {
       apronLamps: [
         { x: 83.09, y: 2846.77, z: -41.04, height: 9, target: [91.95, 2848.26, -26.53] },

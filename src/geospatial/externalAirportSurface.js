@@ -836,7 +836,8 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
   let dusk = 0;
 
   // Preserve the gaze anchor and collision descriptor even if loading fails.
-  function replaceVisual(anchor, fac, x, y, z) {
+  // `keep` retains runtime-only children such as an animated beacon light.
+  function replaceVisual(anchor, fac, x, y, z, keep = null) {
     if (!fac.asset || !loadAsset) return;
     loadAsset(fac.asset).then(({ scene }) => {
       if (anchor.parent !== group || !scene.getObjectByProperty('isMesh', true)) {
@@ -844,7 +845,15 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
         return;
       }
       scene.position.set(x, y, z);
-      disposeGroup(anchor);
+      if (keep) {
+        for (const child of [...anchor.children]) {
+          if (keep(child)) continue;
+          disposeObject(child);
+          anchor.remove(child);
+        }
+      } else {
+        disposeGroup(anchor);
+      }
       anchor.add(scene);
       scene.traverse(node => {
         const mat = node.material;
@@ -870,6 +879,8 @@ export function createExternalAirportFacilities(descriptors, fallbackElevation =
       modelGroup.position.set(pos[0], baseElevation, pos[2]);
       if (fac.rotationY) modelGroup.rotation.y = fac.rotationY;
       group.add(modelGroup);
+      // Authored GLBs replace procedural meshes; runtime lights keep animating.
+      replaceVisual(modelGroup, fac, 0, 0, 0, child => child.isLight);
 
       const gaze = modelResult.gazeTarget;
       if (gaze) {
