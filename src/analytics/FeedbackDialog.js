@@ -236,6 +236,15 @@ function renderContext(overlay, snapshot) {
   add('방위', formatHeading(snapshot.headingDeg ?? telemetry.headingDeg));
   add('좌표', formatGeoPosition(snapshot.geoPosition));
   add('렌더 타일', summarizeRenderedTiles(snapshot.renderedTiles));
+  add('품질', snapshot.performance?.renderer?.quality);
+  const fw = snapshot.performance?.frameWindow;
+  const lt = snapshot.performance?.longTasks?.lifetime;
+  if (fw && Number.isFinite(fw.fps)) {
+    const perfParts = [`${Math.round(fw.fps)} FPS`];
+    if (Number.isFinite(fw.frameMs?.p95)) perfParts.push(`P95 ${Math.round(fw.frameMs.p95)}ms`);
+    if (lt?.count > 0) perfParts.push(`멈춤 ${lt.count}회`);
+    add('성능', perfParts.join(' · '));
+  }
   add('최대 G', Number.isFinite(snapshot.peakG) ? `${formatNumber(snapshot.peakG, 1)} @ ${formatClock(snapshot.peakGTimeSec)}` : null);
   if (snapshot.isCrashed) add('상태', '충돌·파손');
   else if (snapshot.gearFailure) add('기어', '고장');

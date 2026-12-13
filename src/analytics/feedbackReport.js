@@ -1,5 +1,6 @@
 import { createSortie } from '../replay/ReplayStore.js';
 import { worldPositionToWgs84 } from '../geospatial/airportGeodesy.js';
+import { longTaskSummary, windowSummary } from '../core/inputLatency.js';
 
 const finite = value => Number.isFinite(value) ? value : null;
 const vector = value => value ? ['x', 'y', 'z'].map(axis => finite(value[axis])) : null;
@@ -169,6 +170,93 @@ function boundFlightLog(log, budgetBytes) {
   return result;
 }
 
+const MAX_RECENT_LONGTASKS = 10;
+const SOFTWARE_GPU_PATTERN = /swiftshader|llvmpipe|software|basic render|mesa d3d/i;
+
+function gatherWebGlGpuInfo(renderer) {
+  try {
+    const context = renderer?.getContext?.();
+    if (!context) return null;
+    const extension = context.getExtension?.('WEBGL_debug_renderer_info');
+    if (!extension) return { debugRendererAvailable: false };
+    const unmaskedRenderer = String(context.getParameter?.(extension.UNMASKED_RENDERER_WEBGL) || '') || null;
+    const unmaskedVendor = String(context.getParameter?.(extension.UNMASKED_VENDOR_WEBGL) || '') || null;
+    return {
+      debugRendererAvailable: true,
+      unmaskedRenderer,
+      unmaskedVendor,
+      softwareGpu: unmaskedRenderer ? SOFTWARE_GPU_PATTERN.test(unmaskedRenderer) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function gatherRendererDiagnostics(sim) {
+  const renderer = sim?.renderer ?? null;
+  const dom = renderer?.domElement ?? null;
+  const memory = renderer?.info?.memory ?? null;
+  const gpu = gatherWebGlGpuInfo(renderer);
+  const pixelRatio = finite(renderer?.getPixelRatio?.());
+  const drawingBuffer = dom && Number.isFinite(dom.width) && Number.isFinite(dom.height)
+    ? { width: dom.width, height: dom.height } : null;
+  if (!sim?.renderQuality && !renderer) return null;
+  return {
+    quality: sim?.renderQuality ?? null,
+    pixelRatio,
+    drawingBuffer,
+    shadowMapEnabled: renderer?.shadowMap ? Boolean(renderer.shadowMap.enabled) : null,
+    logarithmicDepthBuffer: renderer?.capabilities ? Boolean(renderer.capabilities.logarithmicDepthBuffer) : null,
+    programs: Array.isArray(renderer?.info?.programs) ? renderer.info.programs.length : null,
+    memory: memory ? { geometries: finite(memory.geometries), textures: finite(memory.textures) } : null,
+    gpu,
+  };
+}
+
+function gatherLongTaskDiagnostics(sim) {
+  const state = sim?.inputLatency?.state ?? null;
+  if (!state) return null;
+  const nowMs = typeof state.clock === 'function'
+    ? state.clock()
+    : (typeof performance !== 'undefined' ? performance.now() : 0);
+  const tasks = Array.isArray(state.longTasks) ? state.longTasks : [];
+  return {
+    last30s: longTaskSummary(state, nowMs - 30_000, nowMs),
+    lifetime: longTaskSummary(state, -Infinity, nowMs),
+    recent: tasks.slice(-MAX_RECENT_LONGTASKS).map(task => ({
+      startMs: finite(task?.startMs),
+      durationMs: finite(task?.durationMs),
+    })),
+    inputWorst30s: windowSummary(state, nowMs - 30_000, nowMs),
+    capability: state.capability ? { ...state.capability } : null,
+  };
+}
+
+function gatherDeviceCapabilities() {
+  const nav = typeof navigator !== 'undefined' ? navigator : null;
+  return {
+    hardwareConcurrency: finite(nav?.hardwareConcurrency),
+    deviceMemory: finite(nav?.deviceMemory),
+    devicePixelRatio: finite(typeof globalThis.devicePixelRatio === 'number' ? globalThis.devicePixelRatio : null),
+  };
+}
+
+/** Performance, hitch/long-task, GPU/quality, and device clues captured by default. */
+function gatherPerformanceDiagnostics(sim) {
+  let frameWindow = null;
+  try {
+    frameWindow = sim?.flightPerformance?.snapshot?.() ?? null;
+  } catch {
+    frameWindow = null;
+  }
+  return {
+    frameWindow,
+    longTasks: gatherLongTaskDiagnostics(sim),
+    renderer: gatherRendererDiagnostics(sim),
+    device: gatherDeviceCapabilities(),
+  };
+}
+
 /** A bounded snapshot of the sortie being reported, including the exact recorded peak. */
 export function gatherFeedbackDiagnostics(sim) {
   if (!sim) return {};
@@ -197,7 +285,8 @@ export function gatherFeedbackDiagnostics(sim) {
       }
     })(),
     renderedTiles: gatherRenderedTiles(sim),
-    diagnosticsVersion: 4,
+    performance: gatherPerformanceDiagnostics(sim),
+    diagnosticsVersion: 5,
     recentPitchSamples: held?.recentPitchSamples ?? (recorder?.active ? recorder.recentPitchSamples?.() : null) ?? [],
 
     flightLog: buildFlightLog(sim),
