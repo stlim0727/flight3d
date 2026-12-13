@@ -1,0 +1,59 @@
+{
+  "icao": "VNLK",
+  "facilities": [
+    {
+      "id": "terminal",
+      "name": "Lukla Terminal",
+      "kind": "terminal",
+      "model": "vnlk-terminal",
+      "asset": "scenery/airports/VNLK/terminal.glb",
+      "windowMaterials": ["Lukla glazing"],
+      "position": [76.42, 2844, 1.11],
+      "size": [44, 18, 24],
+      "rotationY": 0.5585053606,
+      "collision": { "type": "box", "halfX": 22, "halfZ": 12, "maxAltitudeM": 2862 }
+    },
+    {
+      "id": "tower",
+      "name": "Lukla Control Tower",
+      "kind": "tower",
+      "model": "vnlk-tower",
+      "asset": "scenery/airports/VNLK/tower.glb",
+      "windowMaterials": ["Tower glazing"],
+      "position": [83.22, 2855, -3.09],
+      "height": 16,
+      "radius": 4.5,
+      "cabHeight": 4.5,
+      "cabRadius": 4.2,
+      "shaftRadius": 3.8,
+      "collision": { "type": "cylinder", "radius": 4.5, "maxAltitudeM": 2871 }
+    },
+    {
+      "id": "apron",
+      "name": "Lukla Apron",
+      "kind": "apron",
+      "model": "vnlk-apron",
+      "position": [68.52, 2843.5, -11.89],
+      "rotationY": -1.0122909664,
+      "pitchRad": 0.1172
+    },
+    {
+      "id": "windsock",
+      "name": "Lukla Windsock",
+      "kind": "beacon",
+      "model": "vnlk-windsock",
+      "position": [28.12, 2842, 2.21]
+    },
+    {
+      "id": "upper-wall",
+      "name": "Runway 24 Retaining Wall",
+      "kind": "wall",
+      "model": "vnlk-wall",
+      "asset": "scenery/airports/VNLK/wall.glb",
+      "position": [224.85, 2867, -148.22],
+      "size": [45, 6, 3],
+      "rotationY": -1.0122909664,
+      "collision": { "type": "box", "halfX": 22.5, "halfZ": 1.75, "maxAltitudeM": 2873 }
+    }
+  ]
+}
