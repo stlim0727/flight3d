@@ -60,6 +60,29 @@ test('each cloud can sort independently alongside transparent effects', () => {
   effect.material.dispose();
 });
 
+test('the shared forward lobe fades through twilight and follows the moving sun target', () => {
+  const layer = new CloudLayer();
+  const sun = new THREE.DirectionalLight(0xffaa66, 2);
+  sun.target.position.set(-3000, 1500, 4000);
+  const ambient = new THREE.AmbientLight();
+  const { rimColor, sunColor } = layer.material.uniforms;
+  for (const mat of layer.materials) assert.equal(mat.uniforms.rimColor, rimColor);
+  const at = y => {
+    sun.position.copy(sun.target.position).add(new THREE.Vector3(100, y, 0));
+    layer.syncLighting(sun, ambient);
+    return rimColor.value.r;
+  };
+  const full = at(30);
+  assert.equal(full, sunColor.value.r * 4);
+  assert.ok(rimColor.value.r > rimColor.value.b);
+  const horizon = at(0);
+  assert.ok(horizon > 0 && horizon < full);
+  assert.equal(at(-30), 0);
+  sun.intensity *= 0.5;
+  assert.equal(at(30), full * 0.5);
+  layer.dispose();
+});
+
 test('cloud lighting follows day, sunset, night and repeated airport changes', () => {
   const sky = new SkyAtmosphere(new THREE.Scene());
   const brightness = hour => {
