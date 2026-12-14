@@ -23,6 +23,7 @@ export class CombatSoundEffects {
     this._lastAaBurstAt = -Infinity;
     this._lastHeavyAaBurstAt = -Infinity;
     this._lastLightAaBurstAt = -Infinity;
+    this._carrierAlertStates = new Map();
     this._whiteNoise = null;
     this._whiteNoiseContext = null;
   }
@@ -31,6 +32,7 @@ export class CombatSoundEffects {
     this.stopGunFire();
     this.stopMissileFlight();
     this.cancelPendingExplosions();
+    this._carrierAlertStates.clear();
   }
 
   /** Pause/reset must silence booms whose sound has not arrived yet. */
@@ -552,5 +554,107 @@ export class CombatSoundEffects {
     gain.connect(this.masterGain);
     source.start(at);
     if (at > now) this.pendingExplosions.push({ sources: [source], endAt: at + duration + 0.05 });
+  }
+
+  syncCarrierAlert(antiAirVessels = [], cameraPosition = null, isMuted = false, volume = 1) {
+    if (!this.ctx || isMuted || volume === 0 || !cameraPosition || !antiAirVessels?.length) return;
+    const now = this.ctx.currentTime;
+    for (const vessel of antiAirVessels) {
+      const id = String(vessel?.id ?? vessel?.name ?? '');
+      if (!id) continue;
+      const engaging = (vessel.antiAir ?? []).some(battery => Boolean(battery?.aim?.targetId));
+      const state = this._carrierAlertStates.get(id) ?? { active: false, lastPlayedAt: -Infinity };
+      if (!engaging) {
+        state.active = false;
+        this._carrierAlertStates.set(id, state);
+        continue;
+      }
+      const pos = vessel.position;
+      const distance = pos
+        ? Math.hypot(cameraPosition.x - pos.x, cameraPosition.y - pos.y, cameraPosition.z - pos.z)
+        : 0;
+      if (distance >= 2500) continue;
+      if (!state.active && now - state.lastPlayedAt >= 25) {
+        state.lastPlayedAt = now;
+        this.playCarrierGeneralQuarters(distance, isMuted, volume);
+      }
+      state.active = true;
+      this._carrierAlertStates.set(id, state);
+    }
+  }
+
+  playCarrierGeneralQuarters(distance = 0, isMuted = false, volume = 1) {
+    if (!this.ctx || isMuted || volume === 0) return;
+    const safeDistance = Math.max(0, Number.isFinite(distance) ? distance : 0);
+    if (safeDistance >= 2500) return;
+    const now = this.ctx.currentTime;
+    const attenuation = Math.min(1.0, Math.max(0.05, 1 / (1 + safeDistance / 750)));
+    const level = 0.24 * volume * attenuation;
+    const sources = [];
+
+    // 1. General Quarters klaxon: 4 brassy horn pulses (0.42s on / 0.42s off)
+    const klaxonFilter = this.ctx.createBiquadFilter();
+    klaxonFilter.type = 'bandpass';
+    klaxonFilter.frequency.setValueAtTime(950, now);
+    klaxonFilter.Q.setValueAtTime(1.6, now);
+    const klaxonGain = this.ctx.createGain();
+    klaxonGain.gain.setValueAtTime(0.0001, now);
+    for (let i = 0; i < 4; i++) {
+      const start = now + i * 0.84;
+      klaxonGain.gain.setValueAtTime(0.0001, start);
+      klaxonGain.gain.linearRampToValueAtTime(level * 0.85, start + 0.02);
+      klaxonGain.gain.setValueAtTime(level * 0.85, start + 0.38);
+      klaxonGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.44);
+    }
+    klaxonFilter.connect(klaxonGain);
+    klaxonGain.connect(this.masterGain);
+
+    for (const hz of [415, 421]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(hz, now);
+      osc.connect(klaxonFilter);
+      osc.start(now);
+      osc.stop(now + 3.4);
+      sources.push(osc);
+    }
+
+    // 2. Air-raid siren wail: motor-driven pitch sweep up (240->640 Hz) and down (640->260 Hz)
+    const sirenStart = now + 0.2;
+    const sirenEnd = now + 6.2;
+    const sirenFilter = this.ctx.createBiquadFilter();
+    sirenFilter.type = 'lowpass';
+    sirenFilter.frequency.setValueAtTime(1400, sirenStart);
+    const sirenGain = this.ctx.createGain();
+    sirenGain.gain.setValueAtTime(0.0001, sirenStart);
+    sirenGain.gain.linearRampToValueAtTime(level * 0.65, sirenStart + 0.9);
+    sirenGain.gain.setValueAtTime(level * 0.65, sirenStart + 3.0);
+    sirenGain.gain.exponentialRampToValueAtTime(0.0001, sirenEnd);
+    sirenFilter.connect(sirenGain);
+    sirenGain.connect(this.masterGain);
+
+    const sirenMain = this.ctx.createOscillator();
+    sirenMain.type = 'sawtooth';
+    sirenMain.frequency.setValueAtTime(240, sirenStart);
+    sirenMain.frequency.exponentialRampToValueAtTime(640, sirenStart + 2.4);
+    sirenMain.frequency.setValueAtTime(640, sirenStart + 2.8);
+    sirenMain.frequency.exponentialRampToValueAtTime(260, sirenEnd);
+    sirenMain.connect(sirenFilter);
+    sirenMain.start(sirenStart);
+    sirenMain.stop(sirenEnd + 0.05);
+    sources.push(sirenMain);
+
+    const sirenSub = this.ctx.createOscillator();
+    sirenSub.type = 'triangle';
+    sirenSub.frequency.setValueAtTime(120, sirenStart);
+    sirenSub.frequency.exponentialRampToValueAtTime(320, sirenStart + 2.4);
+    sirenSub.frequency.setValueAtTime(320, sirenStart + 2.8);
+    sirenSub.frequency.exponentialRampToValueAtTime(130, sirenEnd);
+    sirenSub.connect(sirenFilter);
+    sirenSub.start(sirenStart);
+    sirenSub.stop(sirenEnd + 0.05);
+    sources.push(sirenSub);
+
+    this.pendingExplosions.push({ sources, endAt: sirenEnd + 0.1 });
   }
 }
