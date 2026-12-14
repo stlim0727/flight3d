@@ -398,6 +398,7 @@ export class FlightAudio {
   playRemoteExplosion(d = 0, w = false, options = null) { this.combat?.playRemoteExplosion(d, w, this.isMuted, options); }
   playAntiAirBurst(d = 0, options = null) { this.combat?.playAntiAirBurst(d, this.isMuted, this.volume, options); }
   syncAntiAirWhiz(v = [], c = null) { this.combat?.syncAntiAirWhiz(v, c, this.isMuted, this.volume); }
+  playBulletHit(d = 0, options = null) { this.combat?.playBulletHit(d, options, this.isMuted, this.volume); }
   syncCarrierAlert(v = [], c = null) { this.combat?.syncCarrierAlert(v, c, this.isMuted, this.volume); }
   /** Ditching: the layered water impact, with the engine and wind smothered. */
   playWaterSplash(severity = 1) {

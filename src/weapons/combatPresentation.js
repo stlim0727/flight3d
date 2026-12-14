@@ -73,6 +73,17 @@ export function presentCombatEvent(event, context = {}) {
   }
 
   if (kind === 'kill') {
+    if (event.source === 'gun' || event.source === 'antiAir') {
+      const pos = event.position ?? null;
+      const hasCoords = pos?.x !== undefined || event.x !== undefined;
+      const distance = hasCoords && camera?.position?.distanceTo
+        ? camera.position.distanceTo(resolveVector(pos, event.x, event.y, event.z))
+        : 0;
+      audio?.playBulletHit?.(distance, {
+        isPlayer: Boolean(event.target?.isPlayer),
+        heavy: event.source === 'antiAir' && (event.amount ?? 0) >= 0.008,
+      });
+    }
     onKill?.(event);
     return kind;
   }
@@ -83,7 +94,26 @@ export function presentCombatEvent(event, context = {}) {
   }
 
   if (kind === 'playerGunHit') {
+    const pos = event.position ?? null;
+    const hasCoords = pos?.x !== undefined || event.x !== undefined;
+    const distance = hasCoords && camera?.position?.distanceTo
+      ? camera.position.distanceTo(resolveVector(pos, event.x, event.y, event.z))
+      : 0;
+    audio?.playBulletHit?.(distance, { isPlayer: true, heavy: false });
     onPlayerGunHit?.(event);
+    return kind;
+  }
+
+  if (kind === 'aaHit' || (kind === 'damage' && (event.source === 'gun' || event.source === 'antiAir'))) {
+    const pos = event.position ?? null;
+    const hasCoords = pos?.x !== undefined || event.x !== undefined;
+    const distance = hasCoords && camera?.position?.distanceTo
+      ? camera.position.distanceTo(resolveVector(pos, event.x, event.y, event.z))
+      : 0;
+    audio?.playBulletHit?.(distance, {
+      isPlayer: Boolean(event.target?.isPlayer),
+      heavy: (kind === 'aaHit' || event.source === 'antiAir') && (event.amount ?? 0) >= 0.008,
+    });
     return kind;
   }
 
