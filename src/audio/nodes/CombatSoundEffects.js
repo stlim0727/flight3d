@@ -24,6 +24,7 @@ export class CombatSoundEffects {
     this._lastHeavyAaBurstAt = -Infinity;
     this._lastLightAaBurstAt = -Infinity;
     this._lastAaWhizAt = -Infinity;
+    this._lastWhizSyncAt = null;
     this._whizzedBullets = new WeakMap();
     this._whiteNoise = null;
     this._whiteNoiseContext = null;
@@ -33,6 +34,7 @@ export class CombatSoundEffects {
     this.stopGunFire();
     this.stopMissileFlight();
     this.cancelPendingExplosions();
+    this._lastWhizSyncAt = null;
     this._whizzedBullets = new WeakMap();
   }
 
@@ -559,15 +561,26 @@ export class CombatSoundEffects {
 
   syncAntiAirWhiz(antiAirVessels = [], cameraPosition = null, isMuted = false, volume = 1) {
     if (!this.ctx || isMuted || volume === 0 || !cameraPosition || !antiAirVessels?.length) return;
+    const now = this.ctx.currentTime;
+    const maxBackSec = Number.isFinite(this._lastWhizSyncAt)
+      ? Math.max(0.12, Math.min(0.25, now - this._lastWhizSyncAt + 0.02))
+      : 0.15;
+    this._lastWhizSyncAt = now;
     let closest = null;
     for (const vessel of antiAirVessels) {
       for (const battery of vessel?.antiAir ?? []) {
         for (const bullet of battery?.gun?.bullets ?? []) {
           if (!bullet?.alive || !bullet.position || !bullet.velocity) continue;
           const age = bullet.age ?? 0;
-          if (age < 0.02) continue;
-          const prevAge = this._whizzedBullets.get(bullet);
-          if (prevAge !== undefined && age >= prevAge) continue;
+          let state = this._whizzedBullets.get(bullet);
+          if (!state) {
+            state = { lastAge: age, whizzed: false };
+            this._whizzedBullets.set(bullet, state);
+          } else if (age < state.lastAge) {
+            state.whizzed = false;
+          }
+          state.lastAge = age;
+          if (state.whizzed || age < 0.02) continue;
 
           const vx = bullet.velocity.x;
           const vy = bullet.velocity.y;
@@ -582,7 +595,7 @@ export class CombatSoundEffects {
           if (dot > 0) continue; // Still approaching; trigger right as it passes.
 
           const tBack = dot / speedSq;
-          if (tBack < -0.05) continue;
+          if (tBack < -maxBackSec) continue;
           const px = dx - vx * tBack;
           const py = dy - vy * tBack;
           const pz = dz - vz * tBack;
@@ -591,7 +604,7 @@ export class CombatSoundEffects {
           const maxRadius = heavy ? 110 : 65;
           if (perpSq > maxRadius * maxRadius) continue;
 
-          this._whizzedBullets.set(bullet, age);
+          state.whizzed = true;
           const dist = Math.sqrt(perpSq);
           if (!closest || dist < closest.dist) {
             closest = { dist, heavy };
@@ -617,8 +630,7 @@ export class CombatSoundEffects {
     this._lastAaWhizAt = now;
 
     const duration = heavy ? 0.28 : 0.16;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = this.getWhiteNoiseBuffer();
+    const noise = this.whiteNoiseSource();
     noise.loop = true;
 
     const sweep = this.ctx.createBiquadFilter();
@@ -640,8 +652,7 @@ export class CombatSoundEffects {
     noise.stop(now + duration + 0.02);
 
     if (proximity > 0.35) {
-      const snap = this.ctx.createBufferSource();
-      snap.buffer = this.getWhiteNoiseBuffer();
+      const snap = this.whiteNoiseSource();
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.setValueAtTime(1800, now);
