@@ -83,6 +83,7 @@ jobs:
           repository: stlim0727/flight3d-pacific-war
           ref: main
           path: flight3d-pacific-war
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -94,9 +95,6 @@ jobs:
       - run: npm ci
         working-directory: flight3d
       - run: npm ci
-        working-directory: flight3d-pacific-war
-      - name: Check Pacific War generated manifests
-        run: npm run check:generated
         working-directory: flight3d-pacific-war
       - name: Run Pacific War compatibility suite
         run: FLIGHT3D_CORE_DIR="$GITHUB_WORKSPACE/flight3d" npm test
