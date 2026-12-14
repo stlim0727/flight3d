@@ -1,6 +1,45 @@
 import { FlightControlLaws } from './FlightControlLaws.js';
 import { HotasController } from './HotasController.js';
 
+export const AIRCRAFT_CONTROL_FEEL = Object.freeze({
+  F16: Object.freeze({
+    hotasCurve: Object.freeze({ linear: 0.20, cubic: 0.80 }),
+    pitchStiffness: Object.freeze({ refIas: 140, spanIas: 280, min: 0.24 }),
+    rollStiffness: Object.freeze({ refIas: 140, spanIas: 220, min: 0.40 }),
+    hotasPitchReturnRate: 4.0,
+    maxAileronRate: 4.0,
+  }),
+  C172: Object.freeze({
+    hotasCurve: Object.freeze({ linear: 0.35, cubic: 0.65 }),
+    pitchStiffness: Object.freeze({ refIas: 140, spanIas: 220, min: 0.40 }),
+    rollStiffness: Object.freeze({ refIas: 140, spanIas: 220, min: 0.40 }),
+    hotasPitchReturnRate: 1.8,
+    maxAileronRate: 0.85,
+  }),
+  B738: Object.freeze({
+    hotasCurve: Object.freeze({ linear: 1.0, cubic: 0.0 }),
+    pitchStiffness: Object.freeze({ refIas: 140, spanIas: 220, min: 0.40 }),
+    rollStiffness: Object.freeze({ refIas: 140, spanIas: 220, min: 0.40 }),
+    hotasPitchReturnRate: 1.8,
+    maxAileronRate: 0.85,
+  }),
+});
+
+export function resolveAircraftControlFeel(aircraftId) {
+  return AIRCRAFT_CONTROL_FEEL[aircraftId] ?? AIRCRAFT_CONTROL_FEEL.B738;
+}
+
+export function shapeHotasStick(value, baseLinear = 1.0, sensitivity = 1.0) {
+  const sens = Number.isFinite(sensitivity) ? Math.max(0.4, Math.min(1.5, sensitivity)) : 1.0;
+  const effLinear = Math.max(0, Math.min(1, baseLinear * sens + Math.max(0, sens - 1.0) * 0.35));
+  const effCubic = 1.0 - effLinear;
+  return effLinear * value + effCubic * (value ** 3);
+}
+
+function computeStiffness(iasKnots, { refIas, spanIas, min }) {
+  return Math.max(min, 1.0 - Math.max(0, (iasKnots - refIas) / spanIas) * (1.0 - min));
+}
+
 /**
  * Realistic Flight Control System
  * Supports keyboard, mouse yoke, HOTAS / joystick (T.Flight Hotas One), and on-screen UI with aerodynamic control stiffness,
@@ -16,6 +55,8 @@ export class FlightControls extends FlightControlLaws {
     this.hotasAileron = 0.0;
     this.hotasRudder = 0.0;
     this.hotasBrakes = 0.0;
+    this.hotasPitchActive = false;
+    this.hotasPitchReturning = false;
     this.hotas = new HotasController(this, options);
 
     // Keys pressed state
@@ -247,42 +288,61 @@ export class FlightControls extends FlightControlLaws {
   }
 
   updateSources(dt, iasKnots = 140, aircraftId = 'B738') {
-    if (aircraftId !== 'F16' || this.aircraftControlsDisabled) {
+    if (this.aircraftControlsDisabled) {
       return super.updateSources(dt, iasKnots, aircraftId);
     }
 
+    const feel = resolveAircraftControlFeel(aircraftId);
     const prevElevator = this.elevator;
     const prevAileron = this.aileron;
     super.updateSources(dt, iasKnots, aircraftId);
 
-    const shapeF16Hotas = value => 0.20 * value + 0.80 * (value ** 3);
+    const sensitivity = this.hotas?.stickSensitivity ?? 1.0;
+    const shapeStick = value => shapeHotasStick(value, feel.hotasCurve.linear, sensitivity);
 
     if (this.virtualElevator === null && !this.mouseControl) {
       const pitchKey = (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0)
         - (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0);
       const rawTargetE = Math.max(-1.0, Math.min(1.0,
-        this.touchElevator + shapeF16Hotas(this.hotasElevator) + pitchKey));
-      // Continue stiffening F-16 pitch above 360 kt (floor 0.24) so stick-to-G
-      // sensitivity stays consistent across 250-500 kt instead of scaling with qDyn.
-      const pitchStiffness = Math.max(0.24, 1.0 - Math.max(0, (iasKnots - 140) / 280.0) * 0.76);
+        this.touchElevator + shapeStick(this.hotasElevator) + pitchKey));
+      if (this.hotasElevator !== 0) {
+        this.hotasPitchActive = true;
+        this.hotasPitchReturning = false;
+      } else if (this.hotasPitchActive && rawTargetE === 0 && prevElevator !== 0) {
+        this.hotasPitchActive = false;
+        this.hotasPitchReturning = true;
+      } else if (rawTargetE !== 0) {
+        this.hotasPitchActive = false;
+        this.hotasPitchReturning = false;
+      }
+      const pitchStiffness = computeStiffness(iasKnots, feel.pitchStiffness);
       const targetE = rawTargetE * pitchStiffness;
       const keyboardPitchReturn = this.keyboardPitchReturning && pitchKey === 0 && rawTargetE === 0;
-      const hotasPitchReturn = rawTargetE === 0 && this.hotasElevator === 0 && prevElevator !== 0;
-      const elevRate = (this.touchPitchReturning || keyboardPitchReturn || hotasPitchReturn) ? 4.0 : 0.55;
+      const elevRate = (this.touchPitchReturning || keyboardPitchReturn)
+        ? 4.0
+        : (this.hotasPitchReturning ? feel.hotasPitchReturnRate : 0.55);
       const elevDelta = targetE - prevElevator;
       this.elevator = prevElevator + Math.sign(elevDelta) * Math.min(Math.abs(elevDelta), elevRate * dt);
-      if (this.elevator === 0) this.touchPitchReturning = false;
+      if (this.elevator === 0) {
+        this.touchPitchReturning = false;
+        this.hotasPitchReturning = false;
+      }
+    } else {
+      this.hotasPitchActive = false;
+      this.hotasPitchReturning = false;
     }
 
     if (this.virtualAileron === null && !this.mouseControl) {
       const rollKey = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0)
         - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
       const rawTargetA = Math.max(-1.0, Math.min(1.0,
-        this.touchAileron + shapeF16Hotas(this.hotasAileron) + rollKey));
-      const rollStiffness = Math.max(0.40, 1.0 - Math.max(0, (iasKnots - 140) / 220.0) * 0.55);
+        this.touchAileron + shapeStick(this.hotasAileron) + rollKey));
+      const rollStiffness = computeStiffness(iasKnots, feel.rollStiffness);
       const targetA = rawTargetA * rollStiffness;
+      const keyboardRollReturn = this.keyboardRollReturning && rollKey === 0 && rawTargetA === 0;
+      const ailRate = (this.touchRollReturning || keyboardRollReturn) ? 4.0 : feel.maxAileronRate;
       const aileronDelta = targetA - prevAileron;
-      this.aileron = prevAileron + Math.sign(aileronDelta) * Math.min(Math.abs(aileronDelta), 4.0 * dt);
+      this.aileron = prevAileron + Math.sign(aileronDelta) * Math.min(Math.abs(aileronDelta), ailRate * dt);
       if (this.aileron === 0) this.touchRollReturning = false;
     }
   }

@@ -366,6 +366,12 @@ describe('JoystickCheckDialog - Initialization & DOM Structure', () => {
     assert.strictEqual(sim.controls.hotas.deadzoneStick, 0.07);
     assert.strictEqual(dialog.deadzoneVal.textContent, '7%');
 
+    // Stick center sensitivity slider
+    dialog.stickSensitivitySlider.value = '0.75';
+    dialog.stickSensitivitySlider.dispatchEvent(new Event('input'));
+    assert.strictEqual(sim.controls.hotas.stickSensitivity, 0.75);
+    assert.strictEqual(dialog.stickSensitivityVal.textContent, '75%');
+
     // Verify storage persistence
     const saved = JSON.parse(mockStorage.getItem('flight3d.preferences.v1') || '{}');
     assert.ok(saved.joystick);
@@ -375,6 +381,7 @@ describe('JoystickCheckDialog - Initialization & DOM Structure', () => {
     assert.strictEqual(saved.joystick.pitchInverted, true);
     assert.strictEqual(saved.joystick.rudderMode, 'pedals');
     assert.strictEqual(saved.joystick.deadzoneStick, 0.07);
+    assert.strictEqual(saved.joystick.stickSensitivity, 0.75);
 
     dialog.close();
   });

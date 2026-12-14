@@ -544,7 +544,23 @@ describe('Manual precision', () => {
       c.hotas.elevator = 1.0;
       c.update(3, 450, other);
       assert.ok(Math.abs(c.elevator - 0.40) < 1e-12, `${other} pitch stiffness unchanged, got ${c.elevator}`);
+
+      // Released HOTAS pitch returns faster than the 0.55/s pull slew (1.8/s)
+      c.hotas.elevator = 0;
+      c.update(0.1, 450, other);
+      assert.ok(Math.abs(c.elevator - 0.22) < 1e-12, `${other} HOTAS pitch return 1.8/s, got ${c.elevator}`);
     }
+
+    // User stickSensitivity scales center response while preserving full ±1.0 authority
+    const tuned = makeControls();
+    tuned.hotas.applyConfig({ stickSensitivity: 0.5 });
+    tuned.hotas.elevator = 0.5;
+    tuned.update(3, 140, 'F16');
+    const expectedHalf = 0.10 * 0.5 + 0.90 * (0.5 ** 3);
+    assert.ok(Math.abs(tuned.elevator - expectedHalf) < 1e-12, `expected ${expectedHalf}, got ${tuned.elevator}`);
+    tuned.hotas.elevator = 1.0;
+    tuned.update(3, 140, 'F16');
+    assert.equal(tuned.elevator, 1.0, 'full stick authority preserved');
   });
 
   it('centres released keys within 250ms across speeds and timesteps, then accepts reversal', () => {

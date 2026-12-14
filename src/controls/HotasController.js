@@ -72,6 +72,7 @@ export class HotasController {
     this.rudderMode = options.rudderMode || 'auto'; // 'auto', 'twist', 'pedals'
     this.deadzoneStick = options.deadzoneStick ?? 0.04;
     this.deadzoneRudder = options.deadzoneRudder ?? 0.05;
+    this.stickSensitivity = options.stickSensitivity ?? 1.0;
     this.throttleDeltaThreshold = 0.005;
     this.throttleAxis = 3;
     this.rudderAxis = 2;
@@ -109,6 +110,9 @@ export class HotasController {
     if (typeof cfg.deadzoneRudder === 'number' && Number.isFinite(cfg.deadzoneRudder)) {
       this.deadzoneRudder = Math.max(0, Math.min(0.2, cfg.deadzoneRudder));
     }
+    if (typeof cfg.stickSensitivity === 'number' && Number.isFinite(cfg.stickSensitivity)) {
+      this.stickSensitivity = Math.max(0.4, Math.min(1.5, cfg.stickSensitivity));
+    }
     if (cfg.combatButtons && typeof cfg.combatButtons === 'object') {
       for (const action of ['missile', 'gun', 'target', 'chaff', 'flare']) {
         const index = cfg.combatButtons[action];
@@ -131,6 +135,7 @@ export class HotasController {
       rudderMode: this.rudderMode,
       deadzoneStick: this.deadzoneStick,
       deadzoneRudder: this.deadzoneRudder,
+      stickSensitivity: this.stickSensitivity,
     };
   }
 

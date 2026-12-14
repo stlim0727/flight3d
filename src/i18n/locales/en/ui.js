@@ -564,6 +564,7 @@ export default {
   "joystick.rudder.source.pedals": "Rocker / Pedals (Axis 4)",
   "joystick.rudder.source.xbox": "Right Stick X (Axis 2)",
   "joystick.deadzone": "Center Deadzone",
+  "joystick.stickSensitivity": "Stick Center Sensitivity",
   "joystick.buttons.title": "Buttons & POV Hat Live Monitor",
   "joystick.raw.title": "Raw Gamepad Axes & Buttons Details",
   "joystick.hw.tips": "💡 T.Flight Hotas One Hardware Tips & Troubleshooting",

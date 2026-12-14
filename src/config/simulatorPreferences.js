@@ -43,6 +43,9 @@ function validateSimulatorPreferences(value) {
     if (typeof value.joystick.deadzoneRudder === 'number' && Number.isFinite(value.joystick.deadzoneRudder)) {
       joy.deadzoneRudder = Math.max(0, Math.min(0.2, value.joystick.deadzoneRudder));
     }
+    if (typeof value.joystick.stickSensitivity === 'number' && Number.isFinite(value.joystick.stickSensitivity)) {
+      joy.stickSensitivity = Math.max(0.4, Math.min(1.5, value.joystick.stickSensitivity));
+    }
     if (value.joystick.combatButtons && typeof value.joystick.combatButtons === 'object') {
       joy.combatButtons = {};
       for (const action of ['missile', 'gun', 'target', 'chaff', 'flare']) {

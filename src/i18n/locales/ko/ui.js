@@ -564,6 +564,7 @@ export default {
   "joystick.rudder.source.pedals": "로커/페달 (Axis 4)",
   "joystick.rudder.source.xbox": "우측 스틱 X (Axis 2)",
   "joystick.deadzone": "중앙 데드존",
+  "joystick.stickSensitivity": "스틱 중앙 감도",
   "joystick.buttons.title": "버튼 및 햇 스위치 실시간 점검",
   "joystick.raw.title": "원시 입력 데이터 상세 (Raw Gamepad Axes & Buttons)",
   "joystick.hw.tips": "💡 T.Flight Hotas One 하드웨어 팁 & 문제 해결",

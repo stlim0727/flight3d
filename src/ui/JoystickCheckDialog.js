@@ -280,6 +280,13 @@ export class JoystickCheckDialog {
                 <span class="joystick-slider-val" data-deadzone-val>4%</span>
               </div>
             </div>
+            <div class="joystick-field">
+              <label class="joystick-field-label" data-i18n="joystick.stickSensitivity">스틱 중앙 감도</label>
+              <div class="joystick-slider-wrap">
+                <input type="range" min="0.4" max="1.5" step="0.05" value="1" data-range-stick-sensitivity>
+                <span class="joystick-slider-val" data-stick-sensitivity-val>100%</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -333,6 +340,8 @@ export class JoystickCheckDialog {
     this.rudderModeSelect = this.dialog.querySelector('[data-select-rudder-mode]');
     this.deadzoneSlider = this.dialog.querySelector('[data-range-deadzone]');
     this.deadzoneVal = this.dialog.querySelector('[data-deadzone-val]');
+    this.stickSensitivitySlider = this.dialog.querySelector('[data-range-stick-sensitivity]');
+    this.stickSensitivityVal = this.dialog.querySelector('[data-stick-sensitivity-val]');
 
     this.valPitch = this.dialog.querySelector('[data-val-pitch]');
     this.barPitch = this.dialog.querySelector('[data-bar-pitch]');
@@ -485,6 +494,14 @@ export class JoystickCheckDialog {
       this.savePreferences();
     });
 
+    // Stick center sensitivity slider
+    this.stickSensitivitySlider?.addEventListener('input', () => {
+      const val = parseFloat(this.stickSensitivitySlider.value);
+      if (this.stickSensitivityVal) this.stickSensitivityVal.textContent = `${Math.round(val * 100)}%`;
+      this.hotas?.applyConfig({ stickSensitivity: val });
+      this.savePreferences();
+    });
+
     // Reset defaults
     this.dialog.querySelector('[data-joystick-reset]')?.addEventListener('click', () => {
       this.resetDefaults();
@@ -512,6 +529,11 @@ export class JoystickCheckDialog {
       const dz = config.deadzoneStick ?? 0.04;
       this.deadzoneSlider.value = String(dz);
       if (this.deadzoneVal) this.deadzoneVal.textContent = `${Math.round(dz * 100)}%`;
+    }
+    if (this.stickSensitivitySlider) {
+      const sens = config.stickSensitivity ?? 1.0;
+      this.stickSensitivitySlider.value = String(sens);
+      if (this.stickSensitivityVal) this.stickSensitivityVal.textContent = `${Math.round(sens * 100)}%`;
     }
 
     this.refreshConfigUI();
@@ -853,6 +875,7 @@ export class JoystickCheckDialog {
       rudderMode: 'auto',
       deadzoneStick: 0.04,
       deadzoneRudder: 0.05,
+      stickSensitivity: 1.0,
       customMapping: null,
       combatButtons: { missile: -1, gun: -1, target: -1, chaff: -1, flare: -1 },
     };
