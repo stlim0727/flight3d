@@ -119,7 +119,7 @@ export class ImpactSoundEffects {
     const at = this.ctx.currentTime;
     this.toneLayer(output, { at, dur: 0.25, f0: rand(80, 95), f1: 60, amp: 0.35 * s, decay: 0.06 });
     this.noiseLayer(output, { at, dur: 0.2, type: 'lowpass', f0: 900, f1: 500, q: 1.2, amp: 0.4 * s, decay: 0.03 });
-    this.noiseLayer(output, { at, dur: 0.25, type: 'bandpass', f0: rand(600, 700), q: 10, amp: 0.55 * s, decay: 0.05 });
+    this.noiseLayer(output, { at, dur: 0.22, type: 'bandpass', f0: rand(240, 320), q: 2.2, amp: 0.35 * s, decay: 0.06 });
   }
 
   /** Ploughing through a tree: splintering crackle, bright debris, a low thud. */

@@ -228,7 +228,7 @@ export class FlightAudio {
     this.impacts?.updateScrape(state.bodyScrape, now);
 
     // A water touchdown is heard as the water impact, not as tyres on pavement.
-    if (state.touchdown && !this.touchdownActive && !state.onWater && now - this.lastTouchdownTime >= 0.25) {
+    if (state.touchdown && !this.touchdownActive && !state.onWater && !state.crashed && now - this.lastTouchdownTime >= 0.25) {
       this.lastTouchdownTime = now;
       this.playTouchdownScreech(state.groundSpeedKnots ?? state.iasKnots ?? 0);
       this.playTouchdownThump(state.touchdownSinkRate ?? Math.abs(state.vsiFpm ?? 0) / 196.85);
@@ -365,16 +365,16 @@ export class FlightAudio {
   }
 
   /**
-   * Wreckage striking the ground (a knock) or the sea (a small slap) after the
-   * crash. Heard outside like the crash itself, so it does not wait for reset.
+   * Wreckage striking the sea (a small slap) after a crash. Ground debris knocks
+   * are suppressed after a total crash so post-impact wreckage does not rattle.
    */
   playDebrisContact(severity = 1, surface = 'ground') {
+    if (surface !== 'water') return;
     if (!this.ctx || !this.impacts || this.effectiveVolume === 0 || !(severity > 0)) return;
     const now = this.ctx.currentTime;
     if (now - this._lastImpactCue.debris < IMPACT_CUE_COALESCE_S) return;
     this._lastImpactCue.debris = now;
-    if (surface === 'water') this.impacts.playWaterImpact(0.25 * severity, this.masterGain);
-    else this.impacts.playKnock(severity, this.masterGain);
+    this.impacts.playWaterImpact(0.25 * severity, this.masterGain);
   }
 
   _impactCueReady(kind, severity) {
