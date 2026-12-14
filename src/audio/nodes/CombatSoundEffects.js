@@ -21,6 +21,8 @@ export class CombatSoundEffects {
     this.missileFlightNodes = null;
     this.pendingExplosions = [];
     this._lastAaBurstAt = -Infinity;
+    this._lastHeavyAaBurstAt = -Infinity;
+    this._lastLightAaBurstAt = -Infinity;
     this._whiteNoise = null;
     this._whiteNoiseContext = null;
   }
@@ -488,14 +490,22 @@ export class CombatSoundEffects {
     const safeDistance = Math.max(0, Number.isFinite(distance) ? distance : 0);
     if (safeDistance >= 4500) return;
     const now = this.ctx.currentTime;
-    // Coalesce simultaneous bursts across CV-6's 44 mounts so AA reads as heavy salvos, not rapid pops.
-    if (now - this._lastAaBurstAt < 0.11) return;
+    const heavy = Boolean(options?.heavy);
+    // Coalesce heavy and light AA separately so rapid 20mm streams never mute 5" salvos,
+    // while allowing overlapping staccato bursts across the carrier's batteries.
+    if (heavy) {
+      if (now - this._lastHeavyAaBurstAt < 0.09) return;
+      this._lastHeavyAaBurstAt = now;
+    } else {
+      if (now - this._lastLightAaBurstAt < 0.045) return;
+      this._lastLightAaBurstAt = now;
+    }
     this._lastAaBurstAt = now;
 
-    const heavy = Boolean(options?.heavy);
-    const attenuation = Math.min(1.0, Math.max(0.03, 1 / (1 + safeDistance / (heavy ? 1800 : 1100))));
+    const attenuation = Math.min(1.0, Math.max(0.04, 1 / (1 + safeDistance / (heavy ? 1800 : 1350))));
     const at = now + propagationDelaySeconds(safeDistance);
-    const duration = heavy ? 0.85 : 0.38;
+    const rounds = heavy ? 1 : Math.max(1, Math.min(12, Math.round(options?.rounds ?? 6)));
+    const duration = heavy ? 0.85 : Math.min(1.55, Math.max(0.4, rounds * 0.115));
     const rate = this.ctx.sampleRate;
     const length = Math.max(1, Math.floor(rate * duration));
     const buffer = this.ctx.createBuffer(1, length, rate);
@@ -514,8 +524,7 @@ export class CombatSoundEffects {
         data[i] = Math.tanh(brown * 1.8 + thump * 0.9 + snap) * Math.exp(-t / 0.24);
       }
     } else {
-      const rounds = Math.max(1, Math.min(4, Math.round(options?.rounds ?? 3)));
-      const step = Math.max(1, Math.floor((length * 0.72) / rounds));
+      const step = Math.max(1, Math.floor((length * 0.88) / rounds));
       let brown = 0;
       for (let i = 0; i < length; i++) {
         const white = Math.random() * 2 - 1;
@@ -523,8 +532,8 @@ export class CombatSoundEffects {
         const idx = Math.min(rounds - 1, Math.floor(i / step));
         const localT = (i - idx * step) / rate;
         const punch = Math.sin(2 * Math.PI * 115 * localT) * Math.exp(-localT / 0.025);
-        const bark = (brown * 1.5 + white * 0.55 + punch * 0.75) * Math.exp(-localT / 0.045);
-        const tail = brown * 0.35 * Math.exp(-(i / rate) / 0.16);
+        const bark = (brown * 1.5 + white * 0.55 + punch * 0.75) * Math.exp(-localT / 0.042);
+        const tail = brown * 0.3 * Math.exp(-(i / rate) / Math.max(0.18, duration * 0.45));
         data[i] = Math.tanh(bark + tail);
       }
     }
@@ -533,10 +542,10 @@ export class CombatSoundEffects {
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.setValueAtTime(0.5, at);
-    filter.frequency.setValueAtTime(heavy ? 650 : 1550, at);
-    filter.frequency.exponentialRampToValueAtTime(heavy ? 120 : 420, at + duration * 0.85);
+    filter.frequency.setValueAtTime(heavy ? 650 : 1650, at);
+    filter.frequency.exponentialRampToValueAtTime(heavy ? 120 : 440, at + duration * 0.85);
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime((heavy ? 0.85 : 0.42) * attenuation, at);
+    gain.gain.setValueAtTime((heavy ? 0.85 : 0.48) * attenuation, at);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
     source.connect(filter);
     filter.connect(gain);
