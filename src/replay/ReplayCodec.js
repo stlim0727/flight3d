@@ -6,7 +6,7 @@ export const REPLAY_TRACK_VERSION = 2;
 // Multiplayer room tracks only: solo flights stay v2 so older builds can still import them.
 export const ROOM_TRACK_VERSION = 3;
 // Combat tracks append a compact missile/bandit section after the pose frames.
-export const COMBAT_TRACK_VERSION = 9;
+export const COMBAT_TRACK_VERSION = 10;
 export const COMBAT_SECTION_HEADER_BYTES = 18;
 export const COMBAT_EVENT_BYTES = 32;
 export const COMBAT_DIAGNOSTIC_BYTES = 28;
@@ -451,7 +451,7 @@ function writeCombat(view, offset, combat, version = COMBAT_TRACK_VERSION) {
         const normZone = rawZone === 'leftWing' ? 'wingL' : rawZone === 'rightWing' ? 'wingR' : rawZone;
         const zoneIdx = HIT_ZONES.indexOf(normZone);
         const sourceCode = event.source === 'gun' ? 1 : event.source === 'antiAir' ? 2 : event.source === 'missile' ? 3 : 0;
-        extra = (zoneIdx >= 0 ? zoneIdx : 0) | (sourceCode << 5);
+        extra = version >= 10 ? ((zoneIdx >= 0 ? zoneIdx : 0) | (sourceCode << 5)) : (zoneIdx >= 0 ? zoneIdx : 0);
       } else if (event.kind === 'detonation') {
         extra = (event.reason === 'surface_collision' || event.surface) ? 2 : 1;
       }
@@ -712,11 +712,15 @@ function readCombat(view, offset, sectionLength, version) {
         }
       } else if (kind === 'damage' || kind === 'kill') {
         if (version >= 8 || flags > 0) eventObj.targetId = flags;
-        eventObj.hitZone = HIT_ZONES[extra & 7] || 'unknown';
-        const sourceCode = (extra >> 5) & 7;
-        if (sourceCode === 1) eventObj.source = 'gun';
-        else if (sourceCode === 2) eventObj.source = 'antiAir';
-        else if (sourceCode === 3) eventObj.source = 'missile';
+        if (version >= 10) {
+          eventObj.hitZone = HIT_ZONES[extra & 7] || 'unknown';
+          const sourceCode = (extra >> 5) & 7;
+          if (sourceCode === 1) eventObj.source = 'gun';
+          else if (sourceCode === 2) eventObj.source = 'antiAir';
+          else if (sourceCode === 3) eventObj.source = 'missile';
+        } else {
+          eventObj.hitZone = HIT_ZONES[extra] || 'unknown';
+        }
         if (kind === 'damage') {
           eventObj.amount = vx;
           eventObj.damage = vx;
