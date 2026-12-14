@@ -450,7 +450,8 @@ function writeCombat(view, offset, combat, version = COMBAT_TRACK_VERSION) {
         const rawZone = event.hitZone ?? event.zone;
         const normZone = rawZone === 'leftWing' ? 'wingL' : rawZone === 'rightWing' ? 'wingR' : rawZone;
         const zoneIdx = HIT_ZONES.indexOf(normZone);
-        extra = zoneIdx >= 0 ? zoneIdx : 0;
+        const sourceCode = event.source === 'gun' ? 1 : event.source === 'antiAir' ? 2 : event.source === 'missile' ? 3 : 0;
+        extra = (zoneIdx >= 0 ? zoneIdx : 0) | (sourceCode << 5);
       } else if (event.kind === 'detonation') {
         extra = (event.reason === 'surface_collision' || event.surface) ? 2 : 1;
       }
@@ -711,7 +712,11 @@ function readCombat(view, offset, sectionLength, version) {
         }
       } else if (kind === 'damage' || kind === 'kill') {
         if (version >= 8 || flags > 0) eventObj.targetId = flags;
-        eventObj.hitZone = HIT_ZONES[extra] || 'unknown';
+        eventObj.hitZone = HIT_ZONES[extra & 7] || 'unknown';
+        const sourceCode = (extra >> 5) & 7;
+        if (sourceCode === 1) eventObj.source = 'gun';
+        else if (sourceCode === 2) eventObj.source = 'antiAir';
+        else if (sourceCode === 3) eventObj.source = 'missile';
         if (kind === 'damage') {
           eventObj.amount = vx;
           eventObj.damage = vx;

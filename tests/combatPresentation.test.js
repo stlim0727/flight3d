@@ -383,3 +383,71 @@ test('CombatSoundEffects.playBulletHit synthesizes impact thud, crack, and metal
   fx.playBulletHit(10, { isPlayer: true, heavy: false }, false, 1);
   assert.equal(started, 3);
 });
+
+test('presentCombatEvent routes lethal gun/AA kills through playBulletHit and onKill', () => {
+  const hits = [];
+  const kills = [];
+  const audio = {
+    playBulletHit(distance, options) { hits.push({ distance: Math.round(distance), options }); },
+  };
+  const camera = { position: new THREE.Vector3(0, 0, 0) };
+  presentCombatEvent({
+    type: 'kill',
+    source: 'gun',
+    position: new THREE.Vector3(0, 0, 150),
+  }, { audio, camera, onKill: e => kills.push(e.type) });
+  presentCombatEvent({
+    type: 'kill',
+    source: 'antiAir',
+    amount: 0.012,
+    position: new THREE.Vector3(0, 0, 300),
+  }, { audio, camera, onKill: e => kills.push(e.type) });
+  assert.deepEqual(kills, ['kill', 'kill']);
+  assert.deepEqual(hits, [
+    { distance: 150, options: { isPlayer: false, heavy: false } },
+    { distance: 300, options: { isPlayer: false, heavy: true } },
+  ]);
+});
+
+test('ReplayRecorder and ReplayCodec preserve hit source on damage and kill events', async () => {
+  const { ReplayRecorder } = await import('../src/core/ReplayRecorder.js');
+  const { encodeTrack, decodeTrack } = await import('../src/replay/ReplayCodec.js');
+  const recorder = new ReplayRecorder();
+  recorder.start({ airport: 'coastal', aircraft: 'F16', scenario: 'cruise', gearIds: [], bodyIds: [] });
+  recorder.recordCombatEvent({
+    type: 'damage',
+    source: 'antiAir',
+    target: { id: 3, damage: 0.25 },
+    hitZone: 'wingL',
+    amount: 0.012,
+    position: { x: 10, y: 200, z: -50 },
+  });
+  recorder.recordCombatEvent({
+    type: 'kill',
+    source: 'gun',
+    target: { id: 4, damage: 1 },
+    hitZone: 'fuselage',
+    amount: 0.2,
+    position: { x: 20, y: 250, z: -80 },
+  });
+  const baseSample = {
+    timeSec: 0, x: 0, y: 100, z: 0, qx: 0, qy: 0, qz: 0, qw: 1,
+    vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0,
+    airspeedKt: 250, aoaDeg: 2, throttle: 0.8, flaps: 0, gear: 0,
+    compressions: {}, gearDamage: {}, bodyDamage: {},
+    engine1: { n1: 0.8, egt: 500, fuelFlow: 1 }, engine2: { n1: 0, egt: 0, fuelFlow: 0 },
+  };
+  const decoded = decodeTrack(encodeTrack({
+    intervalSec: 0.2,
+    durationSec: 1,
+    metadata: { airport: 'coastal', aircraft: 'F16', scenario: 'cruise', gearIds: [], bodyIds: [] },
+    samples: [baseSample, { ...baseSample, timeSec: 1 }],
+    gearIds: [],
+    bodyIds: [],
+    combat: recorder.combat,
+  }));
+  assert.equal(decoded.combat.events[0].source, 'antiAir');
+  assert.equal(decoded.combat.events[0].hitZone, 'wingL');
+  assert.equal(decoded.combat.events[1].source, 'gun');
+  assert.equal(decoded.combat.events[1].hitZone, 'fuselage');
+});

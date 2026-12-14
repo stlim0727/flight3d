@@ -359,6 +359,7 @@ export class ReplayRecorder {
       eventRecord.damage = event.damage ?? event.target?.damage ?? 0;
       eventRecord.damageZones = event.damageZones ? { ...event.damageZones } : null;
       eventRecord.hitZone = event.hitZone ?? event.zone ?? 'fuselage';
+      eventRecord.source = event.source ?? null;
       eventRecord.amount = event.amount ?? null;
       if (normalizedKind === 'damage') eventRecord.vx = eventRecord.amount;
     } else if (normalizedKind === 'unresolved_end') {
