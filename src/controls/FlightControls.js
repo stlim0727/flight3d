@@ -246,6 +246,47 @@ export class FlightControls extends FlightControlLaws {
     return this.updateSources(dt, iasKnots, aircraftId);
   }
 
+  updateSources(dt, iasKnots = 140, aircraftId = 'B738') {
+    if (aircraftId !== 'F16' || this.aircraftControlsDisabled) {
+      return super.updateSources(dt, iasKnots, aircraftId);
+    }
+
+    const prevElevator = this.elevator;
+    const prevAileron = this.aileron;
+    super.updateSources(dt, iasKnots, aircraftId);
+
+    const shapeF16Hotas = value => 0.20 * value + 0.80 * (value ** 3);
+
+    if (this.virtualElevator === null && !this.mouseControl) {
+      const pitchKey = (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0)
+        - (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0);
+      const rawTargetE = Math.max(-1.0, Math.min(1.0,
+        this.touchElevator + shapeF16Hotas(this.hotasElevator) + pitchKey));
+      // Continue stiffening F-16 pitch above 360 kt (floor 0.24) so stick-to-G
+      // sensitivity stays consistent across 250-500 kt instead of scaling with qDyn.
+      const pitchStiffness = Math.max(0.24, 1.0 - Math.max(0, (iasKnots - 140) / 280.0) * 0.76);
+      const targetE = rawTargetE * pitchStiffness;
+      const keyboardPitchReturn = this.keyboardPitchReturning && pitchKey === 0 && rawTargetE === 0;
+      const hotasPitchReturn = rawTargetE === 0 && this.hotasElevator === 0 && prevElevator !== 0;
+      const elevRate = (this.touchPitchReturning || keyboardPitchReturn || hotasPitchReturn) ? 4.0 : 0.55;
+      const elevDelta = targetE - prevElevator;
+      this.elevator = prevElevator + Math.sign(elevDelta) * Math.min(Math.abs(elevDelta), elevRate * dt);
+      if (this.elevator === 0) this.touchPitchReturning = false;
+    }
+
+    if (this.virtualAileron === null && !this.mouseControl) {
+      const rollKey = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0)
+        - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
+      const rawTargetA = Math.max(-1.0, Math.min(1.0,
+        this.touchAileron + shapeF16Hotas(this.hotasAileron) + rollKey));
+      const rollStiffness = Math.max(0.40, 1.0 - Math.max(0, (iasKnots - 140) / 220.0) * 0.55);
+      const targetA = rawTargetA * rollStiffness;
+      const aileronDelta = targetA - prevAileron;
+      this.aileron = prevAileron + Math.sign(aileronDelta) * Math.min(Math.abs(aileronDelta), 4.0 * dt);
+      if (this.aileron === 0) this.touchRollReturning = false;
+    }
+  }
+
   setParkingBrake(enabled) {
     this.parkingBrake = Boolean(enabled);
     if (this.parkingBrake) {

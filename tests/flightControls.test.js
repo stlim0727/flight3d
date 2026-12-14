@@ -505,7 +505,9 @@ describe('Manual precision', () => {
       c.hotas.elevator = value;
       c.hotas.aileron = value;
       c.update(3, 140, aircraftId);
-      const shaped = .35 * value + .65 * value ** 3;
+      const shaped = aircraftId === 'F16'
+        ? .20 * value + .80 * value ** 3
+        : .35 * value + .65 * value ** 3;
       assert.ok(Math.abs(c.elevator - shaped) < 1e-12);
       assert.ok(Math.abs(c.aileron - shaped) < 1e-12);
       c.update(3, 140, 'B738');
@@ -520,6 +522,28 @@ describe('Manual precision', () => {
       c.update(3, 140, aircraftId);
       assert.equal(c.elevator, value);
       assert.equal(c.aileron, value);
+    }
+  });
+
+  it('scales F-16 pitch stiffness above 360 kt and centres released HOTAS pitch without affecting C172/B738', () => {
+    const f16 = makeControls();
+    f16.hotas.elevator = 1.0;
+    f16.hotas.aileron = 1.0;
+    f16.update(3, 450, 'F16');
+    assert.ok(Math.abs(f16.elevator - 0.24) < 1e-12, `F16 450kt pitch stiffness floor, got ${f16.elevator}`);
+    assert.ok(Math.abs(f16.aileron - 0.40) < 1e-12, `F16 450kt roll stiffness preserved, got ${f16.aileron}`);
+
+    // Releasing HOTAS stick centres F-16 elevator within 100ms instead of hanging at 0.55/s
+    f16.hotas.elevator = 0;
+    f16.update(0.1, 450, 'F16');
+    assert.equal(f16.elevator, 0);
+
+    // Other aircraft keep the 0.40 stiffness floor
+    for (const other of ['C172', 'B738']) {
+      const c = makeControls();
+      c.hotas.elevator = 1.0;
+      c.update(3, 450, other);
+      assert.ok(Math.abs(c.elevator - 0.40) < 1e-12, `${other} pitch stiffness unchanged, got ${c.elevator}`);
     }
   });
 
