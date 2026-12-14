@@ -23,6 +23,9 @@ export class CombatSoundEffects {
     this._lastAaBurstAt = -Infinity;
     this._lastHeavyAaBurstAt = -Infinity;
     this._lastLightAaBurstAt = -Infinity;
+    this._lastAaWhizAt = -Infinity;
+    this._lastWhizSyncAt = null;
+    this._whizzedBullets = new WeakMap();
     this._carrierAlertStates = new Map();
     this._whiteNoise = null;
     this._whiteNoiseContext = null;
@@ -32,6 +35,8 @@ export class CombatSoundEffects {
     this.stopGunFire();
     this.stopMissileFlight();
     this.cancelPendingExplosions();
+    this._lastWhizSyncAt = null;
+    this._whizzedBullets = new WeakMap();
     this._carrierAlertStates.clear();
   }
 
@@ -554,6 +559,114 @@ export class CombatSoundEffects {
     gain.connect(this.masterGain);
     source.start(at);
     if (at > now) this.pendingExplosions.push({ sources: [source], endAt: at + duration + 0.05 });
+  }
+
+  syncAntiAirWhiz(antiAirVessels = [], cameraPosition = null, isMuted = false, volume = 1) {
+    if (!this.ctx || isMuted || volume === 0 || !cameraPosition || !antiAirVessels?.length) return;
+    const now = this.ctx.currentTime;
+    const maxBackSec = Number.isFinite(this._lastWhizSyncAt)
+      ? Math.max(0.12, Math.min(0.25, now - this._lastWhizSyncAt + 0.02))
+      : 0.15;
+    this._lastWhizSyncAt = now;
+    let closest = null;
+    for (const vessel of antiAirVessels) {
+      for (const battery of vessel?.antiAir ?? []) {
+        for (const bullet of battery?.gun?.bullets ?? []) {
+          if (!bullet?.alive || !bullet.position || !bullet.velocity) continue;
+          const age = bullet.age ?? 0;
+          let state = this._whizzedBullets.get(bullet);
+          if (!state) {
+            state = { lastAge: age, whizzed: false };
+            this._whizzedBullets.set(bullet, state);
+          } else if (age < state.lastAge) {
+            state.whizzed = false;
+          }
+          state.lastAge = age;
+          if (state.whizzed || age < 0.02) continue;
+
+          const vx = bullet.velocity.x;
+          const vy = bullet.velocity.y;
+          const vz = bullet.velocity.z;
+          const speedSq = vx * vx + vy * vy + vz * vz;
+          if (speedSq < 100) continue;
+
+          const dx = cameraPosition.x - bullet.position.x;
+          const dy = cameraPosition.y - bullet.position.y;
+          const dz = cameraPosition.z - bullet.position.z;
+          const dot = dx * vx + dy * vy + dz * vz;
+          if (dot > 0) continue; // Still approaching; trigger right as it passes.
+
+          const tBack = dot / speedSq;
+          if (tBack < -maxBackSec) continue;
+          const px = dx - vx * tBack;
+          const py = dy - vy * tBack;
+          const pz = dz - vz * tBack;
+          const perpSq = px * px + py * py + pz * pz;
+          const heavy = (bullet.spec?.projectileDiameterM ?? 0) >= 0.08;
+          const maxRadius = heavy ? 110 : 65;
+          if (perpSq > maxRadius * maxRadius) continue;
+
+          state.whizzed = true;
+          const dist = Math.sqrt(perpSq);
+          if (!closest || dist < closest.dist) {
+            closest = { dist, heavy };
+          }
+        }
+      }
+    }
+    if (closest) {
+      this.playAntiAirWhiz(closest.dist, { heavy: closest.heavy }, isMuted, volume);
+    }
+  }
+
+  playAntiAirWhiz(distance = 0, options = null, isMuted = false, volume = 1) {
+    if (!this.ctx || isMuted || volume === 0) return;
+    const heavy = Boolean(options?.heavy);
+    const maxRadius = heavy ? 110 : 65;
+    const safeDistance = Math.max(0, Number.isFinite(distance) ? distance : 0);
+    const proximity = Math.max(0, 1 - safeDistance / maxRadius);
+    if (proximity <= 0) return;
+
+    const now = this.ctx.currentTime;
+    if (now - this._lastAaWhizAt < 0.055) return;
+    this._lastAaWhizAt = now;
+
+    const duration = heavy ? 0.28 : 0.16;
+    const noise = this.whiteNoiseSource();
+    noise.loop = true;
+
+    const sweep = this.ctx.createBiquadFilter();
+    sweep.type = 'bandpass';
+    sweep.Q.setValueAtTime(heavy ? 1.8 : 2.4, now);
+    sweep.frequency.setValueAtTime(heavy ? 1500 : 3400, now);
+    sweep.frequency.exponentialRampToValueAtTime(heavy ? 190 : 480, now + duration);
+
+    const level = (heavy ? 0.55 : 0.42) * volume * (0.25 + 0.75 * proximity * proximity);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(level, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    noise.connect(sweep);
+    sweep.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + duration + 0.02);
+
+    if (proximity > 0.35) {
+      const snap = this.whiteNoiseSource();
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1800, now);
+      const snapGain = this.ctx.createGain();
+      snapGain.gain.setValueAtTime(level * 0.7, now);
+      snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+      snap.connect(hp);
+      hp.connect(snapGain);
+      snapGain.connect(this.masterGain);
+      snap.start(now);
+      snap.stop(now + 0.04);
+    }
   }
 
   syncCarrierAlert(antiAirVessels = [], cameraPosition = null, isMuted = false, volume = 1) {

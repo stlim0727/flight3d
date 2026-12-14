@@ -198,20 +198,92 @@ test('presentCombatEvent routes aaBurst to spatial AA burst audio', () => {
   assert.deepEqual(calls, [[500, { heavy: true, rounds: 1 }]]);
 });
 
-test('syncCombatAudio forwards antiAirVessels to syncCarrierAlert unless paused', () => {
-  const calls = [];
+test('syncCombatAudio forwards antiAirVessels to syncAntiAirWhiz and syncCarrierAlert unless paused', () => {
+  const whizCalls = [];
+  const alertCalls = [];
   const audio = {
     syncMissileFlight() {},
     syncRemoteEngines() {},
+    syncAntiAirWhiz(vessels, camPos) {
+      whizCalls.push({ count: vessels.length, samePos: camPos?.z === 42 });
+    },
     syncCarrierAlert(vessels, camPos) {
-      calls.push({ count: vessels.length, samePos: camPos?.x === 15 });
+      alertCalls.push({ count: vessels.length, samePos: camPos?.z === 42 });
     },
   };
-  const camera = { position: new THREE.Vector3(15, 0, 0) };
+  const camera = { position: new THREE.Vector3(0, 0, 42) };
   const antiAirVessels = [{ id: 'cv6', antiAir: [] }];
   syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: false });
   syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: true });
-  assert.deepEqual(calls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+  assert.deepEqual(whizCalls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+  assert.deepEqual(alertCalls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+});
+
+test('CombatSoundEffects.syncAntiAirWhiz triggers once per passing bullet and resets on pooled reuse', async () => {
+  const { CombatSoundEffects } = await import('../src/audio/nodes/CombatSoundEffects.js');
+  const ctx = { currentTime: 1 };
+  const fx = new CombatSoundEffects(ctx, {}, {}, () => {});
+  const whizzes = [];
+  fx.playAntiAirWhiz = (dist, options) => whizzes.push({ dist: Math.round(dist), heavy: options.heavy });
+
+  const cam = new THREE.Vector3(0, 100, 0);
+  const bullet = {
+    alive: true,
+    age: 0.2,
+    position: new THREE.Vector3(0, 100, 20),
+    velocity: new THREE.Vector3(0, 0, -800),
+    spec: { projectileDiameterM: 0.02 },
+  };
+  const vessels = [{ antiAir: [{ gun: { bullets: [bullet] } }] }];
+
+  // Approaching: dot > 0, no whiz yet.
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.equal(whizzes.length, 0);
+
+  // Just passed camera by 12m laterally and 8m past: triggers once.
+  ctx.currentTime = 1.03;
+  bullet.age = 0.23;
+  bullet.position.set(12, 100, -8);
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.deepEqual(whizzes, [{ dist: 12, heavy: false }]);
+
+  // Next frame of same flight: does not re-trigger.
+  ctx.currentTime = 1.04;
+  bullet.age = 0.24;
+  bullet.position.set(12, 100, -16);
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.equal(whizzes.length, 1);
+
+  // Pooled reuse observed early (age=0.05 < 0.24), then passes at a GREATER age (0.30 > 0.23) across 100ms frame.
+  ctx.currentTime = 1.06;
+  bullet.age = 0.05;
+  bullet.position.set(0, 140, 200);
+  bullet.spec.projectileDiameterM = 0.127;
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.equal(whizzes.length, 1);
+
+  ctx.currentTime = 1.16;
+  bullet.age = 0.30;
+  bullet.position.set(0, 140, -80); // 100ms past closest approach at 800 m/s
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.deepEqual(whizzes, [{ dist: 12, heavy: false }, { dist: 40, heavy: true }]);
+});
+
+test('CombatSoundEffects.playAntiAirWhiz synthesizes noise sweep and snap without error', async () => {
+  const { CombatSoundEffects } = await import('../src/audio/nodes/CombatSoundEffects.js');
+  const param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  let started = 0;
+  const ctx = {
+    currentTime: 2,
+    sampleRate: 44100,
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => ({ buffer: null, loop: false, connect() {}, start() { started += 1; }, stop() {} }),
+    createBiquadFilter: () => ({ type: '', Q: param(), frequency: param(), connect() {} }),
+    createGain: () => ({ gain: param(), connect() {} }),
+  };
+  const fx = new CombatSoundEffects(ctx, {}, {}, () => {});
+  fx.playAntiAirWhiz(10, { heavy: false }, false, 1);
+  assert.equal(started, 2); // sweep + supersonic snap
 });
 
 test('CombatSoundEffects.syncCarrierAlert fires General Quarters once per engagement within 2500m', async () => {
