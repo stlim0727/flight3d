@@ -197,3 +197,59 @@ test('presentCombatEvent routes aaBurst to spatial AA burst audio', () => {
   }, { audio, camera }), 'aaBurst');
   assert.deepEqual(calls, [[500, { heavy: true, rounds: 1 }]]);
 });
+
+test('syncCombatAudio forwards antiAirVessels to syncAntiAirWhiz unless paused', () => {
+  const calls = [];
+  const audio = {
+    syncMissileFlight() {},
+    syncRemoteEngines() {},
+    syncAntiAirWhiz(vessels, camPos) {
+      calls.push({ count: vessels.length, samePos: camPos?.z === 42 });
+    },
+  };
+  const camera = { position: new THREE.Vector3(0, 0, 42) };
+  const antiAirVessels = [{ antiAir: [] }];
+  syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: false });
+  syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: true });
+  assert.deepEqual(calls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+});
+
+test('CombatSoundEffects.syncAntiAirWhiz triggers once per passing bullet and resets on pooled reuse', async () => {
+  const { CombatSoundEffects } = await import('../src/audio/nodes/CombatSoundEffects.js');
+  const fx = new CombatSoundEffects({ currentTime: 1 }, {}, {}, () => {});
+  const whizzes = [];
+  fx.playAntiAirWhiz = (dist, options) => whizzes.push({ dist: Math.round(dist), heavy: options.heavy });
+
+  const cam = new THREE.Vector3(0, 100, 0);
+  const bullet = {
+    alive: true,
+    age: 0.2,
+    position: new THREE.Vector3(0, 100, 20), // still approaching (+z velocity toward 0,0,0? No: -z velocity from +20)
+    velocity: new THREE.Vector3(0, 0, -800),
+    spec: { projectileDiameterM: 0.02 },
+  };
+  const vessels = [{ antiAir: [{ gun: { bullets: [bullet] } }] }];
+
+  // Approaching: dot > 0, no whiz yet.
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.equal(whizzes.length, 0);
+
+  // Just passed camera by 12m laterally and 8m past: triggers once.
+  bullet.age = 0.23;
+  bullet.position.set(12, 100, -8);
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.deepEqual(whizzes, [{ dist: 12, heavy: false }]);
+
+  // Next frame of same flight: does not re-trigger.
+  bullet.age = 0.24;
+  bullet.position.set(12, 100, -16);
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.equal(whizzes.length, 1);
+
+  // Pooled reuse (age resets smaller than previous) with heavy shell: triggers again.
+  bullet.age = 0.1;
+  bullet.position.set(0, 140, -10);
+  bullet.spec.projectileDiameterM = 0.127;
+  fx.syncAntiAirWhiz(vessels, cam, false, 1);
+  assert.deepEqual(whizzes, [{ dist: 12, heavy: false }, { dist: 40, heavy: true }]);
+});
