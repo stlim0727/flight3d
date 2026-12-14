@@ -91,7 +91,7 @@ export class WarningSynthesizer {
     }
   }
 
-  updateWarnings(dt, state, now, isPiston, aircraftId, onVoice) {
+  updateWarnings(dt, state, now, isPiston, aircraftId, onVoice, hasStallHorn = aircraftId === 'C172') {
     const alert = state.warnings?.[0];
     this.alertTimer += dt;
     this.alertElapsed += dt;
@@ -108,7 +108,7 @@ export class WarningSynthesizer {
 
     const stallWarning = state.isStallWarning ?? (state.isStalled || state.isPreStall);
     if (isPiston) {
-      const horn = !state.onGround && stallWarning;
+      const horn = Boolean(hasStallHorn && !state.onGround && stallWarning);
       this.warningGain.gain.setValueAtTime(horn ? 0.30 : 0, now);
     } else if (stallWarning && state.isStalled && !state.onGround) {
       this.stallBeepTime += dt;

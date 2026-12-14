@@ -89,6 +89,7 @@ export class FlightAudio {
       idleN1: config.propulsion?.idleN1Percent ?? 22, maxN1: config.propulsion?.togaN1Percent ?? 100,
       idleRpm: s.idleRpm ?? 700, maxRpm: s.maxRpm ?? 2700,
       cylinders: s.cylinders ?? 4, propellerBlades: s.propellerBlades ?? 2,
+      hasStallHorn: this.aircraftId === 'C172' || config.stallWarning?.type === 'pneumaticHorn',
     };
     this.reset();
     this.silenceEngines();
@@ -236,7 +237,7 @@ export class FlightAudio {
 
     const alert = this.warnings?.updateWarnings(dt, state, now, this.isPiston, this.aircraftId, v => {
       this.cancelSpeech(); if (v) this.playGpwsCallout(v);
-    });
+    }, this.profile.hasStallHorn);
     this.gpws.update(state, alert);
     this.warnings?.updateThreatAlert(dt, state.rwrLevel || 0, this.isMuted, this.volume);
   }
