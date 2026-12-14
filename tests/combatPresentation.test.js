@@ -330,3 +330,56 @@ test('CombatSoundEffects.syncCarrierAlert fires General Quarters once per engage
   fx.syncCarrierAlert(vessels, cam, false, 1);
   assert.deepEqual(alerts, [304, 304]);
 });
+
+test('presentCombatEvent routes aaHit, playerGunHit, and gun damage to playBulletHit', () => {
+  const hits = [];
+  const audio = {
+    playBulletHit(distance, options) { hits.push({ distance: Math.round(distance), options }); },
+  };
+  const camera = { position: new THREE.Vector3(0, 0, 0) };
+  assert.equal(presentCombatEvent({
+    type: 'aaHit',
+    position: new THREE.Vector3(0, 0, 200),
+    amount: 0.012,
+    target: { isPlayer: false },
+  }, { audio, camera }), 'aaHit');
+  assert.equal(presentCombatEvent({
+    type: 'playerGunHit',
+    position: new THREE.Vector3(0, 0, 2),
+  }, { audio, camera }), 'playerGunHit');
+  assert.equal(presentCombatEvent({
+    type: 'damage',
+    source: 'gun',
+    position: new THREE.Vector3(0, 0, 100),
+  }, { audio, camera }), 'damage');
+  assert.deepEqual(hits, [
+    { distance: 200, options: { isPlayer: false, heavy: true } },
+    { distance: 2, options: { isPlayer: true, heavy: false } },
+    { distance: 100, options: { isPlayer: false, heavy: false } },
+  ]);
+});
+
+test('CombatSoundEffects.playBulletHit synthesizes impact thud, crack, and metallic ping with cooldown', async () => {
+  const { CombatSoundEffects } = await import('../src/audio/nodes/CombatSoundEffects.js');
+  const param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  let started = 0;
+  const ctx = {
+    currentTime: 5,
+    sampleRate: 44100,
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => ({ buffer: null, connect() {}, start() { started += 1; }, stop() {} }),
+    createOscillator: () => ({ type: '', frequency: param(), connect() {}, start() { started += 1; }, stop() {} }),
+    createBiquadFilter: () => ({ type: '', Q: param(), frequency: param(), connect() {} }),
+    createGain: () => ({ gain: param(), connect() {} }),
+  };
+  const fx = new CombatSoundEffects(ctx, {}, {}, () => {});
+  fx.playBulletHit(1500, { heavy: false }, false, 1); // beyond 1200m cutoff
+  assert.equal(started, 0);
+
+  fx.playBulletHit(10, { isPlayer: true, heavy: false }, false, 1);
+  assert.equal(started, 3); // thud + crack + metallic ping
+
+  ctx.currentTime = 5.02; // within 45ms cooldown
+  fx.playBulletHit(10, { isPlayer: true, heavy: false }, false, 1);
+  assert.equal(started, 3);
+});

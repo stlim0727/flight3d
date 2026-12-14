@@ -24,6 +24,7 @@ export class CombatSoundEffects {
     this._lastHeavyAaBurstAt = -Infinity;
     this._lastLightAaBurstAt = -Infinity;
     this._lastAaWhizAt = -Infinity;
+    this._lastBulletHitAt = -Infinity;
     this._lastWhizSyncAt = null;
     this._whizzedBullets = new WeakMap();
     this._carrierAlertStates = new Map();
@@ -769,5 +770,59 @@ export class CombatSoundEffects {
     sources.push(sirenSub);
 
     this.pendingExplosions.push({ sources, endAt: sirenEnd + 0.1 });
+  }
+
+  playBulletHit(distance = 0, options = null, isMuted = false, volume = 1) {
+    if (!this.ctx || isMuted || volume === 0) return;
+    const safeDistance = Math.max(0, Number.isFinite(distance) ? distance : 0);
+    if (safeDistance >= 1200) return;
+    const now = this.ctx.currentTime;
+    if (now - this._lastBulletHitAt < 0.045) return;
+    this._lastBulletHitAt = now;
+
+    const heavy = Boolean(options?.heavy);
+    const isPlayer = Boolean(options?.isPlayer) || safeDistance < 25;
+    const attenuation = Math.min(1.0, Math.max(0.05, 1 / (1 + safeDistance / 180)));
+    const level = (heavy ? 0.65 : 0.45) * (isPlayer ? 1.25 : 1.0) * volume * attenuation;
+
+    // 1. Airframe impact thud
+    const thud = this.ctx.createOscillator();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(heavy ? 150 : 210, now);
+    thud.frequency.exponentialRampToValueAtTime(55, now + 0.065);
+    const thudGain = this.ctx.createGain();
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.linearRampToValueAtTime(level * 0.9, now + 0.002);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    thud.connect(thudGain);
+    thudGain.connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.085);
+
+    // 2. Metallic skin puncture crack + brief ring
+    const crack = this.whiteNoiseSource();
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 1800 : 2500, now);
+    bp.Q.setValueAtTime(3.0, now);
+    const crackGain = this.ctx.createGain();
+    crackGain.gain.setValueAtTime(level * 0.75, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    crack.connect(bp);
+    bp.connect(crackGain);
+    crackGain.connect(this.masterGain);
+    crack.start(now);
+    crack.stop(now + 0.07);
+
+    const ping = this.ctx.createOscillator();
+    ping.type = 'triangle';
+    ping.frequency.setValueAtTime(heavy ? 880 : 1220, now);
+    const pingGain = this.ctx.createGain();
+    pingGain.gain.setValueAtTime(level * 0.3, now);
+    pingGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    ping.connect(pingGain);
+    pingGain.connect(this.masterGain);
+    ping.start(now);
+    ping.stop(now + 0.085);
   }
 }
