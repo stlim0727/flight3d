@@ -13,6 +13,7 @@ export class FlightPerformanceMonitor {
   constructor({ emit, intervalMs = 30000 }) {
     this.emit = emit;
     this.intervalMs = intervalMs;
+    this.lastReport = null;
     this.reset();
   }
 
@@ -51,16 +52,30 @@ export class FlightPerformanceMonitor {
     if (context && context === this.context && Number.isFinite(ms) && ms >= 0 && this.gpu.length < MAX_SAMPLES) this.gpu.push(ms);
   }
 
+  buildReport(reason) {
+    if (!this.context || !this.frames.length) return null;
+    const frameMs = summary(this.frames);
+    return {
+      version: 1, ...this.context, reason, windowMs: this.frameStart - this.started,
+      windowStartMs: this.started, windowEndMs: this.frameStart,
+      frames: this.frames.length, fps: Math.round(100000 / frameMs.mean) / 100,
+      frameMs, updateMs: summary(this.update), renderSubmitMs: summary(this.render), gpuMs: summary(this.gpu),
+      drawCalls: summary(this.calls), triangles: summary(this.triangles),
+      framesOver50Ms: this.frames.filter(ms => ms > 50).length,
+      framesOver100Ms: this.frames.filter(ms => ms > 100).length,
+    };
+  }
+
+  /** Current active window summary, falling back to the last flushed window only when idle. */
+  snapshot() {
+    return this.buildReport('snapshot') ?? (this.context ? null : this.lastReport) ?? null;
+  }
+
   flush(reason) {
-    if (this.context && this.frames.length) {
-      const frameMs = summary(this.frames);
-      this.emit({ version: 1, ...this.context, reason, windowMs: this.frameStart - this.started,
-        windowStartMs: this.started, windowEndMs: this.frameStart,
-        frames: this.frames.length, fps: Math.round(100000 / frameMs.mean) / 100,
-        frameMs, updateMs: summary(this.update), renderSubmitMs: summary(this.render), gpuMs: summary(this.gpu),
-        drawCalls: summary(this.calls), triangles: summary(this.triangles),
-        framesOver50Ms: this.frames.filter(ms => ms > 50).length,
-        framesOver100Ms: this.frames.filter(ms => ms > 100).length });
+    const report = this.buildReport(reason);
+    if (report) {
+      this.lastReport = report;
+      this.emit(report);
     }
     this.reset();
   }

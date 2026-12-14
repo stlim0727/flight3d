@@ -75,3 +75,25 @@ test('GPU queries poll without blocking, discard disjoint samples and respect ot
   for (let i = 0; i < 60; i++) assert.equal(timer.begin(context), null);
   assert.ok(deleted.length >= 2);
 });
+
+test('snapshot returns active window summary and retains last flushed report after pause', () => {
+  const reports = [];
+  const monitor = new FlightPerformanceMonitor({ emit: r => reports.push(r), intervalMs: 5000 });
+  assert.equal(monitor.snapshot(), null);
+  sample(monitor, 0);
+  sample(monitor, 20);
+  sample(monitor, 140);
+  const live = monitor.snapshot();
+  assert.equal(live.reason, 'snapshot');
+  assert.equal(live.frames, 2);
+  assert.equal(live.framesOver100Ms, 1);
+  monitor.flush('flight-held');
+  assert.equal(reports.length, 1);
+  const afterFlush = monitor.snapshot();
+  assert.equal(afterFlush.reason, 'flight-held');
+  assert.equal(afterFlush.frames, 2);
+  assert.equal(afterFlush.frameMs.max, 120);
+  // First frame of a new active context must not return the previous context's report.
+  monitor.begin(200, { ...context, aircraft: 'F16' });
+  assert.equal(monitor.snapshot(), null);
+});

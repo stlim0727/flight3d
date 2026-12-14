@@ -130,6 +130,7 @@ export function recordSelection(state, phase, atMs = state.clock()) {
 
 function inWindow(items, fromMs, toMs, startOf) {
   return items.filter(item => {
+    if (item?.pending) return false;
     const s = startOf(item);
     return s >= fromMs && s <= toMs;
   });

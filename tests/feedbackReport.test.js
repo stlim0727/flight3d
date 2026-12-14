@@ -140,7 +140,7 @@ test('diagnostics include altitude, heading, WGS84 position and rendered tile st
     } },
   };
   const diagnostics = gatherFeedbackDiagnostics(sim);
-  assert.equal(diagnostics.diagnosticsVersion, 4);
+  assert.equal(diagnostics.diagnosticsVersion, 5);
   assert.equal(diagnostics.altitudeFt, 2952.8);
   assert.equal(diagnostics.headingDeg, -30);
   assert.ok(Number.isFinite(diagnostics.geoPosition?.latitude), 'real airport resolves WGS84 latitude');
@@ -459,4 +459,68 @@ test('diagnostics include active demo, addonScenario, and combat seed', () => {
     active: true,
     elapsedSec: 42.5,
   });
+});
+
+test('diagnostics include performance frame window, long tasks, renderer quality and GPU clues by default', () => {
+  const ext = { UNMASKED_RENDERER_WEBGL: 0x9246, UNMASKED_VENDOR_WEBGL: 0x9245 };
+  const sim = {
+    currentAircraftId: 'F16',
+    activeAirport: 'incheon',
+    renderQuality: 'ultraLow',
+    flightPerformance: {
+      snapshot: () => ({
+        fps: 18.5,
+        frames: 120,
+        framesOver50Ms: 35,
+        framesOver100Ms: 12,
+        frameMs: { mean: 54.05, p50: 45, p95: 112, p99: 180, max: 240 },
+        drawCalls: { mean: 85, p95: 110, max: 120 },
+      }),
+    },
+    inputLatency: {
+      state: {
+        clock: () => 45_000,
+        capability: { eventTiming: true, longTask: true, fallback: false },
+        longTasks: [
+          { startMs: 10_000, durationMs: 210 },
+          { startMs: 30_000, durationMs: 340 },
+          { startMs: 42_000, durationMs: 180 },
+        ],
+        samples: [
+          { type: 'pointerdown', startMs: 40_000, processingMs: 140, totalMs: 160 },
+          { type: 'pointerdown', startMs: 44_990, processingMs: null, totalMs: 0, source: 'fallback', pending: true },
+        ],
+      },
+    },
+    renderer: {
+      getPixelRatio: () => 1,
+      domElement: { width: 1280, height: 720 },
+      shadowMap: { enabled: false },
+      capabilities: { logarithmicDepthBuffer: true },
+      info: { programs: [{}, {}, {}], memory: { geometries: 42, textures: 18 } },
+      getContext: () => ({
+        getExtension: name => (name === 'WEBGL_debug_renderer_info' ? ext : null),
+        getParameter: param => (param === ext.UNMASKED_RENDERER_WEBGL
+          ? 'ANGLE (AMD, AMD Radeon(TM) Graphics, OpenGL 4.6)'
+          : 'Google Inc. (AMD)'),
+      }),
+    },
+  };
+  const diagnostics = gatherFeedbackDiagnostics(sim);
+  assert.equal(diagnostics.performance.frameWindow.fps, 18.5);
+  assert.equal(diagnostics.performance.frameWindow.framesOver100Ms, 12);
+  assert.equal(diagnostics.performance.longTasks.retained.count, 3);
+  assert.equal(diagnostics.performance.longTasks.retained.maxMs, 340);
+  assert.equal(diagnostics.performance.longTasks.last30s.count, 2);
+  assert.equal(diagnostics.performance.longTasks.recent.length, 3);
+  assert.equal(diagnostics.performance.longTasks.inputWorst30s.inputs, 1);
+  assert.equal(diagnostics.performance.longTasks.inputWorst30s.worstMs, 160);
+  assert.equal(diagnostics.performance.renderer.quality, 'ultraLow');
+  assert.equal(diagnostics.performance.renderer.pixelRatio, 1);
+  assert.deepEqual(diagnostics.performance.renderer.drawingBuffer, { width: 1280, height: 720 });
+  assert.equal(diagnostics.performance.renderer.programs, 3);
+  assert.equal(diagnostics.performance.renderer.gpu.unmaskedRenderer, 'ANGLE (AMD, AMD Radeon(TM) Graphics, OpenGL 4.6)');
+  assert.equal(diagnostics.performance.renderer.gpu.softwareGpu, false);
+  const draft = createFeedbackReport({ message: 'stuttering on lowest', context: diagnostics });
+  assert.equal(draft.properties.performance.renderer.quality, 'ultraLow');
 });
