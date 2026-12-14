@@ -1,5 +1,6 @@
 import { FlightControlLaws } from './FlightControlLaws.js';
 import { HotasController } from './HotasController.js';
+import { spawnProfileAircraftId } from '../config/aircraftConfigs.js';
 
 export const AIRCRAFT_CONTROL_FEEL = Object.freeze({
   F16: Object.freeze({
@@ -26,7 +27,7 @@ export const AIRCRAFT_CONTROL_FEEL = Object.freeze({
 });
 
 export function resolveAircraftControlFeel(aircraftId) {
-  return AIRCRAFT_CONTROL_FEEL[aircraftId] ?? AIRCRAFT_CONTROL_FEEL.B738;
+  return AIRCRAFT_CONTROL_FEEL[spawnProfileAircraftId(aircraftId)] ?? AIRCRAFT_CONTROL_FEEL.B738;
 }
 
 export function shapeHotasStick(value, baseLinear = 1.0, sensitivity = 1.0) {

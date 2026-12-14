@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { FlightControls } from '../src/controls/FlightControls.js';
+import { registerAddonAircraft, unregisterAddonAircraft } from '../src/config/aircraftConfigs.js';
 
 describe('FlightControls (Keyboard & Touch Inputs)', () => {
   it('should initialize with neutral controls and zero touch inputs', () => {
@@ -561,6 +562,43 @@ describe('Manual precision', () => {
     tuned.hotas.elevator = 1.0;
     tuned.update(3, 140, 'F16');
     assert.equal(tuned.elevator, 1.0, 'full stick authority preserved');
+  });
+
+  it('maps registered addon aircraft (e.g. Pacific War fighters/bombers) to their matching control feel', () => {
+    registerAddonAircraft([
+      {
+        id: 'addon-zero',
+        config: { specs: { type: 'fighter' }, audio: { engineType: 'piston' }, massProperties: { currentMassKg: 2400 } },
+        spec: { type: 'fighter' },
+      },
+      {
+        id: 'addon-b17',
+        config: { specs: { type: 'transport' }, massProperties: { currentMassKg: 24000 } },
+        spec: { type: 'transport' },
+      },
+    ]);
+    try {
+      const zero = makeControls();
+      zero.hotas.elevator = 0.5;
+      zero.hotas.aileron = 1.0;
+      zero.update(0.1, 140, 'addon-zero');
+      // Fighter addon gets 4.0/s aileron rate (0.40 in 0.1s) and F16 expo curve
+      assert.ok(Math.abs(zero.aileron - 0.40) < 1e-12, `fighter addon roll rate, got ${zero.aileron}`);
+      zero.update(3, 140, 'addon-zero');
+      assert.ok(Math.abs(zero.elevator - (0.20 * 0.5 + 0.80 * (0.5 ** 3))) < 1e-12);
+
+      const b17 = makeControls();
+      b17.hotas.elevator = 0.5;
+      b17.hotas.aileron = 1.0;
+      b17.update(0.1, 140, 'addon-b17');
+      // Heavy bomber addon gets B738 0.85/s aileron rate (0.085 in 0.1s) and linear stick
+      assert.ok(Math.abs(b17.aileron - 0.085) < 1e-12, `bomber addon roll rate, got ${b17.aileron}`);
+      b17.update(3, 140, 'addon-b17');
+      assert.equal(b17.elevator, 0.5);
+    } finally {
+      unregisterAddonAircraft('addon-zero');
+      unregisterAddonAircraft('addon-b17');
+    }
   });
 
   it('centres released keys within 250ms across speeds and timesteps, then accepts reversal', () => {
