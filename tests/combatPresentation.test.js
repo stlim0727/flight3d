@@ -197,3 +197,64 @@ test('presentCombatEvent routes aaBurst to spatial AA burst audio', () => {
   }, { audio, camera }), 'aaBurst');
   assert.deepEqual(calls, [[500, { heavy: true, rounds: 1 }]]);
 });
+
+test('syncCombatAudio forwards antiAirVessels to syncCarrierAlert unless paused', () => {
+  const calls = [];
+  const audio = {
+    syncMissileFlight() {},
+    syncRemoteEngines() {},
+    syncCarrierAlert(vessels, camPos) {
+      calls.push({ count: vessels.length, samePos: camPos?.x === 15 });
+    },
+  };
+  const camera = { position: new THREE.Vector3(15, 0, 0) };
+  const antiAirVessels = [{ id: 'cv6', antiAir: [] }];
+  syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: false });
+  syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: true });
+  assert.deepEqual(calls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+});
+
+test('CombatSoundEffects.syncCarrierAlert fires General Quarters once per engagement within 2500m', async () => {
+  const { CombatSoundEffects } = await import('../src/audio/nodes/CombatSoundEffects.js');
+  const ctx = { currentTime: 100 };
+  const fx = new CombatSoundEffects(ctx, {}, {}, () => {});
+  const alerts = [];
+  fx.playCarrierGeneralQuarters = distance => alerts.push(Math.round(distance));
+
+  const cam = new THREE.Vector3(0, 50, 300);
+  const vessels = [{
+    id: 'usn-carrier',
+    position: new THREE.Vector3(0, 0, 0),
+    antiAir: [{ aim: { targetId: null } }],
+  }];
+
+  // No target tracked: no alert.
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.equal(alerts.length, 0);
+
+  // Target acquired within 2500m: triggers once.
+  vessels[0].antiAir[0].aim.targetId = 'val-1';
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.deepEqual(alerts, [304]);
+
+  // Still engaged next frame: does not re-trigger.
+  ctx.currentTime = 101;
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.equal(alerts.length, 1);
+
+  // Drops target, re-acquires within 25s cooldown: still suppressed.
+  vessels[0].antiAir[0].aim.targetId = null;
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  ctx.currentTime = 110;
+  vessels[0].antiAir[0].aim.targetId = 'val-2';
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.equal(alerts.length, 1);
+
+  // Drops target, re-acquires after 25s cooldown: triggers again.
+  vessels[0].antiAir[0].aim.targetId = null;
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  ctx.currentTime = 130;
+  vessels[0].antiAir[0].aim.targetId = 'val-3';
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.deepEqual(alerts, [304, 304]);
+});
