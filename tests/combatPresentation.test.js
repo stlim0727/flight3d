@@ -198,20 +198,25 @@ test('presentCombatEvent routes aaBurst to spatial AA burst audio', () => {
   assert.deepEqual(calls, [[500, { heavy: true, rounds: 1 }]]);
 });
 
-test('syncCombatAudio forwards antiAirVessels to syncAntiAirWhiz unless paused', () => {
-  const calls = [];
+test('syncCombatAudio forwards antiAirVessels to syncAntiAirWhiz and syncCarrierAlert unless paused', () => {
+  const whizCalls = [];
+  const alertCalls = [];
   const audio = {
     syncMissileFlight() {},
     syncRemoteEngines() {},
     syncAntiAirWhiz(vessels, camPos) {
-      calls.push({ count: vessels.length, samePos: camPos?.z === 42 });
+      whizCalls.push({ count: vessels.length, samePos: camPos?.z === 42 });
+    },
+    syncCarrierAlert(vessels, camPos) {
+      alertCalls.push({ count: vessels.length, samePos: camPos?.z === 42 });
     },
   };
   const camera = { position: new THREE.Vector3(0, 0, 42) };
-  const antiAirVessels = [{ antiAir: [] }];
+  const antiAirVessels = [{ id: 'cv6', antiAir: [] }];
   syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: false });
   syncCombatAudio({ missiles: [], targets: [], antiAirVessels }, { audio, camera, paused: true });
-  assert.deepEqual(calls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+  assert.deepEqual(whizCalls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
+  assert.deepEqual(alertCalls, [{ count: 1, samePos: true }, { count: 0, samePos: true }]);
 });
 
 test('CombatSoundEffects.syncAntiAirWhiz triggers once per passing bullet and resets on pooled reuse', async () => {
@@ -279,4 +284,49 @@ test('CombatSoundEffects.playAntiAirWhiz synthesizes noise sweep and snap withou
   const fx = new CombatSoundEffects(ctx, {}, {}, () => {});
   fx.playAntiAirWhiz(10, { heavy: false }, false, 1);
   assert.equal(started, 2); // sweep + supersonic snap
+});
+
+test('CombatSoundEffects.syncCarrierAlert fires General Quarters once per engagement within 2500m', async () => {
+  const { CombatSoundEffects } = await import('../src/audio/nodes/CombatSoundEffects.js');
+  const ctx = { currentTime: 100 };
+  const fx = new CombatSoundEffects(ctx, {}, {}, () => {});
+  const alerts = [];
+  fx.playCarrierGeneralQuarters = distance => alerts.push(Math.round(distance));
+
+  const cam = new THREE.Vector3(0, 50, 300);
+  const vessels = [{
+    id: 'usn-carrier',
+    position: new THREE.Vector3(0, 0, 0),
+    antiAir: [{ aim: { targetId: null } }],
+  }];
+
+  // No target tracked: no alert.
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.equal(alerts.length, 0);
+
+  // Target acquired within 2500m: triggers once.
+  vessels[0].antiAir[0].aim.targetId = 'val-1';
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.deepEqual(alerts, [304]);
+
+  // Still engaged next frame: does not re-trigger.
+  ctx.currentTime = 101;
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.equal(alerts.length, 1);
+
+  // Drops target, re-acquires within 25s cooldown: still suppressed.
+  vessels[0].antiAir[0].aim.targetId = null;
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  ctx.currentTime = 110;
+  vessels[0].antiAir[0].aim.targetId = 'val-2';
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.equal(alerts.length, 1);
+
+  // Drops target, re-acquires after 25s cooldown: triggers again.
+  vessels[0].antiAir[0].aim.targetId = null;
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  ctx.currentTime = 130;
+  vessels[0].antiAir[0].aim.targetId = 'val-3';
+  fx.syncCarrierAlert(vessels, cam, false, 1);
+  assert.deepEqual(alerts, [304, 304]);
 });
