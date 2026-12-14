@@ -384,7 +384,7 @@ test('presenting cues spawns surface effects for each and one knock for the hard
   }
 });
 
-test('debris contact audio plays after the crash, coalesces and respects mute', async () => {
+test('debris contact audio suppresses ground knocks after the crash while keeping water slaps', async () => {
   const { FlightAudio } = await import('../src/audio/FlightAudio.js');
   const played = [];
   const audio = Object.create(FlightAudio.prototype);
@@ -400,14 +400,16 @@ test('debris contact audio plays after the crash, coalesces and respects mute', 
   });
   audio.playDebrisContact(1.2, 'snow');
   audio.playDebrisContact(1.2, 'terrain');
+  audio.playDebrisContact(1.2, 'ground');
   audio.ctx.currentTime = 10.5;
+  audio.playDebrisContact(2, 'water');
   audio.playDebrisContact(2, 'water');
   audio.ctx.currentTime = 11;
   audio.isMuted = true;
-  audio.playDebrisContact(2, 'terrain');
-  assert.deepEqual(played.map(p => p[0]), ['knock', 'water']);
+  audio.playDebrisContact(2, 'water');
+  assert.deepEqual(played.map(p => p[0]), ['water']);
   assert.equal(played[0][2], audio.masterGain, 'heard outside, like the crash');
-  assert.equal(played[1][1], 0.5);
+  assert.equal(played[0][1], 0.5);
 });
 
 test('the unified world forwards snow cover from the surface under the point', async () => {

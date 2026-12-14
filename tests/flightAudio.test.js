@@ -1141,6 +1141,14 @@ describe('Surface collision and scrape audio (#1296)', () => {
     assert.deepEqual([scrubs, thumps], [[55], [1]], 'runway touchdown unchanged');
   }));
 
+  it('suppresses tyre touchdown audio when state.crashed is true', () => withPiston(audio => {
+    const scrubs = [], thumps = [];
+    audio.playTouchdownScreech = speed => scrubs.push(speed);
+    audio.playTouchdownThump = sink => thumps.push(sink);
+    audio.update(1 / 60, pistonState(60, { touchdown: true, crashed: true, groundSpeedKnots: 55, touchdownSinkRate: 2 }), false);
+    assert.deepEqual([scrubs, thumps], [[], []]);
+  }));
+
   it('plays a severity-scaled layered splash on ditching and smothers the engine', () => withPiston(audio => {
     const gains = [];
     const createGain = audio.ctx.createGain.bind(audio.ctx);
