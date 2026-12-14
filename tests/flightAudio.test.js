@@ -1157,4 +1157,26 @@ describe('Surface collision and scrape audio (#1296)', () => {
     audio.setMuted(true); audio.playWaterSplash(1);
     assert.equal(gains.length, 0);
   }));
+
+  it('plays stall warning horn for C172 but mutes it for WWII/addon piston aircraft without pneumaticHorn', () => {
+    const previous = globalThis.window;
+    globalThis.window = { AudioContext: createMockAudioContext() };
+    try {
+      const audio = new FlightAudio();
+      audio.loadAircraftConfig(CESSNA_172);
+      audio.init();
+      audio.update(1 / 60, pistonState(100, { isStallWarning: true, onGround: false }), true);
+      assert.equal(audio.warningGain.gain.value, 0.30);
+
+      audio.loadAircraftConfig({
+        id: 'F6F-HELLCAT',
+        audio: { engineType: 'piston', cylinders: 18, propellerBlades: 3 },
+        stallWarning: { type: 'lowSpeed', marginDeg: 2 },
+      });
+      audio.update(1 / 60, pistonState(100, { isStallWarning: true, onGround: false }), true);
+      assert.equal(audio.warningGain.gain.value, 0);
+    } finally {
+      if (previous === undefined) delete globalThis.window; else globalThis.window = previous;
+    }
+  });
 });
