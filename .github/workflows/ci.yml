@@ -69,3 +69,35 @@ jobs:
             artifacts/ghost-host/*.tgz
             artifacts/ghost-host/SHA256SUMS
           if-no-files-found: error
+
+  addon-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: flight3d
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: stlim0727/flight3d-pacific-war
+          ref: main
+          path: flight3d-pacific-war
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: flight3d/.node-version
+          cache: npm
+          cache-dependency-path: |
+            flight3d/package-lock.json
+            flight3d-pacific-war/package-lock.json
+      - run: npm ci
+        working-directory: flight3d
+      - run: npm ci
+        working-directory: flight3d-pacific-war
+      - name: Check Pacific War generated manifests
+        run: npm run check:generated
+        working-directory: flight3d-pacific-war
+      - name: Run Pacific War compatibility suite
+        run: FLIGHT3D_CORE_DIR="$GITHUB_WORKSPACE/flight3d" npm test
+        working-directory: flight3d-pacific-war
