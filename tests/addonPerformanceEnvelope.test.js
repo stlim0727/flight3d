@@ -57,3 +57,15 @@ test('verifyAddonRuntime fails when declared performanceEnvelope target is unrea
   assert.equal(result.ok, false);
   assert.ok(result.errors.some(err => err.includes('of spec 5')));
 });
+
+test('verifyAddonRuntime fails when landing gear collapses during runway settle', async () => {
+  const collapsing = structuredClone(CONCORDE_MANIFEST);
+  collapsing.aircraft.physics.landingGear.cgGroundHeightM = 6.5;
+  const result = await verifyAddonRuntime(collapsing, {
+    coreVersion: '1.8.0',
+    strict: true,
+    requireLocalAssets: false,
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some(err => err.includes('collapsed while resting on runway')));
+});
