@@ -299,6 +299,19 @@
         "maxBrakingFriction": 0.55,
         "tireLateralFriction": 0.8
       },
+      "cockpit": {
+        "hasPhotoCockpit": false,
+        "captainEyePos": {
+          "x": -0.55,
+          "y": 0.25,
+          "z": -22.65
+        },
+        "defaultLookPitchRad": -0.05,
+        "defaultFov": 68,
+        "exteriorFov": 55,
+        "chaseDistance": 55,
+        "chaseHeight": 11
+      },
       "specs": {
         "id": "CONCORDE",
         "name": "Concorde",

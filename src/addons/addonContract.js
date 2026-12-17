@@ -347,6 +347,33 @@ function validatePerformanceEnvelope(envelope, errors) {
   }
 }
 
+function validateCockpitConfig(cockpit, errors) {
+  if (cockpit === undefined) return;
+  const where = 'aircraft.physics.cockpit';
+  if (!cockpit || typeof cockpit !== 'object' || Array.isArray(cockpit)) {
+    errors.push(`${where} must be an object`);
+    return;
+  }
+  if (cockpit.captainEyePos !== undefined) {
+    const eye = cockpit.captainEyePos;
+    if (!eye || typeof eye !== 'object' || Array.isArray(eye)
+      || !['x', 'y', 'z'].every(axis => Number.isFinite(eye[axis]))) {
+      errors.push(`${where}.captainEyePos must have finite x, y, z coordinates`);
+    }
+  }
+  if (cockpit.defaultLookPitchRad !== undefined && !Number.isFinite(cockpit.defaultLookPitchRad)) {
+    errors.push(`${where}.defaultLookPitchRad must be finite`);
+  }
+  for (const field of ['defaultFov', 'exteriorFov', 'chaseDistance', 'chaseHeight', 'droneDistance', 'droneHeight']) {
+    if (cockpit[field] !== undefined && (!Number.isFinite(cockpit[field]) || cockpit[field] <= 0)) {
+      errors.push(`${where}.${field} must be positive`);
+    }
+  }
+  if (cockpit.hasPhotoCockpit !== undefined && typeof cockpit.hasPhotoCockpit !== 'boolean') {
+    errors.push(`${where}.hasPhotoCockpit must be a boolean`);
+  }
+}
+
 function validateAircraftBinding(aircraft, errors, manifest) {
   if (!aircraft || typeof aircraft !== 'object') {
     errors.push('aircraft declaration is required');
@@ -400,6 +427,7 @@ function validateAircraftBinding(aircraft, errors, manifest) {
     validatePropulsion(aircraft.physics.propulsion, errors);
     validateAudio(aircraft.physics.audio, errors);
     validateLandingGear(aircraft.physics.landingGear, errors);
+    validateCockpitConfig(aircraft.physics.cockpit, errors);
     validatePerformanceEnvelope(aircraft.physics.specs?.performanceEnvelope, errors);
   }
   if (aircraft.model !== undefined) validResource(aircraft.model, errors, 'aircraft.model');

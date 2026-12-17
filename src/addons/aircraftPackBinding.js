@@ -158,6 +158,24 @@ function buildDefaultMassDistribution(massProperties, fuelCapacityKg) {
   };
 }
 
+function normalizeCockpitConfig(cockpit, lengthM) {
+  const defaultEyeZ = lengthM >= 18 ? -lengthM * 0.35 : -lengthM * 0.15;
+  return {
+    hasPhotoCockpit: false,
+    defaultFov: 68,
+    exteriorFov: 55,
+    chaseDistance: Math.max(14, lengthM * 0.8),
+    chaseHeight: Math.max(3, lengthM * 0.16),
+    ...cockpit,
+    captainEyePos: {
+      x: 0,
+      y: 0.7,
+      z: defaultEyeZ,
+      ...cockpit?.captainEyePos,
+    },
+  };
+}
+
 function normalizeFullPhysicsConfig(aircraft, manifest) {
   const physics = aircraft.physics;
   const wingspanM = physics.aerodynamics?.wingspanM ?? physics.wingspanM ?? 11;
@@ -211,14 +229,7 @@ function normalizeFullPhysicsConfig(aircraft, manifest) {
     stallWarning: physics.stallWarning ?? { type: 'lowSpeed', marginDeg: 2 },
     propulsion: mergePropulsion(physics.propulsion, massKg, fuelCapacityKg),
     landingGear: normalizeLandingGear(physics.landingGear, { lengthM, wingspanM }),
-    cockpit: physics.cockpit ?? {
-      hasPhotoCockpit: false,
-      captainEyePos: { x: 0, y: 0.7, z: -lengthM * 0.15 },
-      defaultFov: 68,
-      exteriorFov: 55,
-      chaseDistance: 14,
-      chaseHeight: 3,
-    },
+    cockpit: normalizeCockpitConfig(physics.cockpit, lengthM),
     specs: physics.specs ?? buildDefaultSpecs(physics.id, physics.name ?? manifest.attribution),
   };
 }
@@ -253,14 +264,7 @@ function buildDerivedPhysicsConfig(aircraft, manifest, derivedFuelCapacityKg) {
       lengthM: physics.lengthM,
       wingspanM: physics.wingspanM,
     }),
-    cockpit: physics.cockpit ?? {
-      hasPhotoCockpit: false,
-      captainEyePos: { x: 0, y: 0.7, z: -physics.lengthM * 0.15 },
-      defaultFov: 68,
-      exteriorFov: 55,
-      chaseDistance: 14,
-      chaseHeight: 3,
-    },
+    cockpit: normalizeCockpitConfig(physics.cockpit, physics.lengthM),
     specs: physics.specs ?? buildDefaultSpecs(aircraft.id.toUpperCase(), manifest.attribution),
   };
 }
