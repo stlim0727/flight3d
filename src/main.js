@@ -170,7 +170,9 @@ async function resolveAddonPinnedPack(search) {
   if (hasExplicitAddonParams(search)) return resolveSharedAddonPack(search);
   if (savedAddonSearchParams()) {
     try {
-      const savedPack = await resolveSharedAddonPack(resolveAddonSearch(search));
+      const savedPack = await resolveSharedAddonPack(resolveAddonSearch(search), {
+        allowCatalogRefresh: true,
+      });
       if (savedPack) return savedPack;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

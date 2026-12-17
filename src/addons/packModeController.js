@@ -140,6 +140,8 @@ export class PackModeController {
         addonPack = await resolveSharedAddonPack(resolveAddonSearch(search, { storage: this.storage }), {
           coreVersion: this.coreVersion,
           fetchImpl: this.fetchImpl,
+          allowCatalogRefresh: true,
+          catalogRefreshStorage: this.storage,
         });
       } catch (error) {
         startupError = errorMessage(error);
