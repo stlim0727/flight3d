@@ -175,14 +175,18 @@ export async function resolveSharedAddonPack(search, {
     // locally saved hashes stale. Re-pin from that exact catalog once, then
     // repeat strict verification. Explicit share links never take this path.
     const catalogUrl = catalogRefreshUrl ?? loadSavedAddonCatalogUrl(catalogRefreshStorage) ?? BASE_ADDON_CATALOG_URL;
-    const response = await fetchImpl(catalogUrl);
+    const response = await fetchImpl(catalogUrl, { cache: 'no-store' });
     if (!response?.ok) throw error;
     const document = await response.json();
     if (!validateCatalog(document).ok) throw error;
     const refreshed = refreshSavedAddonPins(sharedProfile, normalizeCatalogUrls(document, catalogUrl));
     if (!refreshed) throw error;
-    if (catalogRefreshStorage) {
-      saveSavedAddonProfile(refreshed, { storage: catalogRefreshStorage });
+    try {
+      saveSavedAddonProfile(refreshed, {
+        ...(catalogRefreshStorage === undefined ? {} : { storage: catalogRefreshStorage }),
+      });
+    } catch (storageError) {
+      console.warn('Refreshed addon pins could not be saved:', storageError);
     }
     const retry = await resolvePinned(refreshed.pins);
     return buildAddonPackFromProfile(retry, {
