@@ -1,4 +1,6 @@
 import { ADDON_API_VERSION, normalizeCatalogUrls, resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
+import { BASE_ADDON_CATALOG_URL } from './baseAddonRegistry.js';
+import { loadSavedAddonCatalogUrl, refreshSavedAddonPins, saveSavedAddonProfile } from './savedAddonProfile.js';
 import { profileShareParams, readProfileShareParams, regionPackFromProfile } from './regionPackBinding.js';
 import { aircraftPackFromProfile } from './aircraftPackBinding.js';
 import { pinnedAddonScenarioList, scenarioPackFromProfile } from './scenarioPackBinding.js';
@@ -56,7 +58,13 @@ export function buildAddonProfileUrl(
   return `${baseUrl}${shareParams(profile, { packId: selectedIds[0] }).toString()}`;
 }
 
-export async function resolveSharedAddonPack(search, { coreVersion, fetchImpl = globalThis.fetch } = {}) {
+export async function resolveSharedAddonPack(search, {
+  coreVersion,
+  fetchImpl = globalThis.fetch,
+  allowCatalogRefresh = false,
+  catalogRefreshUrl = null,
+  catalogRefreshStorage,
+} = {}) {
   const params = new URLSearchParams(search);
   const prParam = params.get('addonPr');
   if (prParam) {
@@ -149,16 +157,43 @@ export async function resolveSharedAddonPack(search, { coreVersion, fetchImpl = 
   const sharedProfile = readProfileShareParams(search);
   if (!sharedProfile) return null;
   const effectiveCore = sharedProfile.coreVersion ?? coreVersion;
-  const catalog = { schemaVersion: 1, addons: sharedProfile.pins };
-  const resolved = await resolveProfile(
-    catalog,
-    sharedProfile.pins.map(pin => pin.id),
+  const pinCatalog = pins => ({ schemaVersion: 1, addons: pins });
+  const resolvePinned = pins => resolveProfile(
+    pinCatalog(pins),
+    pins.map(pin => pin.id),
     { coreVersion: effectiveCore, fetchImpl },
   );
-  return buildAddonPackFromProfile(resolved, {
-    requestedPackId: params.get('pack'),
-    coreVersion: effectiveCore,
-  });
+  try {
+    const resolved = await resolvePinned(sharedProfile.pins);
+    return buildAddonPackFromProfile(resolved, {
+      requestedPackId: params.get('pack'),
+      coreVersion: effectiveCore,
+    });
+  } catch (error) {
+    if (!allowCatalogRefresh || !/checksum mismatch for /.test(error.message)) throw error;
+    // A published catalog can be regenerated after a manifest changes, making
+    // locally saved hashes stale. Re-pin from that exact catalog once, then
+    // repeat strict verification. Explicit share links never take this path.
+    const catalogUrl = catalogRefreshUrl ?? loadSavedAddonCatalogUrl(catalogRefreshStorage) ?? BASE_ADDON_CATALOG_URL;
+    const response = await fetchImpl(catalogUrl, { cache: 'no-store' });
+    if (!response?.ok) throw error;
+    const document = await response.json();
+    if (!validateCatalog(document).ok) throw error;
+    const refreshed = refreshSavedAddonPins(sharedProfile, normalizeCatalogUrls(document, catalogUrl));
+    if (!refreshed) throw error;
+    try {
+      saveSavedAddonProfile(refreshed, {
+        ...(catalogRefreshStorage === undefined ? {} : { storage: catalogRefreshStorage }),
+      });
+    } catch (storageError) {
+      console.warn('Refreshed addon pins could not be saved:', storageError);
+    }
+    const retry = await resolvePinned(refreshed.pins);
+    return buildAddonPackFromProfile(retry, {
+      requestedPackId: params.get('pack'),
+      coreVersion: effectiveCore,
+    });
+  }
 }
 
 export function resolveCatalogUrl(input) {

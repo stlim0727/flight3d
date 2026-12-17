@@ -1350,3 +1350,63 @@ test('AddonPicker undo reenables the visible add button', async () => {
     assert.equal(button.textContent, picker.labels.apply);
   });
 });
+
+test('saved profile pins recover from a regenerated catalog while shared links stay strict', async () => {
+  globalThis.btoa ??= binary => Buffer.from(binary, 'binary').toString('base64');
+  globalThis.atob ??= b64 => Buffer.from(b64, 'base64').toString('binary');
+  const manifest = buildAddonStarter({
+    publisher: 'demo', name: 'jet', kind: 'aircraft',
+    version: '1.0.0', coreVersion: '1.8.0', title: 'Jet',
+  }).files['addon.json'];
+  const bytes = Buffer.from(JSON.stringify(manifest), 'utf8');
+  const updatedSha = createHash('sha256').update(bytes).digest('hex');
+  const staleSha = 'a'.repeat(64);
+  const catalogUrl = 'https://packs.example/catalog.json';
+  const manifestUrl = 'https://packs.example/jet.json';
+  const catalog = {
+    schemaVersion: 1,
+    addons: [{ id: manifest.id, version: manifest.version, url: manifestUrl, sha256: updatedSha, title: 'Jet' }],
+  };
+  const profile = {
+    schemaVersion: 1,
+    coreVersion: '1.8.0',
+    pins: [{ id: manifest.id, version: manifest.version, url: manifestUrl, sha256: staleSha }],
+  };
+  const search = `?${profileShareParams(profile, { packId: manifest.id })}`;
+  const catalogRequests = [];
+  const fetchImpl = async (url, options) => {
+    if (url === catalogUrl) {
+      catalogRequests.push(options);
+      return { ok: true, json: async () => catalog };
+    }
+    if (url === manifestUrl) return { ok: true, arrayBuffer: async () => bytes };
+    return { ok: false, status: 404 };
+  };
+
+  await assert.rejects(resolveSharedAddonPack(search, { fetchImpl }), /checksum mismatch/);
+  const pack = await resolveSharedAddonPack(search, {
+    fetchImpl,
+    allowCatalogRefresh: true,
+    catalogRefreshUrl: catalogUrl,
+  });
+  assert.equal(pack.id, manifest.id);
+  assert.equal(pack.sha256, updatedSha);
+  assert.deepEqual(catalogRequests, [{ cache: 'no-store' }]);
+
+  const map = new Map([['flight3d.addons.v1', JSON.stringify(profile)]]);
+  globalThis.localStorage = {
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key),
+  };
+  try {
+    await resolveSharedAddonPack(search, {
+      fetchImpl,
+      allowCatalogRefresh: true,
+      catalogRefreshUrl: catalogUrl,
+    });
+    assert.equal(JSON.parse(map.get('flight3d.addons.v1')).pins[0].sha256, updatedSha);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});

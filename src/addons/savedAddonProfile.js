@@ -42,6 +42,11 @@ export function loadSavedAddonProfile(storage) {
   }
 }
 
+/** Persist an already validated refreshed profile. */
+export function saveSavedAddonProfile(profile, { storage } = {}) {
+  return writeSavedAddonProfile(profile, storage);
+}
+
 export function saveSelectedAddons(catalog, selectedIds, { coreVersion = null, storage } = {}) {
   const pins = buildCatalogPins(catalog, selectedIds);
   return writeSavedAddonProfile({ schemaVersion: 1, coreVersion, pins }, storage);
@@ -107,6 +112,23 @@ export function saveAddonCatalogUrl(url, { storage } = {}) {
     if (url) target.setItem(SAVED_ADDON_CATALOG_KEY, String(url));
     else target.removeItem(SAVED_ADDON_CATALOG_KEY);
   } catch { /* Storage unavailable. */ }
+}
+
+/** Re-pin saved profile entries from a published catalog without touching shared links. */
+export function refreshSavedAddonPins(profile, catalog) {
+  if (!profile?.pins?.length || !Array.isArray(catalog?.addons)) return null;
+  const byId = new Map(catalog.addons.map(entry => [entry.id, entry]));
+  let changed = false;
+  const pins = profile.pins.map(pin => {
+    const entry = byId.get(pin.id);
+    if (!entry || entry.version !== pin.version) return pin;
+    if (entry.sha256 === pin.sha256) return pin;
+    if (entry.url !== pin.url) return pin;
+    changed = true;
+    return { ...pin, sha256: entry.sha256 };
+  });
+  if (!changed) return null;
+  return { schemaVersion: 1, coreVersion: profile.coreVersion, pins };
 }
 
 export function savedAddonSearchParams(storage) {
