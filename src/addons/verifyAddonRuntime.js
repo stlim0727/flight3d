@@ -274,6 +274,11 @@ function verifyAircraftPhysicsRuntime(manifest, { coreVersion, strict, dependenc
     if (assertFiniteSimulationState(sim, 'runway settle', errors)) {
       if (sim.isCrashed) errors.push(`aircraft crashed while resting on runway (${sim.crashResult?.type ?? 'unknown'})`);
       if (!sim.telemetry.onGround) warnings.push('aircraft did not register onGround=true during runway settle');
+      for (const contact of sim.gear?.contacts ?? []) {
+        if (contact.damageState === 'collapsed') {
+          errors.push(`landing gear strut "${contact.id}" collapsed while resting on runway`);
+        }
+      }
     }
 
     sim.setPreset('cruise');

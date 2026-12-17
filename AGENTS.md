@@ -98,3 +98,7 @@ are opt-in via `--screenshots` (`npm run test:flight:visual`).
   Rendering, touch, camera framing, and audio changes need browser evidence.
 - Record actual checks and limitations. Do not claim screenshots, deployment,
   browser acceptance, or remote CI success from a build alone.
+- Keep core addon-agnostic: only the three built-in aircraft (`B738`, `F16`, `C172`)
+  belong in core (`flight3d` and `flightsim-core`). Never hardcode addon planes
+  (such as Concorde or any other external aircraft) in core code or registries;
+  inject them solely via addon manifests.
