@@ -1,3 +1,5 @@
+import { isChecksumOptionalUrl, isLoopbackAddonUrl } from './addonChecksumPolicy.js';
+
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const MAX_ASSETS = 8;
@@ -7,10 +9,15 @@ export const ENTITY_CAPABILITIES = Object.freeze(['entities.spawn', 'entities.se
 
 function validAsset(asset) {
   if (!asset || typeof asset.id !== 'string' || !ID.test(asset.id)
-    || typeof asset.url !== 'string' || typeof asset.sha256 !== 'string' || !SHA256.test(asset.sha256)) return false;
+    || typeof asset.url !== 'string') return false;
+  if (asset.sha256 === undefined || asset.sha256 === null) {
+    if (!isChecksumOptionalUrl(asset.url)) return false;
+  } else if (typeof asset.sha256 !== 'string' || !SHA256.test(asset.sha256)) {
+    return false;
+  }
   try {
     const url = new URL(asset.url);
-    if (url.protocol !== 'https:' || url.username || url.password) return false;
+    if ((url.protocol !== 'https:' && !isLoopbackAddonUrl(asset.url)) || url.username || url.password) return false;
   } catch {
     return false;
   }
