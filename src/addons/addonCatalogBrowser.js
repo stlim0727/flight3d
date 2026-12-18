@@ -186,9 +186,9 @@ export async function resolveSharedAddonPack(search, {
     const catalogUrl = catalogRefreshUrl ?? loadSavedAddonCatalogUrl(catalogRefreshStorage) ?? BASE_ADDON_CATALOG_URL;
     const response = await fetchImpl(catalogUrl, { cache: 'no-store' });
     if (!response?.ok) throw error;
-    const document = await response.json();
+    const document = normalizeCatalogUrls(await response.json(), catalogUrl);
     if (!validateCatalog(document).ok) throw error;
-    const refreshed = refreshSavedAddonPins(sharedProfile, normalizeCatalogUrls(document, catalogUrl));
+    const refreshed = refreshSavedAddonPins(sharedProfile, document);
     if (!refreshed) throw error;
     try {
       saveSavedAddonProfile(refreshed, {
@@ -247,10 +247,10 @@ export async function loadAddonCatalog(url, { fetchImpl = globalThis.fetch, vali
   const resolvedUrl = resolveCatalogUrl(url);
   const response = await fetchImpl(resolvedUrl, { cache: 'no-store' });
   if (!response.ok) throw new Error(`catalog fetch failed (${response.status}): ${resolvedUrl}`);
-  const document = await response.json();
+  const document = normalizeCatalogUrls(await response.json(), resolvedUrl);
   const result = validate(document);
   if (!result.ok) throw new Error(`invalid catalog: ${result.errors.join('; ')}`);
-  return normalizeCatalogUrls(document, resolvedUrl);
+  return document;
 }
 
 export function createCachedAssetVerifier({ fetchImpl = globalThis.fetch } = {}) {

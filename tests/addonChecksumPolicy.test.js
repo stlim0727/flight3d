@@ -11,7 +11,8 @@ import {
   validateAddonManifest,
   validateCatalog,
 } from '../src/addons/addonContract.js';
-import { createCachedAssetVerifier } from '../src/addons/addonCatalogBrowser.js';
+import { createCachedAssetVerifier, loadAddonCatalog } from '../src/addons/addonCatalogBrowser.js';
+import { loadApprovedAddonSource } from '../src/addons/runtime/loadApprovedAddonBehavior.js';
 import { loadVerifiedAddonSource } from '../src/addons/runtime/loadVerifiedAddonSource.js';
 
 const COMMIT_SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
@@ -149,4 +150,37 @@ test('loadVerifiedAddonSource allows loopback dev and commit-pinned URLs without
     loadVerifiedAddonSource({ url: 'https://packs.example/adapter.js' }, { fetchImpl }),
     /invalid addon mission adapter descriptor/,
   );
+});
+
+test('loadApprovedAddonSource preserves strict checksum checks on loopback HTTPS URLs', async () => {
+  const approvedSource = 'export const ok = true;';
+  const tamperedSource = 'export const ok = false;';
+  const digest = sha256(approvedSource);
+  const approvalUrl = 'https://packs.example/approvals.json';
+  const descriptor = {
+    kind: 'scenario-flight-ui',
+    abiVersion: 1,
+    url: 'https://127.0.0.1:4173/panel.js',
+    sha256: digest,
+  };
+  await assert.rejects(
+    loadApprovedAddonSource(descriptor, undefined, {
+      approvalUrls: [approvalUrl],
+      fetchImpl: async url => (url === approvalUrl
+        ? Response.json({ schemaVersion: 1, approvals: [{ kind: descriptor.kind, abiVersion: 1, sha256: digest }] })
+        : new Response(tamperedSource, { status: 200 })),
+    }),
+    /mission-adapter-checksum-mismatch/,
+  );
+});
+
+test('loadAddonCatalog normalizes relative URLs before validating omitted checksums', async () => {
+  const catalogUrl = `https://raw.githubusercontent.com/demo/repo/${COMMIT_SHA}/catalog.json`;
+  const loaded = await loadAddonCatalog(catalogUrl, {
+    fetchImpl: async () => Response.json({
+      schemaVersion: 1,
+      addons: [{ id: 'demo/aircraft/test-jet', version: '1.0.0', url: './addon.json' }],
+    }),
+  });
+  assert.equal(loaded.addons[0].url, `https://raw.githubusercontent.com/demo/repo/${COMMIT_SHA}/addon.json`);
 });
