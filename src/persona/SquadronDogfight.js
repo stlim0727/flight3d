@@ -79,6 +79,7 @@ export class SquadronDogfightPilot {
     this.lastContact = null;
     this.call = null;
     this.pendingCalls = new Map();
+    this.assignments = new Map();
     this.mode = 'formation';
     // Escape held by the current separation advisory: { otherKey, direction, vertical }.
     this.separationTurn = null;
@@ -88,6 +89,7 @@ export class SquadronDogfightPilot {
     this.firstPassContact = null;
     this.firstPassUntil = -Infinity;
     this.firstPassStartedAt = null;
+    this.breakUntil = 0;
     this.extendUntil = 0;
     this.sightError = null;
     this.sightSince = -Infinity;
@@ -217,9 +219,27 @@ export class SquadronDogfightPilot {
     const available = productive.length ? productive : fresh;
     const strikes = this.intercept ? available.filter(track => track.strikePending) : [];
     const candidates = strikes.length ? strikes : available;
-    const assigned = candidates.length ? candidates[(this.assignmentIndex ?? Math.floor(this.slot / 2)) % candidates.length] : null;
+    // Use only confirmed visual tracks. Keep pairs together unless another
+    // visible threat is closing on the leader or a target already has a pair.
+    this.updateCalls(time);
+    const group = aircraft.filter(a => a.alive && a.groupId === self.groupId && a.faction === self.faction);
+    const rank = group.findIndex(a => a.key === self.key);
+    const leader = rank % 2 === 1 ? group[rank - 1] : null;
+    const coordinated = (this.intercept || this.escort) && self.groupId && rank >= 0;
+    const cover = coordinated && leader && self.position.distanceTo(leader.position) < perception.opticalRangeM
+      && !strikes.length && candidates.find(track => {
+        const offset = leader.position.clone().sub(track.position);
+        return offset.length() < 600 && track.velocity.dot(offset) > 0;
+      });
+    const seniors = group.slice(0, rank);
+    const crowded = track => seniors.filter(a => this.assignments.get(a.key)?.key === track.key).length >= 2;
+    const free = coordinated ? candidates.filter(track => !crowded(track)) : [];
+    const pool = free.length ? free : candidates;
+    const pair = this.assignmentIndex ?? Math.floor((coordinated ? rank : this.slot) / 2);
+    const assigned = pool.length ? pool[pair % pool.length] : null;
     // Hold a visible assignment through noisy frame-to-frame closure changes.
-    const selected = candidates.find(track => track.key === this.lastContact?.key) ?? assigned;
+    const retained = candidates.find(track => track.key === this.lastContact?.key);
+    const selected = retained ?? (cover && pool.includes(cover) ? cover : assigned);
     if (selected && selected.key !== this.lastContact?.key) {
       this.targetSwitchReason = this.unproductiveUntil.has(this.lastContact?.key)
         ? 'unproductive' : 'better-geometry';
@@ -247,9 +267,11 @@ export class SquadronDogfightPilot {
   }
 
   updateCalls(time) {
+    for (const [key, call] of this.assignments) if (time >= call.expires) this.assignments.delete(key);
     for (const [sender, call] of this.pendingCalls) {
       if (time < call.ready) continue;
       this.pendingCalls.delete(sender);
+      if (call.key != null && time < call.expires) this.assignments.set(sender, call);
       if (time < call.expires && call.observedAt > (this.call?.observedAt ?? -Infinity)) this.call = call;
     }
   }
@@ -292,7 +314,12 @@ export class SquadronDogfightPilot {
         speed: this.speed, bankLimit: 25,
       };
     }
-    if (extension && this.mode === 'engage' && (speed < stall * extension.stallFactor
+    // Staged launches inherit the bow exit speed, well below combat speed.
+    const launch = this.intercept && extension && this.speed < stall * extension.stallFactor;
+    if (launch && speed < stall * (this.mode === 'extend' ? Math.max(1.8, extension.stallFactor + 0.2) : extension.stallFactor)) {
+      if (this.mode !== 'extend') this.extendHeading = self.heading;
+      this.extendUntil = time + DOGFIGHT_SAMPLE_SEC;
+    } else if (extension && this.mode === 'engage' && (speed < stall * extension.stallFactor
       || (!this.fresh && this.lastContact?.range < extension.lostContactRangeM))) {
       this.extendUntil = time + extension.durationSec;
       this.extendHeading = self.heading;
@@ -300,7 +327,33 @@ export class SquadronDogfightPilot {
 
     if (extension && time < this.extendUntil) {
       this.mode = 'extend';
-      return { heading: this.extendHeading, altitude: Math.max(this.altitude, self.position.y), speed: this.speed + extension.speedOffsetMps, bankLimit: extension.bankLimitDeg };
+      return { heading: this.extendHeading, altitude: Math.max(this.altitude, self.position.y), speed: launch ? stall * Math.max(2.1, extension.stallFactor + 0.5) : this.speed + extension.speedOffsetMps, bankLimit: extension.bankLimitDeg };
+    }
+
+    if (time >= this.breakUntil && (this.escort || this.intercept) && contact) {
+      const pass = this.pass;
+      // Reset only on meaningful progress, not small oscillations in perceived range.
+      if (!pass || pass.key !== contact.key || time - pass.last > 0.4
+        || contact.range < pass.best - 75 || this.shotUntil >= time) {
+        this.pass = { key: contact.key, best: contact.range, since: time, last: time };
+      } else {
+        pass.last = time;
+        const overshoot = contact.range < 250 && this.contactClosure(self, contact) > 30
+          && Math.abs(wrap(contact.bearing - self.heading)) > degToRad(30);
+        if (time - pass.since >= 15 || overshoot) {
+          this.pass = null;
+          this.unproductiveUntil.set(contact.key, time + 8);
+          this.breakUntil = time + 4;
+          this.breakHeading = self.heading + (this.slot % 2 ? 1 : -1) * degToRad(45);
+        }
+      }
+    } else {
+      this.pass = null;
+    }
+    if (time < this.breakUntil) {
+      this.mode = 'reposition';
+      return { heading: this.breakHeading, altitude: self.position.y,
+        speed: Math.max(this.speed, stall * 1.9), bankLimit };
     }
     if (contact) {
       const settings = gunnery(this.profile);
@@ -554,7 +607,13 @@ export class SquadronDogfightPilot {
       if (!other.alive || other.key === self.key || other.faction !== self.faction) return false;
       const delta = other.position.clone().sub(self.position);
       const along = delta.dot(forward);
-      return along > 0 && along < firingRangeM + 80 && delta.angleTo(forward) < degToRad(9);
+      if (along > 0 && along < firingRangeM + 80 && delta.angleTo(forward) < degToRad(9)) return true;
+      if (!other.velocity || !self.velocity) return false;
+      // Closest approach to a round travelling at the lead model's nominal speed.
+      const relative = other.velocity.clone().sub(self.velocity).addScaledVector(forward, -700);
+      const t = -delta.dot(relative) / Math.max(1, relative.lengthSq());
+      return t > 0 && t <= (firingRangeM + 80) / 700
+        && delta.addScaledVector(relative, t).length() < (other.trafficRadius ?? 9);
     });
     if (blocked) {
       this.fireDecision = 'friendly-in-line';

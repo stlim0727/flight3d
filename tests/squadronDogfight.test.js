@@ -514,3 +514,83 @@ test('sightFollowSecure engages from sightSince even before pipper enters accept
   const secured = pilot.guidance(self, null, 1.8, offSight);
   assert.ok(secured.heading > first.heading, 'sight following steers toward right pipper offset after sightFollowSecureSec');
 });
+
+test('launch recovery clears the entry speed before returning to pursuit', () => {
+  const pilot = makePilot();
+  pilot.speed = 85 * 0.514444;
+  pilot.intercept = true;
+  const self = makePlane(1, 'friendly', 0);
+  for (const iasKnots of [85, 125, 135, 149]) {
+    const command = pilot.guidance({ ...self, iasKnots }, null, iasKnots);
+    assert.equal(pilot.mode, 'extend');
+    assert.ok(command.speed > 151.2 * 0.514444);
+  }
+  pilot.guidance(self, null, 152);
+  assert.equal(pilot.mode, 'formation');
+});
+
+test('only stagnant passes break after fifteen seconds and then resume', () => {
+  for (const closing of [true, false]) {
+    const pilot = makePilot();
+    pilot.escort = true;
+    const self = makePlane(1, 'friendly', 0);
+    pilot.fresh = true;
+    for (let tick = 0; tick <= 75; tick++) {
+      const range = 3000 - (closing ? 10 * tick : 0);
+      pilot.contact = { ...makePlane(2, 'hostile', -range), range, bearing: 0 };
+      pilot.guidance(self, null, tick / 5);
+    }
+    assert.equal(pilot.mode, closing ? 'engage' : 'reposition');
+    pilot.guidance(self, null, 19.2);
+    assert.equal(pilot.mode, 'engage');
+  }
+});
+
+test('an approaching off-axis close pass breaks early', () => {
+  const pilot = makePilot();
+  pilot.intercept = pilot.fresh = true;
+  const self = makePlane(1, 'friendly', 0);
+  pilot.contact = { ...makePlane(2, 'hostile', -100), range: 141, bearing: Math.PI / 4 };
+  pilot.contact.position.x = 100;
+  pilot.contact.velocity.z = 100;
+  pilot.guidance(self, null, 1);
+  pilot.guidance(self, null, 1.2);
+  assert.equal(pilot.mode, 'reposition');
+});
+
+test('a crossing ally outside the current cone blocks only a future intersection', () => {
+  const pilot = makePilot();
+  const self = makePlane(1, 'friendly', 0);
+  const other = makePlane(2, 'friendly', -200);
+  other.position.x = 40;
+  other.velocity.x = -140;
+  pilot.fresh = true;
+  const aim = new Vector3(0, 0, -400);
+  assert.equal(pilot.trigger(self, [self, other], aim, 1), false);
+  assert.equal(pilot.fireDecision, 'friendly-in-line');
+  other.velocity.x = 140;
+  assert.equal(pilot.trigger(self, [self, other], aim, 1.2), true);
+});
+
+test('delayed pair claims release a target when one claimant is lost', () => {
+  const pilot = makePilot();
+  pilot.escort = true;
+  const allies = [1, 2, 3].map(key => ({ ...makePlane(key, 'friendly', 0), groupId: 'a' }));
+  const self = allies[2];
+  const enemies = [4, 5].map(key => makePlane(key, 'hostile', -400 * key));
+  const sample = tick => pilot.observe(self, [...allies, ...enemies], tick / 5, tick);
+  for (let tick = 0; tick <= 8; tick++) sample(tick);
+  const key = pilot.contact.key;
+  for (const sender of [1, 2]) pilot.receiveCall(sender, { key, ready: 2, expires: 5, observedAt: 1 });
+  sample(9);
+  assert.equal(pilot.contact.key, key);
+  sample(10);
+  assert.equal(pilot.contact.key, key, 'keep an active pass');
+  pilot.lastContact = null;
+  sample(11);
+  assert.notEqual(pilot.contact.key, key);
+  allies[0].alive = false;
+  enemies.find(t => t.key !== key).alive = false;
+  sample(12);
+  assert.equal(pilot.contact.key, key);
+});
