@@ -1101,7 +1101,7 @@ export class AirToAirMissileSystem {
     const interceptContacts = [...aircraft];
     for (const target of this.targets) {
       if (!target.alive || target.dogfight || !target.groupId) continue;
-      traffic.push({ key: target.dogfightKey ?? target.id, alive: true,
+      traffic.push({ strike: Boolean(target.addonPilot?.strike), key: target.dogfightKey ?? target.id, alive: true,
         position: target.position, velocity: target.velocity, quaternion: target.quaternion,
         trafficRadius: trafficShape(resolveAircraftConfig(target.aircraftId)).boundingRadius });
       // Add-on strike aircraft fly outside the squadron pilot roster.
@@ -1136,7 +1136,7 @@ export class AirToAirMissileSystem {
             if (wingman === target || wingman.groupId !== self.groupId || wingman.faction !== self.faction) continue;
             const ready = time + 0.8 + wingman.dogfight.profile.reactionSec.nominal;
             wingman.dogfight.receiveCall(self.key, {
-              ready, expires: ready + 3, observedAt: pilot.contact.seen,
+              key: pilot.contact.key, ready, expires: ready + 3, observedAt: pilot.contact.seen,
               senderPosition: self.position.clone().divideScalar(100).round().multiplyScalar(100),
               position: pilot.contact.position.clone(), velocity: pilot.contact.velocity.clone(),
             });
@@ -1175,7 +1175,7 @@ export class AirToAirMissileSystem {
           + vibration, axis === 'throttle' ? 0 : -1, 1);
       }
       target.dogfightCommand = { controls: command, equipment: null };
-      const trigger = !separation && override?.holdFire !== true && pilot.trigger(self, aircraft, aim, time, this._sightFor(target));
+      const trigger = !separation && override?.holdFire !== true && pilot.trigger(self, interceptContacts, aim, time, this._sightFor(target));
       if (!trigger) pilot.shotUntil = time;
       if (override?.holdFire === true) pilot.fireDecision = 'hold-fire';
       let trace = this.dogfightDiagnostics.get(self.key);

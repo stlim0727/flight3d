@@ -133,6 +133,11 @@ test('separation gives both pilots a compatible turn and permits clear or openin
   assert.ok(separationGuidance(b, traffic).heading > b.heading);
   b.position.x = 24;
   assert.equal(separationGuidance(a, traffic), null);
+  a.velocity.y = b.velocity.y = 12;
+  assert.ok(separationGuidance(a, [a, { ...b, strike: true }]));
+  assert.equal(separationGuidance(a, [a, { ...b, strike: true,
+    position: new Vector3(45, 100, -50) }]), null);
+  a.velocity.y = b.velocity.y = 0;
   b.position.x = 0;
   b.position.z = 51;
   assert.equal(separationGuidance(a, traffic), null);

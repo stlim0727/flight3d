@@ -206,7 +206,11 @@ export function separationGuidance(self, traffic, memory = null) {
   for (const other of traffic) {
     if (other === self || !other.alive) continue;
     const delta = other.position.clone().sub(self.position);
-    const clearance = self.trafficRadius + other.trafficRadius + SEPARATION_MARGIN_M;
+    // Strike programs do not reciprocate the avoidance turn. Reserve one
+    // decision interval of relative travel during a steep climbing intercept.
+    const extra = other.strike && self.velocity.y > 10
+      ? self.velocity.distanceTo(other.velocity) * SEPARATION_REACTION_SEC : 0;
+    const clearance = self.trafficRadius + other.trafficRadius + SEPARATION_MARGIN_M + extra;
     const reach = (selfSpeed + other.velocity.length()) * SEPARATION_PROBE_SEC + clearance;
     if (delta.lengthSq() > reach ** 2) continue;
     nearby.push({ other, clearance });
