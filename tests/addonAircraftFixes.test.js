@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { AddonAircraft } from '../src/aircraft/AddonAircraft.js';
+import { aircraftPackFromProfile } from '../src/addons/aircraftPackBinding.js';
+import { validateAddonManifest } from '../src/addons/addonContract.js';
 import { CollisionDetector } from '../src/physics/CollisionDetector.js';
 import { ReplayDirector } from '../src/director/ReplayDirector.js';
 import { RenderPose } from '../src/core/RenderPose.js';
@@ -351,4 +354,43 @@ test('ReplayDirector accepts registered addon aircraft IDs for host and remote p
     samples,
   });
   assert.equal(rejected, false, 'ReplayDirector.load must still reject unregistered aircraft');
+});
+
+test('aircraftPackFromProfile places default cockpit eye forward of cabin for large aircraft and merges partial cockpit config', () => {
+  const concordeManifest = JSON.parse(
+    readFileSync(new URL('./fixtures/concorde-addon.json', import.meta.url), 'utf8'),
+  );
+  const bindManifest = manifest => aircraftPackFromProfile({
+    schemaVersion: 1,
+    coreVersion: '1.8.0',
+    pins: [{ id: manifest.id, version: manifest.version, sha256: 'a'.repeat(64), manifest }],
+  }, manifest.id, { coreVersion: '1.8.0' });
+
+  assert.equal(validateAddonManifest(concordeManifest, { coreVersion: '1.8.0' }).ok, true);
+
+  const boundExplicit = bindManifest(concordeManifest);
+  assert.deepEqual(boundExplicit.config.cockpit.captainEyePos, { x: -0.55, y: 0.25, z: -22.65 });
+  assert.equal(boundExplicit.config.cockpit.chaseDistance, 55);
+
+  const withoutCockpit = structuredClone(concordeManifest);
+  delete withoutCockpit.aircraft.physics.cockpit;
+  const boundDefault = bindManifest(withoutCockpit);
+  assert.ok(
+    boundDefault.config.cockpit.captainEyePos.z <= -61.66 * 0.35 + 1e-6,
+    `large addon default captainEyePos.z (${boundDefault.config.cockpit.captainEyePos.z}) must sit at the flight deck rather than mid-cabin`,
+  );
+  assert.ok(boundDefault.config.cockpit.chaseDistance >= 40);
+
+  const partialCockpit = structuredClone(concordeManifest);
+  partialCockpit.aircraft.physics.cockpit = { captainEyePos: { x: -0.5, y: 0.3, z: -22.5 } };
+  const boundPartial = bindManifest(partialCockpit);
+  assert.equal(boundPartial.config.cockpit.defaultFov, 68);
+  assert.equal(boundPartial.config.cockpit.hasPhotoCockpit, false);
+  assert.ok(boundPartial.config.cockpit.chaseDistance >= 40);
+
+  const badCockpit = structuredClone(concordeManifest);
+  badCockpit.aircraft.physics.cockpit = { captainEyePos: { x: 'bad', y: 0, z: -22 } };
+  const validation = validateAddonManifest(badCockpit, { coreVersion: '1.8.0' });
+  assert.equal(validation.ok, false);
+  assert.ok(validation.errors.some(e => e.includes('aircraft.physics.cockpit.captainEyePos')));
 });
