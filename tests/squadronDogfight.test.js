@@ -555,6 +555,9 @@ test('an approaching off-axis close pass breaks early', () => {
   pilot.contact.velocity.z = 100;
   pilot.guidance(self, null, 1);
   pilot.guidance(self, null, 1.2);
+  assert.equal(pilot.mode, 'engage', 'head-on merge is not an overtake');
+  pilot.contact.velocity.z = -30;
+  pilot.guidance(self, null, 1.4);
   assert.equal(pilot.mode, 'reposition');
 });
 

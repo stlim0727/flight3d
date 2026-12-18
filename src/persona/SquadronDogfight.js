@@ -233,7 +233,7 @@ export class SquadronDogfightPilot {
       });
     const seniors = group.slice(0, rank);
     const crowded = track => seniors.filter(a => this.assignments.get(a.key)?.key === track.key).length >= 2;
-    const free = coordinated ? candidates.filter(track => !crowded(track)) : [];
+    const free = coordinated && !strikes.length ? candidates.filter(track => !crowded(track)) : [];
     const pool = free.length ? free : candidates;
     const pair = this.assignmentIndex ?? Math.floor((coordinated ? rank : this.slot) / 2);
     const assigned = pool.length ? pool[pair % pool.length] : null;
@@ -338,7 +338,9 @@ export class SquadronDogfightPilot {
         this.pass = { key: contact.key, best: contact.range, since: time, last: time };
       } else {
         pass.last = time;
-        const overshoot = contact.range < 250 && this.contactClosure(self, contact) > 30
+        // A head-on merge is a firing pass. Only break for a predicted overtake.
+        const overshoot = contact.range < 250 && self.velocity.dot(contact.velocity) > 0
+          && this.contactClosure(self, contact) > 30
           && Math.abs(wrap(contact.bearing - self.heading)) > degToRad(30);
         if (time - pass.since >= 15 || overshoot) {
           this.pass = null;
