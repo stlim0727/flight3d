@@ -441,9 +441,11 @@ export async function verifyAddonRuntime(manifest, {
     if (stats.totalAssetBytes > maxTotalBytes) {
       errors.push(`total verified asset bytes (${stats.totalAssetBytes}) exceeds maxTotalBytes (${maxTotalBytes})`);
     }
-    const digest = await sha256Hex(bytes);
-    if (digest !== resource.sha256) {
-      errors.push(`${resource.label}: sha256 mismatch (expected ${resource.sha256}, got ${digest})`);
+    if (resource.sha256) {
+      const digest = await sha256Hex(bytes);
+      if (digest !== resource.sha256) {
+        errors.push(`${resource.label}: sha256 mismatch (expected ${resource.sha256}, got ${digest})`);
+      }
     }
     if (isGlbMagic(bytes) || /\.glb(?:$|\?)/i.test(resource.url)) {
       if (!isGlbMagic(bytes)) {

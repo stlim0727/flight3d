@@ -1,5 +1,6 @@
 import { LoadingManager } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { isChecksumOptionalUrl, shouldVerifyAddonChecksum } from './addonChecksumPolicy.js';
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_JSON_BYTES = 256 * 1024;
@@ -127,11 +128,16 @@ function validateGlb(buffer) {
 }
 
 export async function loadScenarioEntityModel({ url, sha256 }, { signal, fetchImpl = globalThis.fetch } = {}) {
+  if (!url || (!sha256 && !isChecksumOptionalUrl(url))) {
+    throw new Error('entity-model-checksum-required');
+  }
   const response = await fetchImpl(url, { signal, credentials: 'omit', redirect: 'error' });
   const buffer = await readGlb(response);
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
-  const actual = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-  if (actual !== sha256) throw new Error('entity-model-checksum-mismatch');
+  if (shouldVerifyAddonChecksum(url, sha256)) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+    const actual = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (actual !== sha256) throw new Error('entity-model-checksum-mismatch');
+  }
   signal?.throwIfAborted();
   validateGlb(buffer);
 

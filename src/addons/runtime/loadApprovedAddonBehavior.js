@@ -55,6 +55,7 @@ export async function loadApprovedAddonSource(descriptor, signal, {
   return loadVerifiedAddonSource(descriptor, {
     maxBytes: maxSourceBytes,
     cryptoImpl,
+    requireStrictPinning: true,
     fetchImpl: url => doFetch(url, { signal: sourceSignal, credentials: 'omit' }),
   });
 }

@@ -1,21 +1,29 @@
+import { isChecksumOptionalUrl, isLoopbackAddonUrl, shouldVerifyAddonChecksum } from '../addonChecksumPolicy.js';
+
 /** Read bounded, digest-pinned guest source before passing it to a runtime. */
 function sha256Hex(buffer) {
   return Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export async function loadVerifiedAddonSource({ url, sha256 } = {}, {
-  fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, maxBytes = Infinity,
+  fetchImpl = globalThis.fetch, cryptoImpl = globalThis.crypto, maxBytes = Infinity, requireStrictPinning = false,
 } = {}) {
-  if (typeof url !== 'string' || !/^https:\/\//.test(url)
-    || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
+  const validScheme = typeof url === 'string' && (/^https:\/\//.test(url) || (!requireStrictPinning && isLoopbackAddonUrl(url)));
+  const checksumOptional = !requireStrictPinning && isChecksumOptionalUrl(url);
+  const validDigest = sha256 === undefined || sha256 === null
+    ? checksumOptional
+    : (typeof sha256 === 'string' && /^[a-f0-9]{64}$/.test(sha256));
+  if (!validScheme || !validDigest) {
     throw new TypeError('invalid addon mission adapter descriptor');
   }
   const response = await fetchImpl(url);
   if (!response?.ok) throw new Error(`mission-adapter-fetch-failed: ${response?.status ?? 'no-response'}`);
   const source = await readBoundedAddonText(response, maxBytes);
-  const encoded = new TextEncoder().encode(source);
-  const digest = await cryptoImpl.subtle.digest('SHA-256', encoded);
-  if (sha256Hex(digest) !== sha256) throw new Error('mission-adapter-checksum-mismatch');
+  if (requireStrictPinning || shouldVerifyAddonChecksum(url, sha256)) {
+    const encoded = new TextEncoder().encode(source);
+    const digest = await cryptoImpl.subtle.digest('SHA-256', encoded);
+    if (sha256Hex(digest) !== sha256) throw new Error('mission-adapter-checksum-mismatch');
+  }
   return source;
 }
 

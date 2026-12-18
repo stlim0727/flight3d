@@ -13,6 +13,7 @@ import { pinnedAddonVesselList } from './addonCatalogBrowser.js';
 import { createScenarioEffects } from './scenarioEffects.js';
 import { createScenarioAudio } from './scenarioAudio.js';
 import { createScenarioSampleLoader } from './scenarioSampleLoader.js';
+import { isChecksumOptionalUrl } from './addonChecksumPolicy.js';
 import { createScenarioEntities } from './scenarioEntities.js';
 import { AddonScenarioRunner } from './ScenarioRunner.js';
 import { installScenarioEncounter, scenarioCombatObservation } from './scenarioEncounter.js';
@@ -95,7 +96,7 @@ export function createAddonScenarioDriver(sim, {
     }
     if (sim.audio && descriptors.some(script => script.capabilities.includes('audio.playSound'))) {
       const soundAssets = Array.isArray(scenarioDescriptor.soundAssets) ? scenarioDescriptor.soundAssets : [];
-      const byId = new Map(soundAssets.filter(asset => asset?.id && asset.url && asset.sha256)
+      const byId = new Map(soundAssets.filter(asset => asset?.id && asset.url && (asset.sha256 || isChecksumOptionalUrl(asset.url)))
         .map(asset => [asset.id, asset]));
       const sampleLoader = createScenarioSampleLoader({ fetchImpl: sim.fetchImpl ?? globalThis.fetch });
       const resolveSound = sound => sound?.preset === 'sample'

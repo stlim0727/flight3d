@@ -1,4 +1,13 @@
-import { ADDON_API_VERSION, normalizeCatalogUrls, resolveProfile, sha256Hex, validateAddonManifest, validateCatalog } from './addonContract.js';
+import {
+  ADDON_API_VERSION,
+  isChecksumOptionalUrl,
+  normalizeCatalogUrls,
+  resolveProfile,
+  sha256Hex,
+  shouldVerifyAddonChecksum,
+  validateAddonManifest,
+  validateCatalog,
+} from './addonContract.js';
 import { BASE_ADDON_CATALOG_URL } from './baseAddonRegistry.js';
 import { loadSavedAddonCatalogUrl, refreshSavedAddonPins, saveSavedAddonProfile } from './savedAddonProfile.js';
 import { profileShareParams, readProfileShareParams, regionPackFromProfile } from './regionPackBinding.js';
@@ -177,9 +186,9 @@ export async function resolveSharedAddonPack(search, {
     const catalogUrl = catalogRefreshUrl ?? loadSavedAddonCatalogUrl(catalogRefreshStorage) ?? BASE_ADDON_CATALOG_URL;
     const response = await fetchImpl(catalogUrl, { cache: 'no-store' });
     if (!response?.ok) throw error;
-    const document = await response.json();
+    const document = normalizeCatalogUrls(await response.json(), catalogUrl);
     if (!validateCatalog(document).ok) throw error;
-    const refreshed = refreshSavedAddonPins(sharedProfile, normalizeCatalogUrls(document, catalogUrl));
+    const refreshed = refreshSavedAddonPins(sharedProfile, document);
     if (!refreshed) throw error;
     try {
       saveSavedAddonProfile(refreshed, {
@@ -238,19 +247,19 @@ export async function loadAddonCatalog(url, { fetchImpl = globalThis.fetch, vali
   const resolvedUrl = resolveCatalogUrl(url);
   const response = await fetchImpl(resolvedUrl, { cache: 'no-store' });
   if (!response.ok) throw new Error(`catalog fetch failed (${response.status}): ${resolvedUrl}`);
-  const document = await response.json();
+  const document = normalizeCatalogUrls(await response.json(), resolvedUrl);
   const result = validate(document);
   if (!result.ok) throw new Error(`invalid catalog: ${result.errors.join('; ')}`);
-  return normalizeCatalogUrls(document, resolvedUrl);
+  return document;
 }
 
 export function createCachedAssetVerifier({ fetchImpl = globalThis.fetch } = {}) {
   const verified = new Map();
   return async asset => {
-    if (!asset?.url || !asset?.sha256) {
+    if (!asset?.url || (!asset?.sha256 && !isChecksumOptionalUrl(asset.url))) {
       throw new Error('asset verification requires url and sha256');
     }
-    const key = `${asset.url}#${asset.sha256}`;
+    const key = `${asset.url}#${asset.sha256 ?? 'unpinned'}`;
     if (verified.has(key)) return verified.get(key);
     const pending = (async () => {
       const response = await fetchImpl(asset.url, { redirect: 'error', credentials: 'omit' });
@@ -258,9 +267,11 @@ export function createCachedAssetVerifier({ fetchImpl = globalThis.fetch } = {})
         throw new Error(`asset fetch failed (${response?.status ?? 'network'}): ${asset.url}`);
       }
       const buffer = await response.arrayBuffer();
-      const digest = await sha256Hex(buffer);
-      if (digest !== asset.sha256) {
-        throw new Error(`asset sha256 mismatch for ${asset.url}`);
+      if (shouldVerifyAddonChecksum(asset.url, asset.sha256)) {
+        const digest = await sha256Hex(buffer);
+        if (digest !== asset.sha256) {
+          throw new Error(`asset sha256 mismatch for ${asset.url}`);
+        }
       }
       return buffer;
     })().catch(error => {

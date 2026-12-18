@@ -1,4 +1,16 @@
 import { validateScenarioScripts } from './scenarioScripts.js';
+import {
+  isChecksumOptionalUrl,
+  isCommitPinnedAddonUrl,
+  isLoopbackAddonUrl,
+  shouldVerifyAddonChecksum,
+} from './addonChecksumPolicy.js';
+export {
+  isChecksumOptionalUrl,
+  isCommitPinnedAddonUrl,
+  isLoopbackAddonUrl,
+  shouldVerifyAddonChecksum,
+};
 import { isFormationPilotProfile } from './formationPilotProfile.js';
 import { isBomberPilotProfile, isBomberStrike } from '../persona/SquadronBomber.js';
 import { CARRIER_BEHAVIOR_CAPABILITIES } from '../arena/carrierBehaviorProtocol.js';
@@ -1152,10 +1164,13 @@ function validateScenarioDeclaration(scenario, errors) {
       || !IDENTIFIER.test(adapter.missionId ?? '')) {
       errors.push(`${where} needs an object with a missionId`);
     }
-    if (typeof adapter?.url !== 'string' || !/^https:\/\//.test(adapter.url)) {
+    if (typeof adapter?.url !== 'string' || (!/^https:\/\//.test(adapter.url) && !isLoopbackAddonUrl(adapter.url))) {
       errors.push(`${where}.url must be an https URL`);
     }
-    if (typeof adapter?.sha256 !== 'string' || !SHA256.test(adapter.sha256)) {
+    const adapterShaOptional = isChecksumOptionalUrl(adapter?.url);
+    if (adapter?.sha256 !== undefined
+      ? (typeof adapter.sha256 !== 'string' || !SHA256.test(adapter.sha256))
+      : !adapterShaOptional) {
       errors.push(`${where}.sha256 must be a sha256 hex digest`);
     }
     if (adapter?.export !== undefined && !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(adapter.export)) {
@@ -1256,8 +1271,17 @@ function validateScenarioDeclaration(scenario, errors) {
 }
 
 function validResource(resource, errors, label) {
-  if (!resource || typeof resource !== 'object' || typeof resource.url !== 'string' || !resource.url
-    || typeof resource.sha256 !== 'string' || !SHA256.test(resource.sha256)) {
+  if (!resource || typeof resource !== 'object' || typeof resource.url !== 'string' || !resource.url) {
+    errors.push(`${label} needs a url and sha256 hex digest`);
+    return;
+  }
+  if (resource.sha256 === undefined || resource.sha256 === null) {
+    if (!isChecksumOptionalUrl(resource.url)) {
+      errors.push(`${label} needs a url and sha256 hex digest`);
+    }
+    return;
+  }
+  if (typeof resource.sha256 !== 'string' || !SHA256.test(resource.sha256)) {
     errors.push(`${label} needs a url and sha256 hex digest`);
   }
 }
@@ -1577,7 +1601,7 @@ export function validateCatalog(catalog, { allowPlaceholderHashes = false } = {}
       continue;
     }
     validResource({ url: entry.url, sha256: entry.sha256 }, errors, `catalog ${entry.id}`);
-    if (!allowPlaceholderHashes && entry.sha256 === PLACEHOLDER_SHA256) {
+    if (!allowPlaceholderHashes && !isLoopbackAddonUrl(entry.url) && entry.sha256 === PLACEHOLDER_SHA256) {
       errors.push(`catalog ${entry.id} must not use a placeholder sha256`);
     }
     if (seen.has(entry.id)) {
@@ -1661,7 +1685,8 @@ async function fetchJson(url, fetchImpl) {
 }
 
 export async function resolveProfile(catalog, requestedIds, { coreVersion, fetchImpl = globalThis.fetch, catalogUrl = null } = {}) {
-  const catalogCheck = validateCatalog(catalog);
+  const effectiveCatalog = catalogUrl ? normalizeCatalogUrls(structuredClone(catalog), catalogUrl) : catalog;
+  const catalogCheck = validateCatalog(effectiveCatalog);
   if (!catalogCheck.ok) throw new Error(`invalid catalog: ${catalogCheck.errors.join('; ')}`);
   const pins = new Map();
   const visiting = new Set();
@@ -1674,12 +1699,14 @@ export async function resolveProfile(catalog, requestedIds, { coreVersion, fetch
     }
     if (visiting.has(id)) throw new Error(`cyclic dependency at ${id}`);
     visiting.add(id);
-    const entry = pinnedEntry(catalog, id, version);
+    const entry = pinnedEntry(effectiveCatalog, id, version);
     if (!entry) throw new Error(`no catalog pin for ${id}@${version}`);
     const manifestUrl = absoluteAddonUrl(entry.url, catalogUrl, `catalog entry ${id} URL`);
     const buffer = await fetchJson(manifestUrl, fetchImpl);
     const checksum = await sha256Hex(buffer);
-    if (checksum !== entry.sha256) throw new Error(`checksum mismatch for ${id}@${version}`);
+    if (shouldVerifyAddonChecksum(manifestUrl, entry.sha256) && checksum !== entry.sha256) {
+      throw new Error(`checksum mismatch for ${id}@${version}`);
+    }
     let manifest;
     try {
       manifest = JSON.parse(new TextDecoder().decode(buffer));
@@ -1694,11 +1721,11 @@ export async function resolveProfile(catalog, requestedIds, { coreVersion, fetch
       await resolve(dependency.id, dependency.version, depth + 1);
     }
     visiting.delete(id);
-    pins.set(id, { id, version, url: manifestUrl, sha256: entry.sha256, manifest });
+    pins.set(id, { id, version, url: manifestUrl, sha256: entry.sha256 ?? checksum, manifest });
   }
 
   for (const id of requestedIds) {
-    const entries = catalog.addons.filter(entry => entry.id === id);
+    const entries = effectiveCatalog.addons.filter(entry => entry.id === id);
     if (entries.length === 0) throw new Error(`unknown addon ${id}`);
     if (entries.length > 1) throw new Error(`ambiguous catalog pin for ${id}`);
     await resolve(id, entries[0].version);
@@ -1723,7 +1750,8 @@ export function parseProfile(json) {
   for (const pin of profile.pins) {
     if (!pin || typeof pin.id !== 'string' || !ADDON_ID.test(pin.id)
       || typeof pin.version !== 'string' || !VERSION.test(pin.version)
-      || typeof pin.url !== 'string' || !pin.url || !SHA256.test(pin.sha256)) {
+      || typeof pin.url !== 'string' || !pin.url
+      || (pin.sha256 !== undefined ? (typeof pin.sha256 !== 'string' || !SHA256.test(pin.sha256)) : !isChecksumOptionalUrl(pin.url))) {
       throw new Error('invalid profile pin');
     }
     if (ids.has(pin.id)) throw new Error(`duplicate profile pin ${pin.id}`);

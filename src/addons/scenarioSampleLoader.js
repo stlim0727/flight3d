@@ -5,6 +5,8 @@
  * with Web Audio. Only the first MAX_SAMPLE_BYTES of a response are read; a
  * larger file fails closed instead of being handed to the decoder.
  */
+import { isChecksumOptionalUrl, shouldVerifyAddonChecksum } from './addonChecksumPolicy.js';
+
 const MAX_SAMPLE_BYTES = 2 * 1024 * 1024;
 
 async function sha256Hex(bytes) {
@@ -46,13 +48,18 @@ export function createScenarioSampleLoader({ fetchImpl = globalThis.fetch } = {}
   const pending = new Map();
 
   async function load(context, asset) {
-    const key = `${context.sampleRate}:${asset.id}:${asset.sha256}`;
+    if (!asset?.url || (!asset?.sha256 && !isChecksumOptionalUrl(asset.url))) {
+      throw new Error(`scenario-sample-checksum-required: ${asset?.id ?? 'unknown'}`);
+    }
+    const key = `${context.sampleRate}:${asset.id}:${asset.sha256 ?? 'unpinned'}`;
     if (buffers.has(key)) return buffers.get(key);
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {
       const bytes = await fetchBounded(asset.url, fetchImpl);
-      const digest = await sha256Hex(bytes);
-      if (digest !== asset.sha256) throw new Error(`scenario-sample-checksum-mismatch: ${asset.id}`);
+      if (shouldVerifyAddonChecksum(asset.url, asset.sha256)) {
+        const digest = await sha256Hex(bytes);
+        if (digest !== asset.sha256) throw new Error(`scenario-sample-checksum-mismatch: ${asset.id}`);
+      }
       const buffer = await context.decodeAudioData(bytes.slice(0));
       buffers.set(key, buffer);
       return buffer;
