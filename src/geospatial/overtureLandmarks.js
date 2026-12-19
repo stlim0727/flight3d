@@ -353,8 +353,8 @@ export function extractBaseLandmarks(data, tile, zoom) {
 }
 
 /** Extract tall or iconic non-residential buildings from an Overture `buildings` tile. */
-export function extractBuildingLandmarks(data, tile, zoom) {
-  const layer = new VectorTile(new PbfReader(data)).layers.building;
+export function extractBuildingLandmarks(data, tile, zoom, parsedLayer = null) {
+  const layer = parsedLayer ?? new VectorTile(new PbfReader(data)).layers.building;
   if (!layer?.length) return [];
   const records = [];
   for (let i = 0; i < layer.length; i++) {

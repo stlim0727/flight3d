@@ -61,6 +61,24 @@ const roofAtlasUv = (x, z) => [
   (1 + 0.02 + fract(z / 24) * 0.96) / 2,
 ];
 
+const OVERVIEW_UPDATE_INTERVAL_S = 1 / 15;
+const OVERVIEW_NEAR_DIST_SQ = 800 * 800;
+const OVERVIEW_FAR_DIST_SQ = 2200 * 2200;
+
+function groupOverviewByDetailKey(detailKeys) {
+  const buckets = new Map();
+  for (let i = 0; i < detailKeys.length; i++) {
+    const key = detailKeys[i];
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(i);
+  }
+  return [...buckets.entries()].map(([key, indices]) => ({ key, indices: Int32Array.from(indices) }));
+}
+
 function buildOverviewTile(data, tile, project, terrain, exclude) {
   const layer = new VectorTile(new PbfReader(data)).layers.building;
   const occupied = new Set();
@@ -135,7 +153,14 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
   lights.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   lights.setAttribute('color', new THREE.BufferAttribute(new Float32Array(detailKeys.length * 4).fill(1), 4));
   lights.attributes.color.setUsage(THREE.DynamicDrawUsage);
-  return { lights, silhouettes: buildSilhouettes(boxes), detailKeys, footprintOffsets, majorProxies };
+  return {
+    lights,
+    silhouettes: buildSilhouettes(boxes),
+    detailKeys,
+    detailGroups: groupOverviewByDetailKey(detailKeys),
+    footprintOffsets,
+    majorProxies,
+  };
 }
 
 const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -290,8 +315,8 @@ function finalizeGeometryBucket(bucket) {
 }
 
 function buildBuildingBuckets(data, tile, project, terrain, exclude = () => false, colliders = null,
-  overrides = [], { minTier = 0, maxTier = 2, splitByTier = false } = {}) {
-  const layer = new VectorTile(new PbfReader(data)).layers.building;
+  overrides = [], { minTier = 0, maxTier = 2, splitByTier = false, buildingLayer = null } = {}) {
+  const layer = buildingLayer ?? new VectorTile(new PbfReader(data)).layers.building;
   if (!layer?.length) return null;
   const buckets = splitByTier
     ? BUILDING_DETAIL_TIERS.map(() => createGeometryBucket())
@@ -535,6 +560,8 @@ export class GeographicBuildings {
     this.overviewTiles = new Map();
     this.pendingOverview = null;
     this.overviewRetryAt = 0;
+    this._overviewElapsed = 0;
+    this._overviewDirty = true;
     this.tiles = new Map();
     this.targetTier = BUILDING_DETAIL_TIERS.length - 1;
     this.landmarksVersion = 0;
@@ -650,51 +677,75 @@ export class GeographicBuildings {
     if (center !== this.overviewCenter) {
       this.overviewCenter = center;
       this.retainOverviewTiles(new Set(wanted.map(tile => tile.key)));
+      this._overviewDirty = true;
     }
     if (!wanted.length) return;
 
-    for (const tile of this.overviewTiles.values()) {
-      if (!tile) continue;
-      const { points, silhouettes, detailKeys, footprintOffsets, majorProxies } = tile;
-      points.visible = this.lightMaterial.opacity > 0;
-      if (silhouettes) silhouettes.visible = this.silhouetteMaterial.opacity > 0;
-      const { position, color } = points.geometry.attributes;
-      const silhouetteColors = silhouettes?.geometry.attributes.color;
-      let changed = false;
-      let silhouettesChanged = false;
-      for (let i = 0; i < position.count; i++) {
-        const detail = this.tiles.get(detailKeys[i]);
-        const detailVisible = hasVisibleDetail(detail);
-        const index = i * 4 + 3;
-        const previous = color.array[index];
-        let alpha = 1;
-        if (detailVisible) {
-          const distance = Math.hypot(
-            cameraPosition.x - position.getX(i),
-            cameraPosition.y - position.getY(i),
-            cameraPosition.z - position.getZ(i),
-          );
-          const target = THREE.MathUtils.smoothstep(distance, 800, 2200);
-          alpha = Math.abs(target - previous) < 0.002 ? target
-            : THREE.MathUtils.damp(previous, target, 4, elapsed);
+    this._overviewElapsed += elapsed;
+    const shouldRefreshOverview = this._overviewDirty || this._overviewElapsed >= OVERVIEW_UPDATE_INTERVAL_S;
+    if (shouldRefreshOverview) {
+      const stepDt = Math.max(elapsed, this._overviewElapsed);
+      this._overviewElapsed = 0;
+      this._overviewDirty = false;
+      const camX = cameraPosition.x;
+      const camY = cameraPosition.y;
+      const camZ = cameraPosition.z;
+      const lightsVisible = this.lightMaterial.opacity > 0;
+      const silhouettesVisible = this.silhouetteMaterial.opacity > 0;
+      for (const tile of this.overviewTiles.values()) {
+        if (!tile) continue;
+        const { points, silhouettes, detailGroups, footprintOffsets, majorProxies } = tile;
+        points.visible = lightsVisible;
+        if (silhouettes) silhouettes.visible = silhouettesVisible;
+        const { position, color } = points.geometry.attributes;
+        const posArr = position.array;
+        const colArr = color.array;
+        const silhouetteColors = silhouettes?.geometry.attributes.color;
+        let changed = false;
+        let silhouettesChanged = false;
+        for (let g = 0; g < detailGroups.length; g++) {
+          const group = detailGroups[g];
+          const detail = this.tiles.get(group.key);
+          const detailVisible = hasVisibleDetail(detail);
+          const majorVisible = Boolean(detail?.tiers?.[0]?.visible);
+          const indices = group.indices;
+          for (let j = 0; j < indices.length; j++) {
+            const i = indices[j];
+            const index = i * 4 + 3;
+            const previous = colArr[index];
+            let alpha = 1;
+            if (detailVisible) {
+              const p = i * 3;
+              const dx = camX - posArr[p];
+              const dy = camY - posArr[p + 1];
+              const dz = camZ - posArr[p + 2];
+              const distSq = dx * dx + dy * dy + dz * dz;
+              let target;
+              if (distSq <= OVERVIEW_NEAR_DIST_SQ) target = 0;
+              else if (distSq >= OVERVIEW_FAR_DIST_SQ) target = 1;
+              else target = THREE.MathUtils.smoothstep(Math.sqrt(distSq), 800, 2200);
+              alpha = Math.abs(target - previous) < 0.002 ? target
+                : THREE.MathUtils.damp(previous, target, 4, stepDt);
+            }
+            if (alpha !== previous) {
+              colArr[index] = alpha;
+              changed = true;
+            }
+            const footprint = footprintOffsets[i];
+            if (footprint < 0) continue;
+            // Medium and minor detail stops at 2.2 km and hands over to the proxy.
+            // Major detail stays drawn while its tile is loaded, so a proxy over it
+            // would only dither across its windows. Both change in the same update.
+            const proxyAlpha = majorProxies?.[i] && majorVisible ? 0 : alpha;
+            const start = footprint * boxVertexCount;
+            if (silhouetteColors.getW(start) === Math.fround(proxyAlpha)) continue;
+            for (let v = start; v < start + boxVertexCount; v++) silhouetteColors.setW(v, proxyAlpha);
+            silhouettesChanged = true;
+          }
         }
-        if (alpha !== previous) {
-          color.array[index] = alpha;
-          changed = true;
-        }
-        const footprint = footprintOffsets[i];
-        if (footprint < 0) continue;
-        // Medium and minor detail stops at 2.2 km and hands over to the proxy.
-        // Major detail stays drawn while its tile is loaded, so a proxy over it
-        // would only dither across its windows. Both change in the same update.
-        const proxyAlpha = majorProxies?.[i] && detail?.tiers?.[0]?.visible ? 0 : alpha;
-        const start = footprint * boxVertexCount;
-        if (silhouetteColors.getW(start) === Math.fround(proxyAlpha)) continue;
-        for (let v = start; v < start + boxVertexCount; v++) silhouetteColors.setW(v, proxyAlpha);
-        silhouettesChanged = true;
+        if (changed) color.needsUpdate = true;
+        if (silhouettesChanged) silhouetteColors.needsUpdate = true;
       }
-      if (changed) color.needsUpdate = true;
-      if (silhouettesChanged) silhouetteColors.needsUpdate = true;
     }
 
     if (this.pendingOverview || performance.now() < this.overviewRetryAt) return;
@@ -733,8 +784,15 @@ export class GeographicBuildings {
         silhouettes.visible = this.silhouetteMaterial.opacity > 0;
         this.group.add(silhouettes);
       }
-      this.overviewTiles.set(tile.key, { points, silhouettes, detailKeys: overview.detailKeys,
-        footprintOffsets: overview.footprintOffsets, majorProxies: overview.majorProxies });
+      this.overviewTiles.set(tile.key, {
+        points,
+        silhouettes,
+        detailKeys: overview.detailKeys,
+        detailGroups: overview.detailGroups,
+        footprintOffsets: overview.footprintOffsets,
+        majorProxies: overview.majorProxies,
+      });
+      this._overviewDirty = true;
     } catch {
       if (!controller.signal.aborted) this.overviewRetryAt = performance.now() + 5000;
     } finally {
@@ -749,6 +807,7 @@ export class GeographicBuildings {
       if (wantedKeys.has(key)) continue;
       disposeTileEntry(entry);
       this.tiles.delete(key);
+      this._overviewDirty = true;
       if (entry.landmarks?.length) removedLandmarks = true;
     }
     if (removedLandmarks) this.landmarksVersion++;
@@ -776,6 +835,7 @@ export class GeographicBuildings {
     }
     entry.mesh = entry.tiers.find(Boolean) ?? null;
     entry.builtMaxTier = maxTier;
+    this._overviewDirty = true;
     if (maxTier >= BUILDING_DETAIL_TIERS.length - 1) entry.rawData = null;
   }
 
@@ -787,9 +847,11 @@ export class GeographicBuildings {
       if (controller.signal.aborted) return;
       const buildMaxTier = Math.max(0, Math.min(this.targetTier, BUILDING_DETAIL_TIERS.length - 1));
       const colliders = [];
-      const built = response && buildGeographicBuildingTiers(
+      // Parse the protobuf building layer once and reuse it for both geometry and landmark extraction.
+      const buildingLayer = response?.data ? new VectorTile(new PbfReader(response.data)).layers.building : null;
+      const built = buildingLayer?.length && buildGeographicBuildingTiers(
         response.data, tile, this.project, this.terrain, this.exclude, colliders, this.buildingOverrides,
-        { minTier: 0, maxTier: buildMaxTier },
+        { minTier: 0, maxTier: buildMaxTier, buildingLayer },
       );
       const collisionCells = indexColliders(colliders);
       const tiers = BUILDING_DETAIL_TIERS.map((_, t) => {
@@ -801,7 +863,7 @@ export class GeographicBuildings {
         this.group.add(mesh);
         return mesh;
       });
-      const landmarks = response?.data ? extractBuildingLandmarks(response.data, tile, zoom) : [];
+      const landmarks = buildingLayer?.length ? extractBuildingLandmarks(response.data, tile, zoom, buildingLayer) : [];
       this.tiles.set(tile.key, {
         tile,
         rawData: response?.data && buildMaxTier < BUILDING_DETAIL_TIERS.length - 1 ? response.data : null,
@@ -811,6 +873,7 @@ export class GeographicBuildings {
         collisionCells,
         landmarks,
       });
+      this._overviewDirty = true;
       if (landmarks.length) this.landmarksVersion++;
       this.retryAt.delete(tile.key);
     } catch {
