@@ -705,7 +705,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         badge.setAttribute('class', 'lobby-map-cluster-badge');
         badge.setAttribute('cx', '0');
         badge.setAttribute('cy', '0');
-        badge.setAttribute('r', '10');
+        badge.setAttribute('r', '8');
         const count = document.createElementNS(svgNamespace, 'text');
         count.setAttribute('class', 'lobby-map-cluster-count');
         count.setAttribute('text-anchor', 'middle');
