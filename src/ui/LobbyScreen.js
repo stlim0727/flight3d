@@ -12,7 +12,7 @@ import { loadBookmarks, toggleBookmark, removeBookmark, bookmarkKey, loadRemoved
 import { loadRecentPlaces, recordRecentPlace, recentPlaceKey } from '../config/recentPlaces.js';
 import { registerExternalDestinations } from '../config/externalDestinations.js';
 import { defaultMapBookmarks, indexedAirportPlace, indexedAirportPlaces, MAP_START_STATE_KEYS, specialRegionPlaces } from '../config/mapFlightPlaces.js';
-import { loadAirportManifest, loadAirportSearchIndex, findAirportByCode } from '../geospatial/airportIndex.js';
+import { loadAirportManifest, loadAirportSearchIndex, loadAirportTile, findAirportByCode } from '../geospatial/airportIndex.js';
 import { loadPlaceManifest, loadPlaceSearchIndex } from '../geospatial/placeIndex.js';
 import { MAP_WIDTH, MAP_HEIGHT, mapCoordinates, projectToMap, fitMapViewBoxToAspect, markerScaleForViewBoxWidth, clusterMapPoints, unwrapMapX } from './mapBrowser.js';
 import { tilesForViewBox } from './lobbyMapTiles.js';
@@ -148,6 +148,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   // Korean places or bookmarks.
   const airportIndexState = { status: 'idle', entries: [], error: null, selectionError: null, pending: null };
   const placeIndexState = { status: 'idle', entries: [], error: null, pending: null };
+  const globalAirportRunwayCache = new Map();
+  const pendingGlobalTileIds = new Set();
+  const failedGlobalTileIds = new Set();
   const mapStateLabel = state => state === 'none'
     ? t('lobby.map.none')
     : t(MAP_START_STATE_KEYS[state] ?? state);
@@ -248,6 +251,12 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       ...(place.iata ? { iata: place.iata } : {}),
       ...(place.nameKey ? { nameKey: place.nameKey } : {}),
       ...(place.tileId ? { tileId: place.tileId } : {}),
+      ...(place.addonId ? { addonId: place.addonId } : {}),
+      ...(place.scenarioId ? { scenarioId: place.scenarioId } : {}),
+      ...(place.scenarioPackId ? { scenarioPackId: place.scenarioPackId } : {}),
+      ...(Number.isFinite(place.altitudeM) ? { altitudeM: place.altitudeM } : {}),
+      ...(Number.isFinite(place.headingDeg) ? { headingDeg: place.headingDeg } : {}),
+      ...(Number.isFinite(place.elevationM) ? { elevationM: place.elevationM } : {}),
       ...(Number.isFinite(place.latitude) ? { latitude: place.latitude } : {}),
       ...(Number.isFinite(place.longitude) ? { longitude: place.longitude } : {}),
     };
@@ -408,6 +417,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       button.dataset.placeKind = item.kind;
       button.dataset.placeId = item.id;
       button.dataset.placeSource = item.source ?? '';
+      if (item.key) button.dataset.placeKey = item.key;
       button.textContent = `${item.label}${item.detail ? ` · ${item.detail}` : ''}`;
       if (allowRemove && !isImmutableBookmark(item)) {
         const chip = document.createElement('span');
@@ -590,15 +600,54 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     const [x, y, width, height] = mapViewBox().split(/\s+/).map(Number);
     return mapCoordinates(x + width / 2, y + height / 2);
   }
+  function queueGlobalTileHydration(tileIds) {
+    const toLoad = [];
+    for (const tileId of tileIds) {
+      if (!tileId || pendingGlobalTileIds.has(tileId) || failedGlobalTileIds.has(tileId)) continue;
+      toLoad.push(tileId);
+      if (toLoad.length >= 8) break;
+    }
+    if (!toLoad.length) return;
+    for (const tileId of toLoad) pendingGlobalTileIds.add(tileId);
+    loadAirportManifest()
+      .then(async manifest => {
+        let updated = false;
+        await Promise.all(toLoad.map(async tileId => {
+          try {
+            const tile = await loadAirportTile(manifest, tileId);
+            for (const airport of tile.airports ?? []) {
+              const place = indexedAirportPlace(airport);
+              if (!place?.code) continue;
+              globalAirportRunwayCache.set(place.code, { ...place, tileId });
+              updated = true;
+            }
+          } catch {
+            failedGlobalTileIds.add(tileId);
+          } finally {
+            pendingGlobalTileIds.delete(tileId);
+          }
+        }));
+        if (updated) renderMapMarkers();
+      })
+      .catch(() => {
+        for (const tileId of toLoad) {
+          pendingGlobalTileIds.delete(tileId);
+          failedGlobalTileIds.add(tileId);
+        }
+      });
+  }
   function mapPlaces() {
     const globalAirports = airportIndexState.status === 'ready'
-      ? globalSearchEntries().map(entry => ({
-        ...entry,
-        kind: 'airport',
-        id: entry.code,
-        label: entry.name,
-        source: 'global',
-      }))
+      ? globalSearchEntries().map(entry => {
+        const hydrated = globalAirportRunwayCache.get(entry.code);
+        return {
+          ...(hydrated ?? entry),
+          kind: 'airport',
+          id: entry.code,
+          label: entry.name,
+          source: 'global',
+        };
+      })
       : [];
     return [
       ...mapCatalog.airports.map(airport => ({ ...airport, kind: 'airport', id: airport.code, label: airport.name })),
@@ -614,22 +663,24 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     const markerMargin = markerScaleForViewBoxWidth(box.width) * 20;
     const minY = box.y - markerMargin;
     const maxY = box.y + box.height + markerMargin;
+    const centerX = box.x + box.width / 2;
     mapClusters = clusterMapPoints(
       mapPlaces().flatMap(place => {
         const projected = projectToMap(place.latitude, place.longitude);
         if (!projected || projected.y < minY || projected.y > maxY) return [];
-        return [{ ...projected, place }];
+        const x = unwrapMapX(projected.x, centerX);
+        return [{ x, y: projected.y, place }];
       }),
       box.width,
     );
-    const firstCopy = Math.floor((box.x - markerMargin) / MAP_WIDTH);
-    const lastCopy = Math.floor((box.x + box.width + markerMargin) / MAP_WIDTH);
     const minX = box.x - markerMargin;
     const maxX = box.x + box.width + markerMargin;
+    const unhydratedGlobalTileIds = new Set();
     const instances = mapClusters.flatMap((cluster, index) => {
       const copies = [];
-      for (let copy = firstCopy; copy <= lastCopy; copy += 1) {
-        const x = cluster.x + copy * MAP_WIDTH;
+      const baseX = unwrapMapX(cluster.x, centerX);
+      for (const copyOffset of [-1, 0, 1]) {
+        const x = baseX + copyOffset * MAP_WIDTH;
         if (x < minX || x > maxX) continue;
         copies.push({ cluster, index, x });
       }
@@ -667,6 +718,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         continue;
       }
       const place = cluster.places[0];
+      if (place.source === 'global' && !Array.isArray(place.runways) && place.tileId) {
+        unhydratedGlobalTileIds.add(place.tileId);
+      }
       const active = (place.kind === 'airport' ? `airport:${place.id}` : `point:${place.id}`) === activeKey;
       // Pins mark places this aircraft can take off from and land at; a
       // gold centre marks full scenery. Everything else is a cruise-only dot.
@@ -712,6 +766,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       mapMarkers.append(marker);
     }
     updatePinScale();
+    if (mapZoom >= 4 && unhydratedGlobalTileIds.size) queueGlobalTileHydration(unhydratedGlobalTileIds);
   }
 
   function renderMapBrowser() {
@@ -745,7 +800,12 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       key: bookmarkKey(bookmark),
       detail: bookmark.iata || bookmark.code || '',
     });
-    renderPlaceList(mapRecentEl, mapRecentPlaces.map(withBookmarkLabels), 'lobby.map.recentPlaces.empty', activeKey);
+    const withRecentLabels = entry => formatPlaceItem({
+      ...entry,
+      key: recentPlaceKey(entry),
+      detail: entry.iata || entry.code || '',
+    });
+    renderPlaceList(mapRecentEl, mapRecentPlaces.map(withRecentLabels), 'lobby.map.recentPlaces.empty', activeKey);
     renderPlaceList(mapBookmarksEl, combinedBookmarks().map(withBookmarkLabels), 'lobby.map.bookmarks.empty', activeKey, { allowRemove: true });
 
     renderMapMarkers(activeKey);
@@ -923,10 +983,23 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     const kind = target.dataset.placeKind;
     const id = target.dataset.placeId;
     if (mapRecentEl?.contains?.(target)) {
-      const recent = mapRecentPlaces.find(entry => recentPlaceKey(entry) === `${kind}:${id}`);
+      const targetKey = target.dataset.placeKey || `${kind}:${id}`;
+      const recent = mapRecentPlaces.find(entry => recentPlaceKey(entry) === targetKey)
+        ?? mapRecentPlaces.find(entry => `${entry.kind}:${entry.id}` === `${kind}:${id}`);
       if (recent) {
-        if (recent.kind === 'region') selectMapPlace(findMapPlace('region', recent.id));
-        else selectMapPlace(await resolveBookmarkPlace(recent));
+        if (recent.kind === 'region') {
+          selectMapPlace(findMapPlace('region', recent.id));
+        } else if (recent.addonId || recent.scenarioPackId) {
+          const matchingAddon = (getAddonBookmarks() ?? []).find(place => (
+            place.kind === recent.kind
+            && place.id === recent.id
+            && place.addonId === recent.addonId
+            && (!recent.scenarioId || place.scenarioId === recent.scenarioId)
+          ));
+          selectMapPlace(matchingAddon ?? { ...recent });
+        } else {
+          selectMapPlace(await resolveBookmarkPlace(recent));
+        }
       }
       return;
     }

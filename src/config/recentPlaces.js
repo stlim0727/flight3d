@@ -43,8 +43,13 @@ function validateRecentPlace(value) {
       entry.nameKey = value.nameKey;
     }
   }
-  for (const field of ['code', 'iata']) {
-    if (typeof value[field] === 'string' && value[field].length <= MAX_TEXT_LENGTH) {
+  for (const field of ['code', 'iata', 'addonId', 'scenarioId', 'scenarioPackId']) {
+    if (typeof value[field] === 'string' && value[field].length > 0 && value[field].length <= MAX_TEXT_LENGTH) {
+      entry[field] = value[field];
+    }
+  }
+  for (const field of ['altitudeM', 'headingDeg', 'elevationM']) {
+    if (typeof value[field] === 'number' && Number.isFinite(value[field])) {
       entry[field] = value[field];
     }
   }
@@ -56,7 +61,9 @@ function validateRecentPlace(value) {
 
 /** Stable identity for a recently visited airport, cruise point or region. */
 export function recentPlaceKey(place) {
-  return `${place?.kind}:${place?.id ?? place?.code}`;
+  const base = `${place?.kind}:${place?.id ?? place?.code}`;
+  if (place?.addonId) return `${base}@${place.addonId}${place.scenarioId ? `#${place.scenarioId}` : ''}`;
+  return base;
 }
 
 function normalizeRecentPlaces(value) {

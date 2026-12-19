@@ -48,3 +48,38 @@ test('loadRecentPlaces drops malformed entries and survives unavailable storage'
   const saved = saveRecentPlaces([{ kind: 'airport', id: 'RJTT', label: 'Haneda', latitude: 35.55, longitude: 139.78 }], null);
   assert.deepEqual(saved.map(recentPlaceKey), ['airport:RJTT']);
 });
+
+test('recent places preserve add-on identity and distinguish packs reusing an ID', () => {
+  const storage = memoryStorage();
+  recordRecentPlace({
+    kind: 'point',
+    id: 'scenario:shared',
+    addonId: 'pack-a',
+    scenarioId: 'intro',
+    scenarioPackId: 'pack-a',
+    label: 'Pack A Start',
+    latitude: 37.5,
+    longitude: 127.0,
+    altitudeM: 900,
+    headingDeg: 180,
+  }, storage);
+  const list = recordRecentPlace({
+    kind: 'point',
+    id: 'scenario:shared',
+    addonId: 'pack-b',
+    scenarioId: 'intro',
+    scenarioPackId: 'pack-b',
+    label: 'Pack B Start',
+    latitude: 48.8,
+    longitude: 2.3,
+    altitudeM: 500,
+    headingDeg: 270,
+  }, storage);
+
+  assert.equal(list.length, 2);
+  assert.equal(list[0].addonId, 'pack-b');
+  assert.equal(list[1].addonId, 'pack-a');
+  assert.equal(list[1].altitudeM, 900);
+  assert.equal(list[1].headingDeg, 180);
+  assert.notEqual(recentPlaceKey(list[0]), recentPlaceKey(list[1]));
+});
