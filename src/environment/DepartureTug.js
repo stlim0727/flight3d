@@ -1,4 +1,31 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+function mergeDirectMeshesByMaterial(parent, skip = null) {
+  const buckets = new Map();
+  for (const child of [...parent.children]) {
+    if (!child.isMesh || !child.geometry || skip?.has(child)) continue;
+    child.updateMatrix();
+    const geom = child.geometry.clone();
+    geom.applyMatrix4(child.matrix);
+    const key = child.material;
+    let bucket = buckets.get(key);
+    if (!bucket) { bucket = { geoms: [], castShadow: false, receiveShadow: false }; buckets.set(key, bucket); }
+    bucket.geoms.push(geom);
+    bucket.castShadow ||= child.castShadow;
+    bucket.receiveShadow ||= child.receiveShadow;
+    parent.remove(child);
+    child.geometry.dispose();
+  }
+  for (const [material, { geoms, castShadow, receiveShadow }] of buckets) {
+    const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
+    if (geoms.length > 1) geoms.forEach(g => g.dispose());
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    parent.add(mesh);
+  }
+}
 
 // Metres, not a scaled-up car. A 737 conventional towbar is about 5.1 m long.
 export const TUG = { width: 2.7, length: 6, wheelbase: 3.6, wheelRadius: .48,
@@ -56,6 +83,8 @@ export function createDepartureTug() {
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.19, .19, .12, 12), dark);
     wheel.rotation.z = Math.PI / 2; wheel.position.set(x, .19, 5.6); towbar.add(wheel);
   }
+  mergeDirectMeshesByMaterial(group, new Set([body, cab, beacon]));
+  mergeDirectMeshesByMaterial(towbar);
   group.userData.animation = { wheels, steering, towbar, beacon, body, cab,
     elapsed: 0, previous: new THREE.Vector3(), initialized: false, detached: false,
     detachedSeconds: 0, speed: 0, distance: 0, clear: false, yaw: 0, steeringAngle: 0, pinReleased: false };

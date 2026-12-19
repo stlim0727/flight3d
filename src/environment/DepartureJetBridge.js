@@ -1,6 +1,33 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DEPARTURE_GATE } from '../config/incheonDeparture.js';
 import { pointInRing } from '../geospatial/incheonDressing.js';
+
+function mergeDirectMeshesByMaterial(parent) {
+  const buckets = new Map();
+  for (const child of [...parent.children]) {
+    if (!child.isMesh || !child.geometry) continue;
+    child.updateMatrix();
+    const geom = child.geometry.clone();
+    geom.applyMatrix4(child.matrix);
+    const key = child.material;
+    let bucket = buckets.get(key);
+    if (!bucket) { bucket = { geoms: [], castShadow: false, receiveShadow: false }; buckets.set(key, bucket); }
+    bucket.geoms.push(geom);
+    bucket.castShadow ||= child.castShadow;
+    bucket.receiveShadow ||= child.receiveShadow;
+    parent.remove(child);
+    child.geometry.dispose();
+  }
+  for (const [material, { geoms, castShadow, receiveShadow }] of buckets) {
+    const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
+    if (geoms.length > 1) geoms.forEach(g => g.dispose());
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    parent.add(mesh);
+  }
+}
 
 export function createJetBridgeMaterials() {
   return {
@@ -90,6 +117,9 @@ export function createDepartureJetBridge(groundHeight, gate = DEPARTURE_GATE, op
   }
   for (let z=1;z<accessLength;z+=9) box(group,.5,floorHeight,.5,0,floorHeight/2,z,frame);
   box(group,1.4,floorHeight,1.4,0,floorHeight/2,accessLength,frame);
+  for (const part of [group, access, arm, middle, inner, cab, support]) {
+    mergeDirectMeshesByMaterial(part);
+  }
   let extension=0;
   const bridge={group,access,arm,middle,inner,cab,door,distance,get extension(){return extension;},setExtension(value){
     extension=THREE.MathUtils.clamp(value,0,1);
