@@ -1,4 +1,36 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+function mergeDirectMeshesByMaterial(parent, skip = null) {
+  const buckets = new Map();
+  for (const child of [...parent.children]) {
+    if (!child.isMesh || !child.geometry || skip?.has(child)) continue;
+    child.updateMatrix();
+    const geom = child.geometry.clone();
+    geom.applyMatrix4(child.matrix);
+    const flagsKey = `${child.castShadow ? 1 : 0}:${child.receiveShadow ? 1 : 0}`;
+    let byFlags = buckets.get(child.material);
+    if (!byFlags) { byFlags = new Map(); buckets.set(child.material, byFlags); }
+    let bucket = byFlags.get(flagsKey);
+    if (!bucket) {
+      bucket = { geoms: [], castShadow: child.castShadow, receiveShadow: child.receiveShadow };
+      byFlags.set(flagsKey, bucket);
+    }
+    bucket.geoms.push(geom);
+    parent.remove(child);
+    child.geometry.dispose();
+  }
+  for (const [material, byFlags] of buckets) {
+    for (const { geoms, castShadow, receiveShadow } of byFlags.values()) {
+      const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
+      if (geoms.length > 1) geoms.forEach(g => g.dispose());
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      parent.add(mesh);
+    }
+  }
+}
 
 // Metres, not a scaled-up car. A 737 conventional towbar is about 5.1 m long.
 export const TUG = { width: 2.7, length: 6, wheelbase: 3.6, wheelRadius: .48,
@@ -56,6 +88,8 @@ export function createDepartureTug() {
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.19, .19, .12, 12), dark);
     wheel.rotation.z = Math.PI / 2; wheel.position.set(x, .19, 5.6); towbar.add(wheel);
   }
+  mergeDirectMeshesByMaterial(group, new Set([body, cab, beacon]));
+  mergeDirectMeshesByMaterial(towbar);
   group.userData.animation = { wheels, steering, towbar, beacon, body, cab,
     elapsed: 0, previous: new THREE.Vector3(), initialized: false, detached: false,
     detachedSeconds: 0, speed: 0, distance: 0, clear: false, yaw: 0, steeringAngle: 0, pinReleased: false };
