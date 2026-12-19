@@ -314,7 +314,7 @@ export function gatherFeedbackDiagnostics(sim) {
     gForce: finite(telemetry.gForce),
     peakG: finite(peak?.gForce),
     peakGTimeSec: finite(peak?.timeSec),
-    gMeasurement: 'CG body-normal specific force; unfiltered physics-step average; g',
+    gMeasurement: 'CG body-normal specific force; 8 Hz low-pass filtered; g',
     peakSample: sample(peak),
     recentSamples: samples.slice(-30).map(sample),
     peakSamples: peakIndex >= 0 ? samples.slice(Math.max(0, peakIndex - 10), peakIndex + 11).map(sample) : [],
