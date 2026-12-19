@@ -7,6 +7,7 @@ import { PbfReader } from 'pbf';
 import { applyFarSunShadow } from './FarSunShadow.js';
 import { addTerrainAirLight } from './CloudLight.js';
 import { TerrainDemShadowAtlas, installTerrainDemShadow } from './terrainDemShadow.js';
+import { ShoreDistanceAtlas } from './shoreDistanceField.js';
 import { TileCacheManager } from './TileCacheManager.js';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
@@ -841,6 +842,9 @@ export class OpenWorldTerrain {
     this.demShadowAtlas = (this.renderQuality === 'high' || this.renderQuality === 'balanced')
       ? new TerrainDemShadowAtlas()
       : null;
+    this.shoreAtlas = (this.renderQuality === 'high' || this.renderQuality === 'balanced')
+      ? new ShoreDistanceAtlas()
+      : null;
     // Lukla's anchor draws the same triangles as the streamed localMesh; let the
     // streamed surface (sharper imagery, ground layers) win wherever it has loaded.
     // The anchor gets no layers: under a logarithmic depth buffer it is shaded even
@@ -1182,6 +1186,9 @@ export class OpenWorldTerrain {
     this.updateTileResources();
     if (this.demShadowAtlas && this.demShadowAtlas.needsRebuild(position.x, position.z)) {
       this.demShadowAtlas.rebuild(this.tiles, position.x, position.z);
+    }
+    if (this.shoreAtlas && this.shoreAtlas.needsRebuild(position.x, position.z)) {
+      this.shoreAtlas.rebuild(this.tiles, position.x, position.z);
     }
     const now = performance.now();
     if (this.pending.size < 3) {
@@ -1992,6 +1999,7 @@ export class OpenWorldTerrain {
       }
       this.tiles.set(key, entry);
       this.demShadowAtlas?.markDirty();
+      this.shoreAtlas?.markDirty();
       this.group.add(mesh);
       this.lakeWater.sync(this.lakes, this.tiles);
       if (previous && previous !== entry) {
@@ -2060,6 +2068,7 @@ export class OpenWorldTerrain {
     this.patchJob = null;
     this.lakeWater.dispose();
     this.demShadowAtlas?.dispose();
+    this.shoreAtlas?.dispose();
     this.group.removeFromParent();
   }
 }

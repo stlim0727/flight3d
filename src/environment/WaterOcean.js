@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AERIAL_SEA_GLSL } from './AerialPerspective.js';
 import { CLOUD_LIGHT_GLSL, cloudLightUniforms } from './CloudLight.js';
+import { SHORE_MAX_DIST_M, shoreDistanceUniforms } from './shoreDistanceField.js';
 
 /**
  * Sea colour, shared with the sky pass, which carries the same sea from the mesh rim to
@@ -76,6 +77,7 @@ export class WaterOcean {
       lights: true,
       uniforms: {
         ...cloudLightUniforms,
+        ...shoreDistanceUniforms,
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         uTime: { value: 0 },
         uSunDir: { value: this.sunDirection },
@@ -168,6 +170,8 @@ export class WaterOcean {
 
         varying vec3 vWorldPos;
         varying vec2 vLocalPos;
+        uniform sampler2D uShoreFieldTex;
+        uniform vec4 uShoreFieldBounds;
 
         ${OCEAN_SURFACE_GLSL}
 
@@ -234,6 +238,31 @@ export class WaterOcean {
           float sunVisibility = mix(1.0, getShadowMask(), smoothstep(-0.04, 0.15, lightDir.y));
           vec3 finalColor = oceanSurfaceColor(viewDir, normal, roughness, sunVisibility,
             lightDir, uSunColor, uFogColor, uDeepColor, uShallowColor, uDaylightScale);
+
+          // Coastal Beer's law shallow water tint + AA-faded breaker foam (tailfin parity).
+          #if !(defined(WATER_FLAT) && WATER_FLAT == 1)
+            if (uShoreFieldBounds.w > 0.0) {
+              vec2 shoreUv = (vWorldPos.xz - uShoreFieldBounds.xy) * uShoreFieldBounds.z;
+              vec2 shoreEdge = abs(shoreUv - 0.5) * 2.0;
+              float shoreMargin = max(shoreEdge.x, shoreEdge.y);
+              if (shoreMargin < 0.98) {
+                float shoreFade = 1.0 - smoothstep(0.75, 0.98, shoreMargin);
+                float shoreDistM = textureLod(uShoreFieldTex, shoreUv, 0.0).r * ${SHORE_MAX_DIST_M}.0;
+                float bedDepth = max(shoreDistM * 0.046, 0.25);
+                vec3 beersTrans = exp(vec3(-0.32, -0.145, -0.105) * bedDepth);
+                float coastalDay = smoothstep(-0.04, 0.15, lightDir.y) * uDaylightScale;
+                vec3 shoalTint = mix(uDeepColor, uShallowColor * vec3(1.12, 1.30, 1.24), 0.78) * mix(0.08, 0.78 * coastalDay, coastalDay);
+                finalColor = mix(finalColor, mix(finalColor, shoalTint, clamp(beersTrans.g * 0.75, 0.0, 0.85)), shoreFade * (1.0 - smoothstep(180.0, 1100.0, shoreDistM)));
+                // Animated surf breaker foam near shoreline, faded by distance to avoid moire.
+                float foamDistFade = 1.0 - smoothstep(2500.0, 14000.0, length(cameraPosition - vWorldPos));
+                float waveNoise = 0.5 + 0.5 * sin(vWorldPos.x * 0.031 + vWorldPos.z * 0.023 - uTime * 0.65);
+                float cresting = 0.62 + 0.38 * cos(shoreDistM * 0.22 + uTime * 1.35 + waveNoise * 2.2);
+                float breaker = (1.0 - smoothstep(8.0, 95.0, shoreDistM)) * cresting * smoothstep(0.28, 0.86, waveNoise) * shoreFade * foamDistFade;
+                vec3 foamColor = vec3(0.86, 0.91, 0.94) * mix(0.12, 1.0, coastalDay) * mix(0.55, 1.0, sunVisibility);
+                finalColor = mix(finalColor, foamColor, clamp(breaker * 0.72, 0.0, 0.72));
+              }
+            }
+          #endif
 
           // Synchronized atmospheric aerial perspective fog
           float dist = length(cameraPosition - vWorldPos);
