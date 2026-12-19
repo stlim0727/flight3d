@@ -55,9 +55,9 @@ function buildDefaultLandingGear({ lengthM = 8, wingspanM = 11, cgGroundHeightM 
     gearTransitTimeSec: 0.1,
     bodySupportPoints: defaultBodySupportPoints({ wingspanM, lengthM, cgGroundHeightM }),
     contacts: [
-      { id: 'nose', localPos: { x: 0, y: -1.1, z: -lengthM * 0.2 }, wheelRadius: 0.2, restLength: 0.5, kSpring: 120000, cDamper: 15000, isSteerable: true, maxSteeringDeg: 30 },
-      { id: 'mainLeft', localPos: { x: -1, y: -1.15, z: lengthM * 0.05 }, wheelRadius: 0.25, restLength: 0.5, kSpring: 180000, cDamper: 20000 },
-      { id: 'mainRight', localPos: { x: 1, y: -1.15, z: lengthM * 0.05 }, wheelRadius: 0.25, restLength: 0.5, kSpring: 180000, cDamper: 20000 },
+      { id: 'nose', localPos: { x: 0, y: -1.1, z: -lengthM * 0.2 }, wheelRadius: 0.2, restLength: 0.5, kSpring: 24000, cDamper: 2500, isSteerable: true, maxSteeringDeg: 30 },
+      { id: 'mainLeft', localPos: { x: -1, y: -1.15, z: lengthM * 0.05 }, wheelRadius: 0.25, restLength: 0.5, kSpring: 35000, cDamper: 3500 },
+      { id: 'mainRight', localPos: { x: 1, y: -1.15, z: lengthM * 0.05 }, wheelRadius: 0.25, restLength: 0.5, kSpring: 35000, cDamper: 3500 },
     ],
     rollingFriction: 0.025,
     maxBrakingFriction: 0.4,
