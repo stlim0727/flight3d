@@ -69,26 +69,31 @@ export function decodeTerrarium(rgba) {
   return heights;
 }
 
-function repairElevationSpikes(heights) {
+export function repairElevationSpikes(heights) {
   const repaired = heights.slice();
   const neighbors = [];
-  // Compare the same samples the mesh uses. Read from the original raster so
-  // a repair cannot propagate through nearby samples or depend on tile order.
-  // Leave raster edges intact because their neighborhoods cross tile boundaries.
-  for (let row = 1; row < samples - 1; row++) {
-    for (let col = 1; col < samples - 1; col++) {
-      // Preserve the established even-grid filter; inspect newly exposed native
-      // samples with their immediate neighbours.
-      const sampleStep = row % 2 || col % 2 ? 1 : 2;
-      if (row + sampleStep >= samples || col + sampleStep >= samples) continue;
+  // Compare against in-bounds neighbors from the original raster so a repair
+  // cannot propagate through nearby samples or depend on tile order.
+  for (let row = 0; row < samples; row++) {
+    for (let col = 0; col < samples; col++) {
+      // Preserve the established even-grid filter inside the tile; inspect
+      // outer-band (edge/near-edge) and odd native samples with immediate neighbors
+      // so single-pixel ±256 m spikes on tile seams (e.g. Terrarium R-channel
+      // LSB noise from canvas farbling) cannot slip through.
+      const onOuterBand = row < 2 || row >= samples - 2 || col < 2 || col >= samples - 2;
+      const sampleStep = onOuterBand || row % 2 || col % 2 ? 1 : 2;
       const index = row * samples + col;
       const height = heights[index];
       let lower = 0, higher = 0;
       neighbors.length = 0;
       for (let dy = -sampleStep; dy <= sampleStep; dy += sampleStep) {
+        const nr = row + dy;
+        if (nr < 0 || nr >= samples) continue;
         for (let dx = -sampleStep; dx <= sampleStep; dx += sampleStep) {
           if (dx === 0 && dy === 0) continue;
-          const neighbor = heights[index + dy * samples + dx];
+          const nc = col + dx;
+          if (nc < 0 || nc >= samples) continue;
+          const neighbor = heights[nr * samples + nc];
           neighbors.push(neighbor);
           if (height - neighbor > isolatedHeightDelta) lower++;
           if (neighbor - height > isolatedHeightDelta) higher++;
@@ -98,7 +103,9 @@ function repairElevationSpikes(heights) {
       if (lower < consensus && higher < consensus) continue;
       neighbors.sort((a, b) => a - b);
       const middle = Math.floor(neighbors.length / 2);
-      repaired[index] = (neighbors[middle - 1] + neighbors[middle]) / 2;
+      repaired[index] = neighbors.length % 2
+        ? neighbors[middle]
+        : (neighbors[middle - 1] + neighbors[middle]) / 2;
     }
   }
   return repaired;

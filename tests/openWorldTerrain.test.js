@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, PlaneGeometry, Raycaster, ShaderLib, Texture, UniformsUtils, Vector3, Vector4 } from 'three';
-import { applyTerrainMaterialQuality, buildLocalImageryGeometry, buildOpenTerrainTile, buildReducedTerrainGeometry, decodeTerrarium, OpenWorldTerrain, updateOpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
+import { applyTerrainMaterialQuality, buildLocalImageryGeometry, buildOpenTerrainTile, buildReducedTerrainGeometry, decodeTerrarium, OpenWorldTerrain, repairElevationSpikes, updateOpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
 import { tileToWgs84, wgs84ToLocal } from '../src/geospatial/TileCoordinateSystem.js';
 import { UnifiedWorld, REGION_EXTENTS } from '../src/world/UnifiedWorld.js';
 import { createWorldAirportFacade } from '../src/world/WorldAirportFacade.js';
@@ -47,6 +47,50 @@ test('high-altitude backdrop loads nine coarse visual-only tiles and hides on de
 
 test('decodes signed Terrarium heights with sub-meter precision', () => {
   assert.deepEqual([...decodeTerrarium(Uint8Array.from([128, 13, 128, 255, 127, 246, 0, 255]))], [13.5, -10]);
+});
+
+test('repairElevationSpikes repairs isolated ±256 m spikes on edges, corners, near-edges, and interior', () => {
+  const raster = flat(10);
+  // Corner, edge, near-edge even row/col (254), and interior even/odd indices.
+  const spikeIndices = [
+    0,                     // (0, 0) corner
+    255,                   // (0, 255) corner
+    255 * 256 + 255,       // (255, 255) corner
+    12,                    // (0, 12) north edge
+    255 * 256 + 12,        // (255, 12) south edge
+    12 * 256,              // (12, 0) west edge
+    12 * 256 + 255,        // (12, 255) east edge
+    254 * 256 + 20,        // (254, 20) previously skipped even near-edge row
+    20 * 256 + 254,        // (20, 254) previously skipped even near-edge col
+    100 * 256 + 100,       // interior even
+    101 * 256 + 100,       // interior odd
+  ];
+  for (let i = 0; i < spikeIndices.length; i++) {
+    raster[spikeIndices[i]] = i % 2 === 0 ? 10 + 256 : 10 - 256;
+  }
+  const repaired = repairElevationSpikes(raster);
+  for (const idx of spikeIndices) {
+    assert.equal(repaired[idx], 10, `expected spike at index ${idx} to be repaired`);
+  }
+});
+
+test('repairElevationSpikes uses exact odd median on tile edges and preserves real edge cliffs', () => {
+  const edgeSpike = flat(10);
+  edgeSpike[0 * 256 + 19] = 12;
+  edgeSpike[0 * 256 + 21] = 14;
+  edgeSpike[1 * 256 + 19] = 10;
+  edgeSpike[1 * 256 + 20] = 11;
+  edgeSpike[1 * 256 + 21] = 15;
+  edgeSpike[0 * 256 + 20] = 266; // sorted neighbors: [10, 11, 12, 14, 15] -> median is 12
+  assert.equal(repairElevationSpikes(edgeSpike)[20], 12);
+
+  // Continuous high ridge along the north edge must stay intact.
+  const ridge = flat(10);
+  for (let col = 40; col <= 60; col++) ridge[col] = 260;
+  const repairedRidge = repairElevationSpikes(ridge);
+  for (let col = 41; col <= 59; col++) {
+    assert.equal(repairedRidge[col], 260);
+  }
 });
 
 test('samples the rendered triangles and honors mapped water and the airport exclusion', () => {
