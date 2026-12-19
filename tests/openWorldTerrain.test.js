@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, PlaneGeometry, Raycaster, ShaderLib, Texture, UniformsUtils, Vector3, Vector4 } from 'three';
-import { applyTerrainMaterialQuality, buildLocalImageryGeometry, buildOpenTerrainTile, buildReducedTerrainGeometry, decodeTerrarium, OpenWorldTerrain, updateOpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
+import { applyTerrainMaterialQuality, buildLocalImageryGeometry, buildOpenTerrainTile, buildReducedTerrainGeometry, decodeTerrarium, OpenWorldTerrain, repairElevationSpikes, updateOpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
 import { tileToWgs84, wgs84ToLocal } from '../src/geospatial/TileCoordinateSystem.js';
 import { UnifiedWorld, REGION_EXTENTS } from '../src/world/UnifiedWorld.js';
 import { createWorldAirportFacade } from '../src/world/WorldAirportFacade.js';
@@ -47,6 +47,88 @@ test('high-altitude backdrop loads nine coarse visual-only tiles and hides on de
 
 test('decodes signed Terrarium heights with sub-meter precision', () => {
   assert.deepEqual([...decodeTerrarium(Uint8Array.from([128, 13, 128, 255, 127, 246, 0, 255]))], [13.5, -10]);
+});
+
+test('repairElevationSpikes repairs isolated ±256 m spikes on edges, corners, near-edges, and interior', () => {
+  const raster = flat(10);
+  // Corner, edge, near-edge even row/col (254), and interior even/odd indices.
+  const spikeIndices = [
+    0,                     // (0, 0) corner
+    255,                   // (0, 255) corner
+    255 * 256 + 255,       // (255, 255) corner
+    12,                    // (0, 12) north edge
+    255 * 256 + 12,        // (255, 12) south edge
+    12 * 256,              // (12, 0) west edge
+    12 * 256 + 255,        // (12, 255) east edge
+    254 * 256 + 20,        // (254, 20) previously skipped even near-edge row
+    20 * 256 + 254,        // (20, 254) previously skipped even near-edge col
+    100 * 256 + 100,       // interior even
+    101 * 256 + 100,       // interior odd
+  ];
+  for (let i = 0; i < spikeIndices.length; i++) {
+    raster[spikeIndices[i]] = i % 2 === 0 ? 10 + 256 : 10 - 256;
+  }
+  const repaired = repairElevationSpikes(raster);
+  for (const idx of spikeIndices) {
+    assert.equal(repaired[idx], 10, `expected spike at index ${idx} to be repaired`);
+  }
+});
+
+test('repairElevationSpikes uses exact odd median on tile edges and preserves real edge cliffs', () => {
+  const edgeSpike = flat(10);
+  edgeSpike[0 * 256 + 19] = 12;
+  edgeSpike[0 * 256 + 21] = 14;
+  edgeSpike[1 * 256 + 19] = 10;
+  edgeSpike[1 * 256 + 20] = 11;
+  edgeSpike[1 * 256 + 21] = 15;
+  edgeSpike[0 * 256 + 20] = 266; // sorted neighbors: [10, 11, 12, 14, 15] -> median is 12
+  assert.equal(repairElevationSpikes(edgeSpike)[20], 12);
+
+  // Continuous high cliff/plateau along the north edge must stay intact.
+  const ridge = flat(10);
+  for (let row = 0; row <= 2; row++) {
+    for (let col = 40; col <= 60; col++) ridge[row * 256 + col] = 260;
+  }
+  const repairedRidge = repairElevationSpikes(ridge);
+  for (let col = 41; col <= 59; col++) {
+    assert.equal(repairedRidge[col], 260);
+  }
+});
+
+test('repairElevationSpikes repairs multi-pixel DEM ringing clusters while preserving continuous steep slopes', () => {
+  const coastal = flat(10);
+  // Multi-pixel cluster matching AWS Terrarium RPMN 11/1705/995 ringing blunder.
+  const cluster = [
+    [73, 83, 340], [73, 84, 615], [73, 85, 120],
+    [74, 83, 479], [74, 84, 674], [74, 85, 177],
+    [72, 83, -124], [72, 84, -227], [72, 87, -236], [72, 88, -311],
+  ];
+  for (const [r, c, h] of cluster) coastal[r * 256 + c] = h;
+  const repaired = repairElevationSpikes(coastal);
+  for (const [r, c] of [[73, 83], [74, 83], [74, 84], [72, 84], [72, 87], [72, 88]]) {
+    assert.ok(Math.abs(repaired[r * 256 + c] - 10) < 25, `expected (${r},${c}) near 10 m, got ${repaired[r * 256 + c]}`);
+  }
+  assert.ok(Math.abs(repaired[73 * 256 + 84] - 10) < 160, `expected (73,84) strongly reduced from 615 m, got ${repaired[73 * 256 + 84]}`);
+
+  // Compact positive landform (3×3 butte at 260 m on 10 m flat ground) has
+  // no opposite-sign ringing pit nearby and must be preserved.
+  const butte = flat(10);
+  for (let r = 100; r <= 102; r++) {
+    for (let c = 100; c <= 102; c++) butte[r * 256 + c] = 260;
+  }
+  const repairedButte = repairElevationSpikes(butte);
+  for (let r = 100; r <= 102; r++) {
+    for (let c = 100; c <= 102; c++) assert.equal(repairedButte[r * 256 + c], 260);
+  }
+
+  // Continuous steep mountain slope (~150 m per pixel) must remain unchanged.
+  const slope = new Float32Array(256 ** 2);
+  for (let r = 0; r < 256; r++) {
+    for (let c = 0; c < 256; c++) slope[r * 256 + c] = 2000 + c * 150;
+  }
+  const repairedSlope = repairElevationSpikes(slope);
+  assert.equal(repairedSlope[100 * 256 + 100], slope[100 * 256 + 100]);
+  assert.equal(repairedSlope[100 * 256 + 150], slope[100 * 256 + 150]);
 });
 
 test('samples the rendered triangles and honors mapped water and the airport exclusion', () => {
@@ -464,7 +546,7 @@ test('repairs isolated coastal DEM extremes while preserving steep connected ter
     for (let col = 20; col <= 30; col++) raster[row * 256 + col] = 900;
   }
   raster[151 * 256 + 151] = 2000; // isolated odd native sample
-  raster[254 * 256 + 100] = 2500; // old two-step neighbourhood crosses the tile edge
+  raster[254 * 256 + 100] = 2500; // isolated near-edge sample (old two-step check skipped this)
   // A steep plane crosses the northwest corner. The in-tile neighbors
   // alone would all vote to flatten its valid 2000 m corner.
   for (let row = 0; row <= 8; row++) {
@@ -489,7 +571,7 @@ test('repairs isolated coastal DEM extremes while preserving steep connected ter
     assert.equal(repaired[244 * 256 + 38], 20);
     assert.equal(repaired[20 * 256 + 20], 900);
     assert.equal(repaired[151 * 256 + 151], raster[150 * 256 + 151]);
-    assert.equal(repaired[254 * 256 + 100], 2500);
+    assert.equal(repaired[254 * 256 + 100], 20);
     assert.equal(repaired[0], 2000);
     assert.equal(repaired[2 * 256 + 2], 1600);
   } finally {
