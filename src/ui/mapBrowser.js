@@ -84,7 +84,7 @@ export function markerScaleForViewBoxWidth(width) {
  * scales with the viewBox, so a cluster covers the same screen area at any zoom.
  */
 export function clusterMapPoints(points, viewBoxWidth) {
-  const radius = markerScaleForViewBoxWidth(viewBoxWidth) * 14;
+  const radius = markerScaleForViewBoxWidth(viewBoxWidth) * 28;
   const invRadius = 1 / radius;
   const clusters = [];
   const grid = new Map();
