@@ -6,6 +6,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { applyFarSunShadow } from './FarSunShadow.js';
 import { addTerrainAirLight } from './CloudLight.js';
+import { TerrainDemShadowAtlas, installTerrainDemShadow } from './terrainDemShadow.js';
 import { TileCacheManager } from './TileCacheManager.js';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
@@ -184,16 +185,19 @@ export function applyTerrainMaterialQuality(material, quality) {
   }
 }
 
-function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null) {
+function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null, demShadowAtlas = null) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.defines = terrainMaterialDefines(quality);
+  const useDemShadow = Boolean(demShadowAtlas) && !material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE;
+  if (useDemShadow) material.defines.TERRAIN_DEM_SHADOW = 1;
   // One program per imagery path and ground-layer detail; presets that share both share it.
   material.customProgramCacheKey = () => (
     material.defines?.QUALITY_ULTRALOW === 1 ? 'open-world-terrain-ultralow'
       : material.defines?.QUALITY_PERFORMANCE === 1 ? 'open-world-terrain-performance'
         : 'open-world-terrain-standard'
   ) + `-${detailNames[material.defines?.TERRAIN_MATERIAL_DETAIL] ?? 'off'}`
-    + (seaPalette ? '-sea-palette' : '');
+    + (seaPalette ? '-sea-palette' : '')
+    + (material.defines?.TERRAIN_DEM_SHADOW && !material.defines?.QUALITY_ULTRALOW && !material.defines?.QUALITY_PERFORMANCE ? '-dem-shadow' : '');
   material.onBeforeCompile = shader => {
     shader.uniforms.terrainBaseMap = detail.base;
     shader.uniforms.terrainDetailEdges = detail.edges;
@@ -353,7 +357,11 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
       #else
         #if defined(FLIGHT_HEIGHT_FOG) && defined(FOG_EXP2)
           // Project real 3D cloud deck optical depth onto ground direct sunlight.
-          reflectedLight.directDiffuse *= cloudSunTransmittance(cameraPosition + vFogOffset);
+          vec3 shadowWorldPos = cameraPosition + vFogOffset;
+          reflectedLight.directDiffuse *= cloudSunTransmittance(shadowWorldPos);
+          #ifdef TERRAIN_DEM_SHADOW
+            reflectedLight.directDiffuse *= sampleTerrainDemSun(shadowWorldPos.xz, uAirSun.xyz);
+          #endif
         #endif
       #endif
     `);
@@ -419,6 +427,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
     ` + shader.fragmentShader;
     if (grain) installTerrainDetail(shader, grain);
     if (!material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE) addTerrainAirLight(shader);
+    if (useDemShadow) installTerrainDemShadow(shader, demShadowAtlas);
   };
   return material;
 }
@@ -829,6 +838,9 @@ export class OpenWorldTerrain {
       anisotropy: imageryBudget?.anisotropy ?? defaultAnisotropy,
     };
     this.grain = createTerrainDetailUniforms();
+    this.demShadowAtlas = (this.renderQuality === 'high' || this.renderQuality === 'balanced')
+      ? new TerrainDemShadowAtlas()
+      : null;
     // Lukla's anchor draws the same triangles as the streamed localMesh; let the
     // streamed surface (sharper imagery, ground layers) win wherever it has loaded.
     // The anchor gets no layers: under a logarithmic depth buffer it is shaded even
@@ -1168,6 +1180,9 @@ export class OpenWorldTerrain {
     this.updateSilhouettePatch(position, camera);
     this.updateImageryDetail(camera, viewportHeight);
     this.updateTileResources();
+    if (this.demShadowAtlas && this.demShadowAtlas.needsRebuild(position.x, position.z)) {
+      this.demShadowAtlas.rebuild(this.tiles, position.x, position.z);
+    }
     const now = performance.now();
     if (this.pending.size < 3) {
       const next = this.wanted.find(({ key }) =>
@@ -1916,7 +1931,7 @@ export class OpenWorldTerrain {
         edges: { value: new THREE.Vector4(1, 1, 1, 1) },
         corners: { value: new THREE.Vector4(1, 1, 1, 1) },
       };
-      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette, this.grain);
+      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette, this.grain, this.demShadowAtlas);
       if (local) applyFarSunShadow(material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
@@ -1976,6 +1991,7 @@ export class OpenWorldTerrain {
         previous.previousDetailMap = null;
       }
       this.tiles.set(key, entry);
+      this.demShadowAtlas?.markDirty();
       this.group.add(mesh);
       this.lakeWater.sync(this.lakes, this.tiles);
       if (previous && previous !== entry) {
@@ -2043,6 +2059,7 @@ export class OpenWorldTerrain {
     this.silhouettePatch = null;
     this.patchJob = null;
     this.lakeWater.dispose();
+    this.demShadowAtlas?.dispose();
     this.group.removeFromParent();
   }
 }

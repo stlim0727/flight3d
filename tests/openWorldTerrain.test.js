@@ -1034,11 +1034,11 @@ test('terrain material cache key updates across presets and patches performance 
 
   const entry = openWorld.tiles.get(`${x}/${y}`);
   const material = entry.mesh.material;
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-pair');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-pair-dem-shadow');
 
   // high and balanced share the imagery path but not the ground-layer detail (#1320).
   openWorld.setImageryQuality('high');
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-hex');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-hex-dem-shadow');
 
   openWorld.setImageryQuality('performance');
   assert.equal(material.customProgramCacheKey(), 'open-world-terrain-performance-single');
@@ -1047,7 +1047,7 @@ test('terrain material cache key updates across presets and patches performance 
   assert.equal(material.customProgramCacheKey(), 'open-world-terrain-ultralow-off');
 
   openWorld.setImageryQuality('balanced');
-  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-pair');
+  assert.equal(material.customProgramCacheKey(), 'open-world-terrain-standard-pair-dem-shadow');
   const version = material.version;
   openWorld.setImageryQuality('high');
   assert.equal(material.version, version + 1, 'switching high ↔ balanced recompiles the tile material');
