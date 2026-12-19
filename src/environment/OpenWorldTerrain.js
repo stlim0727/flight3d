@@ -287,8 +287,12 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           // Fast contrast boost with 2 MADs instead of transcendental pow(x, 1.08)
           diffuseColor.rgb = diffuseColor.rgb * (diffuseColor.rgb * 0.16 + 0.88);
         #else
+          vec3 unsharpBaseCenter = diffuseColor.rgb;
+          vec3 unsharpDetailCenter = diffuseColor.rgb;
           if (terrainDetailBlend > 0.0) {
-            diffuseColor = mix(diffuseColor, terrainDetailTexel(vMapUv, vTerrainWet), terrainDetailBlend);
+            vec4 detailTexel = terrainDetailTexel(vMapUv, vTerrainWet);
+            unsharpDetailCenter = detailTexel.rgb;
+            diffuseColor = mix(diffuseColor, detailTexel, terrainDetailBlend);
             vec4 edgeDistances = vec4(vMapUv.x, 1.0 - vMapUv.y, 1.0 - vMapUv.x, vMapUv.y);
             vec4 proximity = 1.0 - smoothstep(0.0, ${detailEdgeWidth}, edgeDistances);
             float centerX = 1.0 - proximity.x - proximity.z;
@@ -306,14 +310,14 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           // Restore natural micro-contrast and chroma of baked satellite imagery.
           float camDistM = length(vTerrainViewPosition);
           vec2 satGradXZ = vec2(0.0);
+          vec2 sharpDx = dFdx(vMapUv) * 0.84;
+          vec2 sharpDy = dFdy(vMapUv) * 0.84;
           if (vTerrainWet < 0.5) {
-            vec2 sharpDx = dFdx(vMapUv) * 0.84;
-            vec2 sharpDy = dFdy(vMapUv) * 0.84;
             float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
             if (terrainDetailBlend < 0.99 && baseSharpFade > 0.01) {
               float baseTexels = float(textureSize(map, 0).x);
               vec2 baseGrad = vec2(0.0);
-              float baseDetail = terrainImageryUnsharp(map, vMapUv, diffuseColor.rgb, baseTexels, sharpDx, sharpDy, baseGrad);
+              float baseDetail = terrainImageryUnsharp(map, vMapUv, unsharpBaseCenter, baseTexels, sharpDx, sharpDy, baseGrad);
               satGradXZ = baseGrad * 0.82;
               diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * (1.0 - terrainDetailBlend);
             }
@@ -322,7 +326,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
               if (detailSharpFade > 0.01) {
                 float detailTexels = float(textureSize(terrainDetailMap, 0).x);
                 vec2 detailGrad = vec2(0.0);
-                float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, diffuseColor.rgb, detailTexels, sharpDx, sharpDy, detailGrad);
+                float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, unsharpDetailCenter, detailTexels, sharpDx, sharpDy, detailGrad);
                 satGradXZ = mix(satGradXZ, detailGrad, terrainDetailBlend);
                 diffuseColor.rgb *= 1.0 + detailAmount * detailSharpFade * terrainDetailBlend;
               }
