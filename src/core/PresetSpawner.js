@@ -741,6 +741,7 @@ class PresetSpawnerMethods {
       mesh: this.neonCity.group,
       extent: REGION_EXTENTS.neon,
     });
+    this.neonCity?.setSkyVisible?.(!world.customOrigin && (id === 'neon' || this.requiredMountedRegions().has('neon')));
     if (this.persistentValley) {
       const valley = this.persistentValley;
       world.register('valley', {
@@ -898,6 +899,7 @@ class PresetSpawnerMethods {
     this.setSceneObject(this.ships?.group, coastalMounted);
     if (this.foliage?.group) this.foliage.group.visible = coastalMounted;
     if (this.ships?.group) this.ships.group.visible = coastalMounted;
+    this.neonCity?.setSkyVisible?.(!world.customOrigin && (this.activeAirport === 'neon' || required.has('neon')));
     if (!changed) return false;
     const facade = createWorldAirportFacade(world, world.customOrigin ? null : this.spawnAirportFor(world.anchor));
     this.currentAirport = facade;
@@ -974,6 +976,7 @@ class PresetSpawnerMethods {
       .then(({ NeonCity }) => {
         this.neonCity = new NeonCity();
         this.neonCity.group.visible = false;
+        this.neonCity.setSkyVisible(this.activeAirport === 'neon');
         this.scene?.add(this.neonCity.group);
         return this.neonCity;
       })
@@ -1293,7 +1296,10 @@ class PresetSpawnerMethods {
     if (this.patagoniaSurface?.mesh) this.patagoniaSurface.mesh.visible = isPatagonia;
 
     if (this.incheonAirport) this.incheonAirport.group.visible = isIncheon;
-    if (this.neonCity?.group) this.neonCity.group.visible = isNeon;
+    if (this.neonCity?.group) {
+      this.neonCity.group.visible = isNeon;
+      this.neonCity.setSkyVisible?.(isNeon);
+    }
     if (this.persistentValley?.group) this.persistentValley.group.visible = isValley;
     this.currentTerrain = isNeon ? this.neonCity.terrain
       : isIncheon ? this.incheonSurface

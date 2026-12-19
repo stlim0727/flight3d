@@ -117,3 +117,21 @@ test('Every NeonCity facade glows, monoliths in a warm amber distinct from cyan 
   // Cyan ribbons and magenta fins are blue-dominant; amber is not
   assert.ok(glow.ribbon[2] > glow.ribbon[0] && glow.fin[2] > glow.fin[1]);
 });
+
+test('NeonCity sky backdrop groups dome, stars, and moon and toggles independently of city geometry', () => {
+  const city = new NeonCity();
+  const skyGroup = city.group.getObjectByName('neon-sky-backdrop');
+  assert.equal(skyGroup, city.skyGroup);
+  assert.ok(skyGroup.getObjectByName('stylized-sky-dome'), 'Sky dome must live inside skyGroup');
+  assert.ok(skyGroup.getObjectByName('retro-synthwave-sun'), 'Retro moon must live inside skyGroup');
+  assert.ok(skyGroup.children.some(child => child.isPoints), 'Star points must live inside skyGroup');
+  assert.equal(skyGroup.visible, true);
+
+  city.setSkyVisible(false);
+  assert.equal(skyGroup.visible, false);
+  assert.equal(city.group.visible, true, 'Hiding sky backdrop must leave the city group visible');
+  assert.ok(city.group.getObjectByName('neon-facade-ribbon').visible, 'City geometry stays visible');
+
+  city.setSkyVisible(true);
+  assert.equal(skyGroup.visible, true);
+});
