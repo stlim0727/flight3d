@@ -112,15 +112,26 @@ export class CloudLayer extends THREE.Group {
           vec3 p = localCamera + ray * (start + stepLength * jitter);
           vec3 color = vec3(0.);
           float transmittance = 1.;
+          float lowSun = 1.0 - smoothstep(-0.035, 0.18, sunDirection.y);
           for (int i = 0; i < 24; i++) {
             float d = density(p);
             if (d > 0.005) {
               float shadow = density(p + localSun * 0.09)
                 + density(p + localSun * 0.24) * 0.8;
-              float sunlight = exp(-shadow * 1.1);
+              // Multi-rate solar extinction approximates multiple scattering (tailfin parity).
+              float tau = shadow * 1.25;
+              float sunlight = exp(-tau * 1.38) * 0.62
+                + exp(-tau * 0.39) * 0.28
+                + exp(-tau * 0.093) * 0.10;
+              float hNorm = clamp(p.y + 0.5, 0.0, 1.0);
+              float core = smoothstep(0.02, 0.24, d);
               float alpha = 1. - exp(-d * worldStep * 0.012);
-              vec3 lighting = ambientColor * (0.7 + 0.3 * (p.y + 0.5))
-                + sunColor * (0.15 + 0.85 * sunlight);
+              vec3 sunsetTint = mix(vec3(0.58, 0.32, 0.16), vec3(1.28, 1.18, 0.96), hNorm);
+              vec3 sunTint = mix(vec3(1.0), sunsetTint, lowSun);
+              vec3 groundBounce = ambientColor * pow(clamp(1.0 - hNorm, 0.0, 1.0), 2.0) * 0.205;
+              vec3 lighting = ambientColor * (0.64 + 0.42 * hNorm)
+                + sunColor * (0.14 + 0.86 * sunlight) * (core * 0.30 + 0.91) * sunTint
+                + groundBounce;
               color += transmittance * alpha * lighting;
               transmittance *= 1. - alpha;
               if (transmittance < 0.015) break;
@@ -129,13 +140,13 @@ export class CloudLayer extends THREE.Group {
           }
           float alpha = 1. - transmittance;
           if (alpha < 0.01) discard;
-          // Henyey-Greenstein forward lobe divided by its peak. The ratio
-          // stays in [0,1] even when looking directly at the sun.
-          const float g = 0.72;
+          // Multi-lobe Henyey-Greenstein phase (forward silver-lining + mid + back lobe).
           float mu = clamp(dot(normalize(worldRay), sunDirection), -1., 1.);
-          float peak = (1. - g) * (1. - g);
-          float ratio = peak / (peak + 2. * g * (1. - mu));
-          float forward = ratio * sqrt(ratio);
+          float hgFwdPeak = 0.25 / (0.17 * 0.17);
+          float hgFwd = min((1.0 - 0.83 * 0.83) / pow(max(0.045, 1.0 + 0.83 * 0.83 - 2.0 * 0.83 * mu), 1.5), 4.85) / min(hgFwdPeak, 4.85);
+          float hgMid = (1.0 - 0.44 * 0.44) / pow(max(0.045, 1.0 + 0.44 * 0.44 - 2.0 * 0.44 * mu), 1.5) * 0.22;
+          float hgBack = (1.0 - 0.33 * 0.33) / pow(max(0.045, 1.0 + 0.33 * 0.33 + 2.0 * 0.33 * mu), 1.5) * 0.08;
+          float forward = clamp(hgFwd * 0.56 + hgMid * 0.30 + hgBack * 0.14, 0.0, 1.0);
           // T * (1 - T) favours translucent rims over opaque cores and empty air.
           color += rimColor * (forward * transmittance * alpha);
           gl_FragColor = vec4(color / alpha, alpha);
