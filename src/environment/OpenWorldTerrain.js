@@ -27,6 +27,7 @@ import {
   excludeSourceRect, installAnchorPatchHole, silhouettePatchRect, silhouettePatchSteps,
 } from './terrainSilhouettePatch.js';
 import { prepareStreamedDem, streamedDemHeight, streamedDetailRect, streamedDetailWindow, terrainVertexColor, updateStreamedDetail } from './streamedDemDetail.js';
+import { buildOpenWorldTileInWorker, canUseOpenWorldTileWorker } from './openWorldTileWorkerPool.js';
 
 export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
 
@@ -1791,10 +1792,47 @@ export class OpenWorldTerrain {
       };
       const bounds = projectedBounds(x, y, this.project);
       const cutouts = this.runwayCutouts(bounds);
-      const { geometry, cellOffsets } = buildOpenTerrainTile({
-        blendHeight, localSurface: local, runwayCutouts: cutouts,
-        x, y, raster, east, south, southeast, water, project: this.project, protectedAreas: this.protectedAreas,
-      });
+      const overlapsProtected = this.protectedAreas.some(([pw, pn, pe, ps]) =>
+        pw < bounds[2] && pe > bounds[0] && pn < bounds[3] && ps > bounds[1]);
+      const overlapsLocal = Boolean(local && (
+        bounds[0] < half + blendDistance && bounds[2] > -(half + blendDistance)
+        && bounds[1] < half + blendDistance && bounds[3] > -(half + blendDistance)
+      ));
+      const overlapsRegion = Boolean(world?.regions?.size);
+      const overlapsLake = this.lakes.hasInBounds(
+        bounds[0] - coarseCell, bounds[1] - coarseCell, bounds[2] + coarseCell, bounds[3] + coarseCell,
+      );
+      let geometry = null;
+      let cellOffsets = null;
+      if (!overlapsProtected && !cutouts.length && !overlapsLocal && !overlapsRegion && !overlapsLake
+        && canUseOpenWorldTileWorker()) {
+        try {
+          const buffers = await buildOpenWorldTileInWorker({
+            x, y, raster, east, south, southeast, water,
+            origin: this.origin, level: zoom, segments, samples,
+          });
+          if (controller.signal.aborted || this.pending.get(key) !== controller) return;
+          if (buffers) {
+            geometry = new THREE.BufferGeometry();
+            geometry.setIndex(new THREE.BufferAttribute(buffers.index, 1));
+            geometry.setAttribute('position', new THREE.BufferAttribute(buffers.position, 3));
+            geometry.setAttribute('normal', new THREE.BufferAttribute(buffers.normal, 3));
+            geometry.setAttribute('rawHeight', new THREE.BufferAttribute(buffers.rawHeight, 1));
+            geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uv, 2));
+            geometry.setAttribute('color', new THREE.BufferAttribute(buffers.color, 3));
+            geometry.setAttribute('terrainWet', new THREE.BufferAttribute(buffers.terrainWet, 1));
+          }
+        } catch {
+          // Fall back to synchronous tile construction on main thread.
+          if (controller.signal.aborted || this.pending.get(key) !== controller) return;
+        }
+      }
+      if (!geometry) {
+        ({ geometry, cellOffsets } = buildOpenTerrainTile({
+          blendHeight, localSurface: local, runwayCutouts: cutouts,
+          x, y, raster, east, south, southeast, water, project: this.project, protectedAreas: this.protectedAreas,
+        }));
+      }
       const detail = {
         map: { value: null },
         blend: { value: 0 },
