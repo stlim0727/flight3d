@@ -118,7 +118,10 @@ export function createScreenSky() {
 				float reach = uHazeDensity * aerialSeaReach( eyeY, direction.y, grazing2 );
 				float horizonBlend = smoothstep( rimDistance, max( horizonDistance, rimDistance + 1.0 ), seaDistance );
 				float skyDistanceFade = smoothstep( 44000.0, 138000.0, seaDistance );
-				vec3 seaHaze = mix( hazeColor * mix( vec3( 1.0 ), vec3( 0.92, 0.98, 1.08 ), uDaylightScale * 0.35 ), gl_FragColor.rgb, horizonBlend );
+				// Start from exact hazeColor at the sea-mesh rim to preserve seam continuity,
+				// then shift toward the Rayleigh limb color approaching the horizon.
+				vec3 haze = mix( hazeColor, gl_FragColor.rgb, horizonBlend );
+				vec3 seaHaze = mix( haze, haze * vec3( 0.92, 0.98, 1.08 ), horizonBlend * uDaylightScale * 0.35 );
 				vec3 rayleighExt = mix( vec3( 1.0 ), vec3( 0.80, 0.96, 1.18 ), uDaylightScale * 0.5 );
 				vec3 seaTransmission = exp( - ( reach * reach ) * rayleighExt ) * ( 1.0 - skyDistanceFade );
 				airDistance = seaDistance;
