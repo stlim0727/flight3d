@@ -1157,8 +1157,9 @@ class FlightSimulator {
       maxG: this.debriefReport?.peaks?.gForce?.gForce,
     });
     this.gameFlow.endFlight();
-    this._debriefCanContinue = true;
-    this.debriefOverlay.show(this.debriefReport, this.debriefReplay, { canContinue: true });
+    const canContinue = !this.isCrashed && reason !== 'ditching' && reason !== 'manual';
+    this._debriefCanContinue = canContinue;
+    this.debriefOverlay.show(this.debriefReport, this.debriefReplay, { canContinue });
   }
 
   /** Leave a replay the debrief opened for that same debrief instead of the lobby (#648). */

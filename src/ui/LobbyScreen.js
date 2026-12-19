@@ -1710,6 +1710,10 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (resume) resume.hidden = !isHeld;
     const restart = document.getElementById('btn-lobby-restart');
     if (restart) restart.hidden = !isHeld;
+    const report = document.getElementById('btn-lobby-report');
+    if (report) report.hidden = !isHeld;
+    const replays = document.getElementById('btn-replays');
+    if (replays) replays.hidden = isHeld;
     updateBackButton();
     const end = document.getElementById('btn-lobby-end');
     if (end) end.hidden = !canEnd();

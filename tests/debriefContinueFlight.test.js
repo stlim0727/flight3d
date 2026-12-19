@@ -99,3 +99,23 @@ test('returning from a replay marks the restored debrief as non-continuable', ()
   assert.deepEqual(shown, [[report, replay, { canContinue: false }]]);
   assert.equal(sim.continueDebriefFlight(), false);
 });
+
+test('ending a flight manually marks the debrief as non-continuable', () => {
+  const sim = Object.create(SimulatorClass.prototype);
+  const flow = new GameFlowController({ isDemoActive: () => false, isDemoWaiting: () => false });
+  flow.enterFlight();
+  const shown = [];
+  Object.assign(sim, {
+    gameFlow: flow,
+    isCrashed: false,
+    waterDitching: { submerged: false },
+    flightRecorder: { active: true, finish: (reason) => ({ reason }) },
+    replayRecorder: { active: true, finish: () => null },
+    replayStore: { saveAuto() {} },
+    debriefOverlay: { show(...args) { shown.push(args); } },
+  });
+  sim.endFlight('manual');
+  assert.equal(sim._debriefCanContinue, false);
+  assert.deepEqual(shown, [[{ reason: 'manual' }, null, { canContinue: false }]]);
+  assert.equal(sim.continueDebriefFlight(), false);
+});
