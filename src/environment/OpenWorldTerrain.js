@@ -110,34 +110,38 @@ export function repairElevationSpikes(heights) {
 
   // Pass 2: multi-pixel DEM blunder/ringing clusters (e.g. AWS Terrarium
   // coastal resampling ringing with adjacent +600..950 m spikes and -300..-800 m pits).
-  // Compare each steep candidate against its trimmed outer-ring envelope so
-  // continuous mountain slopes and summits stay intact.
+  // 1) Fast O(1) curvature gate skips linear steep slopes with near-zero sorting.
+  // 2) Require biphasic ringing evidence strictly inside the outer ring (both an
+  //    overshoot above AND an undershoot below the trimmed ring envelope) so
+  //    compact positive landforms (e.g. a 3x3 butte) and steep corner planes stay intact.
   const ringRadius = 4;
   const clusterMarginMin = 100;
+  const ringingWindow = ringRadius - 1;
   const flagged = new Uint8Array(samples * samples);
   const ring = [];
+  const candidates = [];
   for (let pass = 0; pass < 2; pass++) {
     flagged.fill(0);
-    let passCount = 0;
+    candidates.length = 0;
     for (let row = 0; row < samples; row++) {
       for (let col = 0; col < samples; col++) {
         const index = row * samples + col;
         const height = repaired[index];
-        let steep = false;
-        for (let dy = -1; dy <= 1 && !steep; dy++) {
+        // Fast O(1) Laplacian/curvature gate: skip smooth/linear slopes even if steep.
+        let sum = 0;
+        let neighborCount = 0;
+        for (let dy = -1; dy <= 1; dy++) {
           const nr = row + dy;
           if (nr < 0 || nr >= samples) continue;
           for (let dx = -1; dx <= 1; dx++) {
             if (dx === 0 && dy === 0) continue;
             const nc = col + dx;
             if (nc < 0 || nc >= samples) continue;
-            if (Math.abs(height - repaired[nr * samples + nc]) >= clusterMarginMin) {
-              steep = true;
-              break;
-            }
+            sum += repaired[nr * samples + nc];
+            neighborCount++;
           }
         }
-        if (!steep) continue;
+        if (neighborCount === 0 || Math.abs(height - sum / neighborCount) < clusterMarginMin * 0.5) continue;
         ring.length = 0;
         for (let d = -ringRadius; d <= ringRadius; d++) {
           const nrTop = row - ringRadius;
@@ -157,36 +161,51 @@ export function repairElevationSpikes(heights) {
         const low = ring[trim];
         const high = ring[ring.length - 1 - trim];
         const margin = Math.max(clusterMarginMin, (high - low) * 0.5);
-        if (height > high + margin || height < low - margin) {
+        if (height <= high + margin && height >= low - margin) continue;
+        // Require opposite-sign overshoot strictly inside the outer ring (true ringing).
+        let hasOpposite = false;
+        const needLow = height > high + margin;
+        for (let dr = -ringingWindow; dr <= ringingWindow && !hasOpposite; dr++) {
+          const nr = row + dr;
+          if (nr < 0 || nr >= samples) continue;
+          for (let dc = -ringingWindow; dc <= ringingWindow; dc++) {
+            const nc = col + dc;
+            if (nc < 0 || nc >= samples) continue;
+            const value = repaired[nr * samples + nc];
+            if (needLow ? value < low - margin * 0.6 : value > high + margin * 0.6) {
+              hasOpposite = true;
+              break;
+            }
+          }
+        }
+        if (hasOpposite) {
           flagged[index] = 1;
-          passCount++;
+          candidates.push(index);
         }
       }
     }
-    if (!passCount) break;
+    if (!candidates.length) break;
     const next = repaired.slice();
-    for (let row = 0; row < samples; row++) {
-      for (let col = 0; col < samples; col++) {
-        const index = row * samples + col;
-        if (!flagged[index]) continue;
-        neighbors.length = 0;
-        for (let dr = -ringRadius; dr <= ringRadius; dr++) {
-          const nr = row + dr;
-          if (nr < 0 || nr >= samples) continue;
-          for (let dc = -ringRadius; dc <= ringRadius; dc++) {
-            const nc = col + dc;
-            if (nc < 0 || nc >= samples || flagged[nr * samples + nc]) continue;
-            if (Math.max(Math.abs(dr), Math.abs(dc)) < 2) continue;
-            neighbors.push(repaired[nr * samples + nc]);
-          }
+    for (const index of candidates) {
+      const row = Math.floor(index / samples);
+      const col = index % samples;
+      neighbors.length = 0;
+      for (let dr = -ringRadius; dr <= ringRadius; dr++) {
+        const nr = row + dr;
+        if (nr < 0 || nr >= samples) continue;
+        for (let dc = -ringRadius; dc <= ringRadius; dc++) {
+          const nc = col + dc;
+          if (nc < 0 || nc >= samples || flagged[nr * samples + nc]) continue;
+          if (Math.max(Math.abs(dr), Math.abs(dc)) < 2) continue;
+          neighbors.push(repaired[nr * samples + nc]);
         }
-        if (!neighbors.length) continue;
-        neighbors.sort((a, b) => a - b);
-        const middle = Math.floor(neighbors.length / 2);
-        next[index] = neighbors.length % 2
-          ? neighbors[middle]
-          : (neighbors[middle - 1] + neighbors[middle]) / 2;
       }
+      if (!neighbors.length) continue;
+      neighbors.sort((a, b) => a - b);
+      const middle = Math.floor(neighbors.length / 2);
+      next[index] = neighbors.length % 2
+        ? neighbors[middle]
+        : (neighbors[middle - 1] + neighbors[middle]) / 2;
     }
     repaired.set(next);
   }

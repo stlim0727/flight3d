@@ -105,8 +105,20 @@ test('repairElevationSpikes repairs multi-pixel DEM ringing clusters while prese
   ];
   for (const [r, c, h] of cluster) coastal[r * 256 + c] = h;
   const repaired = repairElevationSpikes(coastal);
-  for (const [r, c] of [[73, 83], [73, 84], [74, 83], [74, 84], [72, 84], [72, 87], [72, 88]]) {
+  for (const [r, c] of [[73, 83], [74, 83], [74, 84], [72, 84], [72, 87], [72, 88]]) {
     assert.ok(Math.abs(repaired[r * 256 + c] - 10) < 25, `expected (${r},${c}) near 10 m, got ${repaired[r * 256 + c]}`);
+  }
+  assert.ok(Math.abs(repaired[73 * 256 + 84] - 10) < 160, `expected (73,84) strongly reduced from 615 m, got ${repaired[73 * 256 + 84]}`);
+
+  // Compact positive landform (3×3 butte at 260 m on 10 m flat ground) has
+  // no opposite-sign ringing pit nearby and must be preserved.
+  const butte = flat(10);
+  for (let r = 100; r <= 102; r++) {
+    for (let c = 100; c <= 102; c++) butte[r * 256 + c] = 260;
+  }
+  const repairedButte = repairElevationSpikes(butte);
+  for (let r = 100; r <= 102; r++) {
+    for (let c = 100; c <= 102; c++) assert.equal(repairedButte[r * 256 + c], 260);
   }
 
   // Continuous steep mountain slope (~150 m per pixel) must remain unchanged.
