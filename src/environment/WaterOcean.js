@@ -19,16 +19,15 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
     float nDotH = max(0.0, dot(normal, normalize(sunDir + viewDir)));
     float daylight = smoothstep(-0.04, 0.15, sunDir.y);
     // Unresolved ripples broaden the sun reflection instead of sparkling at subpixel scale.
-    // Gaussian microfacet lobe (as tailfin's sea): no long GGX tail, so the glitter
-    // path stays tight and breaks up with the wave field. The peak keeps the level the
-    // former GGX lobe had, so tone mapping needs no retune.
+    // Gaussian microfacet lobe (as tailfin's sea): tight falloff without a long GGX tail,
+    // calibrated so its peak at normal incidence matches the former GGX lobe (0.02 / (pi * alpha2)).
     float alpha2 = pow(roughness, 4.0);
     float ndhClamped = clamp(nDotH, 0.01, 1.0);
     float slopeSq = 1.0 / (ndhClamped * ndhClamped) - 1.0;
     float glintVariance = alpha2 * 1.5 + 0.002;
-    float glintFresnel = 0.35 + 0.65 * pow(1.0 - clamp(dot(viewDir, normalize(sunDir + viewDir)), 0.0, 1.0), 5.0);
-    float glintGrazing = 1.0 / (cosTheta * 3.6 + 0.22);
-    float sunGlint = min(8.0, 1.58 * exp(-slopeSq / glintVariance) * glintFresnel * glintGrazing * 0.28)
+    float glintPeak = 0.02 / max(0.00001, 3.14159265 * alpha2);
+    float glintFresnel = 1.0 + 1.85 * pow(1.0 - clamp(dot(viewDir, normalize(sunDir + viewDir)), 0.0, 1.0), 5.0);
+    float sunGlint = min(8.0, glintPeak * exp(-slopeSq / glintVariance) * glintFresnel)
       * daylight * sunVisibility;
     float skyHeight = clamp(reflect(-viewDir, normal).y, 0.0, 1.0);
     vec3 skyReflection = mix(skyColor, skyColor * vec3(0.42, 0.62, 0.85), sqrt(skyHeight));

@@ -107,7 +107,9 @@ export class ShoreDistanceAtlas {
     if (typeof document === 'undefined' || !tiles || now < this.imageryCheckAt) return false;
     this.imageryCheckAt = now + IMAGERY_REFRESH_MS;
     let count = 0;
-    for (const entry of tiles.values()) if (entry?.baseMap?.image && !entry.baseFromParent) count++;
+    for (const entry of tiles.values()) {
+      if (entry?.water && entry?.bounds && entry?.baseMap?.image && !entry.baseFromParent) count++;
+    }
     return count !== this.imageryCount;
   }
 

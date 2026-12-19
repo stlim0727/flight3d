@@ -96,8 +96,8 @@ export function createScreenSky() {
 
 		// Curved-earth high-altitude cirrus filaments (15.5 km, tailfin parity).
 		vec3 applyCirrusLayer( vec3 skyColor, vec3 dir, vec3 sunDir, vec3 sunColor, vec3 hazeColor, float eyeY, float daylight ) {
-			if ( dir.y <= 0.015 || daylight <= 0.02 ) return skyColor;
-			float altDiff = max( 900.0, 15500.0 - eyeY );
+			if ( eyeY >= 15500.0 || dir.y <= 0.015 || daylight <= 0.02 ) return skyColor;
+			float altDiff = 15500.0 - eyeY;
 			float radial = ( 1.0 - dir.y * dir.y ) * 2.0 / AERIAL_EARTH_RADIUS;
 			float tC = altDiff * 2.0 / ( dir.y + sqrt( dir.y * dir.y + altDiff * radial ) );
 			vec2 pt = cameraPosition.xz + dir.xz * tC;
@@ -123,12 +123,11 @@ export function createScreenSky() {
 			// One pixel of antialiasing on the horizon, which is otherwise a hard step in clear air.
 			float sea = direction.y < 0.0 ? clamp( grazing2 / max( fwidth( grazing2 ), 1e-12 ), 0.0, 1.0 ) : 0.0;
 
-			gl_FragColor = vec4( texColor, 1.0 );
+			// High-altitude cirrus wisps in linear HDR space before tone mapping.
+			vec3 skyWithCirrus = applyCirrusLayer( texColor, direction, vSunDirection, uSunColor, uHazeColor, eyeY, uDaylightScale );
+			gl_FragColor = vec4( skyWithCirrus, 1.0 );
 			#include <tonemapping_fragment>
 			#include <colorspace_fragment>
-
-			// High-altitude cirrus wisps above the horizon (zero extra texture taps).
-			gl_FragColor.rgb = applyCirrusLayer( gl_FragColor.rgb, direction, vSunDirection, uSunColor, uHazeColor, eyeY, uDaylightScale );
 
 			// The sky above the horizon stays as the sky model draws it: that model already
 			// depicts the atmosphere the scene is tuned for, sunsets included.
