@@ -3,12 +3,17 @@ import * as THREE from 'three';
 export const SHORE_FIELD_SIZE = 256;
 export const SHORE_MAX_DIST_M = 1200;
 export const SHORE_RECENTER_M = 6000;
+export const SHORE_IMAGERY_PX = 512;
+const IMAGERY_REFRESH_MS = 2500;
 
 /** Shared uniforms published by OpenWorldTerrain and consumed by WaterOcean. */
 export const shoreDistanceUniforms = {
   uShoreFieldTex: { value: null },
   // (originX, originZ, invSpan, enabled)
   uShoreFieldBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
+  // Satellite colour over the same window, for reef / shoal tinting.
+  uShoreImageryTex: { value: null },
+  uShoreImageryEnabled: { value: 0 },
 };
 
 /**
@@ -91,6 +96,58 @@ export class ShoreDistanceAtlas {
     this.centerX = Number.NaN;
     this.centerZ = Number.NaN;
     this.dirty = true;
+    this.imageryCanvas = null;
+    this.imageryTexture = null;
+    this.imageryCount = 0;
+    this.imageryCheckAt = 0;
+  }
+
+  /** Satellite tiles arrive after the DEM and water; repaint when more have loaded. */
+  imageryChanged(tiles, now = 0) {
+    if (typeof document === 'undefined' || !tiles || now < this.imageryCheckAt) return false;
+    this.imageryCheckAt = now + IMAGERY_REFRESH_MS;
+    let count = 0;
+    for (const entry of tiles.values()) {
+      if (entry?.water && entry?.bounds && entry?.baseMap?.image && !entry.baseFromParent) count++;
+    }
+    return count !== this.imageryCount;
+  }
+
+  paintImagery(entries, originX, originZ, span) {
+    if (typeof document === 'undefined') return;
+    const px = SHORE_IMAGERY_PX;
+    if (!this.imageryCanvas) {
+      this.imageryCanvas = document.createElement('canvas');
+      this.imageryCanvas.width = px;
+      this.imageryCanvas.height = px;
+    }
+    const ctx = this.imageryCanvas.getContext?.('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, px, px);
+    let count = 0;
+    for (const entry of entries) {
+      const image = entry.baseMap?.image;
+      if (!image || entry.baseFromParent) continue;
+      const [w, n, e, s] = entry.bounds;
+      try {
+        ctx.drawImage(image,
+          (w - originX) / span * px, (n - originZ) / span * px,
+          (e - w) / span * px + 1, (s - n) / span * px + 1);
+        count++;
+      } catch {
+        // A tile whose image was released mid-frame is repainted on the next refresh.
+      }
+    }
+    this.imageryCount = count;
+    if (!this.imageryTexture) {
+      this.imageryTexture = new THREE.CanvasTexture(this.imageryCanvas);
+      this.imageryTexture.flipY = false;
+      this.imageryTexture.colorSpace = THREE.SRGBColorSpace;
+      this.imageryTexture.wrapS = this.imageryTexture.wrapT = THREE.ClampToEdgeWrapping;
+    }
+    this.imageryTexture.needsUpdate = true;
+    shoreDistanceUniforms.uShoreImageryTex.value = this.imageryTexture;
+    shoreDistanceUniforms.uShoreImageryEnabled.value = count > 0 ? 1 : 0;
   }
 
   markDirty() {
@@ -187,6 +244,7 @@ export class ShoreDistanceAtlas {
     this.dirty = false;
     shoreDistanceUniforms.uShoreFieldTex.value = this.texture;
     shoreDistanceUniforms.uShoreFieldBounds.value.set(originX, originZ, 1 / span, 1);
+    this.paintImagery(entries, originX, originZ, span);
     return true;
   }
 
@@ -194,7 +252,10 @@ export class ShoreDistanceAtlas {
     if (shoreDistanceUniforms.uShoreFieldTex.value === this.texture) {
       shoreDistanceUniforms.uShoreFieldTex.value = null;
       shoreDistanceUniforms.uShoreFieldBounds.value.set(0, 0, 0, 0);
+      shoreDistanceUniforms.uShoreImageryTex.value = null;
+      shoreDistanceUniforms.uShoreImageryEnabled.value = 0;
     }
+    this.imageryTexture?.dispose();
     this.texture.dispose();
   }
 }

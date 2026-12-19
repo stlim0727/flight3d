@@ -27,6 +27,13 @@ export const VIIRS_NIGHT_LIGHTS_GLSL = /* glsl */`
   }
 `;
 
+/** Shared with WaterOcean so the sea can mirror city lights at night. */
+export const viirsNightUniforms = {
+  uViirsNightTex: { value: null },
+  // (originX, originZ, invSpan, enabled)
+  uViirsNightBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
+};
+
 export function viirsTileUrl(x, y, z = VIIRS_ZOOM) {
   return VIIRS_URL_TEMPLATE
     .replace('{z}', String(z))
@@ -47,11 +54,7 @@ export class ViirsNightLights {
     this.canvas = null;
     this.texture = null;
     this.disposed = false;
-    this.uniforms = {
-      uViirsNightTex: { value: null },
-      // (originX, originZ, invSpan, enabled)
-      uViirsNightBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
-    };
+    this.uniforms = viirsNightUniforms;
   }
 
   update(position, sunY = 1) {

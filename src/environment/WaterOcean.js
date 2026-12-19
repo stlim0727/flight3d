@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { AERIAL_SEA_GLSL } from './AerialPerspective.js';
 import { CLOUD_LIGHT_GLSL, cloudLightUniforms } from './CloudLight.js';
 import { SHORE_MAX_DIST_M, shoreDistanceUniforms } from './shoreDistanceField.js';
+import { viirsNightUniforms } from './viirsNightLights.js';
 
 /**
  * Sea colour, shared with the sky pass, which carries the same sea from the mesh rim to
@@ -18,10 +19,16 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
     float nDotH = max(0.0, dot(normal, normalize(sunDir + viewDir)));
     float daylight = smoothstep(-0.04, 0.15, sunDir.y);
     // Unresolved ripples broaden the sun reflection instead of sparkling at subpixel scale.
+    // Gaussian microfacet lobe (as tailfin's sea): tight falloff without a long GGX tail,
+    // calibrated so its peak at normal incidence matches the former GGX lobe (0.02 / (pi * alpha2)).
     float alpha2 = pow(roughness, 4.0);
-    float denominator = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
-    float distribution = alpha2 / max(0.00001, 3.14159265 * denominator * denominator);
-    float sunGlint = min(8.0, distribution * 0.02) * daylight * sunVisibility;
+    float ndhClamped = clamp(nDotH, 0.01, 1.0);
+    float slopeSq = 1.0 / (ndhClamped * ndhClamped) - 1.0;
+    float glintVariance = alpha2 * 1.5 + 0.002;
+    float glintPeak = 0.02 / max(0.00001, 3.14159265 * alpha2);
+    float glintFresnel = 1.0 + 1.85 * pow(1.0 - clamp(dot(viewDir, normalize(sunDir + viewDir)), 0.0, 1.0), 5.0);
+    float sunGlint = min(8.0, glintPeak * exp(-slopeSq / glintVariance) * glintFresnel)
+      * daylight * sunVisibility;
     float skyHeight = clamp(reflect(-viewDir, normal).y, 0.0, 1.0);
     vec3 skyReflection = mix(skyColor, skyColor * vec3(0.42, 0.62, 0.85), sqrt(skyHeight));
     vec3 waterColor = mix(deepColor, shallowColor, 0.12) * mix(0.08, 0.7 * daylightScale, daylight);
@@ -78,6 +85,8 @@ export class WaterOcean {
       uniforms: {
         ...cloudLightUniforms,
         ...shoreDistanceUniforms,
+        ...viirsNightUniforms,
+        uSeaState: { value: 1.0 },
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         uTime: { value: 0 },
         uSunDir: { value: this.sunDirection },
@@ -172,6 +181,45 @@ export class WaterOcean {
         varying vec2 vLocalPos;
         uniform sampler2D uShoreFieldTex;
         uniform vec4 uShoreFieldBounds;
+        uniform sampler2D uShoreImageryTex;
+        uniform float uShoreImageryEnabled;
+        uniform sampler2D uViirsNightTex;
+        uniform vec4 uViirsNightBounds;
+        uniform float uSeaState;
+
+        float seaHash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float seaVnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(seaHash21(i), seaHash21(i + vec2(1.0, 0.0)), f.x),
+                     mix(seaHash21(i + vec2(0.0, 1.0)), seaHash21(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+
+        float gustCorner(vec2 o, vec2 id) {
+          float r = seaHash21(id) * 4.0 - 2.0;
+          vec2 g = vec2(abs(r) - 1.0, abs(abs(r + 1.0) - 2.0) - 1.0);
+          float k = max(0.0, 0.5 - dot(o, o));
+          k *= k;
+          return k * k * dot(g, o);
+        }
+
+        // Triangular-lattice gradient noise for wind lanes and ripples, about 0..1.
+        float gustNoise(vec2 p) {
+          float skew = (p.x + p.y) * 0.3660254;
+          vec2 cell = floor(p + skew);
+          vec2 a = p - cell + (cell.x + cell.y) * 0.21132487;
+          float side = step(a.y, a.x);
+          vec2 mid = vec2(side, 1.0 - side);
+          vec2 b = a - mid + 0.21132487;
+          vec2 c = a - 0.57735027;
+          return (gustCorner(a, cell) + gustCorner(b, cell + mid) + gustCorner(c, cell + 1.0)) * 38.0 + 0.5;
+        }
 
         ${OCEAN_SURFACE_GLSL}
 
@@ -216,6 +264,18 @@ export class WaterOcean {
           #endif
 
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          // Pixel footprint on the sea, taken outside any branch (derivatives).
+          float seaFootprint = length(fwidth(vWorldPos.xz));
+          vec2 seaXZ = vWorldPos.xz;
+          vec2 windDir = vec2(0.842, 0.54);
+          vec2 windDrift = seaXZ - windDir * uTime * 3.3;
+          vec2 windLanes = vec2(dot(windDrift, windDir), dot(windDrift, vec2(-0.54, 0.842)));
+          vec2 swellUv = vec2(dot(seaXZ, vec2(0.00057, 0.00041)), dot(seaXZ, vec2(-0.0012, 0.00164))) - uTime * vec2(0.007, 0.002);
+          float seaPatch = gustNoise(swellUv) * 0.6 + gustNoise(swellUv * 2.3 + 7.1) * 0.4;
+          float seaState = clamp(uSeaState, 0.25, 1.75) * (smoothstep(0.16, 0.85, seaPatch) * 0.75 + 0.68);
+          float streak = gustNoise(windLanes * vec2(0.0027, 0.0063) + seaPatch * vec2(1.28, -1.57));
+          float smallGust = gustNoise(windDrift * 0.0138 + streak * 1.45);
+          float seaRipples = mix(streak, smallGust, (1.0 - smoothstep(10.0, 58.0, seaFootprint)) * 0.41);
           #if defined(WATER_FLAT) && WATER_FLAT == 1
             vec3 waves = vec3(0.0);
             vec3 normal = vec3(0.0, 1.0, 0.0);
@@ -230,6 +290,10 @@ export class WaterOcean {
                        + waveSlope(vec2(0.8, 0.6), 0.032, 0.57, 0.9)
                        + waveSlope(vec2(-0.9, 0.3), 0.040, 0.31, 0.8)
                        + waveSlope(vec2(0.5, -0.9), 0.045, 0.16, 0.7);
+            // Wind chop between the resolved waves and the unresolved ripples.
+            vec2 chop = vec2(gustNoise(seaXZ * 0.071 - uTime * vec2(0.17, 0.12)),
+                             gustNoise(windLanes * vec2(0.065, 0.104) + 71.0)) - 0.5;
+            waves.xy += chop * (1.0 - smoothstep(3.0, 15.0, seaFootprint)) * 0.16 * seaState;
             vec3 normal = normalize(vec3(-waves.x, 1.0, -waves.y));
           #endif
 
@@ -259,8 +323,76 @@ export class WaterOcean {
                 float cresting = 0.62 + 0.38 * cos(shoreDistM * 0.22 + uTime * 1.35 + waveNoise * 2.2);
                 float breaker = (1.0 - smoothstep(8.0, 95.0, shoreDistM)) * cresting * smoothstep(0.28, 0.86, waveNoise) * shoreFade * foamDistFade;
                 vec3 foamColor = vec3(0.86, 0.91, 0.94) * mix(0.12, 1.0, coastalDay) * mix(0.55, 1.0, sunVisibility);
+
+                // Reefs, sand bars and shoals read from the satellite colour over the same window.
+                if (uShoreImageryEnabled > 0.5) {
+                  vec3 img = texture2D(uShoreImageryTex, shoreUv).rgb;
+                  vec3 survey = textureLod(uShoreImageryTex, shoreUv, 4.0).rgb;
+                  float reef = smoothstep(0.024, 0.14, min(img.g, img.b) - img.r);
+                  float sand = img.g * 0.71 + img.b * 0.29 - img.r * 0.36;
+                  float basin = survey.g * 0.71 + survey.b * 0.29 - survey.r * 0.36;
+                  float surrounding = smoothstep(0.054, 0.26, basin);
+                  // Cloud over the survey tile reads bright and red: do not paint it as shoal.
+                  float imageCloud = smoothstep(0.36, 0.79, survey.r) * (1.0 - reef);
+                  float shallow = smoothstep(0.045, 0.23, sand) * max(surrounding, reef);
+                  float depthTint = mix(sand, basin, imageCloud * 0.9) * 1.88 + (seaPatch - 0.5) * 0.11;
+                  vec3 pigment = mix(vec3(0.0, 0.127, 0.223), vec3(0.0097, 0.571, 0.527), smoothstep(0.06, 0.74, depthTint));
+                  vec3 palette = mix(pigment, vec3(0.352, 0.762, 0.665), smoothstep(0.44, 1.25, depthTint));
+                  float bathymetry = max(shallow, reef * 0.9) * 0.9;
+                  vec3 reefBody = palette * vec3(0.86, 0.80, 0.92) * mix(0.06, 0.85 * uDaylightScale, smoothstep(-0.04, 0.15, lightDir.y));
+                  float seeThrough = pow(clamp(dot(viewDir, normal), 0.0, 1.0), 0.6);
+                  finalColor = mix(finalColor, reefBody, bathymetry * seeThrough * shoreFade * (1.0 - smoothstep(350.0, 1500.0, shoreDistM)) * (1.0 - imageCloud));
+                }
                 finalColor = mix(finalColor, foamColor, clamp(breaker * 0.72, 0.0, 0.72));
               }
+            }
+          #endif
+
+          // Wind-driven whitecaps, only where the sea state is high enough to break waves.
+          #if !(defined(WATER_FLAT) && WATER_FLAT == 1)
+            {
+              float capNoise = seaVnoise(seaXZ * 0.019 - uTime * vec2(0.086, 0.025)) * 0.6 + seaRipples * 0.4;
+              float whitecaps = smoothstep(0.80, 0.97, capNoise) * smoothstep(0.89, 1.8, seaState)
+                * (1.0 - smoothstep(14.0, 68.0, seaFootprint));
+              float capDay = smoothstep(-0.04, 0.15, lightDir.y) * uDaylightScale;
+              finalColor = mix(finalColor, vec3(0.80, 0.86, 0.90) * mix(0.10, 1.0, capDay) * mix(0.6, 1.0, sunVisibility), whitecaps * 0.30);
+            }
+
+            // Cloud decks mirrored in the sea. The sun-plane optical depth map is read where
+            // the reflected ray crosses cloud height; it exists on the high preset only.
+            if (uShaftStrength > 0.0) {
+              vec3 reflected = reflect(-viewDir, normal);
+              if (reflected.y > 0.03) {
+                vec3 deck = vWorldPos + reflected * ((uCloudFloor + 1400.0 - vWorldPos.y) / reflected.y);
+                vec2 deckUv = vec2(dot(deck, uCloudU), dot(deck, uCloudV)) + 0.5;
+                vec2 deckEdge = abs(deckUv - 0.5) * 2.0;
+                if (max(deckEdge.x, deckEdge.y) < 0.96) {
+                  float deckOpacity = textureLod(uCloudOpacity, deckUv, 0.0).r
+                    * (1.0 - smoothstep(0.72, 0.96, max(deckEdge.x, deckEdge.y)));
+                  float cloudFresnel = 0.04 + 0.96 * pow(1.0 - clamp(dot(viewDir, normal), 0.0, 1.0), 5.0);
+                  vec3 cloudLit = (uFogColor * 0.95 + uSunColor * 0.16) * smoothstep(-0.04, 0.15, lightDir.y) * uDaylightScale;
+                  finalColor = mix(finalColor, cloudLit, clamp(deckOpacity * cloudFresnel * 0.8, 0.0, 0.6));
+                }
+              }
+            }
+
+            // City lights mirrored in the sea after dusk: four taps along the reflected ray.
+            float seaNight = 1.0 - smoothstep(-0.11, 0.025, lightDir.y);
+            if (seaNight > 0.01 && uViirsNightBounds.w > 0.0) {
+              float reflectSlope = max(viewDir.y, 0.075);
+              float lampSum = 0.0;
+              float lampHeights[4] = float[4](20.0, 58.0, 158.0, 345.0);
+              float lampWeights[4] = float[4](0.43, 0.32, 0.18, 0.07);
+              for (int i = 0; i < 4; ++i) {
+                vec2 lampXZ = seaXZ - viewDir.xz * lampHeights[i] / reflectSlope;
+                vec2 lampUv = (lampXZ - uViirsNightBounds.xy) * uViirsNightBounds.z;
+                if (lampUv.x > 0.0 && lampUv.x < 1.0 && lampUv.y > 0.0 && lampUv.y < 1.0) {
+                  lampSum += texture2D(uViirsNightTex, lampUv).a * lampWeights[i];
+                }
+              }
+              float lampRipple = seaVnoise(seaXZ * vec2(0.32, 0.09));
+              float lampLight = clamp(1.0 - reflectSlope, 0.0, 1.0) * 0.29 + 0.018;
+              finalColor += vec3(1.0, 0.58, 0.28) * min(1.0, lampSum) * lampLight * (lampRipple * lampRipple + 0.04) * seaNight * 1.4;
             }
           #endif
 

@@ -80,6 +80,41 @@ export function createScreenSky() {
 		uniform float uDaylightScale;
 		${OCEAN_SURFACE_GLSL}
 
+		float cirrusHash( vec2 p ) {
+			p = fract( p * vec2( 123.34, 456.21 ) );
+			p += dot( p, p + 45.32 );
+			return fract( p.x * p.y );
+		}
+
+		float cirrusNoise( vec2 p ) {
+			vec2 i = floor( p );
+			vec2 f = fract( p );
+			f = f * f * ( 3.0 - 2.0 * f );
+			return mix( mix( cirrusHash( i ), cirrusHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+			            mix( cirrusHash( i + vec2( 0.0, 1.0 ) ), cirrusHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+		}
+
+		// Curved-earth high-altitude cirrus filaments (15.5 km, tailfin parity).
+		vec3 applyCirrusLayer( vec3 skyColor, vec3 dir, vec3 sunDir, vec3 sunColor, vec3 hazeColor, float eyeY, float daylight ) {
+			if ( eyeY >= 15500.0 || dir.y <= 0.015 || daylight <= 0.02 ) return skyColor;
+			float altDiff = 15500.0 - eyeY;
+			float radial = ( 1.0 - dir.y * dir.y ) * 2.0 / AERIAL_EARTH_RADIUS;
+			float tC = altDiff * 2.0 / ( dir.y + sqrt( dir.y * dir.y + altDiff * radial ) );
+			vec2 pt = cameraPosition.xz + dir.xz * tC;
+			vec2 p = vec2( dot( pt, vec2( 0.78, 0.62 ) ), dot( pt, vec2( -0.62, 0.78 ) ) );
+			float weather = cirrusNoise( pt * 1.6e-5 );
+			vec2 iceUv = p * vec2( 3.2e-5, 4.6e-5 ) + weather * 0.29;
+			float drift = cirrusNoise( iceUv * 1.8 );
+			vec2 rib = vec2( iceUv.x + iceUv.y * 0.35, iceUv.y - iceUv.x * 0.18 ) * vec2( 1.1, 3.4 ) + drift * 0.22;
+			float fil = cirrusNoise( rib * 2.4 );
+			float fib = cirrusNoise( rib * vec2( 4.0, 7.6 ) + fil * 0.35 );
+			float streaks = fil * 0.38 + fib * 0.23 + drift * 0.39;
+			float wisp = smoothstep( 0.44, 0.78, streaks ) * smoothstep( 0.22, 0.74, weather );
+			float alpha = clamp( wisp * smoothstep( 0.015, 0.25, dir.y ) * daylight * 0.34, 0.0, 0.48 );
+			vec3 cirrusCol = mix( hazeColor * 1.06, sunColor, pow( max( dot( dir, sunDir ), 0.0 ), 3.2 ) * 0.5 + 0.32 );
+			return mix( skyColor, cirrusCol, alpha );
+		}
+
 		void main() {`, 'main entry');
   material.fragmentShader = replaceOnce(material.fragmentShader, OUTPUT, `
 			float eyeY = max( cameraPosition.y, 0.5 );
@@ -88,7 +123,9 @@ export function createScreenSky() {
 			// One pixel of antialiasing on the horizon, which is otherwise a hard step in clear air.
 			float sea = direction.y < 0.0 ? clamp( grazing2 / max( fwidth( grazing2 ), 1e-12 ), 0.0, 1.0 ) : 0.0;
 
-			gl_FragColor = vec4( texColor, 1.0 );
+			// High-altitude cirrus wisps in linear HDR space before tone mapping.
+			vec3 skyWithCirrus = applyCirrusLayer( texColor, direction, vSunDirection, uSunColor, uHazeColor, eyeY, uDaylightScale );
+			gl_FragColor = vec4( skyWithCirrus, 1.0 );
 			#include <tonemapping_fragment>
 			#include <colorspace_fragment>
 
