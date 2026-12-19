@@ -9,6 +9,7 @@ import { REGION_NAME_KEYS } from '../world/UnifiedWorld.js';
 import { DEFAULT_AIRPORT, DESTINATION_CHOICES, resolveDestination, saveSavedDestination } from '../config/flightSelection.js';
 import { mergeScoredResults, placeCruiseAltitude, searchAirportIndexScored, searchMapPlacesScored, searchPlaceIndexScored } from '../config/airportSearch.js';
 import { loadBookmarks, toggleBookmark, bookmarkKey, isBookmarked } from '../config/airportBookmarks.js';
+import { loadRecentPlaces, recordRecentPlace, recentPlaceKey } from '../config/recentPlaces.js';
 import { registerExternalDestinations } from '../config/externalDestinations.js';
 import { defaultMapBookmarks, indexedAirportPlace, indexedAirportPlaces, MAP_START_STATE_KEYS, specialRegionPlaces } from '../config/mapFlightPlaces.js';
 import { loadAirportManifest, loadAirportSearchIndex, findAirportByCode } from '../geospatial/airportIndex.js';
@@ -100,7 +101,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const mapSearchInput = document.getElementById('lobby-map-search');
   const mapResults = document.getElementById('lobby-map-results');
   const mapBookmarksEl = document.getElementById('lobby-map-bookmarks');
-  const mapDefaultBookmarks = document.getElementById('lobby-map-default-bookmarks');
+  const mapRecentEl = document.getElementById('lobby-map-recent');
   const mapBookmarkToggle = document.getElementById('lobby-map-bookmark-toggle');
   const placeBookmarkToggle = document.getElementById('lobby-place-bookmark');
   const mapSvg = document.getElementById('lobby-map-svg');
@@ -131,8 +132,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const mapDialogClose = document.getElementById('lobby-map-dialog-close');
   const mapConfirmBtn = document.getElementById('lobby-map-confirm');
   const placePicker = document.getElementById('lobby-place-picker');
-  const mapBrowserControls = [mapSearchInput, mapBookmarkToggle, placeBookmarkToggle, mapConfirmBtn, mapResults, mapBookmarksEl, mapOverview].filter(Boolean);
+  const mapBrowserControls = [mapSearchInput, mapBookmarkToggle, placeBookmarkToggle, mapConfirmBtn, mapResults, mapRecentEl, mapBookmarksEl, mapOverview].filter(Boolean);
   let mapBookmarks = loadBookmarks();
+  let mapRecentPlaces = loadRecentPlaces();
   let mapCenteredKey = '';
   let mapPlanTileId = null;
   let mapSearchDismissed = false;
@@ -231,6 +233,34 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       ...(Number.isFinite(place.headingDeg) ? { headingDeg: place.headingDeg } : {}),
       ...(Number.isFinite(place.elevationM) ? { elevationM: place.elevationM } : {}),
     };
+  }
+  function recentFromPlace(place) {
+    if (!place) return null;
+    const kind = place.kind === 'region'
+      ? 'region'
+      : ((place.kind === 'point' || (place.id && findMapPlace('point', place.id))) ? 'point' : 'airport');
+    return {
+      kind,
+      id: place.id ?? place.code,
+      label: place.label ?? place.name ?? place.code ?? place.id,
+      ...(place.code ? { code: place.code } : {}),
+      ...(place.iata ? { iata: place.iata } : {}),
+      ...(place.nameKey ? { nameKey: place.nameKey } : {}),
+      ...(place.tileId ? { tileId: place.tileId } : {}),
+      ...(Number.isFinite(place.latitude) ? { latitude: place.latitude } : {}),
+      ...(Number.isFinite(place.longitude) ? { longitude: place.longitude } : {}),
+    };
+  }
+  function combinedBookmarks() {
+    const merged = [];
+    const seen = new Set();
+    for (const item of [...mapBookmarks, ...defaultMapBookmarks(mapCatalog), ...(getAddonBookmarks() ?? [])]) {
+      const key = bookmarkKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+    }
+    return merged;
   }
   function globalSearchEntries() {
     const localCodes = new Set([
@@ -423,6 +453,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       mapDialog.setAttribute('open', '');
     }
     enableMapTiles();
+    if (airportIndexState.status !== 'error') requestAirportSearchIndex();
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches) mapSearchInput?.focus?.();
   }
   function closeMapDialog() {
@@ -498,8 +529,18 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     return mapCoordinates(x + width / 2, y + height / 2);
   }
   function mapPlaces() {
+    const globalAirports = airportIndexState.status === 'ready'
+      ? globalSearchEntries().map(entry => ({
+        ...entry,
+        kind: 'airport',
+        id: entry.code,
+        label: entry.name,
+        source: 'global',
+      }))
+      : [];
     return [
       ...mapCatalog.airports.map(airport => ({ ...airport, kind: 'airport', id: airport.code, label: airport.name })),
+      ...globalAirports,
       ...mapCatalog.points.map(point => ({ ...point, kind: 'point', label: point.label })),
       ...(customPoint ? [customPoint] : []),
     ];
@@ -508,19 +549,27 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (!mapMarkers?.replaceChildren) return;
     mapMarkers.replaceChildren();
     const box = svgViewBox();
+    const markerMargin = markerScaleForViewBoxWidth(box.width) * 20;
+    const minY = box.y - markerMargin;
+    const maxY = box.y + box.height + markerMargin;
     mapClusters = clusterMapPoints(
       mapPlaces().flatMap(place => {
         const projected = projectToMap(place.latitude, place.longitude);
-        return projected ? [{ ...projected, place }] : [];
+        if (!projected || projected.y < minY || projected.y > maxY) return [];
+        return [{ ...projected, place }];
       }),
       box.width,
     );
-    const firstCopy = Math.floor(box.x / MAP_WIDTH) - 1;
-    const lastCopy = Math.floor((box.x + box.width) / MAP_WIDTH) + 1;
+    const firstCopy = Math.floor((box.x - markerMargin) / MAP_WIDTH);
+    const lastCopy = Math.floor((box.x + box.width + markerMargin) / MAP_WIDTH);
+    const minX = box.x - markerMargin;
+    const maxX = box.x + box.width + markerMargin;
     const instances = mapClusters.flatMap((cluster, index) => {
       const copies = [];
       for (let copy = firstCopy; copy <= lastCopy; copy += 1) {
-        copies.push({ cluster, index, x: cluster.x + copy * MAP_WIDTH });
+        const x = cluster.x + copy * MAP_WIDTH;
+        if (x < minX || x > maxX) continue;
+        copies.push({ cluster, index, x });
       }
       return copies;
     });
@@ -565,6 +614,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       marker.setAttribute('class', `lobby-map-marker${tierClass}${active ? ' active' : ''}`);
       marker.dataset.placeKind = place.kind;
       marker.dataset.placeId = place.id;
+      marker.dataset.placeSource = place.source ?? '';
       marker.dataset.landable = String(landable);
       marker.dataset.tier = profile.tier;
       const hit = document.createElementNS(svgNamespace, 'circle');
@@ -603,7 +653,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   }
 
   function renderMapBrowser() {
-    if (!mapSearchInput && !mapDefaultBookmarks && !mapBookmarksEl && !mapMarkers) return;
+    if (!mapSearchInput && !mapRecentEl && !mapBookmarksEl && !mapMarkers) return;
     if (mapSearchInput) mapSearchInput.placeholder = t('lobby.map.search.placeholder');
     const query = mapSearchInput?.value ?? '';
     const airportResults = query && airportIndexState.status === 'ready'
@@ -633,9 +683,8 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       key: bookmarkKey(bookmark),
       detail: bookmark.iata || bookmark.code || '',
     });
-    renderPlaceList(mapBookmarksEl, mapBookmarks.map(withBookmarkLabels), 'lobby.map.bookmarks.empty', activeKey);
-    renderPlaceList(mapDefaultBookmarks, [...defaultMapBookmarks(mapCatalog), ...(getAddonBookmarks() ?? [])].map(withBookmarkLabels),
-      'lobby.map.search.empty', activeKey);
+    renderPlaceList(mapRecentEl, mapRecentPlaces.map(withBookmarkLabels), 'lobby.map.recentPlaces.empty', activeKey);
+    renderPlaceList(mapBookmarksEl, combinedBookmarks().map(withBookmarkLabels), 'lobby.map.bookmarks.empty', activeKey);
 
     renderMapMarkers(activeKey);
     renderMapSearchStatus(query, results.length);
@@ -741,6 +790,8 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   }
   function selectMapPlace(place) {
     if (!place) return;
+    const recentEntry = recentFromPlace(place);
+    if (recentEntry) mapRecentPlaces = recordRecentPlace(recentEntry);
     mapPlanTileId = place.tileId ?? null;
     mapSearchDismissed = true;
     if (place.kind === 'region') {
@@ -803,10 +854,20 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (!target) return;
     const kind = target.dataset.placeKind;
     const id = target.dataset.placeId;
+    if (mapRecentEl?.contains?.(target)) {
+      const recent = mapRecentPlaces.find(entry => recentPlaceKey(entry) === `${kind}:${id}`);
+      if (recent) {
+        if (recent.kind === 'region') selectMapPlace(findMapPlace('region', recent.id));
+        else selectMapPlace(await resolveBookmarkPlace(recent));
+      }
+      return;
+    }
     if (mapBookmarksEl?.contains?.(target)) {
       const bookmark = mapBookmarks.find(entry => bookmarkKey(entry) === `${kind}:${id}`);
-      if (bookmark) selectMapPlace(await resolveBookmarkPlace(bookmark));
-      return;
+      if (bookmark) {
+        selectMapPlace(await resolveBookmarkPlace(bookmark));
+        return;
+      }
     }
     if (target.dataset.placeSource === 'global' && kind === 'airport') {
       await selectGlobalAirport(id);
@@ -847,8 +908,8 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (placeIndexState.status === 'error') requestPlaceSearchIndex();
   });
   mapResults?.addEventListener('click', onMapPlaceClick);
+  mapRecentEl?.addEventListener('click', onMapPlaceClick);
   mapBookmarksEl?.addEventListener('click', onMapPlaceClick);
-  mapDefaultBookmarks?.addEventListener('click', onMapPlaceClick);
   function zoomToCluster(cluster) {
     const points = cluster.places
       .map(place => projectToMap(place.latitude, place.longitude))

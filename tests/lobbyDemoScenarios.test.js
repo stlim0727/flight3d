@@ -157,8 +157,8 @@ function setupMockDOM() {
     'lobby-valley-options', 'lobby-pilot-human', 'lobby-pilot-ai',
     'lobby-valley-gyro', 'lobby-valley-settings', 'lobby-valley-preflight',
     'lobby-time-select', 'lobby-tab-settings', 'dev-enabled',
-    'lobby-map-search', 'lobby-map-results', 'lobby-map-bookmarks',
-    'lobby-map-default-bookmarks', 'lobby-map-bookmark-toggle', 'lobby-map-overview',
+    'lobby-map-search', 'lobby-map-results', 'lobby-map-recent',
+    'lobby-map-bookmarks', 'lobby-map-bookmark-toggle', 'lobby-map-overview',
     'lobby-aircraft-b738', 'lobby-aircraft-c172', 'lobby-aircraft-f16',
     'lobby-lang-en', 'lobby-lang-ko',
     'lobby-time-reason', 'lobby-aircraft-reason', 'lobby-start-reason', 'lobby-map-place-status',
@@ -510,7 +510,7 @@ test('special regions render in default bookmarks and search results, invoke onA
       points: [],
     });
 
-    const defaults = elements.get('lobby-map-default-bookmarks').children;
+    const defaults = elements.get('lobby-map-bookmarks').children;
     const rksiDefault = defaults.find(btn => btn.dataset.placeId === 'RKSI');
     const luklaDefault = defaults.find(btn => btn.dataset.placeId === 'lukla');
     const neonDefault = defaults.find(btn => btn.dataset.placeId === 'neon');
@@ -537,7 +537,7 @@ test('special regions render in default bookmarks and search results, invoke onA
     assert.equal(airport, 'lukla');
     assert.equal(mapPlan, null);
 
-    const refreshedDefaults = elements.get('lobby-map-default-bookmarks').children;
+    const refreshedDefaults = elements.get('lobby-map-bookmarks').children;
     assert.equal(refreshedDefaults.find(btn => btn.dataset.placeId === 'lukla').classList.contains('active'), true);
     assert.equal(refreshedDefaults.find(btn => btn.dataset.placeId === 'RKSI').classList.contains('active'), false);
   } finally {
@@ -566,7 +566,7 @@ test('Paris Eiffel Tower default bookmark selects the showcase cruise point', ()
     });
     screen.setMapPlaces({ airports: [], points: cruisePlaces() });
 
-    const parisButton = elements.get('lobby-map-default-bookmarks').children
+    const parisButton = elements.get('lobby-map-bookmarks').children
       .find(button => button.dataset.placeId === 'paris-eiffel');
     assert.ok(parisButton, 'Eiffel Tower appears among the default bookmarks');
     assert.equal(parisButton.textContent, 'Paris · Eiffel Tower');
