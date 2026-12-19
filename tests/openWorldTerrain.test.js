@@ -84,13 +84,39 @@ test('repairElevationSpikes uses exact odd median on tile edges and preserves re
   edgeSpike[0 * 256 + 20] = 266; // sorted neighbors: [10, 11, 12, 14, 15] -> median is 12
   assert.equal(repairElevationSpikes(edgeSpike)[20], 12);
 
-  // Continuous high ridge along the north edge must stay intact.
+  // Continuous high cliff/plateau along the north edge must stay intact.
   const ridge = flat(10);
-  for (let col = 40; col <= 60; col++) ridge[col] = 260;
+  for (let row = 0; row <= 2; row++) {
+    for (let col = 40; col <= 60; col++) ridge[row * 256 + col] = 260;
+  }
   const repairedRidge = repairElevationSpikes(ridge);
   for (let col = 41; col <= 59; col++) {
     assert.equal(repairedRidge[col], 260);
   }
+});
+
+test('repairElevationSpikes repairs multi-pixel DEM ringing clusters while preserving continuous steep slopes', () => {
+  const coastal = flat(10);
+  // Multi-pixel cluster matching AWS Terrarium RPMN 11/1705/995 ringing blunder.
+  const cluster = [
+    [73, 83, 340], [73, 84, 615], [73, 85, 120],
+    [74, 83, 479], [74, 84, 674], [74, 85, 177],
+    [72, 83, -124], [72, 84, -227], [72, 87, -236], [72, 88, -311],
+  ];
+  for (const [r, c, h] of cluster) coastal[r * 256 + c] = h;
+  const repaired = repairElevationSpikes(coastal);
+  for (const [r, c] of [[73, 83], [73, 84], [74, 83], [74, 84], [72, 84], [72, 87], [72, 88]]) {
+    assert.ok(Math.abs(repaired[r * 256 + c] - 10) < 25, `expected (${r},${c}) near 10 m, got ${repaired[r * 256 + c]}`);
+  }
+
+  // Continuous steep mountain slope (~150 m per pixel) must remain unchanged.
+  const slope = new Float32Array(256 ** 2);
+  for (let r = 0; r < 256; r++) {
+    for (let c = 0; c < 256; c++) slope[r * 256 + c] = 2000 + c * 150;
+  }
+  const repairedSlope = repairElevationSpikes(slope);
+  assert.equal(repairedSlope[100 * 256 + 100], slope[100 * 256 + 100]);
+  assert.equal(repairedSlope[100 * 256 + 150], slope[100 * 256 + 150]);
 });
 
 test('samples the rendered triangles and honors mapped water and the airport exclusion', () => {
