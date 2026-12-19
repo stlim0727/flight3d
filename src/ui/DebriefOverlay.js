@@ -285,8 +285,8 @@ export class DebriefOverlay {
     this.setFolded(false);
     const enough = report.sufficient;
     const crash = report.crash;
-    // A wreck, a submerged aircraft or a replay host cannot resume; those sorties only offer the menu.
-    this.el('continue').hidden = !canContinue || Boolean(crash) || report.reason === 'ditching';
+    // A wreck, a submerged aircraft, a manually ended flight, or a replay host cannot resume; those sorties only offer the menu.
+    this.el('continue').hidden = !canContinue || Boolean(crash) || report.reason === 'ditching' || report.reason === 'manual';
     const outcomeEl = this.el('outcome');
     outcomeEl.classList.remove('is-crash', 'is-landed', 'is-ditching', 'is-empty');
     if (!enough) {

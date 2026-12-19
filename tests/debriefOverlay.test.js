@@ -195,7 +195,7 @@ test('debrief footer offers a localized continue-flight action for flyable outco
   assert.match(source, /id="debrief-continue"[\s\S]*?data-i18n="debrief\.continue"/);
   assert.match(source, /this\.el\('continue'\)\.addEventListener\('click', onContinue\)/);
   assert.match(source, /show\(report, replay = null, \{ canContinue = true \} = \{\}\)/);
-  assert.match(source, /this\.el\('continue'\)\.hidden = !canContinue \|\| Boolean\(crash\) \|\| report\.reason === 'ditching'/);
+  assert.match(source, /this\.el\('continue'\)\.hidden = !canContinue \|\| Boolean\(crash\) \|\| report\.reason === 'ditching' \|\| report\.reason === 'manual'/);
   assert.equal(DEBRIEF_ACTIONS.continue, 'continue');
   assert.match(enDebrief['debrief.continue'], /Continue flight/i);
   assert.match(koDebrief['debrief.continue'], /비행 계속/);

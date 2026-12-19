@@ -1060,6 +1060,7 @@ class SimulatorHudAndBindingsMethods {
     });
     document.getElementById('btn-pause-end')?.addEventListener('click', () => this.endFlight());
     document.getElementById('btn-lobby-end')?.addEventListener('click', () => this.endFlight());
+    document.getElementById('btn-lobby-report')?.addEventListener('click', () => this.openFeedbackDialog?.());
     this.developerPanel = new DeveloperPanel(this);
     this.cockpitPovPanel = new CockpitPovPanel(this);
     this.lobbyCameraModal = new LobbyCameraModal(this);

@@ -106,7 +106,7 @@ function setupMockDOM() {
   }
 
   const commonIds = [
-    'btn-fly', 'btn-lobby-resume', 'btn-lobby-restart', 'btn-lobby-end',
+    'btn-fly', 'btn-lobby-resume', 'btn-lobby-restart', 'btn-lobby-report', 'btn-lobby-end', 'btn-replays',
     'btn-pause-resume', 'btn-pause-restart', 'btn-pause-exit', 'btn-pause-end',
     'lobby-screen', 'lobby-tab-scenario', 'lobby-tab-scenario-label',
     'lobby-tab-multi', 'lobby-tab-settings', 'lobby-tab-dev',
@@ -188,6 +188,8 @@ test('UI State Contract: Next Flight Preparation hides held flight controls and 
     const flyBtn = elements.get('btn-fly');
     const resumeBtn = elements.get('btn-lobby-resume');
     const restartBtn = elements.get('btn-lobby-restart');
+    const reportBtn = elements.get('btn-lobby-report');
+    const replaysBtn = elements.get('btn-replays');
     const endBtn = elements.get('btn-lobby-end');
     const tabLabel = elements.get('lobby-tab-scenario-label');
 
@@ -197,6 +199,8 @@ test('UI State Contract: Next Flight Preparation hides held flight controls and 
     assert.equal(flyBtn.hidden, false, 'New flight start button must be visible');
     assert.equal(resumeBtn.hidden, true, 'Resume button must be hidden');
     assert.equal(restartBtn.hidden, true, 'Restart button must be hidden');
+    assert.equal(reportBtn.hidden, true, 'In-flight report button must be hidden in lobby');
+    assert.equal(replaysBtn.hidden, false, 'Saved replays button must be visible in lobby');
     assert.equal(endBtn.hidden, true, 'End flight button must be hidden');
     assert.equal(tabLabel.textContent, '자유비행', 'The tab identifies free flight');
 
@@ -240,6 +244,8 @@ test('UI State Contract: In-Flight Menu Management hides condition selectors and
     const flyBtn = elements.get('btn-fly');
     const resumeBtn = elements.get('btn-lobby-resume');
     const restartBtn = elements.get('btn-lobby-restart');
+    const reportBtn = elements.get('btn-lobby-report');
+    const replaysBtn = elements.get('btn-replays');
     const endBtn = elements.get('btn-lobby-end');
     const tabLabel = elements.get('lobby-tab-scenario-label');
     const multiTab = elements.get('lobby-tab-multi');
@@ -250,6 +256,8 @@ test('UI State Contract: In-Flight Menu Management hides condition selectors and
     assert.equal(flyBtn.hidden, true, 'Start new flight button MUST BE HIDDEN');
     assert.equal(resumeBtn.hidden, false, 'Resume button MUST be visible');
     assert.equal(restartBtn.hidden, false, 'Restart button MUST be visible');
+    assert.equal(reportBtn.hidden, false, 'Report issue button MUST be visible in in-flight menu');
+    assert.equal(replaysBtn.hidden, true, 'Saved replays button MUST be hidden in in-flight menu');
     assert.equal(endBtn.hidden, false, 'End flight button MUST be visible');
     assert.equal(tabLabel.textContent, '진행 중 비행', 'Tab label must reflect managed flight');
     assert.equal(multiTab.hidden, true, 'Multiplayer tab is hidden while holding singleplayer flight');
