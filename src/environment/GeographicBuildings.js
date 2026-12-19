@@ -1,22 +1,19 @@
 import * as THREE from 'three';
 import { nightLightLevel } from './AirportNightLighting.js';
 import { cityRoofAtlasRgb, cityWallFacadeUvShader, createCityFacadeAtlas } from './CityBuildingAssets.js';
-import { VectorTile } from '@mapbox/vector-tile';
-import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
-import polygonClipping from 'polygon-clipping';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import { projectToLocal, INCHEON_PATCH } from '../geospatial/incheon.js';
 import { JEJU_ORIGIN } from '../geospatial/CorridorCoordinateSystem.js';
 import { pointInRing, segmentDistance } from '../geospatial/incheonDressing.js';
-import { extractBuildingLandmarks } from '../geospatial/overtureLandmarks.js';
 import { buildingArchiveUrl } from '../geospatial/buildingArchive.js';
 import { resolveBuildingStyle } from '../geospatial/regionalBuildingStyle.js';
 import { buildGeographicPitchedRoof, intersectsPitchedRoof } from './geographicPitchedRoof.js';
 import { isGeographicLand } from './geographicLand.js';
-import overviewProperties from '../config/regionalOverviewProperties.json' with { type: 'json' };
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
+import { decodeGeographicBuildingTile, decodeGeographicOverviewTile } from './geographicTileDecode.js';
+import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
 
 const neighbors = [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 const zoom = 14;
@@ -79,8 +76,8 @@ function groupOverviewByDetailKey(detailKeys) {
   return [...buckets.entries()].map(([key, indices]) => ({ key, indices: Int32Array.from(indices) }));
 }
 
-function buildOverviewTile(data, tile, project, terrain, exclude) {
-  const layer = new VectorTile(new PbfReader(data)).layers.building;
+function buildOverviewTileFromCandidates(candidates, tile, project, terrain, exclude) {
+  if (!candidates?.length) return null;
   const occupied = new Set();
   const positions = [];
   const detailKeys = [];
@@ -88,29 +85,7 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
   // Proxies tall enough to be the major tier, whose detail mesh has no range limit.
   const majorProxies = [];
   const boxes = [];
-  const detailScale = 2 ** (zoom - overviewZoom);
-  // One proxy per cell. Offer the tallest feature first, so a tower is not
-  // replaced by a low podium that happens to come first in the tile.
-  const candidates = [];
-  const cellOrder = new Map();
-  for (let i = 0; i < (layer?.length ?? 0); i++) {
-    const feature = layer.feature(i);
-    if (feature.type !== 3 || feature.properties.is_underground) continue;
-    const bbox = feature.bbox();
-    const [west, north, east, south] = bbox;
-    const x = (west + east) / (2 * feature.extent);
-    const y = (north + south) / (2 * feature.extent);
-    if (x < 0 || x >= 1 || y < 0 || y >= 1) continue;
-    const cell = `${Math.floor(x * 96)}/${Math.floor(y * 96)}`;
-    if (!cellOrder.has(cell)) cellOrder.set(cell, cellOrder.size);
-    const { latitude, longitude } = tileToWgs84(tile.x + x, tile.y + y, overviewZoom);
-    const properties = overviewProperties[feature.id];
-    const style = resolveBuildingStyle({ latitude, longitude, id: feature.id,
-      properties: properties ? { ...properties, ...feature.properties } : feature.properties });
-    candidates.push({ feature, bbox, x, y, cell, latitude, longitude, style });
-  }
-  candidates.sort((a, b) => cellOrder.get(a.cell) - cellOrder.get(b.cell) || b.style.heightM - a.style.heightM);
-  for (const { feature, bbox: [west, north, east, south], x, y, cell, latitude, longitude, style } of candidates) {
+  for (const { west, north, east, south, extent, cell, latitude, longitude, style, detailKey } of candidates) {
     if (occupied.has(cell)) continue;
     const [localX, localZ] = project(latitude, longitude);
     if (Number.isFinite(terrain.size) && Math.max(Math.abs(localX), Math.abs(localZ)) > terrain.size / 2) continue;
@@ -119,16 +94,16 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
     // lacks local terrain. Its source coordinates remain the anchor.
     occupied.add(cell);
     positions.push(localX, (Number.isFinite(height) ? height : 0) + 30, localZ);
-    detailKeys.push(`${Math.floor((tile.x + x) * detailScale)}/${Math.floor((tile.y + y) * detailScale)}`);
+    detailKeys.push(detailKey);
 
     footprintOffsets.push(-1);
     majorProxies.push(0);
     if (!isGeographicLand(terrain, localX, localZ, height)) continue;
     const { latitude: nwLat, longitude: nwLon } = tileToWgs84(
-      tile.x + west / feature.extent, tile.y + north / feature.extent, overviewZoom,
+      tile.x + west / extent, tile.y + north / extent, overviewZoom,
     );
     const { latitude: seLat, longitude: seLon } = tileToWgs84(
-      tile.x + east / feature.extent, tile.y + south / feature.extent, overviewZoom,
+      tile.x + east / extent, tile.y + south / extent, overviewZoom,
     );
     const [x0, z0] = project(nwLat, nwLon);
     const [x1, z1] = project(seLat, seLon);
@@ -161,6 +136,11 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
     footprintOffsets,
     majorProxies,
   };
+}
+
+function buildOverviewTile(data, tile, project, terrain, exclude) {
+  const { candidates } = decodeGeographicOverviewTile({ data, tile, overviewZoom, detailZoom: zoom });
+  return buildOverviewTileFromCandidates(candidates, tile, project, terrain, exclude);
 }
 
 const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -262,28 +242,6 @@ function findBuildingOverride(overrides, feature, center, tile) {
   return overrides.find(override => matchesBuildingOverride(override, feature, latitude, longitude)) ?? null;
 }
 
-function ringArea(ring) {
-  return ring.reduce((area, [x, y], i) => {
-    const [nextX, nextY] = ring[(i + 1) % ring.length];
-    return area + x * nextY - nextX * y;
-  }, 0);
-}
-
-function tilePolygons(feature) {
-  const polygons = [];
-  for (const ring of feature.loadGeometry()) {
-    const points = ring.map(({ x, y }) => [x, y]);
-    const area = ringArea(points);
-    if (area > 0) polygons.push([points]);
-    else if (area < 0 && polygons.length) polygons.at(-1).push(points);
-  }
-  const extent = feature.extent;
-  const tile = [[[0, 0], [extent, 0], [extent, extent], [0, extent], [0, 0]]];
-  return polygons.flatMap(polygon => polygon.every(ring =>
-    ring.every(([x, y]) => x >= 0 && x <= extent && y >= 0 && y <= extent))
-    ? [polygon] : polygonClipping.intersection(polygon, tile));
-}
-
 function createGeometryBucket() {
   return { positions: [], facadeUvs: [], facadeMetric: [], tint: [], count: 0 };
 }
@@ -315,23 +273,16 @@ function finalizeGeometryBucket(bucket) {
 }
 
 function buildBuildingBuckets(data, tile, project, terrain, exclude = () => false, colliders = null,
-  overrides = [], { minTier = 0, maxTier = 2, splitByTier = false, buildingLayer = null } = {}) {
-  const layer = buildingLayer ?? new VectorTile(new PbfReader(data)).layers.building;
-  if (!layer?.length) return null;
+  overrides = [], { minTier = 0, maxTier = 2, splitByTier = false, decodedFeatures = null } = {}) {
+  const features = decodedFeatures ?? decodeGeographicBuildingTile({ data, tile, zoom }).features;
+  if (!features?.length) return null;
   const buckets = splitByTier
     ? BUILDING_DETAIL_TIERS.map(() => createGeometryBucket())
     : [createGeometryBucket()];
-  const tileCenterLat = tileToWgs84(tile.x + 0.5, tile.y + 0.5, zoom).latitude;
-  const tileMeters = (40075016.686 * Math.cos(tileCenterLat * Math.PI / 180)) / (2 ** zoom);
-  for (let i = 0; i < layer.length; i++) {
-    const feature = layer.feature(i);
-    if (feature.type !== 3 || feature.properties.is_underground) continue;
-    // Use the whole source feature before our tile clipping or multipolygon split.
-    const [west, north, east, south] = feature.bbox();
-    const location = tileToWgs84(tile.x + (west + east) / (2 * feature.extent),
-      tile.y + (north + south) / (2 * feature.extent), zoom);
-    const complete = west > 0 && north > 0 && east < feature.extent && south < feature.extent;
-    for (const polygon of tilePolygons(feature)) {
+  for (let i = 0; i < features.length; i++) {
+    const feature = features[i];
+    const { location, complete, polygons } = feature;
+    for (const polygon of polygons) {
       const outerTileRing = polygon[0]?.slice(0, -1) ?? [];
       if (outerTileRing.length < 3) continue;
       let tileCenterX = 0;
@@ -499,6 +450,7 @@ function disposeTileEntry(entry) {
     entry.mesh.geometry.dispose();
   }
   entry.rawData = null;
+  entry.decodedFeatures = null;
 }
 
 function intersectsBuilding(probe, { rings, low, roof, pitchedRoof }) {
@@ -622,7 +574,7 @@ export class GeographicBuildings {
     if (this.targetTier > 0) {
       for (const candidate of this.wantedTiles ?? []) {
         const entry = this.tiles.get(candidate.key);
-        if (entry?.rawData && entry.builtMaxTier < this.targetTier) {
+        if ((entry?.decodedFeatures || entry?.rawData) && entry.builtMaxTier < this.targetTier) {
           this.upgradeTile(entry, this.targetTier);
           break;
         }
@@ -771,7 +723,24 @@ export class GeographicBuildings {
     try {
       const response = await this.archive.getZxy(overviewZoom, tile.x, tile.y, controller.signal);
       if (controller.signal.aborted) return;
-      const overview = response && buildOverviewTile(response.data, tile, this.project, this.terrain, this.exclude);
+      let decoded = null;
+      if (response?.data && canUseGeographicTileWorker()) {
+        try {
+          decoded = await decodeGeographicTileInWorker({
+            kind: 'overview',
+            data: response.data,
+            tile: { key: tile.key, x: tile.x, y: tile.y },
+            overviewZoom,
+            detailZoom: zoom,
+          });
+        } catch {
+          decoded = null;
+        }
+        if (controller.signal.aborted) return;
+      }
+      const overview = response && (decoded
+        ? buildOverviewTileFromCandidates(decoded.candidates, tile, this.project, this.terrain, this.exclude)
+        : buildOverviewTile(response.data, tile, this.project, this.terrain, this.exclude));
       if (!overview) {
         this.overviewTiles.set(tile.key, null);
         return;
@@ -817,11 +786,11 @@ export class GeographicBuildings {
 
   upgradeTile(entry, targetTier) {
     const maxTier = Math.min(targetTier, BUILDING_DETAIL_TIERS.length - 1);
-    if (!entry.rawData || entry.builtMaxTier >= maxTier) return;
+    if ((!entry.decodedFeatures && !entry.rawData) || entry.builtMaxTier >= maxTier) return;
     const colliders = [];
     const { geometries } = buildGeographicBuildingTiers(
       entry.rawData, entry.tile, this.project, this.terrain, this.exclude, colliders, this.buildingOverrides,
-      { minTier: entry.builtMaxTier + 1, maxTier },
+      { minTier: entry.builtMaxTier + 1, maxTier, decodedFeatures: entry.decodedFeatures },
     );
     addCollidersToIndex(entry.collisionCells, colliders);
     for (let t = entry.builtMaxTier + 1; t <= maxTier; t++) {
@@ -836,7 +805,10 @@ export class GeographicBuildings {
     entry.mesh = entry.tiers.find(Boolean) ?? null;
     entry.builtMaxTier = maxTier;
     this._overviewDirty = true;
-    if (maxTier >= BUILDING_DETAIL_TIERS.length - 1) entry.rawData = null;
+    if (maxTier >= BUILDING_DETAIL_TIERS.length - 1) {
+      entry.rawData = null;
+      entry.decodedFeatures = null;
+    }
   }
 
   async load(tile) {
@@ -847,11 +819,26 @@ export class GeographicBuildings {
       if (controller.signal.aborted) return;
       const buildMaxTier = Math.max(0, Math.min(this.targetTier, BUILDING_DETAIL_TIERS.length - 1));
       const colliders = [];
-      // Parse the protobuf building layer once and reuse it for both geometry and landmark extraction.
-      const buildingLayer = response?.data ? new VectorTile(new PbfReader(response.data)).layers.building : null;
-      const built = buildingLayer?.length && buildGeographicBuildingTiers(
-        response.data, tile, this.project, this.terrain, this.exclude, colliders, this.buildingOverrides,
-        { minTier: 0, maxTier: buildMaxTier, buildingLayer },
+      let decoded = null;
+      if (response?.data) {
+        if (canUseGeographicTileWorker()) {
+          try {
+            decoded = await decodeGeographicTileInWorker({
+              kind: 'building',
+              data: response.data,
+              tile: { key: tile.key, x: tile.x, y: tile.y },
+              zoom,
+            });
+          } catch {
+            decoded = null;
+          }
+          if (controller.signal.aborted) return;
+        }
+        decoded ??= decodeGeographicBuildingTile({ data: response.data, tile, zoom });
+      }
+      const built = decoded?.features?.length && buildGeographicBuildingTiers(
+        null, tile, this.project, this.terrain, this.exclude, colliders, this.buildingOverrides,
+        { minTier: 0, maxTier: buildMaxTier, decodedFeatures: decoded.features },
       );
       const collisionCells = indexColliders(colliders);
       const tiers = BUILDING_DETAIL_TIERS.map((_, t) => {
@@ -863,10 +850,12 @@ export class GeographicBuildings {
         this.group.add(mesh);
         return mesh;
       });
-      const landmarks = buildingLayer?.length ? extractBuildingLandmarks(response.data, tile, zoom, buildingLayer) : [];
+      const landmarks = decoded?.landmarks ?? [];
       this.tiles.set(tile.key, {
         tile,
-        rawData: response?.data && buildMaxTier < BUILDING_DETAIL_TIERS.length - 1 ? response.data : null,
+        rawData: null,
+        decodedFeatures: decoded?.features?.length && buildMaxTier < BUILDING_DETAIL_TIERS.length - 1
+          ? decoded.features : null,
         builtMaxTier: buildMaxTier,
         tiers,
         mesh: tiers.find(Boolean) ?? null,
