@@ -205,13 +205,18 @@ export class F16 {
     this.missilesGroup = new THREE.Group();
     this.missilesGroup.name = 'F16_Missiles';
     this.gltfGroup.add(this.missilesGroup);
-    this.missileMeshes = F16_MISSILE_STATIONS.map(station => {
-      const mesh = createMissileMesh(station.type, { castShadow: !this.exteriorOnly });
-      mesh.position.set(...station.position);
-      this.missilesGroup.add(mesh);
-      return mesh;
-    });
-    this.missileLoaded = F16_MISSILE_STATIONS.map(() => true);
+    if (options.noMissiles) {
+      this.missileMeshes = [];
+      this.missileLoaded = [];
+    } else {
+      this.missileMeshes = F16_MISSILE_STATIONS.map(station => {
+        const mesh = createMissileMesh(station.type, { castShadow: !this.exteriorOnly });
+        mesh.position.set(...station.position);
+        this.missilesGroup.add(mesh);
+        return mesh;
+      });
+      this.missileLoaded = F16_MISSILE_STATIONS.map(() => true);
+    }
     this.lightsOn = true;
     this.loadingGltf = true;
     this.modelLoaded = false;
@@ -228,17 +233,26 @@ export class F16 {
     // The cockpit stays in the complete airframe, so exterior views also show it.
     this.gltfGroup.add(this.cockpit.group);
     this.cockpit.group.add(this.cockpit.gltfCockpitGroup);
-    this.pilotMesh = createPilotMesh('f16');
-    this.pilotMesh.position.set(F16_PILOT_OFFSET.x, F16_PILOT_OFFSET.y, F16_PILOT_OFFSET.z);
-    const disablePilotShadows = () => {
-      this.pilotMesh.traverse(child => { if (child.isMesh) child.castShadow = false; });
-    };
-    disablePilotShadows();
-    this.pilotMesh.userData.onSwap = () => {
+    if (this.exteriorOnly) {
+      // Exterior-only AI/remote aircraft omit the 67-mesh cockpit pilot and hide
+      // interior cockpit/HUD meshes to avoid hundreds of invisible draw calls.
+      this.cockpit.gltfCockpitGroup.visible = false;
+      this.pilotMesh = new THREE.Group();
+      this.pilotMesh.name = 'Pilot_F16_Omitted';
+      this.pilotMesh.ready = Promise.resolve();
+    } else {
+      this.pilotMesh = createPilotMesh('f16');
+      this.pilotMesh.position.set(F16_PILOT_OFFSET.x, F16_PILOT_OFFSET.y, F16_PILOT_OFFSET.z);
+      const disablePilotShadows = () => {
+        this.pilotMesh.traverse(child => { if (child.isMesh) child.castShadow = false; });
+      };
       disablePilotShadows();
-      this.breakupVersion = (this.breakupVersion || 0) + 1;
-    };
-    this.cockpit.group.add(this.pilotMesh);
+      this.pilotMesh.userData.onSwap = () => {
+        disablePilotShadows();
+        this.breakupVersion = (this.breakupVersion || 0) + 1;
+      };
+      this.cockpit.group.add(this.pilotMesh);
+    }
     this.hudCanvas = options.exteriorOnly
       ? null
       : (options.hudCanvas || new CockpitHudCanvas(512, 512, { variant: 'f16' }));

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { batchStaticCockpit } from '../aircraft/StaticCockpitBatch.js';
 import { missileSpec } from './missileSpecs.js';
 
 const sharedMaterials = new Map();
@@ -297,6 +298,8 @@ export function createPylonMesh(station) {
     group.add(aft);
   }
 
+  // Merge static opaque pylon parts by material to cut draw calls (6 stations × 7–12 → 4).
+  batchStaticCockpit(group);
   return group;
 }
 

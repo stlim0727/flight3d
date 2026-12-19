@@ -132,7 +132,7 @@ export class BanditAircraftView {
           ? new Cessna172()
           : baseId === 'B738'
             ? new Boeing737()
-            : new F16({ exteriorOnly: true });
+            : new F16({ exteriorOnly: true, noMissiles: true });
       const applyF16Skin = !useAddon && (!baseId || baseId === 'F16');
       this.airframe.setMissileLoadout?.([]);
       this.airframe.ready.then(() => {
