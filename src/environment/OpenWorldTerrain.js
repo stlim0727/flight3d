@@ -289,6 +289,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
         #else
           vec3 unsharpBaseCenter = diffuseColor.rgb;
           vec3 unsharpDetailCenter = diffuseColor.rgb;
+          float unsharpEdgeBlend = 0.0;
           if (terrainDetailBlend > 0.0) {
             vec4 detailTexel = terrainDetailTexel(vMapUv, vTerrainWet);
             unsharpDetailCenter = detailTexel.rgb;
@@ -303,6 +304,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
             vec2 uvDx = dFdx(vMapUv);
             vec2 uvDy = dFdy(vMapUv);
             if (edgeBlend > 0.0) {
+              unsharpEdgeBlend = edgeBlend;
               diffuseColor = mix(diffuseColor, textureGrad(terrainBaseMap, vMapUv, uvDx, uvDy), edgeBlend);
             }
           }
@@ -314,12 +316,13 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           vec2 sharpDy = dFdy(vMapUv) * 0.84;
           if (vTerrainWet < 0.5) {
             float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
-            if (terrainDetailBlend < 0.99 && baseSharpFade > 0.01) {
+            float effectiveBaseWeight = max(1.0 - terrainDetailBlend, unsharpEdgeBlend);
+            if (effectiveBaseWeight > 0.01 && baseSharpFade > 0.01) {
               float baseTexels = float(textureSize(map, 0).x);
               vec2 baseGrad = vec2(0.0);
               float baseDetail = terrainImageryUnsharp(map, vMapUv, unsharpBaseCenter, baseTexels, sharpDx, sharpDy, baseGrad);
               satGradXZ = baseGrad * 0.82;
-              diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * (1.0 - terrainDetailBlend);
+              diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * effectiveBaseWeight;
             }
             if (terrainDetailBlend > 0.01) {
               float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
