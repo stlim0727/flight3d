@@ -287,8 +287,12 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           // Fast contrast boost with 2 MADs instead of transcendental pow(x, 1.08)
           diffuseColor.rgb = diffuseColor.rgb * (diffuseColor.rgb * 0.16 + 0.88);
         #else
+          vec3 unsharpBaseCenter = diffuseColor.rgb;
+          vec3 unsharpDetailCenter = diffuseColor.rgb;
           if (terrainDetailBlend > 0.0) {
-            diffuseColor = mix(diffuseColor, terrainDetailTexel(vMapUv, vTerrainWet), terrainDetailBlend);
+            vec4 detailTexel = terrainDetailTexel(vMapUv, vTerrainWet);
+            unsharpDetailCenter = detailTexel.rgb;
+            diffuseColor = mix(diffuseColor, detailTexel, terrainDetailBlend);
             vec4 edgeDistances = vec4(vMapUv.x, 1.0 - vMapUv.y, 1.0 - vMapUv.x, vMapUv.y);
             vec4 proximity = 1.0 - smoothstep(0.0, ${detailEdgeWidth}, edgeDistances);
             float centerX = 1.0 - proximity.x - proximity.z;
@@ -308,22 +312,24 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           vec2 satGradXZ = vec2(0.0);
           vec2 sharpDx = dFdx(vMapUv) * 0.84;
           vec2 sharpDy = dFdy(vMapUv) * 0.84;
-          float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
-          if (baseSharpFade > 0.01) {
-            float baseTexels = float(textureSize(map, 0).x);
-            vec2 baseGrad = vec2(0.0);
-            float baseDetail = terrainImageryUnsharp(map, vMapUv, baseTexels, sharpDx, sharpDy, baseGrad);
-            satGradXZ = baseGrad * 0.82;
-            diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9;
-          }
-          if (terrainDetailBlend > 0.01) {
-            float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
-            if (detailSharpFade > 0.01) {
-              float detailTexels = float(textureSize(terrainDetailMap, 0).x);
-              vec2 detailGrad = vec2(0.0);
-              float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, detailTexels, sharpDx, sharpDy, detailGrad);
-              satGradXZ = mix(satGradXZ, detailGrad, terrainDetailBlend);
-              diffuseColor.rgb *= 1.0 + detailAmount * detailSharpFade * terrainDetailBlend;
+          if (vTerrainWet < 0.5) {
+            float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
+            if (terrainDetailBlend < 0.99 && baseSharpFade > 0.01) {
+              float baseTexels = float(textureSize(map, 0).x);
+              vec2 baseGrad = vec2(0.0);
+              float baseDetail = terrainImageryUnsharp(map, vMapUv, unsharpBaseCenter, baseTexels, sharpDx, sharpDy, baseGrad);
+              satGradXZ = baseGrad * 0.82;
+              diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * (1.0 - terrainDetailBlend);
+            }
+            if (terrainDetailBlend > 0.01) {
+              float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
+              if (detailSharpFade > 0.01) {
+                float detailTexels = float(textureSize(terrainDetailMap, 0).x);
+                vec2 detailGrad = vec2(0.0);
+                float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, unsharpDetailCenter, detailTexels, sharpDx, sharpDy, detailGrad);
+                satGradXZ = mix(satGradXZ, detailGrad, terrainDetailBlend);
+                diffuseColor.rgb *= 1.0 + detailAmount * detailSharpFade * terrainDetailBlend;
+              }
             }
           }
           vec2 terrainSatGrad = clamp(satGradXZ, vec2(-0.26), vec2(0.26)) * (1.0 - smoothstep(22000.0, 88000.0, camDistM)) * (1.0 - step(0.5, vTerrainWet));
@@ -364,7 +370,9 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           vec3 shadowWorldPos = cameraPosition + vFogOffset;
           reflectedLight.directDiffuse *= cloudSunTransmittance(shadowWorldPos);
           #ifdef TERRAIN_DEM_SHADOW
-            reflectedLight.directDiffuse *= sampleTerrainDemSun(shadowWorldPos.xz, uAirSun.xyz);
+            if (vTerrainWet < 0.5) {
+              reflectedLight.directDiffuse *= sampleTerrainDemSun(shadowWorldPos.xz, uAirSun.xyz);
+            }
           #endif
           #if defined(USE_MAP) && defined(TERRAIN_VIIRS_NIGHT)
             reflectedLight.indirectDiffuse += sampleViirsNightEmission(shadowWorldPos.xz, uAirSun.xyz, 1.0 - step(0.5, vTerrainWet), dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
@@ -382,12 +390,11 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
       #else
         uniform float terrainDistanceFade;
         varying vec3 vTerrainViewPosition;
-        // 5-tap anisotropic unsharp mask + luminance gradient (tailfin parity).
-        float terrainImageryUnsharp(sampler2D tex, vec2 uv, float texSize, vec2 dx, vec2 dy, out vec2 gradXZ) {
+        // 4-tap anisotropic unsharp mask + luminance gradient (reuses already-sampled center texel).
+        float terrainImageryUnsharp(sampler2D tex, vec2 uv, vec3 center, float texSize, vec2 dx, vec2 dy, out vec2 gradXZ) {
           vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
           float safeSize = max(texSize, 1.0);
           vec2 radius = clamp(max(abs(dx), abs(dy)) * 1.15, vec2(1.2 / safeSize), vec2(6.0 / safeSize));
-          vec3 center = textureGrad(tex, uv, dx, dy).rgb;
           vec3 tapN = textureGrad(tex, uv - vec2(0.0, radius.y), dx, dy).rgb;
           vec3 tapS = textureGrad(tex, uv + vec2(0.0, radius.y), dx, dy).rgb;
           vec3 tapE = textureGrad(tex, uv + vec2(radius.x, 0.0), dx, dy).rgb;
