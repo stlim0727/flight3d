@@ -10,22 +10,27 @@ function mergeDirectMeshesByMaterial(parent) {
     child.updateMatrix();
     const geom = child.geometry.clone();
     geom.applyMatrix4(child.matrix);
-    const key = child.material;
-    let bucket = buckets.get(key);
-    if (!bucket) { bucket = { geoms: [], castShadow: false, receiveShadow: false }; buckets.set(key, bucket); }
+    const flagsKey = `${child.castShadow ? 1 : 0}:${child.receiveShadow ? 1 : 0}`;
+    let byFlags = buckets.get(child.material);
+    if (!byFlags) { byFlags = new Map(); buckets.set(child.material, byFlags); }
+    let bucket = byFlags.get(flagsKey);
+    if (!bucket) {
+      bucket = { geoms: [], castShadow: child.castShadow, receiveShadow: child.receiveShadow };
+      byFlags.set(flagsKey, bucket);
+    }
     bucket.geoms.push(geom);
-    bucket.castShadow ||= child.castShadow;
-    bucket.receiveShadow ||= child.receiveShadow;
     parent.remove(child);
     child.geometry.dispose();
   }
-  for (const [material, { geoms, castShadow, receiveShadow }] of buckets) {
-    const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
-    if (geoms.length > 1) geoms.forEach(g => g.dispose());
-    const mesh = new THREE.Mesh(merged, material);
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    parent.add(mesh);
+  for (const [material, byFlags] of buckets) {
+    for (const { geoms, castShadow, receiveShadow } of byFlags.values()) {
+      const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
+      if (geoms.length > 1) geoms.forEach(g => g.dispose());
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      parent.add(mesh);
+    }
   }
 }
 
