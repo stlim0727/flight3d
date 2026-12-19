@@ -534,7 +534,7 @@ test('repairs isolated coastal DEM extremes while preserving steep connected ter
     for (let col = 20; col <= 30; col++) raster[row * 256 + col] = 900;
   }
   raster[151 * 256 + 151] = 2000; // isolated odd native sample
-  raster[254 * 256 + 100] = 2500; // old two-step neighbourhood crosses the tile edge
+  raster[254 * 256 + 100] = 2500; // isolated near-edge sample (old two-step check skipped this)
   // A steep plane crosses the northwest corner. The in-tile neighbors
   // alone would all vote to flatten its valid 2000 m corner.
   for (let row = 0; row <= 8; row++) {
@@ -559,7 +559,7 @@ test('repairs isolated coastal DEM extremes while preserving steep connected ter
     assert.equal(repaired[244 * 256 + 38], 20);
     assert.equal(repaired[20 * 256 + 20], 900);
     assert.equal(repaired[151 * 256 + 151], raster[150 * 256 + 151]);
-    assert.equal(repaired[254 * 256 + 100], 2500);
+    assert.equal(repaired[254 * 256 + 100], 20);
     assert.equal(repaired[0], 2000);
     assert.equal(repaired[2 * 256 + 2], 1600);
   } finally {
