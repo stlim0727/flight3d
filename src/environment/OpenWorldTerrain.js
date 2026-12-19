@@ -316,7 +316,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           vec2 sharpDy = dFdy(vMapUv) * 0.84;
           if (vTerrainWet < 0.5) {
             float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
-            float effectiveBaseWeight = max(1.0 - terrainDetailBlend, unsharpEdgeBlend);
+            float effectiveBaseWeight = 1.0 - terrainDetailBlend * (1.0 - unsharpEdgeBlend);
             if (effectiveBaseWeight > 0.01 && baseSharpFade > 0.01) {
               float baseTexels = float(textureSize(map, 0).x);
               vec2 baseGrad = vec2(0.0);
