@@ -112,6 +112,13 @@ export const CLOUD_LIGHT_GLSL = /* glsl */`
   uniform sampler2D uCloudOpacity;
   uniform float uShaftStrength, uCloudFloor;
 
+  float cloudSunTransmittance(vec3 worldPos) {
+    if (uShaftStrength <= 0.0 || worldPos.y >= uCloudFloor) return 1.0;
+    vec2 cloudUv = vec2(dot(worldPos, uCloudU), dot(worldPos, uCloudV)) + 0.5;
+    float opacity = textureLod(uCloudOpacity, cloudUv, 0.0).r;
+    return clamp(1.0 - opacity, 0.24, 1.0);
+  }
+
   vec3 airLight(vec3 ray, float distanceM, float haze) {
     if (uAirSun.w <= 0.0 || distanceM < 1.0) return vec3(0.0);
     float mu = max(0.0, dot(ray, uAirSun.xyz));

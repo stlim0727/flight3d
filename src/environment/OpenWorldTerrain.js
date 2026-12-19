@@ -296,12 +296,49 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           }
           ${seaTint}
           // Restore natural micro-contrast and chroma of baked satellite imagery.
+          float camDistM = length(vTerrainViewPosition);
+          vec2 satGradXZ = vec2(0.0);
+          vec2 sharpDx = dFdx(vMapUv) * 0.84;
+          vec2 sharpDy = dFdy(vMapUv) * 0.84;
+          float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
+          if (baseSharpFade > 0.01) {
+            float baseTexels = float(textureSize(map, 0).x);
+            vec2 baseGrad = vec2(0.0);
+            float baseDetail = terrainImageryUnsharp(map, vMapUv, baseTexels, sharpDx, sharpDy, baseGrad);
+            satGradXZ = baseGrad * 0.82;
+            diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9;
+          }
+          if (terrainDetailBlend > 0.01) {
+            float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
+            if (detailSharpFade > 0.01) {
+              float detailTexels = float(textureSize(terrainDetailMap, 0).x);
+              vec2 detailGrad = vec2(0.0);
+              float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, detailTexels, sharpDx, sharpDy, detailGrad);
+              satGradXZ = mix(satGradXZ, detailGrad, terrainDetailBlend);
+              diffuseColor.rgb *= 1.0 + detailAmount * detailSharpFade * terrainDetailBlend;
+            }
+          }
+          vec2 terrainSatGrad = clamp(satGradXZ, vec2(-0.26), vec2(0.26)) * (1.0 - smoothstep(22000.0, 88000.0, camDistM)) * (1.0 - step(0.5, vTerrainWet));
           float satLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = mix(vec3(satLuma), diffuseColor.rgb, 1.14);
           diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.08));
         #endif
       #else
         ${seaTint}
+      #endif
+    `);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      #if (defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1) || (defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1)
+      #else
+        #ifdef USE_MAP
+          if (dot(terrainSatGrad, terrainSatGrad) > 1e-6) {
+            // World-space satellite luminance gradient bump (zero extra texture taps).
+            vec3 satBumpWorld = vec3(-terrainSatGrad.x * 1.35, 0.0, -terrainSatGrad.y * 1.35);
+            vec3 satBumpView = mat3(viewMatrix) * satBumpWorld;
+            normal = normalize(normal + satBumpView * 0.22);
+          }
+        #endif
       #endif
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
@@ -311,6 +348,13 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
         // ambient washout and direct over-exposure while keeping sunset/night/cloud shading.
         reflectedLight.indirectDiffuse *= 0.68;
         reflectedLight.directDiffuse *= 0.88;
+      #endif
+      #if (defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1) || (defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1)
+      #else
+        #if defined(FLIGHT_HEIGHT_FOG) && defined(FOG_EXP2)
+          // Project real 3D cloud deck optical depth onto ground direct sunlight.
+          reflectedLight.directDiffuse *= cloudSunTransmittance(cameraPosition + vFogOffset);
+        #endif
       #endif
     `);
     shader.fragmentShader = `
@@ -323,6 +367,22 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
       #else
         uniform float terrainDistanceFade;
         varying vec3 vTerrainViewPosition;
+        // 5-tap anisotropic unsharp mask + luminance gradient (tailfin parity).
+        float terrainImageryUnsharp(sampler2D tex, vec2 uv, float texSize, vec2 dx, vec2 dy, out vec2 gradXZ) {
+          vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+          float safeSize = max(texSize, 1.0);
+          vec2 radius = clamp(max(abs(dx), abs(dy)) * 1.15, vec2(1.2 / safeSize), vec2(6.0 / safeSize));
+          vec3 center = textureGrad(tex, uv, dx, dy).rgb;
+          vec3 tapN = textureGrad(tex, uv - vec2(0.0, radius.y), dx, dy).rgb;
+          vec3 tapS = textureGrad(tex, uv + vec2(0.0, radius.y), dx, dy).rgb;
+          vec3 tapE = textureGrad(tex, uv + vec2(radius.x, 0.0), dx, dy).rgb;
+          vec3 tapW = textureGrad(tex, uv - vec2(radius.x, 0.0), dx, dy).rgb;
+          vec3 avg4 = (tapN + tapS + tapE + tapW) * 0.25;
+          gradXZ = vec2(dot(tapE - tapW, lumaWeights), dot(tapS - tapN, lumaWeights));
+          float luma = dot(center, lumaWeights);
+          float contrast = (luma - dot(avg4, lumaWeights)) / (luma + 0.028);
+          return clamp(contrast * 0.61, -0.16, 0.24);
+        }
       #endif
       // Imagery zoom levels are captured on different days and tides, so at sea a
       // detail tile beside a coarser one met it in a straight line (#1372). Wet ground
