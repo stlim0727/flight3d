@@ -108,8 +108,6 @@ export function createScreenSky() {
 				float rimDistance = AERIAL_EARTH_RADIUS * ( rimDy - sqrt( max( rimDy * rimDy - drop, 0.0 ) ) );
 				float seaDistance = AERIAL_EARTH_RADIUS * ( - direction.y - sqrt( grazing2 ) );
 				float horizonDistance = AERIAL_EARTH_RADIUS * sqrt( drop );
-				vec3 haze = mix( hazeColor, gl_FragColor.rgb,
-					smoothstep( rimDistance, max( horizonDistance, rimDistance + 1.0 ), seaDistance ) );
 				vec3 land = uLandColor * mix( 0.08, 0.7, smoothstep( -0.04, 0.15, vSunDirection.y ) );
 				vec3 ocean = oceanFarColor( direction, grazing2, vSunDirection, uSunColor, uHazeColor, uDeepColor, uShallowColor, uRoughness, uDaylightScale );
 				vec4 surface = vec4( mix( land, ocean, uSeaBelow ), 1.0 );
@@ -118,10 +116,14 @@ export function createScreenSky() {
 				#endif
 				surface = linearToOutputTexel( surface );
 				float reach = uHazeDensity * aerialSeaReach( eyeY, direction.y, grazing2 );
+				float horizonBlend = smoothstep( rimDistance, max( horizonDistance, rimDistance + 1.0 ), seaDistance );
+				float skyDistanceFade = smoothstep( 44000.0, 138000.0, seaDistance );
+				vec3 seaHaze = mix( hazeColor * mix( vec3( 1.0 ), vec3( 0.92, 0.98, 1.08 ), uDaylightScale * 0.35 ), gl_FragColor.rgb, horizonBlend );
+				vec3 rayleighExt = mix( vec3( 1.0 ), vec3( 0.80, 0.96, 1.18 ), uDaylightScale * 0.5 );
+				vec3 seaTransmission = exp( - ( reach * reach ) * rayleighExt ) * ( 1.0 - skyDistanceFade );
 				airDistance = seaDistance;
-				airHaze = sea * (1.0 - exp(-reach * reach))
-					* (1.0 - smoothstep(rimDistance, max(horizonDistance, rimDistance + 1.0), seaDistance));
-				gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( surface.rgb, haze, 1.0 - exp( - reach * reach ) ), sea );
+				airHaze = sea * (1.0 - exp(-reach * reach)) * (1.0 - horizonBlend);
+				gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( seaHaze, surface.rgb, seaTransmission ), sea );
 			}
 			gl_FragColor.rgb += airLight(direction, airDistance, airHaze);`, 'colour output');
   return sky;

@@ -86,6 +86,24 @@ export const AERIAL_GLSL = /* glsl */`
     float s = min(AERIAL_FALLOFF * (max(eyeY, 0.0) - max(pointY, 0.0)), ${glsl(MAX_EXPONENT)});
     return abs(s) < 1e-3 ? 1.0 + 0.5 * s : (exp(s) - 1.0) / s;
   }
+
+  float aerialColumn(float alt, float vSpan, float scaleH) {
+    float s = min(vSpan / scaleH, ${glsl(MAX_EXPONENT)});
+    return exp(-min(alt / scaleH, ${glsl(MAX_EXPONENT)})) * (abs(s) < 1e-3 ? 1.0 - 0.5 * s : (1.0 - exp(-s)) / s);
+  }
+
+  // Wavelength-dependent Rayleigh (8.2 km) + Mie (1.5 km) transmittance normalized
+  // around the calibrated scene fogReach so dawn/sunset/night tuning is preserved.
+  vec3 aerialRayleighMie(float eyeY, float pointY, float distM, float fogReach) {
+    float alt = max(min(eyeY, pointY), 0.0);
+    float vSpan = max(abs(eyeY - pointY), 1.0);
+    vec3 rayleigh = aerialColumn(alt, vSpan, 8200.0) * vec3(0.38, 0.72, 1.42);
+    float mie = aerialColumn(alt, vSpan, 1500.0) * 1.75;
+    float baseExt = max(rayleigh.g + mie, 1e-5);
+    vec3 extScale = (rayleigh + mie) / baseExt;
+    float distBoost = smoothstep(10000.0, 65000.0, distM) * 0.28 + 1.0;
+    return clamp(exp(-(fogReach * fogReach) * mix(vec3(1.0), extScale, 0.55) * distBoost), vec3(0.0), vec3(1.0));
+  }
 `;
 
 const STOCK_FOG_VERTEX = 'vFogDepth = - mvPosition.z;';
@@ -132,13 +150,18 @@ export function installHeightFog() {
   THREE.ShaderChunk.fog_fragment = /* glsl */`
     #ifdef USE_FOG
       #ifdef FOG_EXP2
-        float fogReach = fogDensity * length( vFogOffset )
+        float fogDistM = length( vFogOffset );
+        float fogReach = fogDensity * fogDistM
           * aerialMeanDensityRatio( cameraPosition.y, cameraPosition.y + vFogOffset.y );
         float fogFactor = 1.0 - exp( - fogReach * fogReach );
+        vec3 fogTransmission = aerialRayleighMie( cameraPosition.y, cameraPosition.y + vFogOffset.y, fogDistM, fogReach );
+        float distanceFade = smoothstep( 44000.0, 138000.0, length( vFogOffset.xz ) );
+        vec3 aerialColor = fogColor * mix( vec3( 1.0 ), vec3( 0.90, 0.97, 1.10 ), smoothstep( 8000.0, 55000.0, fogDistM ) * 0.55 );
+        gl_FragColor.rgb = mix( aerialColor, gl_FragColor.rgb, fogTransmission * ( 1.0 - distanceFade ) );
       #else
         float fogFactor = smoothstep( fogNear, fogFar, length( vFogOffset ) );
+        gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
       #endif
-      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
     #endif
   `;
 }
