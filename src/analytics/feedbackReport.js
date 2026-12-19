@@ -299,7 +299,7 @@ export function gatherFeedbackDiagnostics(sim) {
       ?? sim.addonScenarioRunner?.scenario?.objectives?.find(objective => Number.isFinite(objective?.seed))?.seed),
     demo: {
       profile: held?.metadata?.demoProfile ?? sim.lobby?.demoProfile ?? null,
-      demoDirectorActive: Boolean(sim.demoDirector?.active),
+      demoDirectorActive: Boolean(sim.demoDirector?.isActive ?? sim.demoDirector?.active),
       spectatorActive: Boolean(sim.squadronSpectator?.active),
     },
     addonScenario: sim.addonScenarioRunner?.scenario ? {

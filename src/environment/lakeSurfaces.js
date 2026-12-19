@@ -75,12 +75,15 @@ function insideRings(rings, x, z) {
 
 // Cells crossed by a ring edge need the exact test; every other cell is wholly
 // inside or outside, decided once at its centre.
+const MAX_GRID_DIM = 64;
+
 function buildPieceGrid({ rings, bbox: [minX, minZ, maxX, maxZ] }) {
-  const cols = Math.max(1, Math.ceil((maxX - minX) / GRID_M));
-  const rows = Math.max(1, Math.ceil((maxZ - minZ) / GRID_M));
+  const step = Math.max(GRID_M, Math.ceil(Math.max(maxX - minX, maxZ - minZ) / MAX_GRID_DIM));
+  const cols = Math.max(1, Math.ceil((maxX - minX) / step));
+  const rows = Math.max(1, Math.ceil((maxZ - minZ) / step));
   const cells = new Uint8Array(cols * rows);
-  const col = x => Math.min(cols - 1, Math.max(0, Math.floor((x - minX) / GRID_M)));
-  const row = z => Math.min(rows - 1, Math.max(0, Math.floor((z - minZ) / GRID_M)));
+  const col = x => Math.min(cols - 1, Math.max(0, Math.floor((x - minX) / step)));
+  const row = z => Math.min(rows - 1, Math.max(0, Math.floor((z - minZ) / step)));
   for (const ring of rings) {
     for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
       const c0 = col(Math.min(ring[i], ring[j])), c1 = col(Math.max(ring[i], ring[j]));
@@ -103,19 +106,19 @@ function buildPieceGrid({ rings, bbox: [minX, minZ, maxX, maxZ] }) {
     for (let x = 0; x < cols; x++) {
       const index = z * cols + x;
       if (cells[index] === EDGE) continue;
-      cells[index] = insideRings(rings, minX + (x + 0.5) * GRID_M, minZ + (z + 0.5) * GRID_M) ? INSIDE : OUTSIDE;
+      cells[index] = insideRings(rings, minX + (x + 0.5) * step, minZ + (z + 0.5) * step) ? INSIDE : OUTSIDE;
     }
   }
-  return { cols, rows, cells };
+  return { cols, rows, cells, step };
 }
 
 function pieceContains(piece, x, z) {
   const [minX, minZ, maxX, maxZ] = piece.bbox;
   if (x < minX || x > maxX || z < minZ || z > maxZ) return false;
   piece.grid ??= buildPieceGrid(piece);
-  const { cols, rows, cells } = piece.grid;
-  const cell = cells[Math.min(rows - 1, Math.floor((z - minZ) / GRID_M)) * cols
-    + Math.min(cols - 1, Math.floor((x - minX) / GRID_M))];
+  const { cols, rows, cells, step } = piece.grid;
+  const cell = cells[Math.min(rows - 1, Math.floor((z - minZ) / step)) * cols
+    + Math.min(cols - 1, Math.floor((x - minX) / step))];
   return cell === EDGE ? insideRings(piece.rings, x, z) : cell === INSIDE;
 }
 
@@ -180,6 +183,11 @@ export class LakeRegistry {
         else if (!lakes.includes(lake)) lakes.push(lake);
       }
     }
+  }
+
+  /** True when the 1 km spatial cell containing (x, z) has any indexed lake. */
+  hasCell(x, z) {
+    return this.cells.has(cellKey(Math.floor(x / CELL_M), Math.floor(z / CELL_M)));
   }
 
   /** The lake whose mapped polygon contains (x, z), if its level is known. */
