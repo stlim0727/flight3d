@@ -2,6 +2,7 @@
 // Bookmarks are user data: validate on read and write, and never let unavailable
 // browser storage break the current session.
 export const BOOKMARKS_KEY = 'flight3d.bookmarks.v1';
+export const REMOVED_DEFAULT_BOOKMARKS_KEY = 'flight3d.removedDefaultBookmarks.v1';
 
 const MAX_BOOKMARKS = 50;
 const MAX_TEXT_LENGTH = 120;
@@ -112,4 +113,47 @@ export function isBookmarked(bookmark, storage) {
   if (!candidate) return false;
   const key = bookmarkKey(candidate);
   return loadBookmarks(storage).some(entry => bookmarkKey(entry) === key);
+}
+
+/** Read the set of `kind:id` keys for default bookmarks the user removed. */
+export function loadRemovedDefaultBookmarks(storage) {
+  try {
+    const raw = safeStorage(storage)?.getItem(REMOVED_DEFAULT_BOOKMARKS_KEY);
+    if (raw === null || raw === undefined) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const key of parsed) {
+      if (typeof key !== 'string' || !key.includes(':') || key.length > MAX_TEXT_LENGTH * 2) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(key);
+    }
+    return result;
+  } catch { return []; }
+}
+
+function persistRemovedDefaults(keys, storage) {
+  try { safeStorage(storage)?.setItem(REMOVED_DEFAULT_BOOKMARKS_KEY, JSON.stringify(keys)); }
+  catch { /* Storage is optional; keep the current session usable. */ }
+}
+
+/** Mark a default bookmark key as removed so it stays hidden from the Bookmarks row. */
+export function dismissDefaultBookmark(key, storage) {
+  if (typeof key !== 'string' || !key.includes(':')) return loadRemovedDefaultBookmarks(storage);
+  const current = loadRemovedDefaultBookmarks(storage);
+  if (current.includes(key)) return current;
+  const next = [...current, key];
+  persistRemovedDefaults(next, storage);
+  return next;
+}
+
+/** Clear a default bookmark key from the removed list (e.g. when re-bookmarked). */
+export function undismissDefaultBookmark(key, storage) {
+  const current = loadRemovedDefaultBookmarks(storage);
+  if (!current.includes(key)) return current;
+  const next = current.filter(entry => entry !== key);
+  persistRemovedDefaults(next, storage);
+  return next;
 }

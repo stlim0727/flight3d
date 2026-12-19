@@ -85,12 +85,42 @@ export function markerScaleForViewBoxWidth(width) {
  */
 export function clusterMapPoints(points, viewBoxWidth) {
   const radius = markerScaleForViewBoxWidth(viewBoxWidth) * 14;
+  const invRadius = 1 / radius;
   const clusters = [];
+  const grid = new Map();
+  const addToGrid = (clusterIndex, x, y) => {
+    const gx = Math.floor(x * invRadius);
+    const gy = Math.floor(y * invRadius);
+    const key = `${gx},${gy}`;
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(clusterIndex);
+  };
   for (const point of points) {
     if (![point?.x, point?.y].every(Number.isFinite)) continue;
-    const cluster = clusters.find(candidate => Math.hypot(candidate.x - point.x, candidate.y - point.y) <= radius);
+    const gx = Math.floor(point.x * invRadius);
+    const gy = Math.floor(point.y * invRadius);
+    let cluster = null;
+    for (let dx = -1; dx <= 1 && !cluster; dx += 1) {
+      for (let dy = -1; dy <= 1 && !cluster; dy += 1) {
+        const bucket = grid.get(`${gx + dx},${gy + dy}`);
+        if (!bucket) continue;
+        for (const index of bucket) {
+          const candidate = clusters[index];
+          if (Math.hypot(candidate.x - point.x, candidate.y - point.y) <= radius) {
+            cluster = candidate;
+            break;
+          }
+        }
+      }
+    }
     if (!cluster) {
+      const index = clusters.length;
       clusters.push({ x: point.x, y: point.y, places: [point.place] });
+      addToGrid(index, point.x, point.y);
       continue;
     }
     const count = cluster.places.length + 1;

@@ -800,6 +800,29 @@ dialog.lobby-map-dialog::backdrop {
   border-color: #0ea5e9;
   box-shadow: 0 0 10px rgba(14, 165, 233, .3);
 }
+.lobby-map-dialog .lobby-map-bookmark-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  border-radius: 999px;
+}
+.lobby-map-dialog .lobby-map-bookmarks .lobby-map-bookmark-select {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 7px;
+}
+.lobby-map-dialog .lobby-map-bookmarks .lobby-map-bookmark-remove {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 0;
+  padding: 4px 8px 4px 5px;
+  color: #94a3b8;
+}
+.lobby-map-dialog .lobby-map-bookmarks .lobby-map-bookmark-remove:hover {
+  color: #fecaca;
+  background: rgba(239, 68, 68, .22);
+  border-color: rgba(248, 113, 113, .45);
+}
 .lobby-map-dialog .lobby-map-bookmarks > span {
   display: block;
   color: #94a3b8;

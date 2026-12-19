@@ -157,8 +157,8 @@ function setupMockDOM() {
     'lobby-valley-options', 'lobby-pilot-human', 'lobby-pilot-ai',
     'lobby-valley-gyro', 'lobby-valley-settings', 'lobby-valley-preflight',
     'lobby-time-select', 'lobby-tab-settings', 'dev-enabled',
-    'lobby-map-search', 'lobby-map-results', 'lobby-map-bookmarks',
-    'lobby-map-default-bookmarks', 'lobby-map-bookmark-toggle', 'lobby-map-overview',
+    'lobby-map-search', 'lobby-map-results', 'lobby-map-recent',
+    'lobby-map-bookmarks', 'lobby-map-bookmark-toggle', 'lobby-map-overview',
     'lobby-aircraft-b738', 'lobby-aircraft-c172', 'lobby-aircraft-f16',
     'lobby-lang-en', 'lobby-lang-ko',
     'lobby-time-reason', 'lobby-aircraft-reason', 'lobby-start-reason', 'lobby-map-place-status',
@@ -510,17 +510,26 @@ test('special regions render in default bookmarks and search results, invoke onA
       points: [],
     });
 
-    const defaults = elements.get('lobby-map-default-bookmarks').children;
-    const rksiDefault = defaults.find(btn => btn.dataset.placeId === 'RKSI');
-    const luklaDefault = defaults.find(btn => btn.dataset.placeId === 'lukla');
-    const neonDefault = defaults.find(btn => btn.dataset.placeId === 'neon');
-    const coastalDefault = defaults.find(btn => btn.dataset.placeId === 'coastal');
+    const defaults = elements.get('lobby-map-bookmarks').children;
+    const chipButton = id => {
+      const entry = defaults.find(el => el.dataset.placeId === id);
+      return entry?.tagName === 'BUTTON' ? entry : entry?.children?.find(child => child.dataset.placeId === id);
+    };
+    const rksiDefault = chipButton('RKSI');
+    const rksiChip = defaults.find(el => el.dataset.placeId === 'RKSI');
+    const luklaDefault = chipButton('lukla');
+    const neonDefault = chipButton('neon');
+    const coastalDefault = chipButton('coastal');
 
     assert.ok(rksiDefault && luklaDefault && neonDefault && coastalDefault);
     assert.equal(rksiDefault.classList.contains('active'), true, 'incheon without mapPlan highlights RKSI');
     assert.equal(luklaDefault.textContent, t('lukla.vnlk'));
     assert.equal(neonDefault.textContent, t('neon.metropolis'));
     assert.equal(coastalDefault.textContent, t('coastal.airport'));
+    assert.ok(rksiChip.children.some(child => child.dataset.bookmarkRemove === 'true'), 'airport bookmarks are removable');
+    assert.equal(luklaDefault.tagName, 'BUTTON', 'region places stay immutable without a remove button');
+    assert.equal(neonDefault.tagName, 'BUTTON', 'region places stay immutable without a remove button');
+    assert.equal(coastalDefault.tagName, 'BUTTON', 'region places stay immutable without a remove button');
 
     const searchInput = elements.get('lobby-map-search');
     for (const query of ['VNLK', '루클라']) {
@@ -537,9 +546,13 @@ test('special regions render in default bookmarks and search results, invoke onA
     assert.equal(airport, 'lukla');
     assert.equal(mapPlan, null);
 
-    const refreshedDefaults = elements.get('lobby-map-default-bookmarks').children;
-    assert.equal(refreshedDefaults.find(btn => btn.dataset.placeId === 'lukla').classList.contains('active'), true);
-    assert.equal(refreshedDefaults.find(btn => btn.dataset.placeId === 'RKSI').classList.contains('active'), false);
+    const refreshedDefaults = elements.get('lobby-map-bookmarks').children;
+    const refreshedButton = id => {
+      const entry = refreshedDefaults.find(el => el.dataset.placeId === id);
+      return entry?.tagName === 'BUTTON' ? entry : entry?.children?.find(child => child.dataset.placeId === id);
+    };
+    assert.equal(refreshedButton('lukla').classList.contains('active'), true);
+    assert.equal(refreshedButton('RKSI').classList.contains('active'), false);
   } finally {
     setLanguage('ko');
     if (originalDoc === undefined) delete globalThis.document;
@@ -566,13 +579,27 @@ test('Paris Eiffel Tower default bookmark selects the showcase cruise point', ()
     });
     screen.setMapPlaces({ airports: [], points: cruisePlaces() });
 
-    const parisButton = elements.get('lobby-map-default-bookmarks').children
-      .find(button => button.dataset.placeId === 'paris-eiffel');
+    const parisEntry = elements.get('lobby-map-bookmarks').children
+      .find(entry => entry.dataset.placeId === 'paris-eiffel');
+    const parisButton = parisEntry?.tagName === 'BUTTON'
+      ? parisEntry
+      : parisEntry?.children?.find(child => child.dataset.placeId === 'paris-eiffel');
     assert.ok(parisButton, 'Eiffel Tower appears among the default bookmarks');
     assert.equal(parisButton.textContent, 'Paris · Eiffel Tower');
     parisButton.click();
     assert.equal(mapPlan?.state, 'cruise');
     assert.equal(mapPlan.pointId, 'paris-eiffel');
+
+    const parisRemove = parisEntry.children?.find(child => child.dataset.bookmarkRemove === 'true');
+    assert.ok(parisRemove, 'default cruise point bookmark is removable');
+    elements.get('lobby-map-bookmarks').listeners.click[0]({
+      target: { closest: selector => (selector === '[data-bookmark-remove]' ? parisRemove : null) },
+    });
+    assert.equal(
+      elements.get('lobby-map-bookmarks').children.some(entry => entry.dataset.placeId === 'paris-eiffel'),
+      false,
+      'removing a default point bookmark hides it from Bookmarks',
+    );
   } finally {
     setLanguage('en');
     if (originalDoc === undefined) delete globalThis.document;

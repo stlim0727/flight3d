@@ -8,10 +8,11 @@ import { SPAWN_SCENARIOS, isScenarioAvailable, requiredAircraft, scenarioLabelKe
 import { REGION_NAME_KEYS } from '../world/UnifiedWorld.js';
 import { DEFAULT_AIRPORT, DESTINATION_CHOICES, resolveDestination, saveSavedDestination } from '../config/flightSelection.js';
 import { mergeScoredResults, placeCruiseAltitude, searchAirportIndexScored, searchMapPlacesScored, searchPlaceIndexScored } from '../config/airportSearch.js';
-import { loadBookmarks, toggleBookmark, bookmarkKey, isBookmarked } from '../config/airportBookmarks.js';
+import { loadBookmarks, toggleBookmark, removeBookmark, bookmarkKey, loadRemovedDefaultBookmarks, dismissDefaultBookmark, undismissDefaultBookmark } from '../config/airportBookmarks.js';
+import { loadRecentPlaces, recordRecentPlace, recentPlaceKey } from '../config/recentPlaces.js';
 import { registerExternalDestinations } from '../config/externalDestinations.js';
 import { defaultMapBookmarks, indexedAirportPlace, indexedAirportPlaces, MAP_START_STATE_KEYS, specialRegionPlaces } from '../config/mapFlightPlaces.js';
-import { loadAirportManifest, loadAirportSearchIndex, findAirportByCode } from '../geospatial/airportIndex.js';
+import { loadAirportManifest, loadAirportSearchIndex, loadAirportTile, findAirportByCode } from '../geospatial/airportIndex.js';
 import { loadPlaceManifest, loadPlaceSearchIndex } from '../geospatial/placeIndex.js';
 import { MAP_WIDTH, MAP_HEIGHT, mapCoordinates, projectToMap, fitMapViewBoxToAspect, markerScaleForViewBoxWidth, clusterMapPoints, unwrapMapX } from './mapBrowser.js';
 import { tilesForViewBox } from './lobbyMapTiles.js';
@@ -100,7 +101,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const mapSearchInput = document.getElementById('lobby-map-search');
   const mapResults = document.getElementById('lobby-map-results');
   const mapBookmarksEl = document.getElementById('lobby-map-bookmarks');
-  const mapDefaultBookmarks = document.getElementById('lobby-map-default-bookmarks');
+  const mapRecentEl = document.getElementById('lobby-map-recent');
   const mapBookmarkToggle = document.getElementById('lobby-map-bookmark-toggle');
   const placeBookmarkToggle = document.getElementById('lobby-place-bookmark');
   const mapSvg = document.getElementById('lobby-map-svg');
@@ -131,8 +132,10 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const mapDialogClose = document.getElementById('lobby-map-dialog-close');
   const mapConfirmBtn = document.getElementById('lobby-map-confirm');
   const placePicker = document.getElementById('lobby-place-picker');
-  const mapBrowserControls = [mapSearchInput, mapBookmarkToggle, placeBookmarkToggle, mapConfirmBtn, mapResults, mapBookmarksEl, mapOverview].filter(Boolean);
+  const mapBrowserControls = [mapSearchInput, mapBookmarkToggle, placeBookmarkToggle, mapConfirmBtn, mapResults, mapRecentEl, mapBookmarksEl, mapOverview].filter(Boolean);
   let mapBookmarks = loadBookmarks();
+  let removedDefaultBookmarks = new Set(loadRemovedDefaultBookmarks());
+  let mapRecentPlaces = loadRecentPlaces();
   let mapCenteredKey = '';
   let mapPlanTileId = null;
   let mapSearchDismissed = false;
@@ -145,6 +148,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   // Korean places or bookmarks.
   const airportIndexState = { status: 'idle', entries: [], error: null, selectionError: null, pending: null };
   const placeIndexState = { status: 'idle', entries: [], error: null, pending: null };
+  const globalAirportRunwayCache = new Map();
+  const pendingGlobalTileIds = new Set();
+  const failedGlobalTileIds = new Set();
   const mapStateLabel = state => state === 'none'
     ? t('lobby.map.none')
     : t(MAP_START_STATE_KEYS[state] ?? state);
@@ -232,6 +238,81 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       ...(Number.isFinite(place.elevationM) ? { elevationM: place.elevationM } : {}),
     };
   }
+  function recentFromPlace(place) {
+    if (!place) return null;
+    const kind = place.kind === 'region'
+      ? 'region'
+      : ((place.kind === 'point' || (place.id && findMapPlace('point', place.id))) ? 'point' : 'airport');
+    return {
+      kind,
+      id: place.id ?? place.code,
+      label: place.label ?? place.name ?? place.code ?? place.id,
+      ...(place.code ? { code: place.code } : {}),
+      ...(place.iata ? { iata: place.iata } : {}),
+      ...(place.nameKey ? { nameKey: place.nameKey } : {}),
+      ...(place.tileId ? { tileId: place.tileId } : {}),
+      ...(place.addonId ? { addonId: place.addonId } : {}),
+      ...(place.scenarioId ? { scenarioId: place.scenarioId } : {}),
+      ...(place.scenarioPackId ? { scenarioPackId: place.scenarioPackId } : {}),
+      ...(Number.isFinite(place.altitudeM) ? { altitudeM: place.altitudeM } : {}),
+      ...(Number.isFinite(place.headingDeg) ? { headingDeg: place.headingDeg } : {}),
+      ...(Number.isFinite(place.elevationM) ? { elevationM: place.elevationM } : {}),
+      ...(Number.isFinite(place.latitude) ? { latitude: place.latitude } : {}),
+      ...(Number.isFinite(place.longitude) ? { longitude: place.longitude } : {}),
+    };
+  }
+  const isImmutableBookmark = item => item?.kind === 'region' || Boolean(item?.immutable);
+  function defaultMutableBookmarks() {
+    return defaultMapBookmarks(mapCatalog).filter(item => !isImmutableBookmark(item));
+  }
+  function defaultMutableBookmarkKeys() {
+    return new Set(defaultMutableBookmarks().map(bookmarkKey));
+  }
+  function isPlaceBookmarkedKey(key) {
+    if (!key) return false;
+    if (mapBookmarks.some(entry => bookmarkKey(entry) === key)) return true;
+    return defaultMutableBookmarkKeys().has(key) && !removedDefaultBookmarks.has(key);
+  }
+  function toggleBookmarkEntry(candidate) {
+    if (!candidate || isImmutableBookmark(candidate)) return;
+    const key = bookmarkKey(candidate);
+    if (isPlaceBookmarkedKey(key)) {
+      if (mapBookmarks.some(entry => bookmarkKey(entry) === key)) {
+        mapBookmarks = removeBookmark(key);
+      }
+      if (defaultMutableBookmarkKeys().has(key)) {
+        removedDefaultBookmarks = new Set(dismissDefaultBookmark(key));
+      }
+    } else {
+      removedDefaultBookmarks = new Set(undismissDefaultBookmark(key));
+      mapBookmarks = toggleBookmark(candidate);
+    }
+  }
+  function removeBookmarkEntry(kind, id) {
+    if (!kind || !id || kind === 'region') return;
+    const key = `${kind}:${id}`;
+    if (mapBookmarks.some(entry => bookmarkKey(entry) === key)) {
+      mapBookmarks = removeBookmark(key);
+    }
+    if (defaultMutableBookmarkKeys().has(key)) {
+      removedDefaultBookmarks = new Set(dismissDefaultBookmark(key));
+    }
+  }
+  function combinedBookmarks() {
+    const merged = [];
+    const seen = new Set();
+    const defaults = defaultMapBookmarks(mapCatalog);
+    const immutableDefaults = defaults.filter(isImmutableBookmark);
+    const mutableDefaults = defaults.filter(item => !isImmutableBookmark(item) && !removedDefaultBookmarks.has(bookmarkKey(item)));
+    const addons = (getAddonBookmarks() ?? []).map(item => ({ ...item, immutable: true }));
+    for (const item of [...mapBookmarks, ...mutableDefaults, ...immutableDefaults, ...addons]) {
+      const key = bookmarkKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+    }
+    return merged;
+  }
   function globalSearchEntries() {
     const localCodes = new Set([
       ...mapCatalog.airports.map(airport => airport.code),
@@ -318,7 +399,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     mapSearchDismissed = false;
     renderMapBrowser();
   }
-  function renderPlaceList(container, items, emptyKey, activeKey, { allowBookmark = false } = {}) {
+  function renderPlaceList(container, items, emptyKey, activeKey, { allowBookmark = false, allowRemove = false } = {}) {
     if (!container) return;
     container.replaceChildren();
     if (!items.length) {
@@ -327,16 +408,37 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       container.append(empty);
       return;
     }
-    const savedKeys = allowBookmark ? new Set(mapBookmarks.map(bookmarkKey)) : null;
+    const savedKeys = allowBookmark ? new Set(combinedBookmarks().filter(item => !isImmutableBookmark(item)).map(bookmarkKey)) : null;
     for (const item of items) {
       const itemKey = item.key ?? `${item.kind}:${item.id}`;
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = `btn${allowBookmark ? ' lobby-map-result-select' : ''}${itemKey === activeKey ? ' active' : ''}`;
+      button.className = `btn${allowBookmark ? ' lobby-map-result-select' : (allowRemove ? ' lobby-map-bookmark-select' : '')}${itemKey === activeKey ? ' active' : ''}`;
       button.dataset.placeKind = item.kind;
       button.dataset.placeId = item.id;
       button.dataset.placeSource = item.source ?? '';
+      if (item.key) button.dataset.placeKey = item.key;
       button.textContent = `${item.label}${item.detail ? ` · ${item.detail}` : ''}`;
+      if (allowRemove && !isImmutableBookmark(item)) {
+        const chip = document.createElement('span');
+        chip.className = 'lobby-map-bookmark-chip';
+        chip.dataset.placeKind = item.kind;
+        chip.dataset.placeId = item.id;
+        chip.dataset.placeSource = item.source ?? '';
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn lobby-map-bookmark-remove';
+        removeBtn.dataset.bookmarkRemove = 'true';
+        removeBtn.dataset.bookmarkKind = item.kind;
+        removeBtn.dataset.bookmarkId = item.id;
+        const removeLabel = t('lobby.bookmark.remove');
+        removeBtn.setAttribute('aria-label', `${removeLabel}: ${item.label}`);
+        removeBtn.setAttribute('title', removeLabel);
+        removeBtn.textContent = '×';
+        chip.append(button, removeBtn);
+        container.append(chip);
+        continue;
+      }
       if (!allowBookmark || (item.kind !== 'airport' && item.kind !== 'point')) {
         container.append(button);
         continue;
@@ -423,6 +525,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       mapDialog.setAttribute('open', '');
     }
     enableMapTiles();
+    if (airportIndexState.status !== 'error') requestAirportSearchIndex();
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches) mapSearchInput?.focus?.();
   }
   function closeMapDialog() {
@@ -497,9 +600,58 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     const [x, y, width, height] = mapViewBox().split(/\s+/).map(Number);
     return mapCoordinates(x + width / 2, y + height / 2);
   }
+  function queueGlobalTileHydration(tileIds) {
+    const toLoad = [];
+    for (const tileId of tileIds) {
+      if (!tileId || pendingGlobalTileIds.has(tileId) || failedGlobalTileIds.has(tileId)) continue;
+      toLoad.push(tileId);
+      if (toLoad.length >= 8) break;
+    }
+    if (!toLoad.length) return;
+    for (const tileId of toLoad) pendingGlobalTileIds.add(tileId);
+    loadAirportManifest()
+      .then(async manifest => {
+        let updated = false;
+        await Promise.all(toLoad.map(async tileId => {
+          try {
+            const tile = await loadAirportTile(manifest, tileId);
+            for (const airport of tile.airports ?? []) {
+              const place = indexedAirportPlace(airport);
+              if (!place?.code) continue;
+              globalAirportRunwayCache.set(place.code, { ...place, tileId });
+              updated = true;
+            }
+          } catch {
+            failedGlobalTileIds.add(tileId);
+          } finally {
+            pendingGlobalTileIds.delete(tileId);
+          }
+        }));
+        if (updated) renderMapMarkers();
+      })
+      .catch(() => {
+        for (const tileId of toLoad) {
+          pendingGlobalTileIds.delete(tileId);
+          failedGlobalTileIds.add(tileId);
+        }
+      });
+  }
   function mapPlaces() {
+    const globalAirports = airportIndexState.status === 'ready'
+      ? globalSearchEntries().map(entry => {
+        const hydrated = globalAirportRunwayCache.get(entry.code);
+        return {
+          ...(hydrated ?? entry),
+          kind: 'airport',
+          id: entry.code,
+          label: entry.name,
+          source: 'global',
+        };
+      })
+      : [];
     return [
       ...mapCatalog.airports.map(airport => ({ ...airport, kind: 'airport', id: airport.code, label: airport.name })),
+      ...globalAirports,
       ...mapCatalog.points.map(point => ({ ...point, kind: 'point', label: point.label })),
       ...(customPoint ? [customPoint] : []),
     ];
@@ -508,19 +660,29 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (!mapMarkers?.replaceChildren) return;
     mapMarkers.replaceChildren();
     const box = svgViewBox();
+    const markerMargin = markerScaleForViewBoxWidth(box.width) * 20;
+    const minY = box.y - markerMargin;
+    const maxY = box.y + box.height + markerMargin;
+    const centerX = box.x + box.width / 2;
     mapClusters = clusterMapPoints(
       mapPlaces().flatMap(place => {
         const projected = projectToMap(place.latitude, place.longitude);
-        return projected ? [{ ...projected, place }] : [];
+        if (!projected || projected.y < minY || projected.y > maxY) return [];
+        const x = unwrapMapX(projected.x, centerX);
+        return [{ x, y: projected.y, place }];
       }),
       box.width,
     );
-    const firstCopy = Math.floor(box.x / MAP_WIDTH) - 1;
-    const lastCopy = Math.floor((box.x + box.width) / MAP_WIDTH) + 1;
+    const minX = box.x - markerMargin;
+    const maxX = box.x + box.width + markerMargin;
+    const unhydratedGlobalTileIds = new Set();
     const instances = mapClusters.flatMap((cluster, index) => {
       const copies = [];
-      for (let copy = firstCopy; copy <= lastCopy; copy += 1) {
-        copies.push({ cluster, index, x: cluster.x + copy * MAP_WIDTH });
+      const baseX = unwrapMapX(cluster.x, centerX);
+      for (const copyOffset of [-1, 0, 1]) {
+        const x = baseX + copyOffset * MAP_WIDTH;
+        if (x < minX || x > maxX) continue;
+        copies.push({ cluster, index, x });
       }
       return copies;
     });
@@ -556,6 +718,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         continue;
       }
       const place = cluster.places[0];
+      if (place.source === 'global' && !Array.isArray(place.runways) && place.tileId) {
+        unhydratedGlobalTileIds.add(place.tileId);
+      }
       const active = (place.kind === 'airport' ? `airport:${place.id}` : `point:${place.id}`) === activeKey;
       // Pins mark places this aircraft can take off from and land at; a
       // gold centre marks full scenery. Everything else is a cruise-only dot.
@@ -565,6 +730,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       marker.setAttribute('class', `lobby-map-marker${tierClass}${active ? ' active' : ''}`);
       marker.dataset.placeKind = place.kind;
       marker.dataset.placeId = place.id;
+      marker.dataset.placeSource = place.source ?? '';
       marker.dataset.landable = String(landable);
       marker.dataset.tier = profile.tier;
       const hit = document.createElementNS(svgNamespace, 'circle');
@@ -600,10 +766,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       mapMarkers.append(marker);
     }
     updatePinScale();
+    if (mapZoom >= 4 && unhydratedGlobalTileIds.size) queueGlobalTileHydration(unhydratedGlobalTileIds);
   }
 
   function renderMapBrowser() {
-    if (!mapSearchInput && !mapDefaultBookmarks && !mapBookmarksEl && !mapMarkers) return;
+    if (!mapSearchInput && !mapRecentEl && !mapBookmarksEl && !mapMarkers) return;
     if (mapSearchInput) mapSearchInput.placeholder = t('lobby.map.search.placeholder');
     const query = mapSearchInput?.value ?? '';
     const airportResults = query && airportIndexState.status === 'ready'
@@ -633,13 +800,17 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       key: bookmarkKey(bookmark),
       detail: bookmark.iata || bookmark.code || '',
     });
-    renderPlaceList(mapBookmarksEl, mapBookmarks.map(withBookmarkLabels), 'lobby.map.bookmarks.empty', activeKey);
-    renderPlaceList(mapDefaultBookmarks, [...defaultMapBookmarks(mapCatalog), ...(getAddonBookmarks() ?? [])].map(withBookmarkLabels),
-      'lobby.map.search.empty', activeKey);
+    const withRecentLabels = entry => formatPlaceItem({
+      ...entry,
+      key: recentPlaceKey(entry),
+      detail: entry.iata || entry.code || '',
+    });
+    renderPlaceList(mapRecentEl, mapRecentPlaces.map(withRecentLabels), 'lobby.map.recentPlaces.empty', activeKey);
+    renderPlaceList(mapBookmarksEl, combinedBookmarks().map(withBookmarkLabels), 'lobby.map.bookmarks.empty', activeKey, { allowRemove: true });
 
     renderMapMarkers(activeKey);
     renderMapSearchStatus(query, results.length);
-    const activeBookmarked = Boolean(active && isBookmarked(bookmarkFromPlace(active)));
+    const activeBookmarked = Boolean(active && isPlaceBookmarkedKey(bookmarkKey(bookmarkFromPlace(active))));
     if (mapBookmarkToggle) {
       bindText(mapBookmarkToggle, () => t(activeBookmarked ? 'lobby.bookmark.remove' : 'lobby.bookmark.add'));
       mapBookmarkToggle.disabled = !active;
@@ -741,6 +912,8 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   }
   function selectMapPlace(place) {
     if (!place) return;
+    const recentEntry = recentFromPlace(place);
+    if (recentEntry) mapRecentPlaces = recordRecentPlace(recentEntry);
     mapPlanTileId = place.tileId ?? null;
     mapSearchDismissed = true;
     if (place.kind === 'region') {
@@ -787,6 +960,12 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   }
   async function onMapPlaceClick(event) {
     if (mapSelectionBusy) return;
+    const removeTarget = event.target?.closest?.('[data-bookmark-remove]');
+    if (removeTarget?.dataset?.bookmarkRemove === 'true') {
+      removeBookmarkEntry(removeTarget.dataset.bookmarkKind, removeTarget.dataset.bookmarkId);
+      renderMapBrowser();
+      return;
+    }
     const bookmarkTarget = event.target?.closest?.('[data-bookmark-toggle]');
     if (bookmarkTarget?.dataset?.bookmarkToggle === 'true') {
       const candidate = resolveBookmarkCandidate(
@@ -795,7 +974,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         bookmarkTarget.dataset.bookmarkSource,
       );
       if (!candidate) return;
-      mapBookmarks = toggleBookmark(candidate);
+      toggleBookmarkEntry(candidate);
       renderMapBrowser();
       return;
     }
@@ -803,10 +982,33 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (!target) return;
     const kind = target.dataset.placeKind;
     const id = target.dataset.placeId;
+    if (mapRecentEl?.contains?.(target)) {
+      const targetKey = target.dataset.placeKey || `${kind}:${id}`;
+      const recent = mapRecentPlaces.find(entry => recentPlaceKey(entry) === targetKey)
+        ?? mapRecentPlaces.find(entry => `${entry.kind}:${entry.id}` === `${kind}:${id}`);
+      if (recent) {
+        if (recent.kind === 'region') {
+          selectMapPlace(findMapPlace('region', recent.id));
+        } else if (recent.addonId || recent.scenarioPackId) {
+          const matchingAddon = (getAddonBookmarks() ?? []).find(place => (
+            place.kind === recent.kind
+            && place.id === recent.id
+            && place.addonId === recent.addonId
+            && (!recent.scenarioId || place.scenarioId === recent.scenarioId)
+          ));
+          selectMapPlace(matchingAddon ?? { ...recent });
+        } else {
+          selectMapPlace(await resolveBookmarkPlace(recent));
+        }
+      }
+      return;
+    }
     if (mapBookmarksEl?.contains?.(target)) {
       const bookmark = mapBookmarks.find(entry => bookmarkKey(entry) === `${kind}:${id}`);
-      if (bookmark) selectMapPlace(await resolveBookmarkPlace(bookmark));
-      return;
+      if (bookmark) {
+        selectMapPlace(await resolveBookmarkPlace(bookmark));
+        return;
+      }
     }
     if (target.dataset.placeSource === 'global' && kind === 'airport') {
       await selectGlobalAirport(id);
@@ -847,11 +1049,15 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (placeIndexState.status === 'error') requestPlaceSearchIndex();
   });
   mapResults?.addEventListener('click', onMapPlaceClick);
+  mapRecentEl?.addEventListener('click', onMapPlaceClick);
   mapBookmarksEl?.addEventListener('click', onMapPlaceClick);
-  mapDefaultBookmarks?.addEventListener('click', onMapPlaceClick);
   function zoomToCluster(cluster) {
     const points = cluster.places
-      .map(place => projectToMap(place.latitude, place.longitude))
+      .map(place => {
+        const projected = projectToMap(place.latitude, place.longitude);
+        if (!projected) return null;
+        return { x: unwrapMapX(projected.x, cluster.x), y: projected.y };
+      })
       .filter(Boolean);
     if (!points.length) return;
     const xs = points.map(point => point.x);
@@ -1008,7 +1214,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const onActiveBookmarkToggle = () => {
     const active = currentMapPlace();
     if (!active) return;
-    mapBookmarks = toggleBookmark(bookmarkFromPlace(active));
+    toggleBookmarkEntry(bookmarkFromPlace(active));
     renderMapBrowser();
   };
   mapBookmarkToggle?.addEventListener('click', onActiveBookmarkToggle);

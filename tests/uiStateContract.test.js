@@ -394,7 +394,7 @@ test('UI State Contract: Multi-pause state guard prevents early resume when over
 });
 
 const MAP_SELECT_IDS = ['lobby-map-state', 'lobby-map-airport', 'lobby-map-point'];
-const MAP_BROWSER_IDS = ['lobby-map-dialog', 'lobby-map-confirm', 'lobby-map-search', 'lobby-map-results', 'lobby-map-bookmarks', 'lobby-map-default-bookmarks', 'lobby-map-search-status', 'lobby-map-search-retry', 'lobby-map-bookmark-toggle', 'lobby-place-bookmark', 'lobby-map-svg', 'lobby-map-markers', 'lobby-map-overview', 'lobby-map-tiles'];
+const MAP_BROWSER_IDS = ['lobby-map-dialog', 'lobby-map-confirm', 'lobby-map-search', 'lobby-map-results', 'lobby-map-recent', 'lobby-map-bookmarks', 'lobby-map-search-status', 'lobby-map-search-retry', 'lobby-map-bookmark-toggle', 'lobby-place-bookmark', 'lobby-map-svg', 'lobby-map-markers', 'lobby-map-overview', 'lobby-map-tiles'];
 
 function setupMapDOM() {
   const { elements, mockDoc } = setupMockDOM();
@@ -530,6 +530,7 @@ test('UI State Contract: global airport search shows loading, error, retry, coun
     assert.equal(added[0].country, 'US');
     assert.equal(added[0].runways.length, 1);
     assert.equal(elements.get('lobby-map-airport').value, 'KJFK');
+    assert.ok(elements.get('lobby-map-recent').children.some(child => child.dataset.placeId === 'KJFK'), 'selected place appears in recently visited');
   } finally {
     globalThis.document = originalDoc;
     globalThis.fetch = originalFetch;
@@ -650,11 +651,18 @@ test('UI State Contract: map pins tell runway airports from cruise-only places a
       assert.ok(!markerClasses(id).includes('cruise-only'));
       assert.ok(marker(id).children.some(child => child.tagName === 'PATH'), `${id} keeps the pin`);
     }
-    for (const id of ['RKSW', 'XSHT', 'ZZZZ', 'sea-point']) {
+    for (const id of ['RKSW', 'XSHT', 'ZZZZ']) {
       assert.equal(marker(id).dataset.landable, 'false', `${id} is cruise-only for the B737`);
       assert.ok(markerClasses(id).includes('cruise-only'), `${id} draws the cruise-only marker`);
       assert.ok(!marker(id).children.some(child => child.tagName === 'PATH'), `${id} has no runway pin`);
     }
+    elements.get('lobby-map-svg').setAttribute('viewBox', mapViewBoxFor(36, 125, 8));
+    screen.setMapPlaces({ airports, points: [{ id: 'sea-point', label: 'Open Sea', latitude: 36, longitude: 125 }] });
+    assert.equal(marker('sea-point').dataset.landable, 'false', 'sea-point is cruise-only for the B737');
+    assert.ok(markerClasses('sea-point').includes('cruise-only'), 'sea-point draws the cruise-only marker');
+    assert.ok(!marker('sea-point').children.some(child => child.tagName === 'PATH'), 'sea-point has no runway pin');
+    elements.get('lobby-map-svg').setAttribute('viewBox', mapViewBoxFor(37.1, 127, 8));
+    screen.setMapPlaces({ airports, points: [{ id: 'sea-point', label: 'Open Sea', latitude: 36, longitude: 125 }] });
     assert.equal(marker('RKSW').children.at(-1).textContent, `${nameOf('RKSW')} · ${t('lobby.map.tier.cruise')}`);
     assert.equal(marker('RKSS').children.at(-1).textContent, `${nameOf('RKSS')} · ${t('lobby.map.tier.runway')}`);
 

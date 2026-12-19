@@ -189,7 +189,7 @@ try {
 
   // Select airport = 'lukla', aircraft = 'C172', scenario = 'approach' via Lobby UI buttons
   const pending1 = await pick(
-    ['#lobby-map-default-bookmarks [data-place-id="lukla"]', 'lobby-aircraft-c172', 'lobby-preset-app'],
+    ['#lobby-map-bookmarks [data-place-id="lukla"]', 'lobby-aircraft-c172', 'lobby-preset-app'],
     { airport: 'lukla', aircraft: 'C172', preset: 'approach' },
   );
   assert.equal(pending1.liveAirport, 'incheon', 'A pick must not rebuild the live scene');
@@ -228,7 +228,7 @@ try {
     lobbyAircraft: window.simulator.lobby.aircraft,
     lobbyScenario: window.simulator.lobby.preset,
     lastPreset: window.simulator.lastPresetType,
-    luklaButtonActive: document.querySelector('#lobby-map-default-bookmarks [data-place-id="lukla"]')?.classList.contains('active'),
+    luklaButtonActive: document.querySelector('#lobby-map-bookmarks [data-place-id="lukla"]')?.classList.contains('active'),
     c172ButtonActive: document.getElementById('lobby-aircraft-c172')?.classList.contains('active'),
     appButtonActive: document.getElementById('lobby-preset-app')?.classList.contains('active'),
   }));
@@ -245,7 +245,7 @@ try {
 
   // Now change selection to neon, F16, cruise
   const pending2 = await pick(
-    ['#lobby-map-default-bookmarks [data-place-id="neon"]', 'lobby-aircraft-f16', 'lobby-preset-cru'],
+    ['#lobby-map-bookmarks [data-place-id="neon"]', 'lobby-aircraft-f16', 'lobby-preset-cru'],
     { airport: 'neon', aircraft: 'F16', preset: 'cruise' },
   );
   assert.equal(pending2.liveAirport, 'lukla', 'A pick must not rebuild the flown scene');
@@ -276,7 +276,7 @@ try {
     lobbyAircraft: window.simulator.lobby.aircraft,
     lobbyScenario: window.simulator.lobby.preset,
     lastPreset: window.simulator.lastPresetType,
-    neonButtonActive: document.querySelector('#lobby-map-default-bookmarks [data-place-id="neon"]')?.classList.contains('active'),
+    neonButtonActive: document.querySelector('#lobby-map-bookmarks [data-place-id="neon"]')?.classList.contains('active'),
     f16ButtonActive: document.getElementById('lobby-aircraft-f16')?.classList.contains('active'),
     cruButtonActive: document.getElementById('lobby-preset-cru')?.classList.contains('active'),
   }));
@@ -293,7 +293,7 @@ try {
 
   // Now change selection to incheon, B738, runway
   const pending3 = await pick(
-    ['#lobby-map-default-bookmarks [data-place-id="RKSI"]', 'lobby-aircraft-b738', 'lobby-preset-rwy'],
+    ['#lobby-map-bookmarks [data-place-id="RKSI"]', 'lobby-aircraft-b738', 'lobby-preset-rwy'],
     { airport: 'incheon', aircraft: 'B738', preset: 'runway' },
   );
   assert.equal(pending3.liveAirport, 'neon', 'A pick must not rebuild the flown scene');
@@ -324,7 +324,7 @@ try {
     lobbyAircraft: window.simulator.lobby.aircraft,
     lobbyScenario: window.simulator.lobby.preset,
     lastPreset: window.simulator.lastPresetType,
-    incheonButtonActive: document.querySelector('#lobby-map-default-bookmarks [data-place-id="RKSI"]')?.classList.contains('active'),
+    incheonButtonActive: document.querySelector('#lobby-map-bookmarks [data-place-id="RKSI"]')?.classList.contains('active'),
     b738ButtonActive: document.getElementById('lobby-aircraft-b738')?.classList.contains('active'),
     rwyButtonActive: document.getElementById('lobby-preset-rwy')?.classList.contains('active'),
   }));

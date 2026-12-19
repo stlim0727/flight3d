@@ -67,7 +67,7 @@ const HELPERS = async () => {
       s.demoDirector.stop(); s.replayDirector.stop(); s.gameFlow.returnToLobby(true);
       document.getElementById(`lobby-aircraft-${aircraft}`).click();
       const placeId = { incheon: 'RKSI', jeju: 'RKPC' }[airport] ?? airport;
-      document.querySelector(`#lobby-map-default-bookmarks [data-place-id="${placeId}"]`)?.click();
+      document.querySelector(`#lobby-map-bookmarks [data-place-id="${placeId}"]`)?.click();
       document.getElementById(`lobby-preset-${preset}`).click();
       document.getElementById('btn-fly').click();
       for (let i = 0; i < 3600 && (s.startingFlight || !document.getElementById('startup-overlay').hidden); i++) {
