@@ -838,7 +838,7 @@ test('lazily upgrades building tiers on descent without refetching and hides min
   assert.equal(fetchCount, 1);
   const entry = layer.tiles.get('8192/8192');
   assert.equal(entry.builtMaxTier, 0);
-  assert.ok(entry.rawData);
+  assert.ok(entry.decodedFeatures);
   assert.ok(entry.tiers[0]?.visible);
   assert.equal(entry.tiers[1], null);
   assert.equal(entry.tiers[2], null);
@@ -850,17 +850,18 @@ test('lazily upgrades building tiers on descent without refetching and hides min
   layer.update(approach, approach, 1, 1 / 60);
   assert.equal(fetchCount, 1);
   assert.equal(entry.builtMaxTier, 1);
-  assert.ok(entry.rawData);
+  assert.ok(entry.decodedFeatures);
   assert.ok(entry.tiers[1]?.visible);
   assert.equal(entry.tiers[2], null);
   assert.ok(layer.tierMaterials[1].opacity > 0 && layer.tierMaterials[1].opacity < 1);
   assert.equal(layer.tierMaterials[2].opacity, 0);
 
-  // Descend into Tier 2 fade band (~525 m AGL): lazily upgrades Tier 2, frees rawData, enables collision.
+  // Descend into Tier 2 fade band (~525 m AGL): lazily upgrades Tier 2, frees decodedFeatures, enables collision.
   const low = new Vector3(100, 569, 100);
   layer.update(low, low, 1, 1 / 60);
   assert.equal(fetchCount, 1);
   assert.equal(entry.builtMaxTier, 2);
+  assert.equal(entry.decodedFeatures, null);
   assert.equal(entry.rawData, null);
   assert.ok(entry.tiers[2]?.visible);
   assert.ok(layer.tierMaterials[2].opacity > 0 && layer.tierMaterials[2].opacity < 1);

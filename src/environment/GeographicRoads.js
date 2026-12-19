@@ -3,16 +3,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nightLightLevel } from './AirportNightLighting.js';
 import { applyLogDepthOffset } from './RunwayMarkings.js';
 import { addGroundSurfaceColor } from './groundSurfaceShader.js';
-import { VectorTile } from '@mapbox/vector-tile';
-import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
-import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
+import { localToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import { projectToLocal, INCHEON_PATCH } from '../geospatial/incheon.js';
 import { JEJU_ORIGIN } from '../geospatial/CorridorCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { OPEN_WORLD_RENDER_MIN_Y } from './OpenWorldTerrain.js';
 import { isGeographicLand } from './geographicLand.js';
+import { decodeBridgeSpan, decodeGeographicRoadTile, decodeRoadWidth } from './geographicTileDecode.js';
+import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
 
 // Overture's z13 segment tiles carry the major road network; z14 adds footways,
 // steps and service roads that belong to a later, closer detail pass.
@@ -29,61 +29,8 @@ const source = new PMTiles(
   'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/2026-11-18.0/transportation.pmtiles',
 );
 
-const MAJOR_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
-const DEFAULT_WIDTHS = {
-  motorway: 36, trunk: 30, primary: 22, secondary: 16, tertiary: 12,
-  residential: 8, living_street: 6, service: 5, unclassified: 7,
-};
-const SURFACE_COLORS = {
-  motorway: 0x4b4e51, trunk: 0x525559, primary: 0x585b5f, secondary: 0x5f6266, tertiary: 0x66696d,
-};
-
-function parsed(value) {
-  if (typeof value !== 'string') return value;
-  try { return JSON.parse(value); } catch { return undefined; }
-}
-
-
-/**
- * Only whole-segment bridges are rendered: `between` is relative to the
- * original segment, which is clipped differently in each tile. Mixed spans are
- * deferred until an unclipped centerline source is available. Absolute deck
- * height is evidenced only when the source provides one.
- */
-export function bridgeSpan(properties) {
-  const flags = [];
-  const levels = [];
-  const rawFlags = parsed(properties.road_flags);
-  for (const flag of Array.isArray(rawFlags) ? rawFlags : rawFlags ? [rawFlags] : []) {
-    for (const value of flag?.values ?? (flag?.value ? [flag.value] : [])) {
-      flags.push({ value, between: flag?.between });
-    }
-  }
-  const rawLevels = parsed(properties.level_rules);
-  for (const level of Array.isArray(rawLevels) ? rawLevels : rawLevels ? [rawLevels] : []) levels.push(level);
-  const flagValues = flags.map(flag => flag.value);
-  const levelValues = levels.map(level => level?.value);
-  const mixed = [...flags, ...levels].some(rule => rule?.between);
-  const bridge = flagValues.includes('is_bridge') || levelValues.some(value => value > 0);
-  const tunnel = flagValues.some(value => ['is_tunnel', 'is_covered', 'is_indoor'].includes(value))
-    || levelValues.some(value => value < 0);
-  const height = Number(properties.height);
-  return {
-    deck: bridge && !tunnel && !mixed,
-    skip: tunnel || mixed || (!bridge && levelValues.some(value => value !== 0)),
-    evidenced: Number.isFinite(height) && height > 0,
-    height: Number.isFinite(height) && height > 0 ? height : null,
-  };
-}
-
-/** Metres. Overture almost never populates width_rules at z13, so grade defaults dominate. */
-export function roadWidth(properties) {
-  const rules = parsed(properties.width_rules);
-  const first = Array.isArray(rules) ? rules[0] : rules;
-  const value = Number(first?.value ?? first?.values?.[0]);
-  if (Number.isFinite(value) && value >= 2 && value <= 100) return value;
-  return DEFAULT_WIDTHS[properties.class] ?? 12;
-}
+export const bridgeSpan = decodeBridgeSpan;
+export const roadWidth = decodeRoadWidth;
 
 function ribbon(points, width, heights, color, heightAt = null) {
   const half = width / 2;
@@ -214,9 +161,8 @@ export function roadLamps(points, width, heightAt, spacing) {
  * level-separated segments are deliberately omitted until span handling exists.
  * Lamp bases are collected in the optional array when night lighting is active.
  */
-export function buildGeographicRoadTile(data, tile, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null) {
-  const layer = new VectorTile(new PbfReader(data)).layers.segment;
-  if (!layer?.length) return null;
+function buildGeographicRoadTileFromSegments(segments, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null) {
+  if (!segments?.length) return null;
   const positions = [];
   const colors = [];
   const indices = [];
@@ -231,18 +177,11 @@ export function buildGeographicRoadTile(data, tile, project, terrain, exclude = 
     && !exclude(point.x, point.z)
     && !(Number.isFinite(terrain.size) && Math.max(Math.abs(point.x), Math.abs(point.z)) > terrain.size / 2);
 
-  for (let i = 0; i < layer.length; i++) {
-    const feature = layer.feature(i);
-    const properties = feature.properties;
-    const span = bridgeSpan(properties);
-    if (!MAJOR_CLASSES.has(properties.class) || span.skip) continue;
-    color.setHex(span.deck ? 0x5a5d61 : SURFACE_COLORS[properties.class] ?? 0x63666a);
-    const width = roadWidth(properties);
-    const extent = feature.extent;
-    for (const ring of feature.loadGeometry()) {
+  for (const { roadClass, span, width, colorHex, rings } of segments) {
+    color.setHex(colorHex);
+    for (const ring of rings) {
       if (ring.length < 2) continue;
-      const points = ring.map(({ x, y }) => {
-        const { latitude, longitude } = tileToWgs84(tile.x + x / extent, tile.y + y / extent, zoom);
+      const points = ring.map(([latitude, longitude]) => {
         const [localX, localZ] = project(latitude, longitude);
         const rawHeight = rawHeightAt(localX, localZ);
         const height = terrain.openWorld && Number.isFinite(rawHeight)
@@ -269,7 +208,7 @@ export function buildGeographicRoadTile(data, tile, project, terrain, exclude = 
         }
         if (span.deck && decks) decks.push({ points: run.map(point => ({ x: point.x, z: point.z })), width, height: heights[0], evidenced: span.evidenced });
         if (!span.deck && lamps) {
-          for (const lamp of roadLamps(run, width, heightAt, lampSpacing[properties.class])) {
+          for (const lamp of roadLamps(run, width, heightAt, lampSpacing[roadClass])) {
             const rawHeight = rawHeightAt(lamp.x, lamp.z);
             const height = heightAt(lamp.x, lamp.z);
             if (usable({ x: lamp.x, z: lamp.z, height, rawHeight }, false)) lamps.push(lamp.setY(height));
@@ -291,6 +230,11 @@ export function buildGeographicRoadTile(data, tile, project, terrain, exclude = 
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   return geometry;
+}
+
+export function buildGeographicRoadTile(data, tile, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null) {
+  const { segments } = decodeGeographicRoadTile({ data, tile, zoom });
+  return buildGeographicRoadTileFromSegments(segments, project, terrain, exclude, lamps, samples, decks);
 }
 
 function lampGlowTexture() {
@@ -600,7 +544,23 @@ export class GeographicRoads {
       const lamps = [];
       const samples = [];
       const decks = [];
-      const geometry = response && buildGeographicRoadTile(response.data, tile, this.project, this.terrain, this.exclude, lamps, samples, decks);
+      let decoded = null;
+      if (response?.data && canUseGeographicTileWorker()) {
+        try {
+          decoded = await decodeGeographicTileInWorker({
+            kind: 'road',
+            data: response.data,
+            tile: { key: tile.key, x: tile.x, y: tile.y },
+            zoom,
+          });
+        } catch {
+          decoded = null;
+        }
+        if (controller.signal.aborted) return;
+      }
+      const geometry = response && (decoded
+        ? buildGeographicRoadTileFromSegments(decoded.segments, this.project, this.terrain, this.exclude, lamps, samples, decks)
+        : buildGeographicRoadTile(response.data, tile, this.project, this.terrain, this.exclude, lamps, samples, decks));
       if (geometry) {
         const mesh = new THREE.Mesh(geometry, this.material);
         mesh.receiveShadow = true;
