@@ -58,6 +58,60 @@ export class HudView {
     this._hudPoint = new Vector3();
     this._hudForward = new Vector3();
     this._vesselMarkerPoint = new Vector3();
+    this._viewportWidth = 0;
+    this._viewportHeight = 0;
+    this._arrowCanvasDirty = false;
+    if (typeof ResizeObserver !== 'undefined' && this.root) {
+      this._resizeObserver = new ResizeObserver(entries => {
+        const rect = entries[0]?.contentRect;
+        if (rect && (rect.width > 0 || rect.height > 0)) {
+          this._viewportWidth = rect.width;
+          this._viewportHeight = rect.height;
+        }
+      });
+      this._resizeObserver.observe(this.root);
+    }
+  }
+
+  viewportSize() {
+    if (this._viewportWidth > 0 && this._viewportHeight > 0) {
+      return { width: this._viewportWidth, height: this._viewportHeight };
+    }
+    const width = this.root.clientWidth || 0;
+    const height = this.root.clientHeight || 0;
+    if (width > 0 && height > 0) {
+      this._viewportWidth = width;
+      this._viewportHeight = height;
+    }
+    return { width, height };
+  }
+
+  prepareCanvases(width, height) {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const pxW = Math.round(width * dpr);
+    const pxH = Math.round(height * dpr);
+    if (this.canvas.width !== pxW || this.canvas.height !== pxH) {
+      this.canvas.width = pxW;
+      this.canvas.height = pxH;
+    }
+    const ctx = this.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (this.arrowCanvas) {
+      const resized = this.arrowCanvas.width !== pxW || this.arrowCanvas.height !== pxH;
+      if (resized) {
+        this.arrowCanvas.width = pxW;
+        this.arrowCanvas.height = pxH;
+        this._arrowCanvasDirty = false;
+      }
+      if (this.arrowCtx && (resized || this._arrowCanvasDirty)) {
+        this.arrowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (!resized) this.arrowCtx.clearRect(0, 0, width, height);
+        this._arrowCanvasDirty = false;
+      } else if (this.arrowCtx) {
+        this.arrowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
   }
 
   update() {
@@ -90,13 +144,17 @@ export class HudView {
     if (!visible) return;
     if (!hudActive) {
       this.drawCombatOnly(combat);
-      if (markers?.length) this.drawReplayMarkers(markers, this.root.clientWidth, this.root.clientHeight);
+      if (markers?.length) {
+        const { width, height } = this.viewportSize();
+        this.drawReplayMarkers(markers, width, height);
+      }
     } else {
       const heading = ((Math.round(sim.telemetry.headingDeg || 0) % 360) + 360) % 360;
       this.draw(sim.telemetry, heading, combat);
     }
     if (contactStyles) {
-      this.drawScenarioContacts(this.root.clientWidth, this.root.clientHeight, contactStyles, combat?.selectedTarget);
+      const { width, height } = this.viewportSize();
+      this.drawScenarioContacts(width, height, contactStyles, combat?.selectedTarget);
     }
   }
 
@@ -129,16 +187,22 @@ export class HudView {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = minimal ? 1 : 1.5;
-    ctx.shadowColor = '#0c1014';
-    ctx.shadowBlur = minimal ? 1 : 4;
+    ctx.lineJoin = 'round';
+    // Avoid ctx.shadowBlur (expensive per-frame CPU Gaussian blur); outline labels instead.
+    ctx.shadowBlur = 0;
 
     const drawMarker = ({ x, y, color, shape, label, count = 1 }) => {
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
       ctx.globalAlpha = minimal && !label ? 0.6 : 1;
       strokeContactSymbol(ctx, x, y, size, shape);
-      if (label) ctx.fillText(label, x, y - size - font);
-      else if (count > 1) {
+      if (label) {
+        ctx.strokeStyle = '#0c1014';
+        ctx.lineWidth = 2.5;
+        ctx.strokeText?.(label, x, y - size - font);
+        ctx.fillText(label, x, y - size - font);
+        ctx.lineWidth = minimal ? 1 : 1.5;
+      } else if (count > 1) {
         ctx.textAlign = 'left';
         ctx.fillText(String(count), x + size + 3, y);
         ctx.textAlign = 'center';
@@ -242,22 +306,9 @@ export class HudView {
 
   /** Transparent target/weapon/RWR layer for cockpit and chase cameras. */
   drawCombatOnly(combat) {
-    const width = this.root.clientWidth, height = this.root.clientHeight;
+    const { width, height } = this.viewportSize();
     if (!width || !height) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    if (this.canvas.width !== Math.round(width * dpr) || this.canvas.height !== Math.round(height * dpr)) {
-      this.canvas.width = Math.round(width * dpr); this.canvas.height = Math.round(height * dpr);
-    }
-    if (this.arrowCanvas && (this.arrowCanvas.width !== Math.round(width * dpr) || this.arrowCanvas.height !== Math.round(height * dpr))) {
-      this.arrowCanvas.width = Math.round(width * dpr); this.arrowCanvas.height = Math.round(height * dpr);
-    }
-    const ctx = this.ctx;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    if (this.arrowCtx) {
-      this.arrowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.arrowCtx.clearRect(0, 0, width, height);
-    }
+    this.prepareCanvases(width, height);
     if (combat) this.drawCombat(width, height, Math.min(1, width / 1100), combat, true);
   }
 
@@ -272,8 +323,9 @@ export class HudView {
     ctx.font = `600 ${font}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#0a141c';
-    ctx.shadowBlur = 4;
+    ctx.lineJoin = 'round';
+    // Avoid ctx.shadowBlur (expensive per-frame CPU Gaussian blur); stroke a dark halo instead.
+    ctx.shadowBlur = 0;
     for (const marker of markers) {
       if (!marker?.position) continue;
       const player = marker.kind === 'player';
@@ -308,6 +360,9 @@ export class HudView {
         ctx.lineTo(x, y + size); ctx.lineTo(x - size, y);
         ctx.closePath(); ctx.stroke();
       }
+      ctx.strokeStyle = '#0a141c';
+      ctx.lineWidth = 2.5;
+      ctx.strokeText?.(label, x, y - size - font * .75);
       ctx.fillText(label, x, y - size - font * .75);
     }
     ctx.restore();
@@ -341,31 +396,23 @@ export class HudView {
     ctx.font = `600 ${font}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#0a141c';
+    ctx.lineWidth = 2.5;
     ctx.fillStyle = color;
-    ctx.shadowColor = '#0a141c';
-    ctx.shadowBlur = 4;
+    ctx.strokeText?.(label, tx, ty - font * .55);
     ctx.fillText(label, tx, ty - font * .55);
+    ctx.strokeText?.(range, tx, ty + font * .55);
     ctx.fillText(range, tx, ty + font * .55);
     ctx.restore();
   }
 
   draw(data, heading, combat) {
-    const width = this.root.clientWidth, height = this.root.clientHeight;
+    const { width, height } = this.viewportSize();
     if (!width || !height) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    if (this.canvas.width !== Math.round(width * dpr) || this.canvas.height !== Math.round(height * dpr)) {
-      this.canvas.width = Math.round(width * dpr); this.canvas.height = Math.round(height * dpr);
-    }
-    if (this.arrowCanvas && (this.arrowCanvas.width !== Math.round(width * dpr) || this.arrowCanvas.height !== Math.round(height * dpr))) {
-      this.arrowCanvas.width = Math.round(width * dpr); this.arrowCanvas.height = Math.round(height * dpr);
-    }
+    this.prepareCanvases(width, height);
     const ctx = this.ctx;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    if (this.arrowCtx) {
-      this.arrowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.arrowCtx.clearRect(0, 0, width, height);
-    }
     const scale = Math.min(1, width / 1100);
     if (hudFlightOverlay(combat?.capabilities ?? this.sim.activeHudConfig?.()) === 'reflector') {
       this.drawWw2Hud(width, height, scale, data, heading, combat);
@@ -800,6 +847,7 @@ export class HudView {
   drawTargetLocator(screen, width, height, scale, state, redColor) {
     const ctx = this.arrowCtx || this.ctx;
     if (!ctx) return;
+    if (ctx === this.arrowCtx) this._arrowCanvasDirty = true;
     const angle = screen.behind
       ? screen.angle || 0
       : Math.atan2(screen.x - width / 2, height / 2 - screen.y);
@@ -820,15 +868,19 @@ export class HudView {
     ctx.translate(x, y);
     ctx.rotate(angle);
     ctx.fillStyle = state.locked ? '#ffcc66' : redColor;
-    ctx.shadowColor = '#142b1c';
-    ctx.shadowBlur = 4;
+    ctx.strokeStyle = '#142b1c';
+    ctx.lineWidth = 1.25;
+    ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.moveTo(0, -size); ctx.lineTo(-size * .65, size * .55); ctx.lineTo(size * .65, size * .55); ctx.closePath();
+    ctx.stroke();
     ctx.fill();
     ctx.restore();
   }
 
   dispose() {
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
     this.root?.remove();
     this.arrowCanvas?.remove();
   }

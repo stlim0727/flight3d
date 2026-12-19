@@ -69,7 +69,7 @@ function addFinRing(group, { z, chord, span, thickness, radius, phase = Math.PI 
     pivot.rotation.z = phase + i * Math.PI / 2;
     pivot.position.z = z;
     pivot.add(fin);
-    fin.castShadow = true;
+    fin.castShadow = false;
     group.add(pivot);
     if (outList) outList.push(pivot);
   }
@@ -80,7 +80,7 @@ function addFinRing(group, { z, chord, span, thickness, radius, phase = Math.PI 
  * attach point, the nose points down -Z and the group is cheap enough to keep
  * six copies resident on the airframe.
  */
-export function createMissileMesh(type) {
+export function createMissileMesh(type, { castShadow = true } = {}) {
   const spec = missileSpec(type);
   if (!spec) throw new Error(`Unknown missile type: ${type}`);
   const group = new THREE.Group();
@@ -101,7 +101,7 @@ export function createMissileMesh(type) {
   );
   body.rotation.x = Math.PI / 2;
   body.position.z = noseLength / 2;
-  body.castShadow = true;
+  body.castShadow = castShadow;
   group.add(body);
   proceduralMeshes.push(body);
 
@@ -112,7 +112,7 @@ export function createMissileMesh(type) {
   // ConeGeometry's apex is +Y; the missile nose points forward (-Z).
   nose.rotation.x = -Math.PI / 2;
   nose.position.z = -length / 2 + noseLength / 2;
-  nose.castShadow = true;
+  nose.castShadow = castShadow;
   group.add(nose);
   proceduralMeshes.push(nose);
 
@@ -147,7 +147,10 @@ export function createMissileMesh(type) {
     gltfInstance.name = `GLTF_${type}`;
     gltfInstance.traverse(child => {
       if (child.isMesh) {
-        child.castShadow = true;
+        // Sub-centimeter fins, seeker rings, and nozzles cost shadow-pass draw calls
+        // without contributing visible shadow detail at typical sun shadow resolutions.
+        const isBody = /body|fuselage/i.test(child.name || '');
+        child.castShadow = castShadow && isBody;
         child.receiveShadow = true;
       }
     });
@@ -199,10 +202,10 @@ export function createPylonMesh(station) {
   const railY = missileRadius + railHeight / 2;
 
   if (isWingtip) {
-    // LAU-129 Wingtip Launcher Rail
+    // LAU-129 Wingtip Launcher Rail (thin 7.5 cm rail omitted from shadow pass)
     const rail = new THREE.Mesh(new THREE.BoxGeometry(railWidth, railHeight, railLength), railMat());
     rail.position.set(0, railY, 0);
-    rail.castShadow = true;
+    rail.castShadow = false;
     group.add(rail);
 
     // Aerodynamic nose wedge at -Z
@@ -210,7 +213,7 @@ export function createPylonMesh(station) {
     nose.rotation.x = -Math.PI / 2;
     nose.rotation.z = Math.PI / 4;
     nose.position.set(0, railY, -railLength / 2 - 0.11);
-    nose.castShadow = true;
+    nose.castShadow = false;
     group.add(nose);
 
     // Empty bottom guide slot / track (recessed dark channel)
@@ -237,10 +240,10 @@ export function createPylonMesh(station) {
     group.add(bracket);
   } else {
     // Underwing Pylon & Launcher Rail (STA 2/8, STA 3/7)
-    // 1. LAU-129 Launcher Rail at bottom
+    // 1. LAU-129 Launcher Rail at bottom (thin 7.5 cm rail omitted from shadow pass)
     const rail = new THREE.Mesh(new THREE.BoxGeometry(railWidth, railHeight, railLength), railMat());
     rail.position.set(0, railY, 0);
-    rail.castShadow = true;
+    rail.castShadow = false;
     group.add(rail);
 
     // Aerodynamic nose fairing (-Z)
@@ -248,7 +251,7 @@ export function createPylonMesh(station) {
     nose.rotation.x = -Math.PI / 2;
     nose.rotation.z = Math.PI / 4;
     nose.position.set(0, railY, -railLength / 2 - 0.10);
-    nose.castShadow = true;
+    nose.castShadow = false;
     group.add(nose);
 
     // Empty bottom guide slot / track

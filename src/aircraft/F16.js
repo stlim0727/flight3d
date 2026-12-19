@@ -173,6 +173,7 @@ export function splitF16Gear(geometry) {
 
 export class F16 {
   constructor(options = {}) {
+    this.exteriorOnly = Boolean(options.exteriorOnly);
     this.group = new THREE.Group();
     this.group.name = 'Aircraft_F16';
     // AircraftBreakup traverses this hierarchy, including the cockpit and the
@@ -195,6 +196,7 @@ export class F16 {
     this.pylonMeshes = F16_MISSILE_STATIONS.map(station => {
       const pylon = createPylonMesh(station);
       pylon.position.set(...station.position);
+      if (this.exteriorOnly) pylon.traverse(child => { if (child.isMesh) child.castShadow = false; });
       this.pylonsGroup.add(pylon);
       return pylon;
     });
@@ -204,7 +206,7 @@ export class F16 {
     this.missilesGroup.name = 'F16_Missiles';
     this.gltfGroup.add(this.missilesGroup);
     this.missileMeshes = F16_MISSILE_STATIONS.map(station => {
-      const mesh = createMissileMesh(station.type);
+      const mesh = createMissileMesh(station.type, { castShadow: !this.exteriorOnly });
       mesh.position.set(...station.position);
       this.missilesGroup.add(mesh);
       return mesh;
@@ -228,7 +230,12 @@ export class F16 {
     this.cockpit.group.add(this.cockpit.gltfCockpitGroup);
     this.pilotMesh = createPilotMesh('f16');
     this.pilotMesh.position.set(F16_PILOT_OFFSET.x, F16_PILOT_OFFSET.y, F16_PILOT_OFFSET.z);
+    const disablePilotShadows = () => {
+      this.pilotMesh.traverse(child => { if (child.isMesh) child.castShadow = false; });
+    };
+    disablePilotShadows();
     this.pilotMesh.userData.onSwap = () => {
+      disablePilotShadows();
       this.breakupVersion = (this.breakupVersion || 0) + 1;
     };
     this.cockpit.group.add(this.pilotMesh);
@@ -288,7 +295,9 @@ export class F16 {
       }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = name;
-      mesh.castShadow = !material.transparent;
+      const interiorPart = name.startsWith('F-16-hud_') || material.name === 'F-16-hud'
+        || (this.exteriorOnly && (name.startsWith('F-16-cockpit_') || name.startsWith('F-16-landingOff_')));
+      mesh.castShadow = !material.transparent && !interiorPart;
       mesh.receiveShadow = !material.transparent;
       if (name.startsWith('F-16-hud_') || material.name === 'F-16-hud') {
         this.hudMesh = mesh;
