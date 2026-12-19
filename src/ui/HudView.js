@@ -74,12 +74,12 @@ export class HudView {
   }
 
   viewportSize() {
-    if (this._viewportWidth > 0 && this._viewportHeight > 0) {
+    if (this._resizeObserver && this._viewportWidth > 0 && this._viewportHeight > 0) {
       return { width: this._viewportWidth, height: this._viewportHeight };
     }
     const width = this.root.clientWidth || 0;
     const height = this.root.clientHeight || 0;
-    if (width > 0 && height > 0) {
+    if (this._resizeObserver && width > 0 && height > 0) {
       this._viewportWidth = width;
       this._viewportHeight = height;
     }
