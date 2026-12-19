@@ -1317,7 +1317,8 @@ export class OpenWorldTerrain {
     if (this.demShadowAtlas && this.demShadowAtlas.needsRebuild(position.x, position.z)) {
       this.demShadowAtlas.rebuild(this.tiles, position.x, position.z);
     }
-    if (this.shoreAtlas && this.shoreAtlas.needsRebuild(position.x, position.z)) {
+    if (this.shoreAtlas && (this.shoreAtlas.needsRebuild(position.x, position.z)
+        || this.shoreAtlas.imageryChanged(this.tiles, performance.now()))) {
       this.shoreAtlas.rebuild(this.tiles, position.x, position.z);
     }
     this.viirsNightLights?.update(position, cloudLightUniforms.uAirSun.value.y);
