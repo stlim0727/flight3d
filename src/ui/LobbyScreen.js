@@ -1053,7 +1053,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   mapBookmarksEl?.addEventListener('click', onMapPlaceClick);
   function zoomToCluster(cluster) {
     const points = cluster.places
-      .map(place => projectToMap(place.latitude, place.longitude))
+      .map(place => {
+        const projected = projectToMap(place.latitude, place.longitude);
+        if (!projected) return null;
+        return { x: unwrapMapX(projected.x, cluster.x), y: projected.y };
+      })
       .filter(Boolean);
     if (!points.length) return;
     const xs = points.map(point => point.x);

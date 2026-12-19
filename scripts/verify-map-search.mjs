@@ -40,9 +40,9 @@ await withBrowserSession({ path: '/index.html', timeoutMs: 120000 }, async sessi
   assert.ok(await waitFor(session, "document.getElementById('lobby-map-search').checkVisibility()"), 'opening Places did not show search');
 
   for (const id of ['RKSI', 'RKSS', 'RKPC', 'RKPK', 'jamsil', 'suwon', 'busan', 'lukla', 'neon', 'coastal']) {
-    assert.ok(await evaluate(`Boolean(document.querySelector('#lobby-map-default-bookmarks [data-place-id="${id}"]'))`), `default bookmark missing: ${id}`);
+    assert.ok(await evaluate(`Boolean(document.querySelector('#lobby-map-bookmarks [data-place-id="${id}"]'))`), `default bookmark missing: ${id}`);
   }
-  await evaluate("document.getElementById('lobby-map-default-bookmarks')?.scrollIntoView({ block: 'end' })");
+  await evaluate("document.getElementById('lobby-map-bookmarks')?.scrollIntoView({ block: 'end' })");
   await screenshot(path.join(artifacts, 'default-bookmarks.png'));
 
   await evaluate(`(() => {
@@ -121,7 +121,7 @@ await withBrowserSession({ path: '/index.html', timeoutMs: 120000 }, async sessi
     if (kind === 'airport') {
       await evaluate(`(() => {
         sim.gameFlow.returnToLobby(false);
-        document.querySelector('#lobby-map-default-bookmarks [data-place-id="RKSS"]').click();
+        document.querySelector('#lobby-map-bookmarks [data-place-id="RKSS"]').click();
       })()`);
     }
     assert.equal(await evaluate("sim.lobby.mapPlan.state"), 'cruise');
