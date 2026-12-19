@@ -239,6 +239,9 @@ export class NeonCity {
   constructor() {
     this.group = new THREE.Group();
     this.group.name = 'neon-metropolis';
+    this.skyGroup = new THREE.Group();
+    this.skyGroup.name = 'neon-sky-backdrop';
+    this.group.add(this.skyGroup);
     this.elevation = 0.0;
     this.buildingData = [];
     this.strobes = [];
@@ -319,7 +322,7 @@ export class NeonCity {
 
     const skyMesh = new THREE.Mesh(skyGeo, skyMat);
     skyMesh.name = 'stylized-sky-dome';
-    this.group.add(skyMesh);
+    this.skyGroup.add(skyMesh);
   }
 
   initStarsAndShootingStars() {
@@ -362,7 +365,7 @@ export class NeonCity {
       opacity: 0.9,
       depthWrite: false,
     });
-    this.group.add(new THREE.Points(starGeo, starMat));
+    this.skyGroup.add(new THREE.Points(starGeo, starMat));
 
     const crossLines = [];
     for (let i = 0; i < 40; i++) {
@@ -379,7 +382,7 @@ export class NeonCity {
     }
     const crossGeo = new THREE.BufferGeometry().setFromPoints(crossLines);
     const crossMat = new THREE.LineBasicMaterial({ color: 0xfff0ff, transparent: true, opacity: 0.95 });
-    this.group.add(new THREE.LineSegments(crossGeo, crossMat));
+    this.skyGroup.add(new THREE.LineSegments(crossGeo, crossMat));
 
     const shootingStreaks = [];
     for (let i = 0; i < 30; i++) {
@@ -399,7 +402,7 @@ export class NeonCity {
     }
     const shootGeo = new THREE.BufferGeometry().setFromPoints(shootingStreaks);
     const shootMat = new THREE.LineBasicMaterial({ color: 0x90e0ff, transparent: true, opacity: 0.75 });
-    this.group.add(new THREE.LineSegments(shootGeo, shootMat));
+    this.skyGroup.add(new THREE.LineSegments(shootGeo, shootMat));
   }
 
   initGroundAndRoads() {
@@ -760,7 +763,11 @@ export class NeonCity {
     moonMesh.name = 'retro-synthwave-sun';
     moonMesh.position.set(distance, 650 * scale, 0);
     moonMesh.rotation.y = -Math.PI / 2;
-    this.group.add(moonMesh);
+    this.skyGroup.add(moonMesh);
+  }
+
+  setSkyVisible(visible) {
+    if (this.skyGroup) this.skyGroup.visible = Boolean(visible);
   }
 
   update(dt, playerPos, totalTime = 0) {
