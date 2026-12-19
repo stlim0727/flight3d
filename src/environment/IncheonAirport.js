@@ -197,11 +197,30 @@ export async function loadIncheonAirport(base, options = {}) {
     resetTraffic(){traffic.reset();},
     update(dt,position,time,options={}){traffic.update(dt,options.cameraPosition??position,options.quality,options.paused);parked.update(options.cameraPosition??position,options.quality);},
     checkBuildingCollision(probes) {
-      for(const p of probes) for(const c of colliders) {
-        if(p.pos.y-p.radius>c.top || p.pos.y+p.radius<c.bounds.min.y
-          || p.pos.x<c.bounds.min.x-p.radius || p.pos.x>c.bounds.max.x+p.radius
-          || p.pos.z<c.bounds.min.z-p.radius || p.pos.z>c.bounds.max.z+p.radius)continue;
-        if(intersectsBuilding(c,p.pos.x,p.pos.z,p.radius))return {point:p.pos.clone(),get part(){return p.desc;}};
+      for (const p of probes) {
+        const minCx = Math.floor((p.pos.x - p.radius) / COLLIDER_CELL_M);
+        const maxCx = Math.floor((p.pos.x + p.radius) / COLLIDER_CELL_M);
+        const minCz = Math.floor((p.pos.z - p.radius) / COLLIDER_CELL_M);
+        const maxCz = Math.floor((p.pos.z + p.radius) / COLLIDER_CELL_M);
+        const multiCell = minCx !== maxCx || minCz !== maxCz;
+        const checked = multiCell ? new Set() : null;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          for (let cz = minCz; cz <= maxCz; cz++) {
+            const candidates = colliderGrid.get(colliderCellKey(cx, cz));
+            if (!candidates) continue;
+            for (let i = 0; i < candidates.length; i++) {
+              const c = candidates[i];
+              if (checked) {
+                if (checked.has(c)) continue;
+                checked.add(c);
+              }
+              if (p.pos.y - p.radius > c.top || p.pos.y + p.radius < c.bounds.min.y
+                || p.pos.x < c.bounds.min.x - p.radius || p.pos.x > c.bounds.max.x + p.radius
+                || p.pos.z < c.bounds.min.z - p.radius || p.pos.z > c.bounds.max.z + p.radius) continue;
+              if (intersectsBuilding(c, p.pos.x, p.pos.z, p.radius)) return { point: p.pos.clone(), get part() { return p.desc; } };
+            }
+          }
+        }
       }
       return parked.checkCollision(probes);
     }};
