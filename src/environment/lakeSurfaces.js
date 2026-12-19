@@ -185,6 +185,17 @@ export class LakeRegistry {
     }
   }
 
+  /** True when any 1 km cell overlapping the axis-aligned bounds has an indexed lake. */
+  hasInBounds(minX, minZ, maxX, maxZ) {
+    if (!this.cells.size) return false;
+    for (let cx = Math.floor(minX / CELL_M); cx <= Math.floor(maxX / CELL_M); cx++) {
+      for (let cz = Math.floor(minZ / CELL_M); cz <= Math.floor(maxZ / CELL_M); cz++) {
+        if (this.cells.has(cellKey(cx, cz))) return true;
+      }
+    }
+    return false;
+  }
+
   /** True when the 1 km spatial cell containing (x, z) has any indexed lake. */
   hasCell(x, z) {
     return this.cells.has(cellKey(Math.floor(x / CELL_M), Math.floor(z / CELL_M)));
