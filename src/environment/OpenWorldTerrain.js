@@ -1798,7 +1798,23 @@ export class OpenWorldTerrain {
         bounds[0] < half + blendDistance && bounds[2] > -(half + blendDistance)
         && bounds[1] < half + blendDistance && bounds[3] > -(half + blendDistance)
       ));
-      const overlapsRegion = Boolean(world?.regions?.size);
+      let overlapsRegion = false;
+      if (world?.regions?.size) {
+        for (const [id, reg] of world.regions) {
+          const offset = world.offsets?.get(id);
+          if (!offset || !this.runwayVisible(reg)) continue;
+          const e = reg.extent;
+          if (!e) { overlapsRegion = true; break; }
+          const minX = e.minX + offset[0];
+          const maxX = e.maxX + offset[0];
+          const minZ = e.minZ + offset[1];
+          const maxZ = e.maxZ + offset[1];
+          if (bounds[0] <= maxX && bounds[2] >= minX && bounds[1] <= maxZ && bounds[3] >= minZ) {
+            overlapsRegion = true;
+            break;
+          }
+        }
+      }
       const overlapsLake = this.lakes.hasInBounds(
         bounds[0] - coarseCell, bounds[1] - coarseCell, bounds[2] + coarseCell, bounds[3] + coarseCell,
       );
