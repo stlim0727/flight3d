@@ -1430,6 +1430,10 @@ export class OpenWorldTerrain {
    * capped just above the level, so the shore runs close to the mapped edge.
    */
   lakeGrade(px, pz, height, cell) {
+    if (!this.lakes.cells.size) return undefined;
+    const minCx = Math.floor((px - cell) / 1000), maxCx = Math.floor((px + cell) / 1000);
+    const minCz = Math.floor((pz - cell) / 1000), maxCz = Math.floor((pz + cell) / 1000);
+    if (minCx === maxCx && minCz === maxCz && !this.lakes.hasCell(px, pz)) return undefined;
     const level = this.lakes.levelAt(px, pz);
     if (level !== undefined) return level - LAKE_BED_DEPTH_M;
     let cap = Infinity;

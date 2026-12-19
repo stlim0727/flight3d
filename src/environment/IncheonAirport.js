@@ -166,9 +166,33 @@ export async function loadIncheonAirport(base, options = {}) {
     { object: departureBridge.group, kind: 'building' },
     ...standBridgeGroups.map(bridgeGroup => ({ object: bridgeGroup, kind: 'building' })),
   ];
+  const COLLIDER_CELL_M = 256;
+  const colliderCellKey = (cx, cz) => (cx + 1048576) * 2097152 + cz + 1048576;
+  const colliderGrid = new Map();
+  for (const c of colliders) {
+    const b = c.bounds;
+    if (!b) continue;
+    for (let cx = Math.floor(b.min.x / COLLIDER_CELL_M); cx <= Math.floor(b.max.x / COLLIDER_CELL_M); cx++) {
+      for (let cz = Math.floor(b.min.z / COLLIDER_CELL_M); cz <= Math.floor(b.max.z / COLLIDER_CELL_M); cz++) {
+        const key = colliderCellKey(cx, cz);
+        let list = colliderGrid.get(key);
+        if (!list) { list = []; colliderGrid.set(key, list); }
+        list.push(c);
+      }
+    }
+  }
   return {terrain,group,architectureReady,terminal2Ready,nightLighting,departureBridge,pavement,legacyRunwayDetails:runwayDetails,isOnRunway:(x,z)=>terrain.isOnRunway(x,z),isRunwaySafetyArea:(x,z)=>terrain.isRunwaySafetyArea(x,z),traffic,parked,
     towerCab:tower.cab,
-    hasModeledBuilding(x,z){return colliders.some(c=>intersectsBuilding(c,x,z));},
+    hasModeledBuilding(x,z){
+      const candidates = colliderGrid.get(colliderCellKey(Math.floor(x / COLLIDER_CELL_M), Math.floor(z / COLLIDER_CELL_M)));
+      if (!candidates) return false;
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i], b = c.bounds;
+        if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z) continue;
+        if (intersectsBuilding(c, x, z)) return true;
+      }
+      return false;
+    },
     getGazeTargets(){return gazeTargets;},
     resetTraffic(){traffic.reset();},
     update(dt,position,time,options={}){traffic.update(dt,options.cameraPosition??position,options.quality,options.paused);parked.update(options.cameraPosition??position,options.quality);},
