@@ -4,7 +4,7 @@
  * overlay lifts. `?loaddump=1` pins it, and `window.__dumpLoad()` always works.
  */
 
-export const STALL_SHOW_MS = 30_000;
+export const STALL_SHOW_MS = 15_000;
 export const AFTER_READY_MS = 15_000;
 
 /** Pure visibility policy so the timing is testable without a DOM. */
