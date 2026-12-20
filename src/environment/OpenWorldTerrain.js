@@ -280,6 +280,7 @@ export function terrainMaterialDefines(quality) {
   return {
     QUALITY_ULTRALOW: resolved === 'ultraLow' ? 1 : 0,
     QUALITY_PERFORMANCE: resolved === 'performance' ? 1 : 0,
+    QUALITY_HIGH: resolved === 'high' ? 1 : 0,
     TERRAIN_MATERIAL_DETAIL: terrainMaterialDetailLevel(RENDER_QUALITY[resolved].terrainMaterialDetail),
   };
 }
@@ -298,7 +299,7 @@ export function applyTerrainMaterialQuality(material, quality) {
 function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null, demShadowAtlas = null, viirsNightLights = null) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.defines = terrainMaterialDefines(quality);
-  const useDemShadow = Boolean(demShadowAtlas) && !material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE;
+  const useDemShadow = Boolean(demShadowAtlas);
   const useViirsNight = Boolean(viirsNightLights) && !material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE;
   if (useDemShadow) material.defines.TERRAIN_DEM_SHADOW = 1;
   if (useViirsNight) material.defines.TERRAIN_VIIRS_NIGHT = 1;
@@ -306,10 +307,11 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
   material.customProgramCacheKey = () => (
     material.defines?.QUALITY_ULTRALOW === 1 ? 'open-world-terrain-ultralow'
       : material.defines?.QUALITY_PERFORMANCE === 1 ? 'open-world-terrain-performance'
-        : 'open-world-terrain-standard'
+        : material.defines?.QUALITY_HIGH === 1 ? 'open-world-terrain-high'
+          : 'open-world-terrain-standard'
   ) + `-${detailNames[material.defines?.TERRAIN_MATERIAL_DETAIL] ?? 'off'}`
     + (seaPalette ? '-sea-palette' : '')
-    + (material.defines?.TERRAIN_DEM_SHADOW && !material.defines?.QUALITY_ULTRALOW && !material.defines?.QUALITY_PERFORMANCE ? '-dem-shadow' : '');
+    + (material.defines?.TERRAIN_DEM_SHADOW && material.defines?.QUALITY_HIGH === 1 ? '-dem-shadow' : '');
   material.onBeforeCompile = shader => {
     shader.uniforms.terrainBaseMap = detail.base;
     shader.uniforms.terrainDetailEdges = detail.edges;
@@ -420,29 +422,31 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           // Restore natural micro-contrast and chroma of baked satellite imagery.
           float camDistM = length(vTerrainViewPosition);
           vec2 satGradXZ = vec2(0.0);
-          vec2 sharpDx = dFdx(vMapUv) * 0.84;
-          vec2 sharpDy = dFdy(vMapUv) * 0.84;
-          if (vTerrainWet < 0.5) {
-            float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
-            float effectiveBaseWeight = 1.0 - terrainDetailBlend * (1.0 - unsharpEdgeBlend);
-            if (effectiveBaseWeight > 0.01 && baseSharpFade > 0.01) {
-              float baseTexels = float(textureSize(map, 0).x);
-              vec2 baseGrad = vec2(0.0);
-              float baseDetail = terrainImageryUnsharp(map, vMapUv, unsharpBaseCenter, baseTexels, sharpDx, sharpDy, baseGrad);
-              satGradXZ = baseGrad * 0.82;
-              diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * effectiveBaseWeight;
-            }
-            if (terrainDetailBlend > 0.01) {
-              float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
-              if (detailSharpFade > 0.01) {
-                float detailTexels = float(textureSize(terrainDetailMap, 0).x);
-                vec2 detailGrad = vec2(0.0);
-                float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, unsharpDetailCenter, detailTexels, sharpDx, sharpDy, detailGrad);
-                satGradXZ = mix(satGradXZ, detailGrad, terrainDetailBlend);
-                diffuseColor.rgb *= 1.0 + detailAmount * detailSharpFade * terrainDetailBlend;
+          #if defined(QUALITY_HIGH) && QUALITY_HIGH == 1
+            vec2 sharpDx = dFdx(vMapUv) * 0.84;
+            vec2 sharpDy = dFdy(vMapUv) * 0.84;
+            if (vTerrainWet < 0.5) {
+              float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
+              float effectiveBaseWeight = 1.0 - terrainDetailBlend * (1.0 - unsharpEdgeBlend);
+              if (effectiveBaseWeight > 0.01 && baseSharpFade > 0.01) {
+                float baseTexels = float(textureSize(map, 0).x);
+                vec2 baseGrad = vec2(0.0);
+                float baseDetail = terrainImageryUnsharp(map, vMapUv, unsharpBaseCenter, baseTexels, sharpDx, sharpDy, baseGrad);
+                satGradXZ = baseGrad * 0.82;
+                diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * effectiveBaseWeight;
+              }
+              if (terrainDetailBlend > 0.01) {
+                float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
+                if (detailSharpFade > 0.01) {
+                  float detailTexels = float(textureSize(terrainDetailMap, 0).x);
+                  vec2 detailGrad = vec2(0.0);
+                  float detailAmount = terrainImageryUnsharp(terrainDetailMap, vMapUv, unsharpDetailCenter, detailTexels, sharpDx, sharpDy, detailGrad);
+                  satGradXZ = mix(satGradXZ, detailGrad, terrainDetailBlend);
+                  diffuseColor.rgb *= 1.0 + detailAmount * detailSharpFade * terrainDetailBlend;
+                }
               }
             }
-          }
+          #endif
           vec2 terrainSatGrad = clamp(satGradXZ, vec2(-0.26), vec2(0.26)) * (1.0 - smoothstep(22000.0, 88000.0, camDistM)) * (1.0 - step(0.5, vTerrainWet));
           float satLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = mix(vec3(satLuma), diffuseColor.rgb, 1.14);
@@ -480,7 +484,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           // Project real 3D cloud deck optical depth onto ground direct sunlight.
           vec3 shadowWorldPos = cameraPosition + vFogOffset;
           reflectedLight.directDiffuse *= cloudSunTransmittance(shadowWorldPos);
-          #ifdef TERRAIN_DEM_SHADOW
+          #if defined(QUALITY_HIGH) && QUALITY_HIGH == 1 && defined(TERRAIN_DEM_SHADOW)
             if (vTerrainWet < 0.5) {
               reflectedLight.directDiffuse *= sampleTerrainDemSun(shadowWorldPos.xz, uAirSun.xyz);
             }
