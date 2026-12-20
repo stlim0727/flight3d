@@ -238,8 +238,8 @@ test('codebase-wide guard: every polygonOffset material in src/ uses logarithmic
   const path = await import('node:path');
 
   // Cockpit.js is locked by a precomputed radiosity bake checksum and draws live displays on DISPLAY_LAYER = 2 at ~0.6m.
-  // WaterOcean.js implements custom logarithmic gl_FragDepth separation in its ShaderMaterial and uses polygonOffset for 24-bit depth presets.
-  const allowlist = new Set(['src/aircraft/Cockpit.js', 'src/environment/WaterOcean.js']);
+  // WaterOcean.js and LakeWater.js implement custom logarithmic gl_FragDepth separation in their ShaderMaterials and use polygonOffset for 24-bit depth presets.
+  const allowlist = new Set(['src/aircraft/Cockpit.js', 'src/environment/WaterOcean.js', 'src/environment/LakeWater.js']);
   const walk = (dir) => {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     return entries.flatMap(e => {
