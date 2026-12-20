@@ -200,3 +200,9 @@ test('the far-lake shortcut keeps the roughness the ripple filter would leave', 
   assert.ok(!/rippleSlope[^]*dFdx\(phase/.test(material.fragmentShader), 'no derivative inside the distance branch');
   material.dispose();
 });
+
+test('lake water material is offset behind its bed for non-logarithmic depth buffers', () => {
+  const material = createLakeWaterMaterial('performance');
+  assert.equal(material.polygonOffset, true);
+  assert.ok(material.polygonOffsetFactor > 0 && material.polygonOffsetUnits > 0);
+});

@@ -248,6 +248,12 @@ export function createLakeWaterMaterial(quality = 'high') {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uFogColor, 1.0)).rgb, fogFactor);
       }
     `,
+    // Presets without logarithmicDepthBuffer (performance, ultraLow) have a 24-bit depth
+    // buffer whose step exceeds LAKE_BED_DEPTH_M beyond ~1.5 km (near 0.2 m, far 45 km), so the
+    // lake and its levelled bed z-fight (#flicker). Push water behind the bed's depth, as the sea does.
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 4,
   });
 }
 
