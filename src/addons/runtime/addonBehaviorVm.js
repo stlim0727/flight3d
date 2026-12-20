@@ -4,6 +4,9 @@ import { memoizePromiseFactory, newQuickJSWASMModuleFromVariant } from 'quickjs-
 import { MAX_BEHAVIOR_SOURCE_BYTES, MAX_BEHAVIOR_MESSAGE_BYTES } from './behaviorLimits.js';
 const getQuickJS = memoizePromiseFactory(() => newQuickJSWASMModuleFromVariant(releaseSync));
 const GUEST_DEADLINE_MS = 25;
+// Cold module evaluation and create() run once per VM, off the per-tick path; they get a
+// wider wall-clock budget so a descheduled thread or a cold wasm module cannot fail a load.
+const GUEST_INIT_DEADLINE_MS = 250;
 const encoder = new TextEncoder();
 
 export async function createAddonBehaviorVm(source, descriptor, seed, options) {
@@ -36,8 +39,9 @@ function instantiateAddonBehaviorVm(QuickJS, source, descriptor, seed, {
     context.dispose();
     runtime.dispose();
   };
+  let budgetMs = GUEST_INIT_DEADLINE_MS;
   const run = action => {
-    deadline = performance.now() + GUEST_DEADLINE_MS;
+    deadline = performance.now() + budgetMs;
     const result = action();
     if (result.error) {
       result.error.dispose();
@@ -89,6 +93,7 @@ function instantiateAddonBehaviorVm(QuickJS, source, descriptor, seed, {
       }
     };
     const handle = own(withInput(descriptor, data => withInput(seed, value => invoke('create', [data, value]))));
+    budgetMs = GUEST_DEADLINE_MS;
     return {
       step(tick, observation, { checkpoint = true } = {}) {
         return withInput(tick, tickHandle => withInput(observation, sample => {
