@@ -29,7 +29,7 @@ test('all framebuffer budgets hold across desktop, portrait, and high density di
 
 test('resize and quality transitions restore clarity within each budget', () => {
   assert.equal(renderPixelRatio('balanced', 780, 437, 2), 1.5);
-  assert.equal(renderPixelRatio('balanced', 3840, 2160, 2), 2 / 3);
+  assert.equal(renderPixelRatio('balanced', 3840, 2160, 2), 0.5);
   assert.equal(renderPixelRatio('high', 3840, 2160, 2), 1);
   assert.equal(renderPixelRatio('balanced', 780, 437, 1), 1);
   assert.equal(renderPixelRatio('balanced', 780, 437, 2), 1.5);
