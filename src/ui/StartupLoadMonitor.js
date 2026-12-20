@@ -211,27 +211,7 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
      * Full local load report for a user-triggered download. Works before `ready` (stalled boot),
      * ignores the PostHog opt-out/one-shot guards, and never consumes the analytics emit.
      */
-    dump() {
-      collectSnapshot(g, state);
-      const core = inputLatency?.state;
-      const report = buildStartupTraceReport(state, {
-        marks: core?.marks || {},
-        longTasks: core ? longTaskSummary(core, -Infinity, state.ready ?? Infinity) : null,
-        nowMs: now(),
-        flushReason: 'manual-dump',
-      });
-      report.device = readDevice(g);
-      report.gpu = readGpuClass(g);
-      return {
-        kind: 'flight3d-load-dump',
-        capturedAt: new Date().toISOString(),
-        url: g.location?.href ?? null,
-        userAgent: g.navigator?.userAgent ?? null,
-        readyMs: state.ready,
-        report,
-        resources: state.entries.map(e => ({ ...e })),
-      };
-    },
+    dump: () => buildLoadDump(g, state, inputLatency),
     emit,
     dispose() {
       if (settleTimer.id !== null) clearTimeout(settleTimer.id);
@@ -242,6 +222,44 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
   };
   singleton = monitor;
   return monitor;
+}
+
+/**
+ * Snapshot-only local dump builder for boots where telemetry/observers are disabled.
+ * Installs no observers and sends nothing to analytics.
+ */
+export function createLocalLoadDump(inputLatency = null, g = globalThis) {
+  if (!g.performance) return null;
+  const now = () => g.performance.now();
+  const state = createStartupTraceState({ clock: now, ownOrigin: pageOrigin(g), bootId: newBootId(g) });
+  return (readyMs = null) => {
+    if (readyMs !== null && Number.isFinite(readyMs)) {
+      noteReady(state, readyMs, 'booting-class');
+    }
+    return buildLoadDump(g, state, inputLatency);
+  };
+}
+
+function buildLoadDump(g, state, inputLatency) {
+  collectSnapshot(g, state);
+  const core = inputLatency?.state;
+  const report = buildStartupTraceReport(state, {
+    marks: core?.marks || {},
+    longTasks: core ? longTaskSummary(core, -Infinity, state.ready ?? Infinity) : null,
+    nowMs: g.performance.now(),
+    flushReason: 'manual-dump',
+  });
+  report.device = readDevice(g);
+  report.gpu = readGpuClass(g);
+  return {
+    kind: 'flight3d-load-dump',
+    capturedAt: new Date().toISOString(),
+    url: g.location?.href ?? null,
+    userAgent: g.navigator?.userAgent ?? null,
+    readyMs: state.ready,
+    report,
+    resources: state.entries.map(e => ({ ...e })),
+  };
 }
 
 /** URL-only check: reading localStorage here would be a synchronous storage hit on the boot path. */

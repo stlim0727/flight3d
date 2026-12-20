@@ -31,15 +31,25 @@ export function downloadDump(dump, g = globalThis) {
   setTimeout(() => g.URL.revokeObjectURL(url), 10_000);
 }
 
-export function installLoadDumpButton(monitor, g = globalThis) {
-  if (!monitor || typeof monitor.dump !== 'function' || !g.document?.body) return null;
+export function installLoadDumpButton(monitor, g = globalThis, { fallbackDump = null } = {}) {
+  const hasMonitorDump = typeof monitor?.dump === 'function';
+  if ((!hasMonitorDump && typeof fallbackDump !== 'function') || !g.document?.body) return null;
   const pinned = (() => {
     try { return new URLSearchParams(g.location?.search || '').get('loaddump') === '1'; } catch { return false; }
   })();
   const now = () => g.performance.now();
+  let fallbackReadyMs = null;
+
+  const currentReadyMs = () => {
+    if (hasMonitorDump) return monitor.state.ready;
+    if (fallbackReadyMs === null && !g.document.body.classList?.contains?.('booting')) {
+      fallbackReadyMs = now();
+    }
+    return fallbackReadyMs;
+  };
 
   const run = () => {
-    const dump = monitor.dump();
+    const dump = hasMonitorDump ? monitor.dump() : fallbackDump(currentReadyMs());
     downloadDump(dump, g);
     return dump;
   };
@@ -59,7 +69,7 @@ export function installLoadDumpButton(monitor, g = globalThis) {
   g.document.body.appendChild(button);
 
   const refresh = () => {
-    button.hidden = !loadDumpVisible({ nowMs: now(), readyMs: monitor.state.ready, pinned });
+    button.hidden = !loadDumpVisible({ nowMs: now(), readyMs: currentReadyMs(), pinned });
   };
   refresh();
   const timer = setInterval(refresh, 1000);

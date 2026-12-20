@@ -18,7 +18,64 @@ test('file name is filesystem safe', () => {
   assert.equal(dumpFileName({ capturedAt: '2026-12-20T13:06:49.123Z' }), 'flight3d-load-2026-12-20T13-06-49-123Z.json');
 });
 
-test('installer is a no-op without a monitor dump()', () => {
+test('installer is a no-op without a monitor dump() or fallbackDump', () => {
   assert.equal(installLoadDumpButton(null, {}), null);
   assert.equal(installLoadDumpButton({}, { document: { body: {} } }), null);
+});
+
+test('fallbackDump keeps the button and __dumpLoad working without a monitor', () => {
+  const classes = new Set(['booting']);
+  const appended = [];
+  let nowMs = 1_000;
+  let capturedReadyMs = undefined;
+  const g = {
+    location: { search: '?telemetry=0' },
+    performance: { now: () => nowMs },
+    Blob: class FakeBlob { constructor(parts) { this.parts = parts; } },
+    URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },
+    document: {
+      body: {
+        classList: { contains: name => classes.has(name) },
+        appendChild: el => appended.push(el),
+      },
+      createElement: tag => ({
+        tag,
+        style: {},
+        hidden: false,
+        listeners: {},
+        addEventListener(ev, fn) { this.listeners[ev] = fn; },
+        click() {},
+        remove() {},
+      }),
+    },
+  };
+  const fallbackDump = readyMs => {
+    capturedReadyMs = readyMs;
+    return { kind: 'flight3d-load-dump', capturedAt: '2026-12-20T13:06:49.123Z', readyMs };
+  };
+  const handle = installLoadDumpButton(null, g, { fallbackDump });
+  try {
+    assert.ok(handle);
+    assert.equal(handle.button.hidden, true);
+    nowMs = STALL_SHOW_MS;
+    handle.refresh();
+    assert.equal(handle.button.hidden, false);
+    assert.equal(typeof g.__dumpLoad, 'function');
+    g.__dumpLoad();
+    assert.equal(capturedReadyMs, null);
+
+    classes.delete('booting');
+    nowMs = STALL_SHOW_MS + 1_000;
+    handle.refresh();
+    assert.equal(handle.button.hidden, false);
+    g.__dumpLoad();
+    assert.equal(capturedReadyMs, STALL_SHOW_MS + 1_000);
+
+    nowMs = STALL_SHOW_MS + 1_000 + AFTER_READY_MS + 1;
+    handle.refresh();
+    assert.equal(handle.button.hidden, true);
+  } finally {
+    handle?.dispose();
+  }
+  assert.equal(g.__dumpLoad, undefined);
 });
