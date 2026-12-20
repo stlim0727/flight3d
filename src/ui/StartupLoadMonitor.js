@@ -207,6 +207,31 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
         nowMs: now(),
       });
     },
+    /**
+     * Full local load report for a user-triggered download. Works before `ready` (stalled boot),
+     * ignores the PostHog opt-out/one-shot guards, and never consumes the analytics emit.
+     */
+    dump() {
+      collectSnapshot(g, state);
+      const core = inputLatency?.state;
+      const report = buildStartupTraceReport(state, {
+        marks: core?.marks || {},
+        longTasks: core ? longTaskSummary(core, -Infinity, state.ready ?? Infinity) : null,
+        nowMs: now(),
+        flushReason: 'manual-dump',
+      });
+      report.device = readDevice(g);
+      report.gpu = readGpuClass(g);
+      return {
+        kind: 'flight3d-load-dump',
+        capturedAt: new Date().toISOString(),
+        url: g.location?.href ?? null,
+        userAgent: g.navigator?.userAgent ?? null,
+        readyMs: state.ready,
+        report,
+        resources: state.entries.map(e => ({ ...e })),
+      };
+    },
     emit,
     dispose() {
       if (settleTimer.id !== null) clearTimeout(settleTimer.id);

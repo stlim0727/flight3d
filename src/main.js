@@ -114,6 +114,7 @@ import { CockpitPhotoOverlay } from './aircraft/CockpitPhotoOverlay.js';
 import { initBuildInfo } from './ui/BuildInfo.js';
 import { installInputLatencyMonitor } from './ui/InputLatencyMonitor.js';
 import { installStartupLoadMonitor, readDevice, readGpuClass } from './ui/StartupLoadMonitor.js';
+import { installLoadDumpButton } from './ui/LoadDumpButton.js';
 import { installPresetSpawner } from './core/PresetSpawner.js';
 import { installPhysicsIntegrator } from './core/PhysicsIntegrator.js';
 import { installSimulatorHudAndBindings } from './ui/SimulatorHudAndBindings.js';
@@ -211,6 +212,7 @@ function showStartupError(error) {
 const inputLatency = installInputLatencyMonitor();
 // Per-asset load timing for the same boot window, reported to analytics once the overlay lifts.
 const startupTrace = installStartupLoadMonitor(inputLatency);
+installLoadDumpButton(startupTrace);
 
 /**
  * Main Simulation Coordinator
