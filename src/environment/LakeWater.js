@@ -250,10 +250,12 @@ export function createLakeWaterMaterial(quality = 'high') {
     `,
     // Presets without logarithmicDepthBuffer (performance, ultraLow) have a 24-bit depth
     // buffer whose step exceeds LAKE_BED_DEPTH_M beyond ~1.5 km (near 0.2 m, far 45 km), so the
-    // lake and its levelled bed z-fight (#flicker). Push water behind the bed's depth, as the sea does.
+    // lake and its levelled bed, which lies BELOW the water, z-fight. Unlike the sea, whose
+    // terrain sits above it, the water must win: pull it one depth step toward the camera.
+    // (Ignored under logarithmicDepthBuffer, where gl_FragDepth separates them exactly.)
     polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 4,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
 }
 
