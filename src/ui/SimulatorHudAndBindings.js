@@ -1,3 +1,4 @@
+import { applyLogarithmicDepthBuffer } from '../config/depthBufferMode.js';
 import { APPROACH_DATA } from '../config/approachData.js';
 import { papiIndicator } from './papiIndicator.js';
 import { carrierApproachIndicator, drawCarrierApproachCue } from './carrierApproachIndicator.js';
@@ -675,8 +676,11 @@ class SimulatorHudAndBindingsMethods {
     if (select) select.value = this.renderQuality;
     try { localStorage.setItem(RENDER_QUALITY_KEY, this.renderQuality); } catch { /* Session-only setting. */ }
     // Streamed terrain takes the new defines in the next frame's update; link them before drawing.
+    // The log depth buffer is a shader define, so it follows the preset live; materials
+    // recompile in the warmup below.
+    applyLogarithmicDepthBuffer(this, preset.logarithmicDepthBuffer ?? true);
     this.qualityShaderWarmup?.request();
-    if (prevPreset && (prevPreset.antialias !== preset.antialias || prevPreset.logarithmicDepthBuffer !== preset.logarithmicDepthBuffer)) {
+    if (prevPreset && prevPreset.antialias !== preset.antialias) {
       this.showToast?.(() => t('quality.antialias.restart.hint'));
     }
   }
