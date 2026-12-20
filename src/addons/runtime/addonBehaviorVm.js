@@ -4,9 +4,9 @@ import { memoizePromiseFactory, newQuickJSWASMModuleFromVariant } from 'quickjs-
 import { MAX_BEHAVIOR_SOURCE_BYTES, MAX_BEHAVIOR_MESSAGE_BYTES } from './behaviorLimits.js';
 const getQuickJS = memoizePromiseFactory(() => newQuickJSWASMModuleFromVariant(releaseSync));
 const GUEST_DEADLINE_MS = 25;
-// Cold module evaluation and create() run once per VM, off the per-tick path; they get a
-// wider wall-clock budget so a descheduled thread or a cold wasm module cannot fail a load.
-const GUEST_INIT_DEADLINE_MS = 250;
+// Off-thread (worker) cold module evaluation and create() run once per VM; keep the
+// default at GUEST_DEADLINE_MS so synchronous UI-thread callers cannot stall frames.
+export const GUEST_INIT_DEADLINE_MS = 250;
 const encoder = new TextEncoder();
 
 export async function createAddonBehaviorVm(source, descriptor, seed, options) {
@@ -22,6 +22,7 @@ export async function prepareAddonBehaviorVm(source, options) {
 function instantiateAddonBehaviorVm(QuickJS, source, descriptor, seed, {
   maxSourceBytes = MAX_BEHAVIOR_SOURCE_BYTES,
   maxMessageBytes = MAX_BEHAVIOR_MESSAGE_BYTES,
+  initDeadlineMs = GUEST_DEADLINE_MS,
 } = {}) {
   if (typeof source !== 'string' || encoder.encode(source).length > maxSourceBytes) {
     throw new Error('behavior-source-size');
@@ -39,7 +40,7 @@ function instantiateAddonBehaviorVm(QuickJS, source, descriptor, seed, {
     context.dispose();
     runtime.dispose();
   };
-  let budgetMs = GUEST_INIT_DEADLINE_MS;
+  let budgetMs = initDeadlineMs;
   const run = action => {
     deadline = performance.now() + budgetMs;
     const result = action();

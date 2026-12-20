@@ -15,7 +15,8 @@ export async function prepareFormationPilotPrograms(formations, signal, options)
     if (!program) continue;
     const key = formationPilotProgramKey(program);
     if (programs.has(key)) continue;
-    const pending = loadApprovedAddonSource(program, signal, options).then(source => prepareAddonBehaviorVm(source));
+    const vmOptions = options?.initDeadlineMs !== undefined ? { initDeadlineMs: options.initDeadlineMs } : undefined;
+    const pending = loadApprovedAddonSource(program, signal, options).then(source => prepareAddonBehaviorVm(source, vmOptions));
     programs.set(key, pending);
   }
   return new Map(await Promise.all([...programs].map(async ([key, pending]) => [key, await pending])));
