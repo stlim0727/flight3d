@@ -82,7 +82,7 @@ test('injected fighters and bombers have independent state and host-owned releas
   const { formations } = bind(manifest);
   const combat = new AirToAirMissileSystem();
   assert.throws(() => combat.spawnFormation(formations[0]), /not-loaded/);
-  combat.formationPilotPrograms = await prepareFormationPilotPrograms(formations, null, { fetchImpl });
+  combat.formationPilotPrograms = await prepareFormationPilotPrograms(formations, null, { fetchImpl, initDeadlineMs: 250 });
   const fighters = combat.spawnFormation(formations[0]);
   const [bomber] = combat.spawnFormation(formations[1]);
   try {
@@ -109,7 +109,7 @@ test('invalid guest controls cannot reach the aircraft or release payload', asyn
   const { manifest, fetchImpl } = fixture(source.replace('elevator: 0.01', 'elevator: 2'));
   const { formations } = bind(manifest);
   const combat = new AirToAirMissileSystem();
-  combat.formationPilotPrograms = await prepareFormationPilotPrograms(formations, null, { fetchImpl });
+  combat.formationPilotPrograms = await prepareFormationPilotPrograms(formations, null, { fetchImpl, initDeadlineMs: 250 });
   combat.spawnFormation(formations[0]);
   const [bomber] = combat.spawnFormation(formations[1]);
   try {

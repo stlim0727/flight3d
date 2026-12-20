@@ -1,4 +1,4 @@
-import { createAddonBehaviorVm } from './addonBehaviorVm.js';
+import { createAddonBehaviorVm, GUEST_INIT_DEADLINE_MS } from './addonBehaviorVm.js';
 
 const sessions = new Map();
 self.onmessage = async ({ data }) => {
@@ -15,7 +15,10 @@ self.onmessage = async ({ data }) => {
     let value;
     if (action === 'create') {
       if (sessions.has(session)) throw new Error('duplicate-behavior-session');
-      const ready = createAddonBehaviorVm(data.source, data.descriptor, data.seed, data.options);
+      const ready = createAddonBehaviorVm(data.source, data.descriptor, data.seed, {
+        initDeadlineMs: GUEST_INIT_DEADLINE_MS,
+        ...data.options,
+      });
       sessions.set(session, ready);
       await ready;
     } else {
