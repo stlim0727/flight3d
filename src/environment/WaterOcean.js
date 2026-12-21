@@ -5,30 +5,71 @@ import { SHORE_MAX_DIST_M, shoreDistanceUniforms } from './shoreDistanceField.js
 import { viirsNightUniforms } from './viirsNightLights.js';
 
 /**
+ * Shared procedural noise for sea and lake wind lanes, patches, and chop (tailfin parity).
+ */
+export const OCEAN_NOISE_GLSL = /* glsl */`
+  float seaHash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float seaVnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(seaHash21(i), seaHash21(i + vec2(1.0, 0.0)), f.x),
+               mix(seaHash21(i + vec2(0.0, 1.0)), seaHash21(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+
+  float gustCorner(vec2 o, vec2 id) {
+    float r = seaHash21(id) * 4.0 - 2.0;
+    vec2 g = vec2(abs(r) - 1.0, abs(abs(r + 1.0) - 2.0) - 1.0);
+    float k = max(0.0, 0.5 - dot(o, o));
+    k *= k;
+    return k * k * dot(g, o);
+  }
+
+  // Triangular-lattice gradient noise for wind lanes and ripples, about 0..1.
+  float gustNoise(vec2 p) {
+    float skew = (p.x + p.y) * 0.3660254;
+    vec2 cell = floor(p + skew);
+    vec2 a = p - cell + (cell.x + cell.y) * 0.21132487;
+    float side = step(a.y, a.x);
+    vec2 mid = vec2(side, 1.0 - side);
+    vec2 b = a - mid + 0.21132487;
+    vec2 c = a - 0.57735027;
+    return (gustCorner(a, cell) + gustCorner(b, cell + mid) + gustCorner(c, cell + 1.0)) * 38.0 + 0.5;
+  }
+`;
+
+/**
  * Sea colour, shared with the sky pass, which carries the same sea from the mesh rim to
  * the horizon (#751). `skyColor` is the haze colour the reflection is built on.
  */
 export const OCEAN_SURFACE_GLSL = /* glsl */`
   ${AERIAL_SEA_GLSL}
 
-  vec3 oceanSurfaceColor(vec3 viewDir, vec3 normal, float roughness, float sunVisibility,
-      vec3 sunDir, vec3 sunColor, vec3 skyColor, vec3 deepColor, vec3 shallowColor, float daylightScale) {
+  vec3 oceanSurfaceColorShaded(vec3 viewDir, vec3 normal, float roughness, float sunVisibility,
+      vec3 sunDir, vec3 sunColor, vec3 skyColor, vec3 deepColor, vec3 shallowColor, float daylightScale,
+      float glitterScale) {
     // Water is a dielectric (F0 ~ 0.02), with stronger sky reflection at grazing angles.
     float cosTheta = clamp(dot(viewDir, normal), 0.0, 1.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
-    float nDotH = max(0.0, dot(normal, normalize(sunDir + viewDir)));
+    float fresnel = 0.0204 + 0.96 * pow(1.0 - cosTheta, 5.0);
+    vec3 halfVec = normalize(sunDir + viewDir);
+    float nDotH = max(0.0, dot(normal, halfVec));
     float daylight = smoothstep(-0.04, 0.15, sunDir.y);
-    // Unresolved ripples broaden the sun reflection instead of sparkling at subpixel scale.
-    // Gaussian microfacet lobe (as tailfin's sea): tight falloff without a long GGX tail,
-    // calibrated so its peak at normal incidence matches the former GGX lobe (0.02 / (pi * alpha2)).
+    // Gaussian slope distribution of unresolved facets (tailfin parity): normalized by
+    // variance, with view-dependent masking and soft highlight rolloff so the sun glint
+    // does not blow out into a flat white disc at altitude.
     float alpha2 = pow(roughness, 4.0);
     float ndhClamped = clamp(nDotH, 0.01, 1.0);
     float slopeSq = 1.0 / (ndhClamped * ndhClamped) - 1.0;
     float glintVariance = alpha2 * 1.5 + 0.002;
-    float glintPeak = 0.02 / max(0.00001, 3.14159265 * alpha2);
-    float glintFresnel = 1.0 + 1.85 * pow(1.0 - clamp(dot(viewDir, normalize(sunDir + viewDir)), 0.0, 1.0), 5.0);
-    float sunGlint = min(8.0, glintPeak * exp(-slopeSq / glintVariance) * glintFresnel)
-      * daylight * sunVisibility;
+    float distribution = exp(-slopeSq / glintVariance) / max(0.00001, 3.14159265 * glintVariance);
+    float specF = 0.0204 + 0.98 * pow(1.0 - clamp(dot(viewDir, halfVec), 0.0, 1.0), 5.0);
+    float glint = distribution * specF * glitterScale / (max(cosTheta, 0.025) * 3.6 + 0.22);
+    float sunGlint = (glint * 1.26 / (glint * 0.34 + 1.0)) * daylight * sunVisibility;
     float skyHeight = clamp(reflect(-viewDir, normal).y, 0.0, 1.0);
     vec3 skyReflection = mix(skyColor, skyColor * vec3(0.42, 0.62, 0.85), sqrt(skyHeight));
     vec3 waterColor = mix(deepColor, shallowColor, 0.12) * mix(0.08, 0.7 * daylightScale, daylight);
@@ -36,6 +77,12 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
     // water body and unresolved ripples. The sky reflection dims with them: it is most
     // of what a chase camera sees, and left alone it would hide the height cue (#648).
     return mix(waterColor, skyReflection, fresnel) * mix(0.55, 1.0, sunVisibility) + sunColor * sunGlint;
+  }
+
+  vec3 oceanSurfaceColor(vec3 viewDir, vec3 normal, float roughness, float sunVisibility,
+      vec3 sunDir, vec3 sunColor, vec3 skyColor, vec3 deepColor, vec3 shallowColor, float daylightScale) {
+    return oceanSurfaceColorShaded(viewDir, normal, roughness, sunVisibility,
+      sunDir, sunColor, skyColor, deepColor, shallowColor, daylightScale, 1.0);
   }
 
   // The sea where a sight line leaving the eye along "direction" strikes the sphere, every
@@ -187,39 +234,7 @@ export class WaterOcean {
         uniform vec4 uViirsNightBounds;
         uniform float uSeaState;
 
-        float seaHash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-
-        float seaVnoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(seaHash21(i), seaHash21(i + vec2(1.0, 0.0)), f.x),
-                     mix(seaHash21(i + vec2(0.0, 1.0)), seaHash21(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-
-        float gustCorner(vec2 o, vec2 id) {
-          float r = seaHash21(id) * 4.0 - 2.0;
-          vec2 g = vec2(abs(r) - 1.0, abs(abs(r + 1.0) - 2.0) - 1.0);
-          float k = max(0.0, 0.5 - dot(o, o));
-          k *= k;
-          return k * k * dot(g, o);
-        }
-
-        // Triangular-lattice gradient noise for wind lanes and ripples, about 0..1.
-        float gustNoise(vec2 p) {
-          float skew = (p.x + p.y) * 0.3660254;
-          vec2 cell = floor(p + skew);
-          vec2 a = p - cell + (cell.x + cell.y) * 0.21132487;
-          float side = step(a.y, a.x);
-          vec2 mid = vec2(side, 1.0 - side);
-          vec2 b = a - mid + 0.21132487;
-          vec2 c = a - 0.57735027;
-          return (gustCorner(a, cell) + gustCorner(b, cell + mid) + gustCorner(c, cell + 1.0)) * 38.0 + 0.5;
-        }
+        ${OCEAN_NOISE_GLSL}
 
         ${OCEAN_SURFACE_GLSL}
 
@@ -300,8 +315,10 @@ export class WaterOcean {
           float roughness = pow(pow(uRoughness * 0.714, 4.0) + waves.z, 0.25);
           vec3 lightDir = normalize(uSunDir);
           float sunVisibility = mix(1.0, getShadowMask(), smoothstep(-0.04, 0.15, lightDir.y));
-          vec3 finalColor = oceanSurfaceColor(viewDir, normal, roughness, sunVisibility,
-            lightDir, uSunColor, uFogColor, uDeepColor, uShallowColor, uDaylightScale);
+          float sunBreak = smoothstep(0.19, 0.86, seaRipples * 0.68 + seaPatch * 0.32);
+          float glitter = mix(0.58, 1.53, sunBreak);
+          vec3 finalColor = oceanSurfaceColorShaded(viewDir, normal, roughness, sunVisibility,
+            lightDir, uSunColor, uFogColor, uDeepColor, uShallowColor, uDaylightScale, glitter);
 
           // Coastal Beer's law shallow water tint + AA-faded breaker foam (tailfin parity).
           #if !(defined(WATER_FLAT) && WATER_FLAT == 1)

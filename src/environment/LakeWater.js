@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OCEAN_SURFACE_GLSL } from './WaterOcean.js';
+import { OCEAN_NOISE_GLSL, OCEAN_SURFACE_GLSL } from './WaterOcean.js';
 
 /**
  * Procedural lake water (#1170, #1444).
@@ -180,6 +180,7 @@ export function createLakeWaterMaterial(quality = 'high') {
 
       varying vec3 vWorldPos;
 
+      ${OCEAN_NOISE_GLSL}
       ${OCEAN_SURFACE_GLSL}
 
       // The sea's ripple filter: ripples finer than a few pixels per cycle turn
@@ -207,10 +208,22 @@ export function createLakeWaterMaterial(quality = 'high') {
         #if defined(WATER_FLAT) && WATER_FLAT == 1
           vec3 ripples = vec3(0.0);
           vec3 normal = vec3(0.0, 1.0, 0.0);
+          float lakePatch = 0.5;
+          float lakeRipples = 0.5;
         #else
-          // Sheltered water: catspaw ripples only, weaker than the sea's.
+          // Sheltered water: catspaw ripples plus broad tailfin-style wind lanes and patches
+          // so lakes stay textured from altitude instead of collapsing to a flat teal sheet.
           vec2 dpdx = dFdx(vWorldPos.xz), dpdy = dFdy(vWorldPos.xz);
           float footprint = max(length(dpdx), length(dpdy));
+          vec2 lakeXZ = vWorldPos.xz;
+          vec2 windDir = vec2(0.842, 0.54);
+          vec2 windDrift = lakeXZ - windDir * uTime * 2.1;
+          vec2 windLanes = vec2(dot(windDrift, windDir), dot(windDrift, vec2(-0.54, 0.842)));
+          vec2 patchUv = vec2(dot(lakeXZ, vec2(0.00057, 0.00041)), dot(lakeXZ, vec2(-0.0012, 0.00164))) - uTime * vec2(0.004, 0.0015);
+          float lakePatch = gustNoise(patchUv) * 0.6 + gustNoise(patchUv * 2.3 + 7.1) * 0.4;
+          float lakeStreak = gustNoise(windLanes * vec2(0.0027, 0.0063) + lakePatch * vec2(1.28, -1.57));
+          float lakeSmallGust = gustNoise(windDrift * 0.0138 + lakeStreak * 1.45);
+          float lakeRipples = mix(lakeStreak, lakeSmallGust, (1.0 - smoothstep(10.0, 58.0, footprint)) * 0.41);
           vec3 ripples;
           // Far away even the longest ripple (2.4 m, k 2.62) is under three pixels
           // a cycle and the filter leaves only its roughness: a plain reflection
@@ -223,13 +236,25 @@ export function createLakeWaterMaterial(quality = 'high') {
                     + rippleSlope(vec2(0.8, 0.6), 0.016, 0.57, 0.9, dpdx, dpdy)
                     + rippleSlope(vec2(-0.9, 0.3), 0.020, 0.31, 0.8, dpdx, dpdy);
           }
-          vec3 normal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
+          // Subtle wind-lane tilt so broad gusts stay legible in the sky reflection at altitude,
+          // using independent lakeStreak/lakePatch axes and fading at far grazing footprints.
+          float gustState = smoothstep(0.16, 0.85, lakePatch) * 0.75 + 0.68;
+          float laneFade = 1.0 - smoothstep(40.0, 180.0, footprint);
+          vec2 laneSlope = (vec2(lakeStreak, lakePatch) - 0.5) * 0.032 * gustState * laneFade;
+          vec3 normal = normalize(vec3(-(ripples.x + laneSlope.x), 1.0, -(ripples.y + laneSlope.y)));
         #endif
-        float roughness = pow(pow(uRoughness * 0.714, 4.0) + ripples.z, 0.25);
+        float gustRough = mix(0.82, 1.18, clamp(lakePatch * 0.6 + lakeRipples * 0.4, 0.0, 1.0));
+        float roughness = pow(pow(uRoughness * 0.714 * gustRough, 4.0) + ripples.z, 0.25);
         vec3 lightDir = normalize(uSunDir);
         float sunVisibility = mix(1.0, getShadowMask(), smoothstep(-0.04, 0.15, lightDir.y));
-        vec3 color = oceanSurfaceColor(viewDir, normal, roughness, sunVisibility,
-          lightDir, uSunColor, uFogColor, uDeepColor, uShallowColor, uDaylightScale);
+        // Tailfin lake-body modulation: break up the uniform teal sheet with wind-dappled tones.
+        float bodyMod = (lakePatch * 0.46 + 0.77) * (lakeRipples * 0.16 + 0.92);
+        vec3 lakeDeep = uDeepColor * bodyMod;
+        vec3 lakeShallow = mix(uDeepColor, uShallowColor, clamp(lakePatch * 0.65 + lakeRipples * 0.35, 0.0, 1.0)) * bodyMod;
+        float sunBreak = smoothstep(0.19, 0.86, lakeRipples * 0.68 + lakePatch * 0.32);
+        float glitter = mix(0.58, 1.53, sunBreak);
+        vec3 color = oceanSurfaceColorShaded(viewDir, normal, roughness, sunVisibility,
+          lightDir, uSunColor, uFogColor, lakeDeep, lakeShallow, uDaylightScale, glitter);
 
         // The sea's height-weighted haze, so lake and sea fade alike.
         float dist = length(cameraPosition - vWorldPos);

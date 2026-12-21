@@ -205,4 +205,16 @@ test('lake water material is pulled in front of its bed for non-logarithmic dept
   const material = createLakeWaterMaterial('performance');
   assert.equal(material.polygonOffset, true);
   assert.ok(material.polygonOffsetFactor < 0 && material.polygonOffsetUnits < 0);
+  material.dispose();
+});
+
+test('lake water includes tailfin wind-lane modulation and soft Gaussian glint breakup', () => {
+  const material = createLakeWaterMaterial('balanced');
+  const shader = material.fragmentShader;
+  assert.ok(shader.includes('gustNoise('), 'uses shared triangular-lattice gustNoise');
+  assert.ok(shader.includes('oceanSurfaceColorShaded('), 'uses glint-broken shading helper');
+  assert.ok(shader.includes('sunBreak'), 'breaks sun glint across wind lanes');
+  assert.ok(!shader.includes('min(8.0, glintPeak'), 'no hard-clamped peak glint blow-out');
+  assert.ok(shader.includes('glint * 1.26 / (glint * 0.34 + 1.0)'), 'soft glint highlight rolloff');
+  material.dispose();
 });
