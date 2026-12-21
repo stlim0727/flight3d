@@ -123,6 +123,12 @@ class SimulatorHudAndBindingsMethods {
     this.controls.onCycleCamera = () => {
       this.squadronSpectator?.prepareCameraSelection?.();
       const modeName = this.cameraSystem.cycleMode();
+      if (!this.cameraSystem.crashView) {
+        const persistedMode = this.cameraSystem.pendingCockpitEntry
+          ? CameraSystem.MODES.COCKPIT
+          : (this.cameraSystem.autoSwitch ? CameraSystem.MODES.AUTO : this.cameraSystem.mode);
+        this.cameraSystem.setPreferredStartMode?.(persistedMode);
+      }
       if (this.demoDirector && this.demoDirector.isActive) {
         this.demoDirector.onUserCameraChange();
       }
@@ -136,6 +142,10 @@ class SimulatorHudAndBindingsMethods {
       this.squadronSpectator?.prepareCameraSelection?.();
       const ok = this.cameraSystem.setMode(mode, true);
       if (this.demoDirector?.isActive) this.demoDirector.onUserCameraChange();
+      if ((ok !== false || (this.cameraSystem.pendingCockpitEntry && mode === CameraSystem.MODES.COCKPIT))
+          && !this.cameraSystem.crashView) {
+        this.cameraSystem.setPreferredStartMode?.(mode);
+      }
       if (ok !== false) {
         this.showToast(() => t('notice.camera', { name: this.cameraSystem.getModeName() }));
         this.debriefOverlay?.updateFoldCameraLabel?.();
@@ -1026,8 +1036,12 @@ class SimulatorHudAndBindingsMethods {
       this._mapPlacesPromise = loadMapFlightPlaces()
         .then(places => {
           this.mapPlaces = places;
-          this.lobbyScreen?.setMapPlaces(places);
-          return places;
+          if (this.lobby?.mapPlan?.airport?.code
+              && !this.mapPlaces.airports?.some(entry => entry.code === this.lobby.mapPlan.airport.code)) {
+            this.mapPlaces.airports = [...(this.mapPlaces.airports ?? []), this.lobby.mapPlan.airport];
+          }
+          this.lobbyScreen?.setMapPlaces(this.mapPlaces);
+          return this.mapPlaces;
         })
         .catch(error => {
           this._mapPlacesPromise = null;

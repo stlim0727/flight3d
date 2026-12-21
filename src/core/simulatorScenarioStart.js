@@ -1,7 +1,7 @@
 import { regionalCruise } from '../config/regionalCruises.js';
 import { ScenarioStartCoordinator } from './ScenarioStartCoordinator.js';
 import { applyDeclaredTimeOfDay, applyResolvedTimeOfDay, saveSimulatorPreferences } from '../config/simulatorPreferences.js';
-import { saveFlightSelection } from '../config/flightSelection.js';
+import { saveFlightSelection, saveSavedMapPlan } from '../config/flightSelection.js';
 import { isScenarioAvailable } from '../config/scenarioRegistry.js';
 import { MAP_START_STATE_KEYS, mapCruisePoint, mapPlanCustomOrigin, mapPlanLabel } from '../config/mapFlightPlaces.js';
 import { resolveMapFlightPlan } from '../config/mapFlightPlan.js';
@@ -194,7 +194,21 @@ export function createSimulatorScenarioStart(sim) {
       });
       saveSimulatorPreferences({ demoProfile: request.demoProfile });
       // Exclusive Pack sorties must not overwrite the user's saved Base selection.
-      if (!sim.activePackState) saveFlightSelection(request);
+      if (!sim.activePackState) {
+        saveFlightSelection(request);
+        const rawPlan = sim.lobby?.mapPlan;
+        if (request.mapPlan && rawPlan && rawPlan.state !== 'none') {
+          const airportSnapshot = rawPlan.airportCode
+            ? sim.mapPlaces?.airports?.find(entry => entry.code === rawPlan.airportCode)
+            : null;
+          saveSavedMapPlan({
+            ...rawPlan,
+            ...(airportSnapshot ? { airport: airportSnapshot } : {}),
+          });
+        } else {
+          saveSavedMapPlan(null);
+        }
+      }
       sim.uncleanExitTracker?.markStage(`flying:${sim.activeAirport}:${request.scenario}:${sim.renderQuality ?? 'unknown'}`);
 
       if (sim.multiplayer?.active && sim.multiplayer.preparing) sim.gameFlow.pause();
@@ -206,7 +220,8 @@ function resolveLobbyMapPlan(sim) {
   const choice = sim.lobby?.mapPlan;
   if (!choice || choice.state === 'none') return null;
   const catalog = sim.mapPlaces;
-  const airport = catalog?.airports?.find(entry => entry.code === choice.airportCode);
+  const airport = catalog?.airports?.find(entry => entry.code === choice.airportCode)
+    ?? (choice.airport?.code === choice.airportCode ? choice.airport : null);
   const point = mapCruisePoint(choice, catalog);
   const [runwayId, endId] = (choice.runwayKey ?? '').split(':');
   const origin = mapPlanCustomOrigin(choice, catalog, sim.lobby?.airport ?? sim.activeAirport);

@@ -898,11 +898,25 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   mapBookmarkToggle?.addEventListener('click', onActiveBookmarkToggle);
   placeBookmarkToggle?.addEventListener('click', onActiveBookmarkToggle);
   function setMapPlaces(places = {}) {
-    mapCatalog = { airports: places.airports ?? [], points: places.points ?? [], regions: places.regions ?? specialRegionPlaces() };
+    const activePlan = getMapPlan?.() ?? null;
+    const airports = [...(places.airports ?? [])];
+    if (activePlan?.airport?.code && !airports.some(entry => entry.code === activePlan.airport.code)) {
+      airports.push(activePlan.airport);
+    }
+    if (activePlan?.point && !(places.points ?? []).some(point => point.id === activePlan.point.id)) {
+      customPoint = { ...activePlan.point, kind: 'point' };
+    }
+    if (activePlan?.tileId) {
+      mapPlanTileId = activePlan.tileId;
+    }
+    mapCatalog = { airports, points: places.points ?? [], regions: places.regions ?? specialRegionPlaces() };
     if (mapAirportSelect) {
       mapAirportSelect.replaceChildren();
       addOption(mapAirportSelect, '', t('lobby.map.none'));
       for (const airport of mapCatalog.airports) addOption(mapAirportSelect, airport.code, `${airport.code} · ${airport.name}`);
+      if (activePlan?.airportCode && ![...mapAirportSelect.options].some(option => option.value === activePlan.airportCode)) {
+        addOption(mapAirportSelect, activePlan.airportCode, activePlan.airportCode);
+      }
     }
     if (mapPointSelect) {
       mapPointSelect.replaceChildren();

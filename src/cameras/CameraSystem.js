@@ -152,7 +152,9 @@ export class CameraSystem {
         const stored = localStorage.getItem('flight3d.startCameraMode');
         if (stored !== null && stored !== '') {
           const parsed = parseInt(stored, 10);
-          if (Number.isFinite(parsed)) return parsed;
+          if (Number.isInteger(parsed) && parsed >= CameraSystem.MODES.COCKPIT && parsed <= CameraSystem.MODES.HUD) {
+            return parsed;
+          }
         }
       }
     } catch {}
@@ -162,12 +164,16 @@ export class CameraSystem {
     try {
       if (typeof localStorage !== 'undefined') {
         const stored = localStorage.getItem('flight3d.startCameraMode');
-        return stored !== null && stored !== '';
+        if (stored !== null && stored !== '') {
+          const parsed = parseInt(stored, 10);
+          return Number.isInteger(parsed) && parsed >= CameraSystem.MODES.COCKPIT && parsed <= CameraSystem.MODES.HUD;
+        }
       }
     } catch {}
     return false;
   }
   setPreferredStartMode(mode) {
+    if (!Number.isInteger(mode) || mode < CameraSystem.MODES.COCKPIT || mode > CameraSystem.MODES.HUD) return;
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('flight3d.startCameraMode', String(mode));

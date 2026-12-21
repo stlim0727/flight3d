@@ -84,6 +84,7 @@ import { isScenarioAvailable } from './config/scenarioRegistry.js';
 import {
   loadSavedFlightSelection,
   loadSavedDestination,
+  loadSavedMapPlan,
   saveSavedAircraft,
 } from './config/flightSelection.js';
 import { resolveFlightUrl, parsePoseUrlParams, shouldLaunchFlight } from './config/flightUrls.js';
@@ -499,7 +500,16 @@ class FlightSimulator {
     this.replayRecorder = new ReplayRecorder();
     this.replayStore = new ReplayStore();
     this.debriefReplay = null;
-    this.lobby = { airport: savedSelection.airport, preset: savedSelection.scenario, aircraft: savedSelection.aircraft, pilotMode: 'human', destination: loadSavedDestination(), mapPlan: null };
+    const urlHasTerrain = new URLSearchParams(window.location.search).has('terrain');
+    const savedMapPlan = (!this.activePackState && !urlHasTerrain) ? loadSavedMapPlan() : null;
+    this.lobby = {
+      airport: savedSelection.airport,
+      preset: savedMapPlan?.state ?? savedSelection.scenario,
+      aircraft: savedSelection.aircraft,
+      pilotMode: 'human',
+      destination: loadSavedDestination(),
+      mapPlan: savedMapPlan,
+    };
     this.destinationAirport = this.lobby.destination;
     this.currentAircraftId = savedSelection.aircraft;
     this.lastPresetType = savedSelection.scenario;
