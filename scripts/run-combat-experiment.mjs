@@ -65,8 +65,9 @@ export async function main(args = process.argv.slice(2)) {
   const git = args => {
     try {
       return execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 5000 }).trim();
-    } catch {
-      return null;
+    } catch (error) {
+      if (error?.code === 'ETIMEDOUT') return null;
+      throw error;
     }
   };
   const metadata = { revision: null, dirty: null,
