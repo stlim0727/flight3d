@@ -232,7 +232,21 @@ export function createLocalLoadDump(inputLatency = null, g = globalThis) {
   if (!g.performance) return null;
   const now = () => g.performance.now();
   const state = createStartupTraceState({ clock: now, ownOrigin: pageOrigin(g), bootId: newBootId(g) });
+  const markIfVisible = () => {
+    if (g.document?.visibilityState === 'visible') {
+      noteFirstVisible(state, now());
+      return true;
+    }
+    return false;
+  };
+  if (!markIfVisible() && typeof g.document?.addEventListener === 'function') {
+    const onVisibility = () => {
+      if (markIfVisible()) g.document.removeEventListener('visibilitychange', onVisibility);
+    };
+    g.document.addEventListener('visibilitychange', onVisibility, { passive: true });
+  }
   return (readyMs = null) => {
+    markIfVisible();
     if (readyMs !== null && Number.isFinite(readyMs)) {
       noteReady(state, readyMs, 'booting-class');
     }
