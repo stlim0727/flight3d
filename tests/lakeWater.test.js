@@ -218,3 +218,15 @@ test('lake water includes tailfin wind-lane modulation and soft Gaussian glint b
   assert.ok(shader.includes('glint * 1.26 / (glint * 0.34 + 1.0)'), 'soft glint highlight rolloff');
   material.dispose();
 });
+
+test('lake water samples shared shore imagery atlas for satellite tinting and soft shorelines', () => {
+  const material = createLakeWaterMaterial('balanced');
+  assert.ok('uShoreImageryTex' in material.uniforms, 'exposes shared imagery atlas uniform');
+  assert.ok('uShoreFieldTex' in material.uniforms, 'exposes shared shore distance uniform');
+  assert.ok('uShoreFieldBounds' in material.uniforms, 'exposes shared shore bounds uniform');
+  const shader = material.fragmentShader;
+  assert.ok(shader.includes('uShoreImageryTex'), 'reads satellite lake colour');
+  assert.ok(shader.includes('uShoreFieldTex'), 'softens shading near shore');
+  assert.ok(shader.includes('textureLod(uShoreImageryTex, shoreUv, 0.0)'), 'no implicit derivatives in dynamic branch');
+  material.dispose();
+});
