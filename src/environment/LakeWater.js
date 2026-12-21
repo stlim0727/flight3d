@@ -236,9 +236,11 @@ export function createLakeWaterMaterial(quality = 'high') {
                     + rippleSlope(vec2(0.8, 0.6), 0.016, 0.57, 0.9, dpdx, dpdy)
                     + rippleSlope(vec2(-0.9, 0.3), 0.020, 0.31, 0.8, dpdx, dpdy);
           }
-          // Subtle wind-lane tilt so broad gusts stay legible in the sky reflection at altitude.
+          // Subtle wind-lane tilt so broad gusts stay legible in the sky reflection at altitude,
+          // using independent lakeStreak/lakePatch axes and fading at far grazing footprints.
           float gustState = smoothstep(0.16, 0.85, lakePatch) * 0.75 + 0.68;
-          vec2 laneSlope = (vec2(lakeStreak, lakeRipples) - 0.5) * 0.032 * gustState;
+          float laneFade = 1.0 - smoothstep(40.0, 180.0, footprint);
+          vec2 laneSlope = (vec2(lakeStreak, lakePatch) - 0.5) * 0.032 * gustState * laneFade;
           vec3 normal = normalize(vec3(-(ripples.x + laneSlope.x), 1.0, -(ripples.y + laneSlope.y)));
         #endif
         float gustRough = mix(0.82, 1.18, clamp(lakePatch * 0.6 + lakeRipples * 0.4, 0.0, 1.0));
