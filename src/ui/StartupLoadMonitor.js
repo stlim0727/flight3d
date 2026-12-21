@@ -224,12 +224,21 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
   return monitor;
 }
 
+const FALLBACK_RESOURCE_BUFFER_SIZE = 1000;
+
 /**
  * Snapshot-only local dump builder for boots where telemetry/observers are disabled.
  * Installs no observers and sends nothing to analytics.
  */
 export function createLocalLoadDump(inputLatency = null, g = globalThis) {
   if (!g.performance) return null;
+  // Default Resource Timing buffers hold only 250 entries; raise the cap so long boots
+  // don't silently drop later requests when no PerformanceObserver is active.
+  try {
+    g.performance.setResourceTimingBufferSize?.(FALLBACK_RESOURCE_BUFFER_SIZE);
+  } catch {
+    // Ignore unsupported or restricted buffer resizing.
+  }
   const now = () => g.performance.now();
   const state = createStartupTraceState({ clock: now, ownOrigin: pageOrigin(g), bootId: newBootId(g) });
   const markIfVisible = () => {
@@ -245,13 +254,21 @@ export function createLocalLoadDump(inputLatency = null, g = globalThis) {
     };
     g.document.addEventListener('visibilitychange', onVisibility, { passive: true });
   }
-  return (readyMs = null) => {
+  const dump = (readyMs = null) => {
     markIfVisible();
-    if (readyMs !== null && Number.isFinite(readyMs)) {
+    if (readyMs !== null && Number.isFinite(readyMs) && state.readySource !== 'failed') {
       noteReady(state, readyMs, 'booting-class');
     }
     return buildLoadDump(g, state, inputLatency);
   };
+  dump.noteStage = value => {
+    if (state.ready === null && Number.isFinite(value)) inputLatency?.mark(`stage:${value}`);
+  };
+  dump.noteFailed = () => {
+    if (state.ready === null) state.readySource = 'failed';
+  };
+  dump.noteSelection = selection => noteSelection(state, selection);
+  return dump;
 }
 
 function buildLoadDump(g, state, inputLatency) {

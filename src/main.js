@@ -162,7 +162,7 @@ const startupProgress = new StartupProgressView();
 SimulatorInputCoordinator.installStartupInputShield();
 
 async function startupStage(value, message) {
-  startupTrace?.noteStage(value);
+  (startupTrace ?? localLoadDump)?.noteStage(value);
   startupProgress.stage(value, message);
   await new Promise(resolve => requestAnimationFrame(resolve));
 }
@@ -198,7 +198,7 @@ async function startupDetail(key) {
 }
 
 function showStartupError(error) {
-  startupTrace?.noteFailed();
+  (startupTrace ?? localLoadDump)?.noteFailed();
   startupProgress.fail();
   console.error('Simulator startup failed:', error);
   bindText(document.getElementById('startup-status'), () => t('startup.failed'));
@@ -212,9 +212,8 @@ function showStartupError(error) {
 const inputLatency = installInputLatencyMonitor();
 // Per-asset load timing for the same boot window, reported to analytics once the overlay lifts.
 const startupTrace = installStartupLoadMonitor(inputLatency);
-installLoadDumpButton(startupTrace, globalThis, {
-  fallbackDump: startupTrace ? null : createLocalLoadDump(inputLatency),
-});
+const localLoadDump = startupTrace ? null : createLocalLoadDump(inputLatency);
+installLoadDumpButton(startupTrace, globalThis, { fallbackDump: localLoadDump });
 
 /**
  * Main Simulation Coordinator
@@ -283,7 +282,7 @@ class FlightSimulator {
       }
       : baseSavedSelection;
     // Pinned now: by emit time the lobby context may already describe a flight the user started.
-    startupTrace?.noteSelection(savedSelection);
+    (startupTrace ?? localLoadDump)?.noteSelection(savedSelection);
     this.performanceTelemetryEnabled = getPostHogConfig().enabled;
     this.flightPerformance = new FlightPerformanceMonitor({ emit: report => trackFlightPerformance({
       ...report, device: readDevice(globalThis), gpu: this.performanceGpuClass,
