@@ -427,6 +427,9 @@ dialog.lobby-map-dialog::backdrop {
   border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, .22);
   background: #0f172a;
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
 }
 .lobby-map-dialog .lp-map {
   width: 100%;
