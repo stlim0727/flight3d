@@ -331,6 +331,7 @@ class FlightSimulator {
       logarithmicDepthBuffer: initialPreset.logarithmicDepthBuffer ?? true,
       powerPreference: 'high-performance'
     });
+    (startupTrace ?? localLoadDump)?.noteRenderer(this.renderer);
     this.renderer.setPixelRatio(renderPixelRatio(this.renderQuality, window.innerWidth, window.innerHeight,
       window.devicePixelRatio, savedSelection.aircraft));
     this.renderer.setSize(window.innerWidth, window.innerHeight);

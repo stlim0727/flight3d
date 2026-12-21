@@ -33,6 +33,7 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
 
   const now = () => g.performance.now();
   const state = createStartupTraceState({ clock: now, ownOrigin: pageOrigin(g), bootId: newBootId(g) });
+  let renderer = null;
   const supported = Observer.supportedEntryTypes || [];
   const cleanups = [];
 
@@ -93,7 +94,7 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
       flushReason: reason,
     });
     report.device = readDevice(g);
-    report.gpu = readGpuClass(g);
+    report.gpu = readGpuClass(g, renderer);
     initAnalytics().then(() => trackStartupTrace(report)).catch(() => {});
     return true;
   };
@@ -195,6 +196,7 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
       if (state.ready === null && Number.isFinite(value)) inputLatency?.mark(`stage:${value}`);
     },
     noteSelection(selection) { noteSelection(state, selection); },
+    noteRenderer(value) { renderer = value; },
     noteFailed() {
       if (state.ready === null) state.readySource = 'failed';
       emit({ forced: true, reason: 'failed' });
@@ -211,7 +213,7 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
      * Full local load report for a user-triggered download. Works before `ready` (stalled boot),
      * ignores the PostHog opt-out/one-shot guards, and never consumes the analytics emit.
      */
-    dump: () => buildLoadDump(g, state, inputLatency),
+    dump: () => buildLoadDump(g, state, inputLatency, renderer),
     emit,
     dispose() {
       if (settleTimer.id !== null) clearTimeout(settleTimer.id);
@@ -241,6 +243,7 @@ export function createLocalLoadDump(inputLatency = null, g = globalThis) {
   }
   const now = () => g.performance.now();
   const state = createStartupTraceState({ clock: now, ownOrigin: pageOrigin(g), bootId: newBootId(g) });
+  let renderer = null;
   const markIfVisible = () => {
     if (g.document?.visibilityState === 'visible') {
       noteFirstVisible(state, now());
@@ -259,19 +262,22 @@ export function createLocalLoadDump(inputLatency = null, g = globalThis) {
     if (readyMs !== null && Number.isFinite(readyMs) && state.readySource !== 'failed') {
       noteReady(state, readyMs, 'booting-class');
     }
-    return buildLoadDump(g, state, inputLatency);
+    return buildLoadDump(g, state, inputLatency, renderer);
   };
   dump.noteStage = value => {
-    if (state.ready === null && Number.isFinite(value)) inputLatency?.mark(`stage:${value}`);
+    if (state.ready !== null || !Number.isFinite(value)) return;
+    if (g.document?.body?.classList && !g.document.body.classList.contains('booting')) return;
+    inputLatency?.mark(`stage:${value}`);
   };
   dump.noteFailed = () => {
     if (state.ready === null) state.readySource = 'failed';
   };
   dump.noteSelection = selection => noteSelection(state, selection);
+  dump.noteRenderer = value => { renderer = value; };
   return dump;
 }
 
-function buildLoadDump(g, state, inputLatency) {
+function buildLoadDump(g, state, inputLatency, renderer = null) {
   collectSnapshot(g, state);
   const core = inputLatency?.state;
   const report = buildStartupTraceReport(state, {
@@ -281,7 +287,7 @@ function buildLoadDump(g, state, inputLatency) {
     flushReason: 'manual-dump',
   });
   report.device = readDevice(g);
-  report.gpu = readGpuClass(g);
+  report.gpu = readGpuClass(g, renderer);
   return {
     kind: 'flight3d-load-dump',
     capturedAt: new Date().toISOString(),
@@ -383,9 +389,9 @@ export function readDevice(g) {
  * low-cardinality and let insights exclude software-rendered CI traffic from real-user
  * percentiles. Reads the app's existing context, so no GL context is created for telemetry.
  */
-export function readGpuClass(g) {
+export function readGpuClass(g, renderer = null) {
   try {
-    const context = g.sim?.renderer?.getContext?.();
+    const context = (renderer ?? g.sim?.renderer)?.getContext?.();
     if (!context) return { softwareGpu: null, gpuClass: null };
     const extension = context.getExtension('WEBGL_debug_renderer_info');
     if (!extension) return { softwareGpu: null, gpuClass: null };
