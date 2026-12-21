@@ -597,25 +597,17 @@
           <div class="lobby-map-status-row"><p id="lobby-map-search-status" class="lobby-map-status" aria-live="polite"></p><button type="button" id="lobby-map-search-retry" class="btn" data-i18n="lobby.map.search.retry" hidden></button><a id="lobby-map-search-credit" class="lobby-map-status lobby-map-credit" href="https://www.geonames.org/export/" target="_blank" rel="noopener noreferrer" data-i18n="lobby.map.search.attribution">GeoNames · CC BY 4.0</a></div>
         </div>
         <div class="lobby-map-frame">
-          <svg id="lobby-map-svg" viewBox="0 0 1024 1024" role="img" data-i18n-aria-label="lobby.map.overview">
-            <rect x="0" y="0" width="1024" height="1024" class="lobby-map-backdrop"></rect>
-            <image href="%BASE_URL%scenery/world-lobby-land.svg" width="1024" height="1024" pointer-events="none"></image>
-            <g id="lobby-map-tiles" pointer-events="none"></g>
-            <g id="lobby-map-markers"></g>
-          </svg>
+          <div id="lobby-map-canvas" class="lp-map" role="region" data-i18n-aria-label="lobby.map.overview"></div>
+          <div id="lobby-map-fallback" class="lp-map-fallback" hidden data-i18n="lobby.map.fallback">Map tiles are unavailable right now. Search above to pick a location.</div>
           <div class="lobby-map-tools">
             <span class="lobby-label" data-i18n="lobby.map.pickPoint">지도에서 순항 시작 지점을 선택하세요.</span>
+            <button type="button" id="lobby-map-basemap" class="btn lp-basemap-btn" data-i18n="lobby.map.basemap.sat">🛰️ 위성</button>
             <button type="button" id="lobby-map-overview" class="btn" data-i18n="lobby.map.resetView">전체 지도</button>
           </div>
-          <div class="lobby-map-attribution" title="Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, OpenStreetMap contributors, and the GIS User Community">Tiles © <a href="https://www.esri.com/en-us/arcgis/products/arcgis-online/overview" target="_blank" rel="noopener">Esri</a> · © OpenStreetMap</div>
-          <div class="lobby-map-zoom" role="group" aria-label="Map zoom">
-            <button type="button" id="lobby-map-zoom-in" aria-label="Zoom in" data-i18n-aria-label="lobby.map.zoomIn" data-i18n-title="lobby.map.zoomIn" title="Zoom in">+</button>
-            <button type="button" id="lobby-map-zoom-out" aria-label="Zoom out" data-i18n-aria-label="lobby.map.zoomOut" data-i18n-title="lobby.map.zoomOut" title="Zoom out">−</button>
-          </div>
           <ul class="lobby-map-legend" aria-label="Map legend" data-i18n-aria-label="lobby.map.legend">
-            <li><svg viewBox="-8 -21 16 22" aria-hidden="true"><path class="lobby-map-legend-pin" d="M0 0C-1.6-2.6-7-7.5-7-12A7 7 0 1 1 7-12C7-7.5 1.6-2.6 0 0Z"/><circle class="lobby-map-legend-full" cx="0" cy="-12" r="3.2"/></svg><span data-i18n="lobby.map.tier.full">공항 시설 포함</span></li>
-            <li><svg viewBox="-8 -21 16 22" aria-hidden="true"><path class="lobby-map-legend-pin" d="M0 0C-1.6-2.6-7-7.5-7-12A7 7 0 1 1 7-12C7-7.5 1.6-2.6 0 0Z"/><circle cx="0" cy="-12" r="2.6" fill="#fff"/></svg><span data-i18n="lobby.map.tier.runway">이착륙 · 시설 없음</span></li>
-            <li><svg viewBox="-8 -8 16 16" aria-hidden="true"><circle class="lobby-map-legend-ring" cx="0" cy="0" r="4.5"/></svg><span data-i18n="lobby.map.tier.cruise">순항 시작만</span></li>
+            <li><span class="lp-legend-dot lp-legend-full" aria-hidden="true"></span><span data-i18n="lobby.map.tier.full">공항 시설 포함</span></li>
+            <li><span class="lp-legend-dot lp-legend-runway" aria-hidden="true"></span><span data-i18n="lobby.map.tier.runway">이착륙 · 시설 없음</span></li>
+            <li><span class="lp-legend-dot lp-legend-cruise" aria-hidden="true"></span><span data-i18n="lobby.map.tier.cruise">순항 시작만</span></li>
           </ul>
         </div>
         <div class="lobby-map-saved">
