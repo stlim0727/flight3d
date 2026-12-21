@@ -107,3 +107,91 @@ test('createLobbyLeafletMap defers Leaflet init, toggles basemap, and shows fall
   assert.equal(classes.has('lp-dark-tiles'), false);
   assert.equal(basemapBtn.attrs.get('aria-pressed'), 'true');
 });
+
+test('createLobbyLeafletMap removes pin when cleared, stops marker click propagation, and surfaces tile errors', async () => {
+  const removedLayers = [];
+  const stoppedEvents = [];
+  const tileHandlers = new Map();
+  let mapClickHandler = null;
+  let markerClickHandler = null;
+  let pinInstance = null;
+
+  const mockMap = {
+    setView() { return this; },
+    on(type, fn) {
+      if (type === 'click') mapClickHandler = fn;
+    },
+    removeLayer(layer) { removedLayers.push(layer); },
+    getBounds() { return { contains: () => true }; },
+    getZoom() { return 10; },
+    latLngToContainerPoint: () => ({ x: 100, y: 100, distanceTo: () => 0 }),
+    invalidateSize() {},
+    remove() {},
+  };
+  const mockL = {
+    Browser: { mobile: false },
+    DomEvent: { stopPropagation(ev) { stoppedEvents.push(ev); } },
+    map: () => mockMap,
+    tileLayer: () => {
+      const layer = {
+        on(type, fn) { tileHandlers.set(type, fn); return this; },
+        addTo() { return this; },
+      };
+      return layer;
+    },
+    layerGroup: () => ({ clearLayers() {}, addTo() { return this; } }),
+    divIcon: opts => opts,
+    marker: () => {
+      const m = {
+        on() { return this; },
+        addTo() { return this; },
+        setLatLng() {},
+        setIcon() {},
+        getLatLng: () => ({ lat: 37.5, lng: 126.5 }),
+      };
+      pinInstance = m;
+      return m;
+    },
+    circleMarker: () => ({
+      on(type, fn) {
+        if (type === 'click') markerClickHandler = fn;
+        return this;
+      },
+      bindTooltip() { return this; },
+      addTo() { return this; },
+    }),
+  };
+
+  const fallbackEl = { hidden: true, classList: { toggle() {} } };
+  const selected = [];
+  const controller = createLobbyLeafletMap({
+    container: { classList: { toggle() {} } },
+    fallbackEl,
+    getPlaces: () => [{ id: 'RKSI', kind: 'airport', latitude: 37.4691, longitude: 126.451 }],
+    getPlaceProfile: () => ({ landable: true, tier: 'full' }),
+    onSelectPlace: place => selected.push(place.id),
+    loadLeaflet: async () => mockL,
+    root: { L: mockL },
+  });
+
+  await controller.ensureInitialized();
+  controller.setActivePlace({ id: 'RKSI', kind: 'airport', latitude: 37.4691, longitude: 126.451 });
+  assert.ok(pinInstance, 'pin marker should be created for active place');
+
+  controller.setActivePlace(null);
+  assert.ok(removedLayers.includes(pinInstance), 'pin marker must be removed when active place is cleared');
+
+  const markerEvent = { tag: 'marker-click' };
+  assert.ok(markerClickHandler, 'circle marker click handler should be registered');
+  markerClickHandler(markerEvent);
+  assert.deepEqual(stoppedEvents, [markerEvent], 'marker click must stop propagation before map snap handler');
+  assert.deepEqual(selected, ['RKSI']);
+  assert.equal(typeof mapClickHandler, 'function');
+
+  tileHandlers.get('tileerror')?.();
+  assert.equal(fallbackEl.hidden, false, 'tile errors with zero loaded tiles should show fallback');
+  tileHandlers.get('tileload')?.();
+  assert.equal(fallbackEl.hidden, true, 'subsequent tile load should hide fallback');
+
+  controller.dispose();
+});

@@ -522,11 +522,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     onUnhydratedTiles: tileIds => queueGlobalTileHydration(tileIds),
   });
   function enableMapTiles() {
-    if (mapTilesEnabled) {
+    mapTilesEnabled = true;
+    if (leafletMap.isReady()) {
       leafletMap.invalidateSize();
       return;
     }
-    mapTilesEnabled = true;
     leafletMap.ensureInitialized();
   }
   function openMapDialog() {
