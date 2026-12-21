@@ -19,9 +19,13 @@ import {
   saveFlightSelection,
   hasPendingFlightSelection,
   DESTINATION_STORAGE_KEY,
+  MAP_PLAN_STORAGE_KEY,
   resolveDestination,
   loadSavedDestination,
   saveSavedDestination,
+  sanitizeSavedMapPlan,
+  loadSavedMapPlan,
+  saveSavedMapPlan,
 } from '../src/config/flightSelection.js';
 import { DEFAULT_SCENARIO, defaultScenarioForRegion } from '../src/config/scenarioRegistry.js';
 
@@ -294,4 +298,68 @@ test('patagonia defaults to cruise and resolves unavailable runway scenarios to 
     aircraft: 'B738',
     scenario: 'cruise',
   });
+});
+
+test('saved map plan roundtrips global airports and custom cruise points, and clears on null', () => {
+  const storage = createMockStorage();
+  assert.equal(MAP_PLAN_STORAGE_KEY, 'flight3d.mapPlan.v1');
+  assert.equal(loadSavedMapPlan(storage), null);
+
+  const airportPlan = {
+    state: 'approach',
+    airportCode: 'KJFK',
+    runwayKey: '04L:04L',
+    pointId: '',
+    tileId: '10-12',
+    airport: {
+      code: 'KJFK',
+      iata: 'JFK',
+      name: 'John F. Kennedy International',
+      latitude: 40.6413,
+      longitude: -73.7781,
+      elevationM: 4,
+      tileId: '10-12',
+      runways: [{ id: '04L/22R', lengthM: 3682 }],
+    },
+  };
+  saveSavedMapPlan(airportPlan, storage);
+  assert.deepEqual(loadSavedMapPlan(storage), airportPlan);
+
+  const pointPlan = {
+    state: 'cruise',
+    airportCode: '',
+    runwayKey: '',
+    pointId: 'custom-mount-everest',
+    point: {
+      kind: 'point',
+      id: 'custom-mount-everest',
+      label: 'Mount Everest',
+      latitude: 27.9881,
+      longitude: 86.925,
+      altitudeM: 9200,
+    },
+  };
+  saveFlightSelection({ airport: 'incheon', aircraft: 'F16', scenario: 'cruise', mapPlan: pointPlan }, storage);
+  assert.deepEqual(loadSavedMapPlan(storage), pointPlan);
+
+  // Omitting mapPlan in saveFlightSelection must not erase the saved map plan.
+  saveFlightSelection({ airport: 'incheon', aircraft: 'C172', scenario: 'cruise' }, storage);
+  assert.deepEqual(loadSavedMapPlan(storage), pointPlan);
+
+  // Saving null or state 'none' clears the saved map plan.
+  saveSavedMapPlan(null, storage);
+  assert.equal(loadSavedMapPlan(storage), null);
+  assert.equal(storage.getItem(MAP_PLAN_STORAGE_KEY), null);
+
+  saveSavedMapPlan(airportPlan, storage);
+  saveSavedMapPlan({ state: 'none', airportCode: 'KJFK' }, storage);
+  assert.equal(loadSavedMapPlan(storage), null);
+});
+
+test('sanitizeSavedMapPlan rejects invalid states, missing targets, and corrupt storage', () => {
+  assert.equal(sanitizeSavedMapPlan(null), null);
+  assert.equal(sanitizeSavedMapPlan({ state: 'valley', airportCode: 'KJFK' }), null);
+  assert.equal(sanitizeSavedMapPlan({ state: 'runway', airportCode: '', pointId: '' }), null);
+  assert.equal(sanitizeSavedMapPlan({ state: 'cruise', airportCode: 'RJTT', tileId: 'bad' }).tileId, undefined);
+  assert.equal(loadSavedMapPlan(createMockStorage({ [MAP_PLAN_STORAGE_KEY]: '{not json' })), null);
 });

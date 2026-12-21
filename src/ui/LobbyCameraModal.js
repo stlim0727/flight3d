@@ -5,8 +5,12 @@ const MODE_NAME_KEYS = {
   [CameraSystem.MODES.COCKPIT]: 'cockpit',
   [CameraSystem.MODES.CHASE]: 'chase',
   [CameraSystem.MODES.WING]: 'wing',
-  [CameraSystem.MODES.HUD]: 'hud',
+  [CameraSystem.MODES.TOWER]: 'tower',
   [CameraSystem.MODES.FLYBY]: 'flyby',
+  [CameraSystem.MODES.GEAR]: 'gear',
+  [CameraSystem.MODES.DRONE]: 'drone',
+  [CameraSystem.MODES.AUTO]: 'auto',
+  [CameraSystem.MODES.HUD]: 'hud',
 };
 
 function formatAxisVal(val, axis) {

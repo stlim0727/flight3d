@@ -395,3 +395,56 @@ test('resumeFlight preserves prior mode and auto camera state if lobby camera se
     else globalThis.localStorage = previousLocalStorage;
   }
 });
+
+test('CameraSystem validates preferred start camera modes across persistable range', () => {
+  const previousLocalStorage = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, val) => store.set(key, String(val)),
+    removeItem: (key) => store.delete(key),
+  };
+
+  try {
+    const cam = new CameraSystem(new THREE.PerspectiveCamera(), { addEventListener: () => {}, style: {} });
+    assert.equal(cam.hasCustomPreferredStartMode(), false);
+
+    // Valid modes including TOWER, GEAR, DRONE, AUTO, HUD
+    for (const mode of [
+      CameraSystem.MODES.COCKPIT,
+      CameraSystem.MODES.CHASE,
+      CameraSystem.MODES.WING,
+      CameraSystem.MODES.TOWER,
+      CameraSystem.MODES.FLYBY,
+      CameraSystem.MODES.GEAR,
+      CameraSystem.MODES.DRONE,
+      CameraSystem.MODES.AUTO,
+      CameraSystem.MODES.HUD,
+    ]) {
+      cam.setPreferredStartMode(mode);
+      assert.equal(cam.hasCustomPreferredStartMode(), true);
+      assert.equal(cam.getPreferredStartMode(), mode);
+    }
+
+    // Invalid modes must be ignored on write and degrade to CHASE on read
+    cam.setPreferredStartMode(CameraSystem.MODES.DIRECTOR);
+    assert.equal(cam.getPreferredStartMode(), CameraSystem.MODES.HUD);
+
+    store.set('flight3d.startCameraMode', '99');
+    assert.equal(cam.hasCustomPreferredStartMode(), false);
+    assert.equal(cam.getPreferredStartMode(), CameraSystem.MODES.CHASE);
+
+    store.set('flight3d.startCameraMode', 'not-a-number');
+    assert.equal(cam.hasCustomPreferredStartMode(), false);
+    assert.equal(cam.getPreferredStartMode(), CameraSystem.MODES.CHASE);
+
+    for (const malformed of ['2abc', '2.9', '-1', '']) {
+      store.set('flight3d.startCameraMode', malformed);
+      assert.equal(cam.hasCustomPreferredStartMode(), false);
+      assert.equal(cam.getPreferredStartMode(), CameraSystem.MODES.CHASE);
+    }
+  } finally {
+    if (previousLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousLocalStorage;
+  }
+});
