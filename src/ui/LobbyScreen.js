@@ -14,8 +14,7 @@ import { registerExternalDestinations } from '../config/externalDestinations.js'
 import { defaultMapBookmarks, indexedAirportPlace, indexedAirportPlaces, MAP_START_STATE_KEYS, specialRegionPlaces } from '../config/mapFlightPlaces.js';
 import { loadAirportManifest, loadAirportSearchIndex, loadAirportTile, findAirportByCode } from '../geospatial/airportIndex.js';
 import { loadPlaceManifest, loadPlaceSearchIndex } from '../geospatial/placeIndex.js';
-import { MAP_WIDTH, MAP_HEIGHT, mapCoordinates, projectToMap, fitMapViewBoxToAspect, markerScaleForViewBoxWidth, clusterMapPoints, unwrapMapX } from './mapBrowser.js';
-import { tilesForViewBox } from './lobbyMapTiles.js';
+import { createLobbyLeafletMap, DEFAULT_ZOOM } from './lobbyLeafletMap.js';
 import { airportDisplayName, airportProfile } from '../config/airportProfile.js';
 const MAP_SEARCH_LIMIT = 20;
 const BUILTIN_REGION_AIRPORT_CODES = Object.freeze({ incheon: 'RKSI', jeju: 'RKPC' });
@@ -104,17 +103,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const mapRecentEl = document.getElementById('lobby-map-recent');
   const mapBookmarkToggle = document.getElementById('lobby-map-bookmark-toggle');
   const placeBookmarkToggle = document.getElementById('lobby-place-bookmark');
-  const mapSvg = document.getElementById('lobby-map-svg');
-  const mapMarkers = document.getElementById('lobby-map-markers');
+  const mapCanvasEl = document.getElementById('lobby-map-canvas');
+  const mapFallbackEl = document.getElementById('lobby-map-fallback');
+  const mapBasemapBtn = document.getElementById('lobby-map-basemap');
   const mapOverview = document.getElementById('lobby-map-overview');
-  const mapTiles = document.getElementById('lobby-map-tiles');
-  const mapZoomIn = document.getElementById('lobby-map-zoom-in');
-  const mapZoomOut = document.getElementById('lobby-map-zoom-out');
-  let mapFocus = null;
-  let mapZoom = 0;
-  let mapTileSignature = '';
   let mapTilesEnabled = false;
-  let suppressClickUntil = 0;
   let mapSelectionBusy = false;
   let customPoint = null;
   let normalizingMapPlan = false;
@@ -142,7 +135,6 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   const mapSelects = [mapStateSelect, mapAirportSelect, mapPointSelect].filter(Boolean);
   let mapCatalog = { airports: [], points: [], regions: specialRegionPlaces() };
 
-  let mapClusters = [];
   // The global artifact is fetched only when the place browser is used. Its
   // state is separate from the local catalog so a load failure cannot hide
   // Korean places or bookmarks.
@@ -465,57 +457,77 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       container.append(row);
     }
   }
-  const svgNamespace = 'http://www.w3.org/2000/svg';
-  const mapViewBox = () => mapSvg?.getAttribute?.('viewBox') ?? `0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`;
-  const svgViewBox = () => {
-    const [x, y, width, height] = mapViewBox().split(/\s+/).map(Number);
-    return { x, y, width, height };
-  };
-  const MIN_VIEWBOX_SPAN = Math.min(MAP_WIDTH, MAP_HEIGHT) / 2 ** 12;
-  const clampViewBox = box => {
-    const ratio = box.width > 0 && box.height > 0 ? box.width / box.height : 1;
-    let width = Math.max(MIN_VIEWBOX_SPAN, Math.min(MAP_WIDTH, box.width));
-    let height = width / ratio;
-    if (height > MAP_HEIGHT) {
-      height = MAP_HEIGHT;
-      width = height * ratio;
-    }
-    if (height < MIN_VIEWBOX_SPAN) {
-      height = MIN_VIEWBOX_SPAN;
-      width = height * ratio;
-    }
-    const centerX = box.x + box.width / 2;
-    const centerY = box.y + box.height / 2;
-    return {
-      x: Number.isFinite(centerX) ? centerX - width / 2 : 0,
-      y: Math.max(0, Math.min(MAP_HEIGHT - height, centerY - height / 2)),
-      width, height,
-    };
-  };
-  const updatePinScale = () => {
-    if (!mapMarkers?.children) return;
-    const scale = markerScaleForViewBoxWidth(svgViewBox().width);
-    for (const marker of mapMarkers.children) {
-      const x = marker.dataset?.mapX;
-      const y = marker.dataset?.mapY;
-      if (!x || !y || typeof marker.setAttribute !== 'function') continue;
-      marker.setAttribute('transform', `translate(${x} ${y}) scale(${scale.toFixed(3)})`);
-    }
-  };
-  const clientToMap = (clientX, clientY) => {
-    if (typeof mapSvg?.getScreenCTM !== 'function' || typeof mapSvg.createSVGPoint !== 'function') return null;
-    const transform = mapSvg.getScreenCTM();
-    if (!transform) return null;
-    const cursor = mapSvg.createSVGPoint();
-    cursor.x = clientX;
-    cursor.y = clientY;
-    const point = cursor.matrixTransform(transform.inverse());
-    return { x: point.x, y: point.y };
-  };
+  function mapPlaces() {
+    const globalAirports = airportIndexState.status === 'ready'
+      ? globalSearchEntries().map(entry => {
+        const hydrated = globalAirportRunwayCache.get(entry.code);
+        return {
+          ...(hydrated ?? entry),
+          kind: 'airport',
+          id: entry.code,
+          label: entry.name,
+          source: 'global',
+        };
+      })
+      : [];
+    return [
+      ...mapCatalog.airports.map(airport => ({ ...airport, kind: 'airport', id: airport.code, label: airport.name })),
+      ...globalAirports,
+      ...mapCatalog.points.map(point => ({ ...point, kind: 'point', label: point.label })),
+      ...(customPoint ? [customPoint] : []),
+    ];
+  }
+  const leafletMap = createLobbyLeafletMap({
+    container: mapCanvasEl,
+    fallbackEl: mapFallbackEl,
+    basemapBtn: mapBasemapBtn,
+    getPlaces: () => mapPlaces(),
+    getPlaceProfile: place => mapPlaceProfile(place, getAircraft?.()) ?? POINT_PROFILE,
+    getPlaceLabel: place => (place.kind === 'airport' ? airportDisplayName(place, getLanguage()) : place.label),
+    getTierLabel: (_place, profile) => {
+      const tierKey = !profile.landable ? 'lobby.map.tier.cruise' : (profile.tier === 'full' ? 'lobby.map.tier.full' : 'lobby.map.tier.runway');
+      return t(tierKey);
+    },
+    getClusterTitle: count => t('lobby.map.cluster.title', { count }),
+    getBasemapLabel: mode => t(mode === 'dark' ? 'lobby.map.basemap.sat' : 'lobby.map.basemap.map'),
+    onSelectPlace: place => {
+      if (mapSelectionBusy || !place) return;
+      if (place.source === 'global' && place.kind === 'airport') {
+        selectGlobalAirport(place.id);
+        return;
+      }
+      selectMapPlace(place);
+    },
+    onDropPin: (lat, lon) => {
+      if (mapSelectionBusy) return;
+      const latitude = lat.toFixed(5);
+      const longitude = lon.toFixed(5);
+      selectMapPlace({
+        latitude: lat,
+        longitude: lon,
+        kind: 'point',
+        id: `map:${latitude},${longitude}`,
+        label: `${latitude}, ${longitude}`,
+      });
+    },
+    onClusterOverflow: places => {
+      renderPlaceList(mapResults, places.map(place => ({
+        ...place,
+        key: `${place.kind}:${place.id}`,
+        label: place.kind === 'airport' ? airportDisplayName(place, getLanguage()) : place.label,
+        detail: place.iata || place.code || '',
+      })), 'lobby.map.search.empty', mapActiveKey(), { allowBookmark: true });
+      if (mapStatus) mapStatus.textContent = t('lobby.map.cluster.choose');
+    },
+    onUnhydratedTiles: tileIds => queueGlobalTileHydration(tileIds),
+  });
   function enableMapTiles() {
-    if (mapTilesEnabled) return;
+    if (mapTilesEnabled) {
+      leafletMap.invalidateSize();
+      return;
+    }
     mapTilesEnabled = true;
-    renderMapTiles();
+    leafletMap.ensureInitialized();
   }
   function openMapDialog() {
     if (!mapDialog) return;
@@ -543,62 +555,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     if (event.target === mapDialog) closeMapDialog();
   });
   function renderMapTiles() {
-    if (!mapTilesEnabled || !mapTiles || typeof mapTiles.replaceChildren !== 'function') return;
-    const tiles = tilesForViewBox(mapViewBox());
-    const signature = tiles
-      .map(tile => `${tile.url}:${tile.x.toFixed(1)},${tile.y.toFixed(1)},${tile.width.toFixed(1)},${tile.height.toFixed(1)}`)
-      .join('|');
-    if (signature === mapTileSignature) return;
-    mapTileSignature = signature;
-    const images = tiles.map(tile => {
-      const image = document.createElementNS(svgNamespace, 'image');
-      image.setAttribute('class', 'lobby-map-tile');
-      image.setAttribute('href', tile.url);
-      image.setAttribute('x', tile.x.toFixed(2));
-      image.setAttribute('y', tile.y.toFixed(2));
-      image.setAttribute('width', tile.width.toFixed(2));
-      image.setAttribute('height', tile.height.toFixed(2));
-      image.setAttribute('preserveAspectRatio', 'none');
-      image.setAttribute('pointer-events', 'none');
-      return image;
-    });
-    mapTiles.replaceChildren(...images);
-  }
-  function applyViewBox(next, { updateFocus = true, zoom } = {}) {
-    if (!mapSvg?.setAttribute) return null;
-    const box = clampViewBox(next);
-    mapSvg.setAttribute('viewBox', `${box.x.toFixed(2)} ${box.y.toFixed(2)} ${box.width.toFixed(2)} ${box.height.toFixed(2)}`);
-    if (updateFocus) mapFocus = mapCoordinates(box.x + box.width / 2, box.y + box.height / 2);
-    mapZoom = Number.isFinite(zoom)
-      ? Math.max(0, Math.min(12, Math.round(zoom)))
-      : Math.max(0, Math.min(12, Math.round(Math.log2(MAP_WIDTH / box.width))));
-    renderMapMarkers();
-    renderMapTiles();
-    return box;
+    if (!mapTilesEnabled) return;
+    leafletMap.renderMarkers(mapActiveKey());
   }
   function setMapView(focus, zoom) {
-    if (!mapSvg?.setAttribute) return;
-    mapFocus = focus && Number.isFinite(focus.latitude) && Number.isFinite(focus.longitude) ? focus : null;
-    mapZoom = Number.isFinite(zoom) ? Math.max(0, Math.min(12, Math.round(zoom))) : 0;
-    const current = svgViewBox();
-    const referenceX = Number.isFinite(current.x) ? current.x + current.width / 2 : MAP_WIDTH / 2;
-    const point = mapFocus ? projectToMap(mapFocus.latitude, mapFocus.longitude) : null;
-    const centerX = point ? unwrapMapX(point.x, referenceX) : referenceX;
-    const width = MAP_WIDTH / 2 ** mapZoom;
-    const height = MAP_HEIGHT / 2 ** mapZoom;
-    const y = point
-      ? Math.max(0, Math.min(MAP_HEIGHT - height, point.y - height / 2))
-      : Math.max(0, Math.min(MAP_HEIGHT - height, (MAP_HEIGHT - height) / 2));
-    const base = `${(centerX - width / 2).toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)}`;
-    const bounds = typeof mapSvg.getBoundingClientRect === 'function' ? mapSvg.getBoundingClientRect() : null;
-    const aspect = bounds?.width > 0 && bounds?.height > 0 ? bounds.width / bounds.height : MAP_WIDTH / MAP_HEIGHT;
-    const fitted = fitMapViewBoxToAspect(base, aspect).split(/\s+/).map(Number);
-    applyViewBox({ x: fitted[0], y: fitted[1], width: fitted[2], height: fitted[3] }, { updateFocus: false, zoom: mapZoom });
-  }
-  function currentMapFocus() {
-    if (mapFocus) return mapFocus;
-    const [x, y, width, height] = mapViewBox().split(/\s+/).map(Number);
-    return mapCoordinates(x + width / 2, y + height / 2);
+    leafletMap.setView(focus, zoom ?? DEFAULT_ZOOM, { animate: Boolean(leafletMap.isReady()) });
   }
   function queueGlobalTileHydration(tileIds) {
     const toLoad = [];
@@ -636,141 +597,12 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         }
       });
   }
-  function mapPlaces() {
-    const globalAirports = airportIndexState.status === 'ready'
-      ? globalSearchEntries().map(entry => {
-        const hydrated = globalAirportRunwayCache.get(entry.code);
-        return {
-          ...(hydrated ?? entry),
-          kind: 'airport',
-          id: entry.code,
-          label: entry.name,
-          source: 'global',
-        };
-      })
-      : [];
-    return [
-      ...mapCatalog.airports.map(airport => ({ ...airport, kind: 'airport', id: airport.code, label: airport.name })),
-      ...globalAirports,
-      ...mapCatalog.points.map(point => ({ ...point, kind: 'point', label: point.label })),
-      ...(customPoint ? [customPoint] : []),
-    ];
-  }
   function renderMapMarkers(activeKey = mapActiveKey()) {
-    if (!mapMarkers?.replaceChildren) return;
-    mapMarkers.replaceChildren();
-    const box = svgViewBox();
-    const markerMargin = markerScaleForViewBoxWidth(box.width) * 20;
-    const minY = box.y - markerMargin;
-    const maxY = box.y + box.height + markerMargin;
-    const centerX = box.x + box.width / 2;
-    mapClusters = clusterMapPoints(
-      mapPlaces().flatMap(place => {
-        const projected = projectToMap(place.latitude, place.longitude);
-        if (!projected || projected.y < minY || projected.y > maxY) return [];
-        const x = unwrapMapX(projected.x, centerX);
-        return [{ x, y: projected.y, place }];
-      }),
-      box.width,
-    );
-    const minX = box.x - markerMargin;
-    const maxX = box.x + box.width + markerMargin;
-    const unhydratedGlobalTileIds = new Set();
-    const instances = mapClusters.flatMap((cluster, index) => {
-      const copies = [];
-      const baseX = unwrapMapX(cluster.x, centerX);
-      for (const copyOffset of [-1, 0, 1]) {
-        const x = baseX + copyOffset * MAP_WIDTH;
-        if (x < minX || x > maxX) continue;
-        copies.push({ cluster, index, x });
-      }
-      return copies;
-    });
-    for (const { cluster, index, x } of instances) {
-      const marker = document.createElementNS(svgNamespace, 'g');
-      marker.setAttribute('transform', `translate(${x.toFixed(2)} ${cluster.y.toFixed(2)})`);
-      marker.dataset.mapX = x.toFixed(2);
-      marker.dataset.mapY = cluster.y.toFixed(2);
-      if (cluster.places.length > 1) {
-        const containsActive = cluster.places.some(place =>
-          (place.kind === 'airport' ? `airport:${place.id}` : `point:${place.id}`) === activeKey);
-        marker.setAttribute('class', `lobby-map-marker lobby-map-cluster${containsActive ? ' active' : ''}`);
-        marker.dataset.clusterIndex = String(index);
-        const hit = document.createElementNS(svgNamespace, 'circle');
-        hit.setAttribute('class', 'lobby-map-marker-hit');
-        hit.setAttribute('cx', '0');
-        hit.setAttribute('cy', '0');
-        hit.setAttribute('r', '13');
-        const badge = document.createElementNS(svgNamespace, 'circle');
-        badge.setAttribute('class', 'lobby-map-cluster-badge');
-        badge.setAttribute('cx', '0');
-        badge.setAttribute('cy', '0');
-        badge.setAttribute('r', '8');
-        const count = document.createElementNS(svgNamespace, 'text');
-        count.setAttribute('class', 'lobby-map-cluster-count');
-        count.setAttribute('text-anchor', 'middle');
-        count.setAttribute('dy', '0.35em');
-        count.textContent = String(cluster.places.length);
-        const title = document.createElementNS(svgNamespace, 'title');
-        title.textContent = t('lobby.map.cluster.title', { count: cluster.places.length });
-        marker.append(hit, badge, count, title);
-        mapMarkers.append(marker);
-        continue;
-      }
-      const place = cluster.places[0];
-      if (place.source === 'global' && !Array.isArray(place.runways) && place.tileId) {
-        unhydratedGlobalTileIds.add(place.tileId);
-      }
-      const active = (place.kind === 'airport' ? `airport:${place.id}` : `point:${place.id}`) === activeKey;
-      // Pins mark places this aircraft can take off from and land at; a
-      // gold centre marks full scenery. Everything else is a cruise-only dot.
-      const profile = mapPlaceProfile(place, getAircraft?.());
-      const landable = profile.landable;
-      const tierClass = profile.tier === 'full' && landable ? ' full' : (landable ? '' : ' cruise-only');
-      marker.setAttribute('class', `lobby-map-marker${tierClass}${active ? ' active' : ''}`);
-      marker.dataset.placeKind = place.kind;
-      marker.dataset.placeId = place.id;
-      marker.dataset.placeSource = place.source ?? '';
-      marker.dataset.landable = String(landable);
-      marker.dataset.tier = profile.tier;
-      const hit = document.createElementNS(svgNamespace, 'circle');
-      hit.setAttribute('class', 'lobby-map-marker-hit');
-      hit.setAttribute('cx', '0');
-      hit.setAttribute('cy', landable ? '-9' : '0');
-      hit.setAttribute('r', '11');
-      marker.append(hit);
-      if (landable) {
-        const pin = document.createElementNS(svgNamespace, 'path');
-        pin.setAttribute('class', 'lobby-map-marker-pin');
-        pin.setAttribute('d', 'M0 0C-1.6-2.6-7-7.5-7-12A7 7 0 1 1 7-12C7-7.5 1.6-2.6 0 0Z');
-        const dot = document.createElementNS(svgNamespace, 'circle');
-        dot.setAttribute('class', 'lobby-map-marker-dot');
-        dot.setAttribute('cx', '0');
-        dot.setAttribute('cy', '-12');
-        dot.setAttribute('r', profile.tier === 'full' ? '3.2' : '2.6');
-        marker.append(pin);
-        marker.append(dot);
-      } else {
-        const ring = document.createElementNS(svgNamespace, 'circle');
-        ring.setAttribute('class', 'lobby-map-marker-pin');
-        ring.setAttribute('cx', '0');
-        ring.setAttribute('cy', '0');
-        ring.setAttribute('r', '4.5');
-        marker.append(ring);
-      }
-      const title = document.createElementNS(svgNamespace, 'title');
-      const name = place.kind === 'airport' ? airportDisplayName(place, getLanguage()) : place.label;
-      const tierKey = !landable ? 'lobby.map.tier.cruise' : (profile.tier === 'full' ? 'lobby.map.tier.full' : 'lobby.map.tier.runway');
-      title.textContent = `${name} · ${t(tierKey)}`;
-      marker.append(title);
-      mapMarkers.append(marker);
-    }
-    updatePinScale();
-    if (mapZoom >= 4 && unhydratedGlobalTileIds.size) queueGlobalTileHydration(unhydratedGlobalTileIds);
+    leafletMap.renderMarkers(activeKey);
   }
 
   function renderMapBrowser() {
-    if (!mapSearchInput && !mapRecentEl && !mapBookmarksEl && !mapMarkers) return;
+    if (!mapSearchInput && !mapRecentEl && !mapBookmarksEl && !mapCanvasEl) return;
     if (mapSearchInput) mapSearchInput.placeholder = t('lobby.map.search.placeholder');
     const query = mapSearchInput?.value ?? '';
     const airportResults = query && airportIndexState.status === 'ready'
@@ -785,7 +617,8 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       ? { ...result, source: 'place-index' } : result);
     const active = currentMapPlace();
     const activeKey = mapActiveKey();
-    if (mapSvg && active && activeKey !== mapCenteredKey) setMapView(active, 6);
+    const shouldPan = Boolean(active && activeKey !== mapCenteredKey);
+    leafletMap.setActivePlace(active, { pan: shouldPan, zoom: shouldPan ? (active.kind === 'airport' ? 9 : 8) : null });
     mapCenteredKey = activeKey;
     const formatPlaceItem = item => item.kind === 'region'
       ? { ...item, label: item.nameKey ? t(item.nameKey) : item.label, detail: '' }
@@ -1051,166 +884,11 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
   mapResults?.addEventListener('click', onMapPlaceClick);
   mapRecentEl?.addEventListener('click', onMapPlaceClick);
   mapBookmarksEl?.addEventListener('click', onMapPlaceClick);
-  function zoomToCluster(cluster) {
-    const points = cluster.places
-      .map(place => {
-        const projected = projectToMap(place.latitude, place.longitude);
-        if (!projected) return null;
-        return { x: unwrapMapX(projected.x, cluster.x), y: projected.y };
-      })
-      .filter(Boolean);
-    if (!points.length) return;
-    const xs = points.map(point => point.x);
-    const ys = points.map(point => point.y);
-    const center = mapCoordinates((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
-    if (!center) return;
-    const span = Math.max(1, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-    const fit = Math.ceil(Math.log2(MAP_WIDTH / (span * 3)));
-    const nextZoom = Math.max(0, Math.min(12, Math.max(mapZoom + 1, fit)));
-    if (nextZoom <= mapZoom) {
-      renderPlaceList(mapResults, cluster.places.map(place => ({
-        ...place,
-        key: `${place.kind}:${place.id}`,
-        label: place.kind === 'airport' ? airportDisplayName(place, getLanguage()) : place.label,
-        detail: place.iata || place.code || '',
-      })), 'lobby.map.search.empty', mapActiveKey(), { allowBookmark: true });
-      if (mapStatus) mapStatus.textContent = t('lobby.map.cluster.choose');
-      return;
-    }
-    enableMapTiles();
-    setMapView(center, nextZoom);
-  }
-
-  mapSvg?.addEventListener('click', event => {
-    if (mapSelectionBusy || Date.now() < suppressClickUntil) return;
-    const clusterTarget = event.target?.closest?.('[data-cluster-index]');
-    if (clusterTarget) {
-      const cluster = mapClusters[Number(clusterTarget.dataset.clusterIndex)];
-      if (cluster) zoomToCluster(cluster);
-      return;
-    }
-    if (event.target.closest('[data-place-kind]')) {
-      onMapPlaceClick(event);
-      return;
-    }
-    const transform = mapSvg.getScreenCTM();
-    if (!transform) return;
-    const cursor = mapSvg.createSVGPoint();
-    cursor.x = event.clientX;
-    cursor.y = event.clientY;
-    const { x, y } = cursor.matrixTransform(transform.inverse());
-    const coordinates = mapCoordinates(x, y);
-    if (!coordinates) return;
-    const latitude = coordinates.latitude.toFixed(5);
-    const longitude = coordinates.longitude.toFixed(5);
-    selectMapPlace({ ...coordinates, kind: 'point', id: `map:${latitude},${longitude}`, label: `${latitude}, ${longitude}` });
-  });
-  mapOverview?.addEventListener('click', () => { enableMapTiles(); setMapView(mapFocus, 0); });
-  mapZoomIn?.addEventListener('click', () => { enableMapTiles(); setMapView(currentMapFocus(), Math.min(12, mapZoom + 1)); });
-  mapZoomOut?.addEventListener('click', () => { enableMapTiles(); setMapView(currentMapFocus(), Math.max(0, mapZoom - 1)); });
+  mapOverview?.addEventListener('click', () => { enableMapTiles(); leafletMap.resetView(); });
   mapSearchInput?.addEventListener('focus', enableMapTiles, { once: true });
   document.getElementById('lobby-place-picker')?.addEventListener('toggle', event => {
     if (event.target?.open) enableMapTiles();
   });
-  const activePointers = new Map();
-  let dragStart = null;
-  let pinchStart = null;
-  mapSvg?.addEventListener?.('pointerdown', event => {
-    enableMapTiles();
-    if (typeof event.pointerId !== 'number') return;
-    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (activePointers.size === 1) {
-      dragStart = { clientX: event.clientX, clientY: event.clientY, box: svgViewBox(), moved: false };
-    } else if (activePointers.size === 2) {
-      const [first, second] = [...activePointers.values()];
-      const box = svgViewBox();
-      const midpoint = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
-      pinchStart = {
-        distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
-        width: box.width,
-        height: box.height,
-        anchor: clientToMap(midpoint.x, midpoint.y)
-          ?? { x: box.x + box.width / 2, y: box.y + box.height / 2 },
-        rect: typeof mapSvg.getBoundingClientRect === 'function' ? mapSvg.getBoundingClientRect() : null,
-      };
-      for (const id of activePointers.keys()) {
-        try { mapSvg.setPointerCapture?.(id); } catch { /* ignored */ }
-      }
-      dragStart = null;
-    }
-  });
-  mapSvg?.addEventListener?.('pointermove', event => {
-    if (!activePointers.has(event.pointerId)) return;
-    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (activePointers.size >= 2 && pinchStart) {
-      const [first, second] = [...activePointers.values()];
-      const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
-      const factor = Math.max(0.05, Math.min(20, pinchStart.distance / distance));
-      const width = Math.max(1, Math.min(MAP_WIDTH, pinchStart.width * factor));
-      const height = Math.min(MAP_HEIGHT, width * (pinchStart.height / pinchStart.width));
-      const midpoint = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
-      const rect = pinchStart.rect;
-      const anchor = pinchStart.anchor;
-      const relativeX = rect?.width > 0 ? (midpoint.x - rect.x) / rect.width : 0.5;
-      const relativeY = rect?.height > 0 ? (midpoint.y - rect.y) / rect.height : 0.5;
-      applyViewBox({
-        x: anchor.x - relativeX * width,
-        y: anchor.y - relativeY * height,
-        width, height,
-      });
-      suppressClickUntil = Date.now() + 200;
-      return;
-    }
-    if (!dragStart || activePointers.size !== 1) return;
-    const dx = event.clientX - dragStart.clientX;
-    const dy = event.clientY - dragStart.clientY;
-    if (Math.hypot(dx, dy) > 4) {
-      dragStart.moved = true;
-      try { mapSvg.setPointerCapture?.(event.pointerId); } catch { /* ignored */ }
-    }
-    if (!dragStart.moved) return;
-    const bounds = typeof mapSvg.getBoundingClientRect === 'function' ? mapSvg.getBoundingClientRect() : null;
-    if (!bounds?.width || !bounds?.height) return;
-    applyViewBox({
-      ...dragStart.box,
-      x: dragStart.box.x - (dx / bounds.width) * dragStart.box.width,
-      // One-finger touch drags reserve the vertical axis for the lobby panel's
-      // scroll; two-finger gestures still pan and zoom the map in both axes.
-      y: event.pointerType === 'touch'
-        ? dragStart.box.y
-        : dragStart.box.y - (dy / bounds.height) * dragStart.box.height,
-    });
-    suppressClickUntil = Date.now() + 200;
-  });
-  const finishPointer = event => {
-    if (!activePointers.delete(event.pointerId)) return;
-    try { mapSvg.releasePointerCapture?.(event.pointerId); } catch { /* ignored */ }
-    if (activePointers.size < 2) pinchStart = null;
-    if (activePointers.size === 0) {
-      if (dragStart?.moved) suppressClickUntil = Date.now() + 200;
-      dragStart = null;
-    } else if (activePointers.size === 1) {
-      const [remaining] = [...activePointers.values()];
-      dragStart = { clientX: remaining.x, clientY: remaining.y, box: svgViewBox(), moved: true };
-    }
-  };
-  mapSvg?.addEventListener?.('pointerup', finishPointer);
-  mapSvg?.addEventListener?.('pointercancel', finishPointer);
-  mapSvg?.addEventListener?.('wheel', event => {
-    enableMapTiles();
-    if (typeof event.preventDefault === 'function') event.preventDefault();
-    const box = svgViewBox();
-    const width = Math.max(1, Math.min(MAP_WIDTH, box.width * (event.deltaY > 0 ? 1.25 : 0.8)));
-    const height = Math.min(MAP_HEIGHT, width * (box.height / box.width));
-    const anchor = clientToMap(event.clientX, event.clientY)
-      ?? { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    const relative = { x: (anchor.x - box.x) / box.width, y: (anchor.y - box.y) / box.height };
-    applyViewBox({ x: anchor.x - relative.x * width, y: anchor.y - relative.y * height, width, height });
-    suppressClickUntil = Date.now() + 200;
-  }, { passive: false });
-  if (mapSvg && typeof ResizeObserver !== 'undefined' && typeof mapSvg.getBoundingClientRect === 'function') {
-    new ResizeObserver(() => setMapView(mapFocus, mapZoom)).observe(mapSvg);
-  }
   const onActiveBookmarkToggle = () => {
     const active = currentMapPlace();
     if (!active) return;

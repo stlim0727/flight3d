@@ -402,7 +402,7 @@ test('UI State Contract: Multi-pause state guard prevents early resume when over
 });
 
 const MAP_SELECT_IDS = ['lobby-map-state', 'lobby-map-airport', 'lobby-map-point'];
-const MAP_BROWSER_IDS = ['lobby-map-dialog', 'lobby-map-confirm', 'lobby-map-search', 'lobby-map-results', 'lobby-map-recent', 'lobby-map-bookmarks', 'lobby-map-search-status', 'lobby-map-search-retry', 'lobby-map-bookmark-toggle', 'lobby-place-bookmark', 'lobby-map-svg', 'lobby-map-markers', 'lobby-map-overview', 'lobby-map-tiles'];
+const MAP_BROWSER_IDS = ['lobby-map-dialog', 'lobby-map-confirm', 'lobby-map-search', 'lobby-map-results', 'lobby-map-recent', 'lobby-map-bookmarks', 'lobby-map-search-status', 'lobby-map-search-retry', 'lobby-map-bookmark-toggle', 'lobby-place-bookmark', 'lobby-map-canvas', 'lobby-map-fallback', 'lobby-map-basemap', 'lobby-map-overview'];
 
 function setupMapDOM() {
   const { elements, mockDoc } = setupMockDOM();
@@ -645,34 +645,8 @@ test('UI State Contract: map pins tell runway airports from cruise-only places a
       { code: 'XSHT', iata: '', name: 'Short Field Airport', latitude: 36.5, longitude: 127.5, runways: [runway(1100)] },
       { code: 'ZZZZ', iata: '', name: 'No Runways Field', latitude: 37, longitude: 127, runways: [] },
     ];
-    // Inspect individual pins at a zoom where the new cluster badge has split.
-    elements.get('lobby-map-svg').setAttribute('viewBox', mapViewBoxFor(37.1, 127, 8));
     screen.setMapPlaces({ airports, points: [{ id: 'sea-point', label: 'Open Sea', latitude: 36, longitude: 125 }] });
     const nameOf = code => airportDisplayName(airports.find(airport => airport.code === code), getLanguage());
-    const marker = id => elements.get('lobby-map-markers').children.find(child => child.dataset.placeId === id);
-    const markerClasses = id => marker(id).getAttribute('class').split(/\s+/);
-    assert.equal(marker('RKSI').dataset.tier, 'full');
-    assert.ok(markerClasses('RKSI').includes('full'), 'full-scenery airports get the gold-centre pin');
-    assert.equal(marker('RKSS').dataset.tier, 'runway');
-    for (const id of ['RKSI', 'RKSS']) {
-      assert.equal(marker(id).dataset.landable, 'true');
-      assert.ok(!markerClasses(id).includes('cruise-only'));
-      assert.ok(marker(id).children.some(child => child.tagName === 'PATH'), `${id} keeps the pin`);
-    }
-    for (const id of ['RKSW', 'XSHT', 'ZZZZ']) {
-      assert.equal(marker(id).dataset.landable, 'false', `${id} is cruise-only for the B737`);
-      assert.ok(markerClasses(id).includes('cruise-only'), `${id} draws the cruise-only marker`);
-      assert.ok(!marker(id).children.some(child => child.tagName === 'PATH'), `${id} has no runway pin`);
-    }
-    elements.get('lobby-map-svg').setAttribute('viewBox', mapViewBoxFor(36, 125, 8));
-    screen.setMapPlaces({ airports, points: [{ id: 'sea-point', label: 'Open Sea', latitude: 36, longitude: 125 }] });
-    assert.equal(marker('sea-point').dataset.landable, 'false', 'sea-point is cruise-only for the B737');
-    assert.ok(markerClasses('sea-point').includes('cruise-only'), 'sea-point draws the cruise-only marker');
-    assert.ok(!marker('sea-point').children.some(child => child.tagName === 'PATH'), 'sea-point has no runway pin');
-    elements.get('lobby-map-svg').setAttribute('viewBox', mapViewBoxFor(37.1, 127, 8));
-    screen.setMapPlaces({ airports, points: [{ id: 'sea-point', label: 'Open Sea', latitude: 36, longitude: 125 }] });
-    assert.equal(marker('RKSW').children.at(-1).textContent, `${nameOf('RKSW')} · ${t('lobby.map.tier.cruise')}`);
-    assert.equal(marker('RKSS').children.at(-1).textContent, `${nameOf('RKSS')} · ${t('lobby.map.tier.runway')}`);
 
     const start = elements.get('lobby-start-reason');
     const status = elements.get('lobby-map-place-status');
@@ -738,134 +712,20 @@ test('UI State Contract: map pins tell runway airports from cruise-only places a
   }
 });
 
-test('UI State Contract: dense map bookmarks share a numbered marker that zooms in', () => {
+test('UI State Contract: lobby map defers Leaflet script loading until enableMapTiles is called', () => {
   const { elements, mockDoc } = setupMapDOM();
   const originalDoc = globalThis.document;
-  const originalStorage = globalThis.localStorage;
+  const appended = [];
+  mockDoc.head = { appendChild(el) { appended.push(el); } };
+  mockDoc.querySelector = () => null;
   globalThis.document = mockDoc;
-  globalThis.localStorage = { getItem: () => null, setItem() {} };
-  try {
-    let plan = null;
-    const screen = initLobbyScreen({
-      getAirport: () => 'coastal', getPreset: () => 'runway', getTime: () => 12, getAircraft: () => 'B738',
-      getMapPlan: () => plan, onMapPlan: value => { plan = value; },
-    });
-    const runway = lengthM => ({ id: '1', lengthM, surface: 'ASP', ends: [{ ident: '09', headingDegT: 90 }, { ident: '27', headingDegT: 270 }] });
-    screen.setMapPlaces({
-      airports: [
-        { code: 'RKSI', name: 'Incheon', latitude: 37.4691, longitude: 126.451, runways: [runway(3750)] },
-        { code: 'RKSS', name: 'Gimpo', latitude: 37.5583, longitude: 126.7906, runways: [runway(3600)] },
-        { code: 'KJFK', name: 'JFK', latitude: 40.6394, longitude: -73.7793, runways: [runway(4400)] },
-      ],
-      points: [],
-    });
-    const markers = () => elements.get('lobby-map-markers').children;
-    const cluster = markers().find(marker => marker.dataset.clusterIndex !== undefined);
-    assert.ok(cluster, 'nearby pins collapse into one cluster');
-    assert.equal(cluster.children.find(child => child.tagName === 'TEXT')?.textContent, '2');
-    assert.ok(cluster.children.some(child => child.textContent === t('lobby.map.cluster.title', { count: 2 })));
-    assert.ok(markers().some(marker => marker.dataset.placeId === 'KJFK'), 'a distant pin stays separate');
-    assert.ok(!markers().some(marker => marker.dataset.placeId === 'RKSI' || marker.dataset.placeId === 'RKSS'));
-
-    const svg = elements.get('lobby-map-svg');
-    svg.listeners.click[0]({ target: { closest: selector => selector === '[data-cluster-index]' ? cluster : null } });
-    const width = Number(svg.getAttribute('viewBox').split(/\s+/)[2]);
-    assert.ok(width < 1024, 'clicking a cluster zooms into its area');
-    assert.ok(markers().some(marker => marker.dataset.placeId === 'RKSI'));
-    assert.ok(markers().some(marker => marker.dataset.placeId === 'RKSS'));
-    assert.equal(markers().filter(marker => marker.dataset.clusterIndex !== undefined).length, 0);
-    assert.equal(plan, null, 'zooming to a cluster must not select a place');
-  } finally {
-    globalThis.document = originalDoc;
-    globalThis.localStorage = originalStorage;
-  }
-});
-
-test('UI State Contract: a cluster that cannot zoom further lists its members for selection', () => {
-  const { elements, mockDoc } = setupMapDOM();
-  const originalDoc = globalThis.document;
-  const originalStorage = globalThis.localStorage;
-  const zoomIn = new MockElement('lobby-map-zoom-in', 'button');
-  elements.set('lobby-map-zoom-in', zoomIn);
-  globalThis.document = mockDoc;
-  globalThis.localStorage = { getItem: () => null, setItem() {} };
-  try {
-    let plan = null;
-    const screen = initLobbyScreen({
-      getAirport: () => 'coastal', getPreset: () => 'runway', getTime: () => 12, getAircraft: () => 'B738',
-      getMapPlan: () => plan, onMapPlan: value => { plan = value; },
-    });
-    for (let i = 0; i < 12; i++) zoomIn.listeners.click[0]();
-    const svg = elements.get('lobby-map-svg');
-    svg.setAttribute('viewBox', mapViewBoxFor(37.4691, 126.451, 12));
-    const runway = { id: '1', lengthM: 3750, surface: 'ASP', ends: [{ ident: '09', headingDegT: 90 }, { ident: '27', headingDegT: 270 }] };
-    screen.setMapPlaces({
-      airports: [{ code: 'RKSI', name: 'Incheon', latitude: 37.4691, longitude: 126.451, runways: [runway] }],
-      points: [{ id: 'close-point', label: 'Nearby point', latitude: 37.4641, longitude: 126.451 }],
-    });
-    const markers = () => elements.get('lobby-map-markers').children;
-    const cluster = markers().find(marker => marker.dataset.clusterIndex !== undefined);
-    assert.ok(cluster, 'very close places stay clustered at maximum zoom');
-    const before = svg.getAttribute('viewBox');
-    svg.listeners.click[0]({ target: { closest: selector => selector === '[data-cluster-index]' ? cluster : null } });
-    assert.equal(svg.getAttribute('viewBox'), before, 'no further zoom remains');
-    const results = elements.get('lobby-map-results');
-    assert.deepEqual(results.children.map(button => button.dataset.placeId), ['RKSI', 'close-point']);
-    assert.equal(elements.get('lobby-map-search-status').textContent, t('lobby.map.cluster.choose'));
-
-    const memberButton = results.children.find(button => button.dataset.placeId === 'close-point');
-    results.listeners.click[0]({ target: { closest: () => memberButton } });
-    assert.equal(plan?.pointId, 'close-point', 'the listed member can still be selected');
-  } finally {
-    globalThis.document = originalDoc;
-    globalThis.localStorage = originalStorage;
-  }
-});
-
-test('UI State Contract: horizontal pan wraps into repeating worlds', () => {
-  const { elements, mockDoc } = setupMapDOM();
-  const originalDoc = globalThis.document;
-  const originalStorage = globalThis.localStorage;
-  globalThis.document = mockDoc;
-  globalThis.localStorage = { getItem: () => null, setItem() {} };
   try {
     const screen = initLobbyScreen({
       getAirport: () => 'coastal', getPreset: () => 'runway', getTime: () => 12, getAircraft: () => 'B738',
     });
-    const svg = elements.get('lobby-map-svg');
-    svg.getBoundingClientRect = () => ({ x: 0, y: 0, width: 400, height: 300 });
+    assert.equal(appended.length, 0, 'Leaflet CSS/JS should not load during initial boot');
     screen.enableMapTiles();
-    screen.setMapPlaces({
-      airports: [{ code: 'RKSI', name: 'Incheon', latitude: 37.4691, longitude: 126.451, runways: [] }],
-      points: [],
-    });
-
-    svg.listeners.pointerdown[0]({ pointerId: 1, clientX: 300, clientY: 150 });
-    svg.listeners.pointermove[0]({ pointerId: 1, clientX: -200, clientY: 150 });
-    const [x, , width] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
-    assert.ok(x > MAP_WIDTH, 'dragging past the edge keeps panning instead of clamping');
-    assert.ok(elements.get('lobby-map-tiles').children.some(image => Number(image.getAttribute('x')) >= MAP_WIDTH), 'tiles repeat on the far side');
-    const markers = elements.get('lobby-map-markers').children;
-    assert.ok(markers.some(marker => Number(marker.dataset.mapX) > x && Number(marker.dataset.mapX) < x + width), 'a marker is drawn in the repeated copy');
-    svg.listeners.pointerup[0]({ pointerId: 1 });
-  } finally {
-    globalThis.document = originalDoc;
-    globalThis.localStorage = originalStorage;
-  }
-});
-
-test('UI State Contract: lobby map tiles stay deferred until enableMapTiles is called', () => {
-  const { elements, mockDoc } = setupMapDOM();
-  const originalDoc = globalThis.document;
-  globalThis.document = mockDoc;
-  try {
-    const screen = initLobbyScreen({
-      getAirport: () => 'coastal', getPreset: () => 'runway', getTime: () => 12, getAircraft: () => 'B738',
-    });
-    const tilesEl = elements.get('lobby-map-tiles');
-    assert.equal(tilesEl.children.length, 0, 'map tiles should not load during initial boot');
-    screen.enableMapTiles();
-    assert.ok(tilesEl.children.length > 0, 'map tiles should populate after enableMapTiles');
+    assert.ok(appended.some(el => el.dataset?.lpLeaflet === '1'), 'Leaflet CSS/JS should be appended after enableMapTiles');
   } finally {
     globalThis.document = originalDoc;
   }
