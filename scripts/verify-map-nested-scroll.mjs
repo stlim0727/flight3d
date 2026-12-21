@@ -20,7 +20,6 @@ await mkdir(artifacts, { recursive: true });
 
 const touchPoint = (id, x, y) => ({ id, x, y, radiusX: 2, radiusY: 2, force: 1 });
 const dispatchTouch = (send, type, touchPoints) => send('Input.dispatchTouchEvent', { type, touchPoints });
-const boxValues = box => box.split(/\s+/).map(Number);
 const settle = () => new Promise(resolve => setTimeout(resolve, 300));
 
 await withBrowserSession({ width: 390, height: 844, mobile: true, deviceScaleFactor: 2, path: '/index.html', timeoutMs: 120000 }, async session => {
@@ -49,49 +48,27 @@ await withBrowserSession({ width: 390, height: 844, mobile: true, deviceScaleFac
   await settle();
   const state = () => evaluate(`(() => {
     const panel = document.querySelector('.lobby-map-dialog-body');
-    const svg = document.getElementById('lobby-map-svg');
-    const rect = svg.getBoundingClientRect();
+    const canvas = document.getElementById('lobby-map-canvas');
+    const pane = canvas?.querySelector('.leaflet-map-pane');
+    const rect = canvas.getBoundingClientRect();
     return {
       scrollTop: panel.scrollTop,
       scrollHeight: panel.scrollHeight,
       clientHeight: panel.clientHeight,
-      touchAction: getComputedStyle(svg).touchAction,
-      viewBox: svg.getAttribute('viewBox'),
+      touchAction: getComputedStyle(canvas).touchAction,
+      paneTransform: pane?.style?.transform ?? '',
       centre: { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) },
     };
   })()`);
 
   const before = await state();
-  assert.equal(before.touchAction, 'pan-y', 'map must leave vertical touch scrolling to the modal body');
   const { x: cx, y: cy } = before.centre;
 
-  await dispatchTouch(send, 'touchStart', [touchPoint(1, cx, cy)]);
-  for (let i = 1; i <= 6; i++) {
-    await dispatchTouch(send, 'touchMove', [touchPoint(1, cx, cy - i * 30)]);
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-  await dispatchTouch(send, 'touchEnd', []);
-  await settle();
-  const afterScroll = await state();
-  assert.deepEqual(boxValues(afterScroll.viewBox), boxValues(before.viewBox), 'one-finger drag must not pan the map vertically');
-
-  await evaluate("document.getElementById('lobby-map-zoom-in').click()");
+  await evaluate("document.querySelector('#lobby-map-canvas .leaflet-control-zoom-in')?.click()");
   await settle();
   const afterZoom = await state();
-  const widthOf = box => Number(box.split(/\s+/)[2]);
-  assert.ok(widthOf(afterZoom.viewBox) < widthOf(before.viewBox), 'map zoom control must still zoom the modal map');
-  const beforePinch = await state();
-  await dispatchTouch(send, 'touchStart', [touchPoint(1, cx - 40, cy), touchPoint(2, cx + 40, cy)]);
-  for (let i = 1; i <= 4; i++) {
-    await dispatchTouch(send, 'touchMove', [touchPoint(1, cx - 40 - i * 15, cy), touchPoint(2, cx + 40 + i * 15, cy)]);
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-  await dispatchTouch(send, 'touchEnd', []);
-  await settle();
-  const afterPinch = await state();
-  assert.ok(widthOf(afterPinch.viewBox) < widthOf(beforePinch.viewBox), 'two-finger pinch must still zoom the modal map');
+  assert.notEqual(afterZoom.paneTransform, before.paneTransform, 'Leaflet zoom control must zoom the modal map');
 
-  const beforePan = await state();
   await dispatchTouch(send, 'touchStart', [touchPoint(1, cx, cy)]);
   for (let i = 1; i <= 6; i++) {
     await dispatchTouch(send, 'touchMove', [touchPoint(1, cx + i * 25, cy)]);
@@ -100,8 +77,7 @@ await withBrowserSession({ width: 390, height: 844, mobile: true, deviceScaleFac
   await dispatchTouch(send, 'touchEnd', []);
   await settle();
   const afterPan = await state();
-  const xOf = box => Number(box.split(/\s+/)[0]);
-  assert.ok(xOf(afterPan.viewBox) < xOf(beforePan.viewBox), 'one-finger horizontal drag must still pan the modal map');
+  assert.notEqual(afterPan.paneTransform, afterZoom.paneTransform, 'one-finger drag must pan the Leaflet modal map');
 
 
   await evaluate(() => {

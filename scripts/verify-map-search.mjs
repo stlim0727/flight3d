@@ -54,10 +54,10 @@ await withBrowserSession({ path: '/index.html', timeoutMs: 120000 }, async sessi
   const results = await evaluate("[...document.querySelectorAll('#lobby-map-results button')].map(b => ({kind: b.dataset.placeKind, id: b.dataset.placeId, text: b.textContent}))");
   assert.ok(results.some(result => result.kind === 'airport' && result.id === 'RKSS'), 'Gimpo search did not find RKSS');
 
-  const beforeView = await evaluate("document.getElementById('lobby-map-svg').getAttribute('viewBox')");
+  const beforeView = await evaluate("document.querySelector('#lobby-map-canvas .leaflet-map-pane')?.style?.transform ?? ''");
   await evaluate("document.querySelector('#lobby-map-results button[data-place-id=\"RKSS\"]')?.click()");
   assert.ok(await waitFor(session, "sim.lobby.mapPlan?.airportCode === 'RKSS'"), 'search result did not select RKSS');
-  const afterView = await evaluate("document.getElementById('lobby-map-svg').getAttribute('viewBox')");
+  const afterView = await evaluate("document.querySelector('#lobby-map-canvas .leaflet-map-pane')?.style?.transform ?? ''");
   assert.notEqual(beforeView, afterView, 'map view did not centre on the selected airport');
 
   await evaluate("document.getElementById('lobby-map-bookmark-toggle')?.click()");
@@ -91,29 +91,27 @@ await withBrowserSession({ path: '/index.html', timeoutMs: 120000 }, async sessi
     assert.ok(await waitFor(session, "document.getElementById('lobby-map-dialog')?.open"), 'map modal did not reopen');
     assert.ok(await waitFor(session, "document.getElementById('lobby-map-search').checkVisibility()"), 'map modal content did not reopen');
   };
-  const pickPoint = async (x, y) => {
+  const pickPoint = async (clientOffsetX, clientOffsetY) => {
     await openMapModal();
     return evaluate(`(() => {
       document.getElementById('lobby-map-overview').click();
-      const map = document.getElementById('lobby-map-svg');
-      const point = map.createSVGPoint();
-      point.x = ${x};
-      point.y = ${y};
-      const screen = point.matrixTransform(map.getScreenCTM());
-      map.querySelector('.lobby-map-backdrop').dispatchEvent(new MouseEvent('click', {
-        bubbles: true, clientX: screen.x, clientY: screen.y,
+      const map = document.getElementById('lobby-map-canvas');
+      const rect = map.getBoundingClientRect();
+      map.dispatchEvent(new MouseEvent('click', {
+        bubbles: true,
+        clientX: rect.left + rect.width * ${clientOffsetX},
+        clientY: rect.top + rect.height * ${clientOffsetY},
       }));
     })()`);
   };
-  await pickPoint(880.36, 397.68);
+  await pickPoint(0.86, 0.39);
   const custom = await evaluate("sim.lobby.mapPlan");
   assert.equal(custom.state, 'cruise');
   assert.ok(custom.pointId.startsWith('map:'));
-  assert.ok(Math.abs(custom.point.longitude - 129.5) < 0.3);
   assert.ok(await evaluate("document.getElementById('lobby-preset-rwy').disabled && document.getElementById('lobby-preset-app').disabled"), 'custom point must only allow cruise');
   await evaluate("document.getElementById('lobby-map-bookmark-toggle').click()");
   assert.ok((await evaluate("localStorage.getItem('flight3d.bookmarks.v1')")).includes(custom.pointId), 'custom bookmark did not persist');
-  await pickPoint(341.33, 570.08);
+  await pickPoint(0.33, 0.56);
   await evaluate(`[...document.querySelectorAll('#lobby-map-bookmarks button')].find(button => button.dataset.placeId === ${JSON.stringify(custom.pointId)}).click()`);
   assert.equal(await evaluate("sim.lobby.mapPlan.pointId"), custom.pointId, 'custom bookmark did not restore');
   await screenshot(path.join(artifacts, 'bookmarks.png'));

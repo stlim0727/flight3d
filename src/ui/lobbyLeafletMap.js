@@ -228,10 +228,23 @@ export function createLobbyLeafletMap({
 
   function updatePinMarker() {
     const L = root.L;
-    if (!map || !L || !activePlace) return;
+    if (!map || !L) return;
+    if (!activePlace) {
+      if (pinMarker) {
+        map.removeLayer(pinMarker);
+        pinMarker = null;
+      }
+      return;
+    }
     const lat = Number(activePlace.latitude);
     const lon = Number(activePlace.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      if (pinMarker) {
+        map.removeLayer(pinMarker);
+        pinMarker = null;
+      }
+      return;
+    }
     const heading = Number.isFinite(activePlace.headingDeg) ? activePlace.headingDeg : 0;
     const icon = L.divIcon({
       className: 'lp-pin-div',
@@ -274,7 +287,10 @@ export function createLobbyLeafletMap({
       const tierLabel = getTierLabel(place, profile);
       const tooltip = tierLabel ? `${label} · ${tierLabel}` : label;
       L.circleMarker([place.latitude, place.longitude], style)
-        .on('click', () => onSelectPlace(place))
+        .on('click', event => {
+          L.DomEvent?.stopPropagation?.(event);
+          onSelectPlace(place);
+        })
         .bindTooltip(tooltip)
         .addTo(markerLayer);
       if (place.source === 'global' && !Array.isArray(place.runways) && place.tileId) {
@@ -325,7 +341,8 @@ export function createLobbyLeafletMap({
           iconAnchor: [size / 2, size / 2],
         });
         L.marker([bucket.latitude, bucket.longitude], { icon })
-          .on('click', () => {
+          .on('click', event => {
+            L.DomEvent?.stopPropagation?.(event);
             const nextZoom = Math.min(10, zoom + 2);
             if (nextZoom <= zoom) {
               onClusterOverflow(bucket.places);
@@ -343,16 +360,34 @@ export function createLobbyLeafletMap({
     }
   }
 
+  let tileLoadedCount = 0;
+  let tileErrorCount = 0;
   function applyBasemap(mode) {
     const L = root.L;
     currentBasemap = BASEMAPS[mode] ? mode : 'dark';
     const def = BASEMAPS[currentBasemap];
+    tileLoadedCount = 0;
+    tileErrorCount = 0;
     if (map && L) {
       if (baseLayer) map.removeLayer(baseLayer);
       baseLayer = L.tileLayer(def.url, {
         attribution: def.attr,
         maxZoom: MAX_MAP_ZOOM,
-      }).addTo(map);
+      });
+      const layer = baseLayer;
+      layer.on?.('tileload', () => {
+        if (layer !== baseLayer) return;
+        tileLoadedCount += 1;
+        setFallbackVisible(false);
+      });
+      layer.on?.('tileerror', () => {
+        if (layer !== baseLayer) return;
+        tileErrorCount += 1;
+        if (tileLoadedCount === 0 && tileErrorCount >= 1) {
+          setFallbackVisible(true);
+        }
+      });
+      baseLayer.addTo(map);
     }
     container?.classList?.toggle?.('lp-dark-tiles', Boolean(def.darkFilter));
     syncBasemapButton();
