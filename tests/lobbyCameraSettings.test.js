@@ -437,6 +437,12 @@ test('CameraSystem validates preferred start camera modes across persistable ran
     store.set('flight3d.startCameraMode', 'not-a-number');
     assert.equal(cam.hasCustomPreferredStartMode(), false);
     assert.equal(cam.getPreferredStartMode(), CameraSystem.MODES.CHASE);
+
+    for (const malformed of ['2abc', '2.9', '-1', '']) {
+      store.set('flight3d.startCameraMode', malformed);
+      assert.equal(cam.hasCustomPreferredStartMode(), false);
+      assert.equal(cam.getPreferredStartMode(), CameraSystem.MODES.CHASE);
+    }
   } finally {
     if (previousLocalStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = previousLocalStorage;

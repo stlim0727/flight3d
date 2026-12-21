@@ -500,8 +500,11 @@ class FlightSimulator {
     this.replayRecorder = new ReplayRecorder();
     this.replayStore = new ReplayStore();
     this.debriefReplay = null;
-    const urlHasTerrain = new URLSearchParams(window.location.search).has('terrain');
-    const savedMapPlan = (!this.activePackState && !urlHasTerrain) ? loadSavedMapPlan() : null;
+    const lobbyUrlParams = new URLSearchParams(window.location.search);
+    const urlOverridesLocation = lobbyUrlParams.has('terrain')
+      || lobbyUrlParams.has('scenario')
+      || Boolean(parsePoseUrlParams(lobbyUrlParams));
+    const savedMapPlan = (!this.activePackState && !urlOverridesLocation) ? loadSavedMapPlan() : null;
     this.lobby = {
       airport: savedSelection.airport,
       preset: savedMapPlan?.state ?? savedSelection.scenario,

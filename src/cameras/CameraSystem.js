@@ -150,8 +150,8 @@ export class CameraSystem {
     try {
       if (typeof localStorage !== 'undefined') {
         const stored = localStorage.getItem('flight3d.startCameraMode');
-        if (stored !== null && stored !== '') {
-          const parsed = parseInt(stored, 10);
+        if (typeof stored === 'string' && /^\d+$/.test(stored.trim())) {
+          const parsed = Number(stored.trim());
           if (Number.isInteger(parsed) && parsed >= CameraSystem.MODES.COCKPIT && parsed <= CameraSystem.MODES.HUD) {
             return parsed;
           }
@@ -164,8 +164,8 @@ export class CameraSystem {
     try {
       if (typeof localStorage !== 'undefined') {
         const stored = localStorage.getItem('flight3d.startCameraMode');
-        if (stored !== null && stored !== '') {
-          const parsed = parseInt(stored, 10);
+        if (typeof stored === 'string' && /^\d+$/.test(stored.trim())) {
+          const parsed = Number(stored.trim());
           return Number.isInteger(parsed) && parsed >= CameraSystem.MODES.COCKPIT && parsed <= CameraSystem.MODES.HUD;
         }
       }

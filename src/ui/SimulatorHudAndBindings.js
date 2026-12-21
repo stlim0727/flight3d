@@ -123,7 +123,10 @@ class SimulatorHudAndBindingsMethods {
     this.controls.onCycleCamera = () => {
       this.squadronSpectator?.prepareCameraSelection?.();
       const modeName = this.cameraSystem.cycleMode();
-      if (!this.cameraSystem.crashView) {
+      if (!this.cameraSystem.crashView
+          && !this.demoDirector?.isActive
+          && !this.replayDirector?.active
+          && !this.lobbyCameraModal?.isOpen) {
         const persistedMode = this.cameraSystem.pendingCockpitEntry
           ? CameraSystem.MODES.COCKPIT
           : (this.cameraSystem.autoSwitch ? CameraSystem.MODES.AUTO : this.cameraSystem.mode);
@@ -141,9 +144,13 @@ class SimulatorHudAndBindingsMethods {
     this.controls.onSelectCamera = (mode) => {
       this.squadronSpectator?.prepareCameraSelection?.();
       const ok = this.cameraSystem.setMode(mode, true);
-      if (this.demoDirector?.isActive) this.demoDirector.onUserCameraChange();
+      const wasDemoActive = Boolean(this.demoDirector?.isActive);
+      if (wasDemoActive) this.demoDirector.onUserCameraChange();
       if ((ok !== false || (this.cameraSystem.pendingCockpitEntry && mode === CameraSystem.MODES.COCKPIT))
-          && !this.cameraSystem.crashView) {
+          && !this.cameraSystem.crashView
+          && !wasDemoActive
+          && !this.replayDirector?.active
+          && !this.lobbyCameraModal?.isOpen) {
         this.cameraSystem.setPreferredStartMode?.(mode);
       }
       if (ok !== false) {
