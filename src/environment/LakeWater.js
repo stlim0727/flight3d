@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OCEAN_NOISE_GLSL, OCEAN_SURFACE_GLSL } from './WaterOcean.js';
+import { SHORE_MAX_DIST_M, shoreDistanceUniforms } from './shoreDistanceField.js';
 
 /**
  * Procedural lake water (#1170, #1444).
@@ -132,6 +133,7 @@ export function createLakeWaterMaterial(quality = 'high') {
     lights: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      ...shoreDistanceUniforms,
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4).normalize() },
       uDeepColor: { value: new THREE.Color(LAKE_DEEP_COLOR) },
@@ -177,6 +179,10 @@ export function createLakeWaterMaterial(quality = 'high') {
       uniform vec3 uFogColor;
       uniform float uFogHeightFalloff;
       uniform float uBaseFogDensity;
+      uniform sampler2D uShoreFieldTex;
+      uniform vec4 uShoreFieldBounds;
+      uniform sampler2D uShoreImageryTex;
+      uniform float uShoreImageryEnabled;
 
       varying vec3 vWorldPos;
 
@@ -251,8 +257,39 @@ export function createLakeWaterMaterial(quality = 'high') {
         float bodyMod = (lakePatch * 0.46 + 0.77) * (lakeRipples * 0.16 + 0.92);
         vec3 lakeDeep = uDeepColor * bodyMod;
         vec3 lakeShallow = mix(uDeepColor, uShallowColor, clamp(lakePatch * 0.65 + lakeRipples * 0.35, 0.0, 1.0)) * bodyMod;
+        float shoreBankCalm = 1.0;
+        #if !(defined(WATER_FLAT) && WATER_FLAT == 1)
+          // Reuse the shared shore distance/imagery atlas (active on high/balanced) to pull
+          // real-world lake colour (alpine turquoise, sediment-rich reservoirs) and soften
+          // the transition near the mapped shoreline without extra textures or draw calls.
+          if (uShoreFieldBounds.w > 0.0) {
+            vec2 shoreUv = (vWorldPos.xz - uShoreFieldBounds.xy) * uShoreFieldBounds.z;
+            vec2 shoreEdge = abs(shoreUv - 0.5) * 2.0;
+            float shoreMargin = max(shoreEdge.x, shoreEdge.y);
+            if (shoreMargin < 0.98) {
+              float shoreFade = 1.0 - smoothstep(0.75, 0.98, shoreMargin);
+              float shoreDistM = textureLod(uShoreFieldTex, shoreUv, 0.0).r * ${SHORE_MAX_DIST_M}.0;
+              float nearBank = (1.0 - smoothstep(0.0, 120.0, shoreDistM)) * shoreFade;
+              shoreBankCalm = mix(1.0, 0.45, nearBank);
+              if (uShoreImageryEnabled > 0.5) {
+                vec3 img = textureLod(uShoreImageryTex, shoreUv, 0.0).rgb;
+                vec3 survey = textureLod(uShoreImageryTex, shoreUv, 4.0).rgb;
+                float waterCue = smoothstep(-0.02, 0.06, max(img.b, img.g) - img.r * 0.95);
+                float cloud = smoothstep(0.36, 0.79, survey.r) * (1.0 - smoothstep(0.024, 0.14, min(img.g, img.b) - img.r));
+                float imgWeight = waterCue * (1.0 - cloud) * shoreFade;
+                // Tailfin sediment & blue-green return: keeps real turquoise/teal/olive lake hues.
+                float sediment = smoothstep(-0.006, 0.044, survey.g - survey.b * 0.72);
+                vec3 tailfinLake = mix(vec3(0.005, 0.032, 0.055), vec3(0.036, 0.077, 0.056), sediment);
+                vec3 sampledTint = mix(tailfinLake, mix(img, survey, 0.40), 0.78) * bodyMod;
+                lakeDeep = mix(lakeDeep, sampledTint * 0.88, imgWeight * 0.72);
+                lakeShallow = mix(lakeShallow, sampledTint * mix(1.12, 1.28, nearBank), imgWeight * 0.82);
+              }
+              lakeShallow = mix(lakeShallow, lakeShallow * 1.18, nearBank * 0.35);
+            }
+          }
+        #endif
         float sunBreak = smoothstep(0.19, 0.86, lakeRipples * 0.68 + lakePatch * 0.32);
-        float glitter = mix(0.58, 1.53, sunBreak);
+        float glitter = mix(0.58, 1.53, sunBreak) * shoreBankCalm;
         vec3 color = oceanSurfaceColorShaded(viewDir, normal, roughness, sunVisibility,
           lightDir, uSunColor, uFogColor, lakeDeep, lakeShallow, uDaylightScale, glitter);
 
