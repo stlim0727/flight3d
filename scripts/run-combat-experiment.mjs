@@ -62,7 +62,13 @@ export async function main(args = process.argv.slice(2)) {
   const summaryPath = output.replace(/\.json$/i, '') + '.summary.json';
   if (output === summaryPath) throw new Error('Report and summary paths must differ');
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 5000 }).trim();
+  const git = args => {
+    try {
+      return execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 5000 }).trim();
+    } catch {
+      return null;
+    }
+  };
   const metadata = { revision: null, dirty: null,
     nodeVersion: process.version, timestepSeconds: 1 / 120, terrain: 'flat-zero', renderer: 'none',
     launchPolicy: 'confirmed-lock-single', fixture: 'evasive_ai', randomSeed: null };
@@ -82,8 +88,10 @@ export async function main(args = process.argv.slice(2)) {
       variants: config.variants.map(v => v.id), recordTrajectory: config.recordTrajectory,
       recordDiagnostics: config.recordDiagnostics,
       targetSpeedMps: config.targetSpeedMps, timeoutSeconds: config.timeoutSeconds };
-    metadata.revision = git(['rev-parse', 'HEAD']);
-    metadata.dirty = Boolean(git(['status', '--porcelain']));
+    const rev = git(['rev-parse', 'HEAD']);
+    const status = git(['status', '--porcelain']);
+    metadata.revision = rev;
+    metadata.dirty = status === null ? null : Boolean(status);
     const report = await runBoundedCombat(config, completed => { completedCases = completed; });
     const complete = { status: 'complete', metadata: { ...metadata, durationSeconds: (performance.now() - started) / 1000 },
       config, expectedCases, completedCases: report.results.length, ...report };
