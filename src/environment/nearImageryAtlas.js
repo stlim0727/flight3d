@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 
 /**
- * Rolling near-camera high-zoom satellite imagery atlas (z15/z16).
+ * Rolling near-camera high-zoom satellite imagery atlas (z15/z16/z17).
  *
  * OpenWorldTerrain stitches z11 tiles (16 km × 16 km), where z14 already
  * takes 64 tiles (2048×2048) per tile. At low altitude (~70 m), z14 (~7.8 m/px
  * at mid-latitudes) magnifies visibly. Like tailfin's detail window, this class
  * composites only a small camera-centered Web Mercator square (6×6 = 1536 px on
  * balanced, 8×8 = 2048 px on high) into a single GPU texture so z16 (~1.95 m/px)
- * uses the same or smaller memory/network budget as one z14 tile.
+ * and z17 (~0.97 m/px) use the same or smaller memory/network budget as one z14 tile.
  */
 
 export const NEAR_IMAGERY_TILE_PX = 256;
@@ -18,6 +18,8 @@ export const NEAR_IMAGERY_EDGE_FADE = 0.12;
 export const NEAR_IMAGERY_ANTARCTICA_LAT = -60;
 
 // Altitude hysteresis bands (metres above sea/local ground).
+export const NEAR_IMAGERY_Z17_ENTER_M = 450;
+export const NEAR_IMAGERY_Z17_EXIT_M = 650;
 export const NEAR_IMAGERY_Z16_ENTER_M = 2500;
 export const NEAR_IMAGERY_Z16_EXIT_M = 3200;
 export const NEAR_IMAGERY_Z15_ENTER_M = 5800;
@@ -64,6 +66,8 @@ export function selectNearImageryZoom(altitudeM, latitude, currentZoom = 0) {
   // Esri World Imagery returns a static placeholder above z13 south of 60°S.
   if (latitude < NEAR_IMAGERY_ANTARCTICA_LAT) return 0;
   const alt = Math.max(0, altitudeM);
+  if (alt <= NEAR_IMAGERY_Z17_ENTER_M) return 17;
+  if (alt <= NEAR_IMAGERY_Z17_EXIT_M) return currentZoom === 17 ? 17 : 16;
   if (alt <= NEAR_IMAGERY_Z16_ENTER_M) return 16;
   if (alt <= NEAR_IMAGERY_Z16_EXIT_M) return currentZoom === 16 ? 16 : 15;
   if (alt <= NEAR_IMAGERY_Z15_ENTER_M) return 15;
@@ -218,8 +222,17 @@ export class NearImageryAtlas {
     this.targetZoom = desiredZoom;
 
     if (desiredZoom > 0) {
-      const nextWin = computeNearImageryWindow(lat, lon, desiredZoom, this.tileCount);
-      const retryBlocked = this.retryKey === nextWin.key && now < this.retryAt;
+      let nextWin = computeNearImageryWindow(lat, lon, desiredZoom, this.tileCount);
+      let retryBlocked = this.retryKey === nextWin.key && now < this.retryAt;
+      // If z17 fails (e.g. ocean/rural coverage gap), fall back to z16 during cooldown
+      // so low-altitude flights never drop back all the way to z14.
+      if (retryBlocked && desiredZoom === 17) {
+        const fallbackWin = computeNearImageryWindow(lat, lon, 16, this.tileCount);
+        if (!(this.retryKey === fallbackWin.key && now < this.retryAt)) {
+          nextWin = fallbackWin;
+          retryBlocked = false;
+        }
+      }
       if (!retryBlocked && this.pendingKey !== nextWin.key && this.shouldFetch(nextWin)) {
         void this.loadWindow(nextWin);
       }

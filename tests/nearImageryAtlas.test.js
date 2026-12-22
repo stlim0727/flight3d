@@ -35,7 +35,11 @@ function fakeTile(label = 'tile') {
 }
 
 test('selectNearImageryZoom uses altitude hysteresis and disables over Antarctica', () => {
-  assert.equal(selectNearImageryZoom(70, 35.48, 0), 16);
+  assert.equal(selectNearImageryZoom(70, 35.48, 0), 17);
+  assert.equal(selectNearImageryZoom(450, 35.48, 0), 17);
+  assert.equal(selectNearImageryZoom(550, 35.48, 17), 17);
+  assert.equal(selectNearImageryZoom(550, 35.48, 16), 16);
+  assert.equal(selectNearImageryZoom(700, 35.48, 17), 16);
   assert.equal(selectNearImageryZoom(2500, 35.48, 0), 16);
   assert.equal(selectNearImageryZoom(2900, 35.48, 16), 16);
   assert.equal(selectNearImageryZoom(2900, 35.48, 15), 15);
@@ -45,8 +49,8 @@ test('selectNearImageryZoom uses altitude hysteresis and disables over Antarctic
   assert.equal(selectNearImageryZoom(6200, 35.48, 0), 0);
   assert.equal(selectNearImageryZoom(7000, 35.48, 15), 0);
   // Antarctica cap
-  assert.equal(selectNearImageryZoom(100, -61, 16), 0);
-  assert.equal(selectNearImageryZoom(100, -59.5, 0), 16);
+  assert.equal(selectNearImageryZoom(100, -61, 17), 0);
+  assert.equal(selectNearImageryZoom(100, -59.5, 0), 17);
 });
 
 test('computeNearImageryWindow and tileDeltaX handle dateline wrapping', () => {
@@ -95,7 +99,7 @@ test('NearImageryAtlas fetches, fades in, recenters with hysteresis, and dispose
 
   assert.equal(requested.length, 36);
   const snap1 = atlas.snapshot();
-  assert.equal(snap1.activeZoom, 16);
+  assert.equal(snap1.activeZoom, 17);
   assert.equal(snap1.loaded, true);
   assert.equal(snap1.blend, 0);
 
@@ -105,7 +109,7 @@ test('NearImageryAtlas fetches, fades in, recenters with hysteresis, and dispose
 
   // Small move inside the center tile should not refetch.
   time += NEAR_IMAGERY_FADE_MS;
-  atlas.update(origin.latitude + 0.0005, origin.longitude, 70);
+  atlas.update(origin.latitude + 0.0002, origin.longitude, 70);
   assert.equal(atlas.blend, 1);
   assert.equal(requested.length, 36);
 
@@ -141,12 +145,27 @@ test('NearImageryAtlas retries after cooldown on incomplete tile fetches', async
   assert.equal(calls, 16);
   assert.equal(atlas.snapshot().loaded, false);
 
-  // Within retry cooldown: must not re-fetch.
+  // Within retry cooldown: z17 falls back to z16 once.
   time += 1000;
-  atlas.update(origin.latitude, origin.longitude, 70);
-  assert.equal(calls, 16);
+  const fallbackAtlas = new NearImageryAtlas({
+    project: (lat, lon) => wgs84ToLocal(lat, lon, origin),
+    getImagery: async z => (z === 17 ? null : fakeTile(`z${z}`)),
+    tileCount: 4,
+    now: () => time,
+    createCanvas: fakeCanvas,
+  });
+  fallbackAtlas.update(origin.latitude, origin.longitude, 70);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(fallbackAtlas.snapshot().loaded, false);
+  fallbackAtlas.update(origin.latitude, origin.longitude, 70);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(fallbackAtlas.snapshot().loaded, true);
+  assert.equal(fallbackAtlas.snapshot().activeZoom, 16);
+  fallbackAtlas.dispose();
 
-  // Past retry cooldown: re-fetch succeeds.
+  // Original atlas: past retry cooldown: re-fetch succeeds.
   shouldFail = false;
   time += NEAR_IMAGERY_RETRY_MS;
   atlas.update(origin.latitude, origin.longitude, 70);
