@@ -95,6 +95,9 @@ export class ShoreDistanceAtlas {
 
     this.centerX = Number.NaN;
     this.centerZ = Number.NaN;
+    this.originX = 0;
+    this.originZ = 0;
+    this.span = 0;
     this.dirty = true;
     this.imageryCanvas = null;
     this.imageryTexture = null;
@@ -160,6 +163,18 @@ export class ShoreDistanceAtlas {
     const dx = centerX - this.centerX;
     const dz = centerZ - this.centerZ;
     return dx * dx + dz * dz > SHORE_RECENTER_M * SHORE_RECENTER_M;
+  }
+
+  /** Repaint only the shore imagery canvas without re-running the water-mask Chamfer transform. */
+  refreshImagery(tiles) {
+    if (!tiles || !(this.span > 0)) return false;
+    const entries = [];
+    for (const entry of tiles.values()) {
+      if (entry?.water && entry?.bounds) entries.push(entry);
+    }
+    if (!entries.length) return false;
+    this.paintImagery(entries, this.originX, this.originZ, this.span);
+    return true;
   }
 
   rebuild(tiles, centerX, centerZ) {
@@ -241,6 +256,9 @@ export class ShoreDistanceAtlas {
     this.texture.needsUpdate = true;
     this.centerX = centerX;
     this.centerZ = centerZ;
+    this.originX = originX;
+    this.originZ = originZ;
+    this.span = span;
     this.dirty = false;
     shoreDistanceUniforms.uShoreFieldTex.value = this.texture;
     shoreDistanceUniforms.uShoreFieldBounds.value.set(originX, originZ, 1 / span, 1);

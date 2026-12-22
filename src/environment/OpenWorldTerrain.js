@@ -1377,12 +1377,14 @@ export class OpenWorldTerrain {
       this.nearImageryAtlas.update(eyeWgs.latitude, eyeWgs.longitude, Math.max(0, grainEye.y));
     }
     this.updateTileResources();
+    // Stagger heavy atlas rebuilds across frames so DEM shadow and shore distance
+    // transforms never spike the same update() tick.
     if (this.demShadowAtlas && this.demShadowAtlas.needsRebuild(position.x, position.z)) {
       this.demShadowAtlas.rebuild(this.tiles, position.x, position.z);
-    }
-    if (this.shoreAtlas && (this.shoreAtlas.needsRebuild(position.x, position.z)
-        || this.shoreAtlas.imageryChanged(this.tiles, performance.now()))) {
+    } else if (this.shoreAtlas && this.shoreAtlas.needsRebuild(position.x, position.z)) {
       this.shoreAtlas.rebuild(this.tiles, position.x, position.z);
+    } else if (this.shoreAtlas && this.shoreAtlas.imageryChanged(this.tiles, performance.now())) {
+      this.shoreAtlas.refreshImagery(this.tiles);
     }
     this.viirsNightLights?.update(position, cloudLightUniforms.uAirSun.value.y);
     const now = performance.now();
