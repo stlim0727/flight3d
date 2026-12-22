@@ -151,6 +151,9 @@ export class NearImageryAtlas {
     this.placeholder = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
     this.placeholder.needsUpdate = true;
     this.texture = null;
+    this.canvas = null;
+    this.context = null;
+    this.canvasSize = 0;
 
     this.uniforms = {
       uNearImageryMap: { value: this.placeholder },
@@ -188,6 +191,9 @@ export class NearImageryAtlas {
       this.texture.dispose();
       this.texture = null;
     }
+    this.canvas = null;
+    this.context = null;
+    this.canvasSize = 0;
     this.uniforms.uNearImageryMap.value = this.placeholder;
     this.uniforms.uNearImageryBounds.value.set(0, 0, 0, 0);
     this.uniforms.uNearImageryBlend.value = 0;
@@ -201,7 +207,7 @@ export class NearImageryAtlas {
     if (this.activeWindow.zoom !== nextWin.zoom || this.activeWindow.tileCount !== nextWin.tileCount) {
       return true;
     }
-    const threshold = Math.max(1, Math.floor(nextWin.tileCount / 4));
+    const threshold = Math.max(1, Math.floor(nextWin.tileCount / 3));
     const dx = Math.abs(tileDeltaX(nextWin.centerX, this.activeWindow.centerX, nextWin.zoom));
     const dy = Math.abs(nextWin.centerY - this.activeWindow.centerY);
     return dx >= threshold || dy >= threshold;
@@ -299,22 +305,34 @@ export class NearImageryAtlas {
     if (!(width > 0 && height > 0)) return;
 
     const size = tileCount * NEAR_IMAGERY_TILE_PX;
-    const canvas = this.createCanvas(size);
-    const context = canvas.getContext('2d');
+    const reuseTexture = Boolean(this.texture && this.canvas && this.context && this.canvasSize === size);
+    let canvas;
+    let context;
+    let texture;
+    if (reuseTexture) {
+      canvas = this.canvas;
+      context = this.context;
+      texture = this.texture;
+    } else {
+      canvas = this.createCanvas(size);
+      context = canvas.getContext('2d', { alpha: false });
+      texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = this.anisotropy;
+      texture.wrapS = THREE.ClampToEdgeWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+    }
     for (let i = 0; i < total; i++) {
       const col = i % tileCount;
       const row = Math.floor(i / tileCount);
       context.drawImage(images[i], col * NEAR_IMAGERY_TILE_PX, row * NEAR_IMAGERY_TILE_PX);
     }
-
-    const prevTexture = this.texture;
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = this.anisotropy;
-    texture.wrapS = THREE.ClampToEdgeWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
     texture.needsUpdate = true;
 
+    const prevTexture = this.texture;
+    this.canvas = canvas;
+    this.context = context;
+    this.canvasSize = size;
     this.texture = texture;
     this.activeWindow = win;
     this.activeBounds = bounds;
@@ -328,7 +346,7 @@ export class NearImageryAtlas {
       this.lastUpdateAt = this.now();
     }
     this.uniforms.uNearImageryBlend.value = this.blend;
-    prevTexture?.dispose();
+    if (prevTexture && prevTexture !== texture) prevTexture.dispose();
   }
 
   snapshot() {

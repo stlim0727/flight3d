@@ -180,6 +180,43 @@ test('NearImageryAtlas retries after cooldown on incomplete tile fetches', async
   atlas.dispose();
 });
 
+test('NearImageryAtlas reuses canvas/texture on shift and requires 2-tile shift for 6x6', async () => {
+  const origin = { latitude: 35.4788, longitude: 134.7869 };
+  let canvasCreates = 0;
+  const atlas = new NearImageryAtlas({
+    project: (lat, lon) => wgs84ToLocal(lat, lon, origin),
+    getImagery: async () => fakeTile(),
+    tileCount: 6,
+    now: () => 1000,
+    createCanvas: size => {
+      canvasCreates++;
+      return fakeCanvas(size);
+    },
+  });
+
+  atlas.update(origin.latitude, origin.longitude, 1000);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(canvasCreates, 1);
+  const firstTexture = atlas.texture;
+  const firstCanvas = atlas.canvas;
+  const firstWin = atlas.activeWindow;
+
+  // 1-tile shift on a 6x6 atlas should NOT trigger a refetch.
+  assert.equal(atlas.shouldFetch({ ...firstWin, centerX: firstWin.centerX + 1, key: 'shift1' }), false);
+  // 2-tile shift on a 6x6 atlas SHOULD trigger a refetch.
+  const shiftedWin = { ...firstWin, minX: firstWin.minX + 2, centerX: firstWin.centerX + 2, key: 'shift2' };
+  assert.equal(atlas.shouldFetch(shiftedWin), true);
+
+  await atlas.loadWindow(shiftedWin);
+  assert.equal(canvasCreates, 1, 'should reuse existing canvas across shifts');
+  assert.equal(atlas.canvas, firstCanvas);
+  assert.equal(atlas.texture, firstTexture);
+  assert.equal(atlas.activeWindow.key, 'shift2');
+
+  atlas.dispose();
+});
+
 test('renderQuality enables nearImageryTiles only on balanced and high', () => {
   assert.equal(RENDER_QUALITY.high.nearImageryTiles, 8);
   assert.equal(RENDER_QUALITY.balanced.nearImageryTiles, 6);

@@ -8,28 +8,26 @@ import { JEJU_ORIGIN } from '../geospatial/CorridorCoordinateSystem.js';
 import { pointInRing, segmentDistance } from '../geospatial/incheonDressing.js';
 import { buildingArchiveUrl } from '../geospatial/buildingArchive.js';
 import { resolveBuildingStyle } from '../geospatial/regionalBuildingStyle.js';
-import { buildGeographicPitchedRoof, intersectsPitchedRoof } from './geographicPitchedRoof.js';
+import { intersectsPitchedRoof } from './geographicPitchedRoof.js';
 import { isGeographicLand } from './geographicLand.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { decodeGeographicBuildingTile, decodeGeographicOverviewTile } from './geographicTileDecode.js';
 import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
+import {
+  buildBuildingGeometryBuffers,
+  facadeFloorHeight,
+  roofTint,
+} from './geographicBuildingGeometryData.js';
+
+export { facadeFloorHeight };
 
 const neighbors = [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 const zoom = 14;
 const overviewZoom = 12;
 const collisionCellSize = 128;
 const source = new PMTiles(buildingArchiveUrl);
-const roofAtlasColor = new THREE.Color().setRGB(...cityRoofAtlasRgb.map(value => value / 255), THREE.SRGBColorSpace);
 const silhouetteColor = new THREE.Color(0xa99f94);
-const white = new THREE.Color(0xffffff);
-
-// Material and map albedo multiply vertex colors in linear space. Preserve
-// atlas detail while giving the plain roof membrane the selected map color.
-function roofTint(roofColor, albedo) {
-  const color = new THREE.Color(roofColor);
-  return color.setRGB(color.r / albedo.r, color.g / albedo.g, color.b / albedo.b);
-}
 
 function lightTexture(size, sample, alphaOnly = false) {
   const bytes = new Uint8Array(size * size * 4);
@@ -242,43 +240,10 @@ function findBuildingOverride(overrides, feature, center, tile) {
   return overrides.find(override => matchesBuildingOverride(override, feature, latitude, longitude)) ?? null;
 }
 
-function createGeometryBucket() {
-  return { positions: [], facadeUvs: [], facadeMetric: [], tint: [], count: 0 };
-}
-
-// A valid floor tag sets the spacing when it gives a plausible storey; other
-// buildings keep their profile's untagged floor height.
-export function facadeFloorHeight({ floors, facade }, wallM) {
-  const tagged = floors ? wallM / floors : NaN;
-  return tagged >= 2 && tagged <= 6 ? tagged : facade.floorM;
-}
-
-function ringStarts(ring) {
-  const starts = [0];
-  for (let j = 1; j < ring.length; j++) starts.push(starts[j - 1] + ring[j - 1].distanceTo(ring[j]));
-  return starts;
-}
-
-function finalizeGeometryBucket(bucket) {
-  if (!bucket.positions.length) return null;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.facadeUvs, 2));
-  geometry.setAttribute('cityFacadeMetric', new THREE.Float32BufferAttribute(bucket.facadeMetric, 2));
-  const colors = bucket.tint.length === bucket.positions.length
-    ? bucket.tint : new Array(bucket.positions.length).fill(1);
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function buildBuildingBuckets(data, tile, project, terrain, exclude = () => false, colliders = null,
-  overrides = [], { minTier = 0, maxTier = 2, splitByTier = false, decodedFeatures = null } = {}) {
-  const features = decodedFeatures ?? decodeGeographicBuildingTile({ data, tile, zoom }).features;
-  if (!features?.length) return null;
-  const buckets = splitByTier
-    ? BUILDING_DETAIL_TIERS.map(() => createGeometryBucket())
-    : [createGeometryBucket()];
+function collectBuildingPlacements(features, tile, project, terrain, exclude = () => false, overrides = [],
+  { minTier = 0, maxTier = 2 } = {}) {
+  if (!features?.length) return [];
+  const placements = [];
   for (let i = 0; i < features.length; i++) {
     const feature = features[i];
     const { location, complete, polygons } = feature;
@@ -294,117 +259,165 @@ function buildBuildingBuckets(data, tile, project, terrain, exclude = () => fals
       const tileCenter = { x: tileCenterX / outerTileRing.length, y: tileCenterY / outerTileRing.length };
       const rings = polygon.map(ring => ring.slice(0, -1).map(([x, y]) => {
         const { latitude, longitude } = tileToWgs84(tile.x + x / feature.extent, tile.y + y / feature.extent, zoom);
-        const [localX, localZ] = project(latitude, longitude);
-        return new THREE.Vector2(localX, localZ);
+        return project(latitude, longitude);
       }));
-      const [outer, ...holes] = rings;
-      const footprintAreaM2 = Math.abs(THREE.ShapeUtils.area(outer));
-      if (outer.length < 3 || footprintAreaM2 < 3) continue;
-      const center = outer.reduce((sum, point) => sum.add(point), new THREE.Vector2()).divideScalar(outer.length);
+      const outer = rings[0];
+      if (outer.length < 3) continue;
+      const outerVecs = outer.map(([x, y]) => new THREE.Vector2(x, y));
+      const footprintAreaM2 = Math.abs(THREE.ShapeUtils.area(outerVecs));
+      if (footprintAreaM2 < 3) continue;
+      let cx = 0;
+      let cy = 0;
+      for (let j = 0; j < outer.length; j++) {
+        cx += outer[j][0];
+        cy += outer[j][1];
+      }
+      cx /= outer.length;
+      cy /= outer.length;
       const override = findBuildingOverride(overrides, feature, tileCenter, tile);
       if (override?.collision === 'suppress') continue;
-      if (exclude(center.x, center.y, outer)
-        || (Number.isFinite(terrain.size) && Math.max(Math.abs(center.x), Math.abs(center.y)) > terrain.size / 2)) continue;
-      const samples = outer.map(point => terrain.getHeight(point.x, point.y));
-      const low = Math.min(...samples);
-      const high = Math.max(...samples);
-      if (!Number.isFinite(low) || !isGeographicLand(terrain, center.x, center.y, high)) continue;
+      if (exclude(cx, cy, outerVecs)
+        || (Number.isFinite(terrain.size) && Math.max(Math.abs(cx), Math.abs(cy)) > terrain.size / 2)) continue;
+      let low = Infinity;
+      let high = -Infinity;
+      for (let j = 0; j < outer.length; j++) {
+        const h = terrain.getHeight(outer[j][0], outer[j][1]);
+        if (h < low) low = h;
+        if (h > high) high = h;
+      }
+      if (!Number.isFinite(low) || !isGeographicLand(terrain, cx, cy, high)) continue;
       const style = resolveBuildingStyle({ ...location, id: feature.id, properties: feature.properties, footprintAreaM2 });
       const tier = classifyBuildingTier(style.heightM, footprintAreaM2);
       if (tier < minTier || tier > maxTier) continue;
-      const roof = high + style.heightM;
-      const pitchedRoof = complete && !holes.length
-        ? buildGeographicPitchedRoof(style.roofShape, outer, roof, style.heightM) : null;
-      const eave = pitchedRoof?.eave ?? roof;
-      const bucket = splitByTier ? buckets[tier] : buckets[0];
-      bucket.count++;
-      const { positions, facadeUvs, facadeMetric, tint } = bucket;
-      const overrideColor = override?.material?.baseColor ? new THREE.Color(override.material.baseColor) : null;
-      const wallColor = overrideColor ?? white;
-      const roofColor = overrideColor ?? (style.roofColor ? roofTint(style.roofColor, roofAtlasColor) : white);
-      const facadeTile = Math.floor(Math.abs(center.x) / 83 + Math.abs(center.y) / 47) % 3;
-      const facadeUv = [(facadeTile % 2 + 0.5) / 2, (Math.floor(facadeTile / 2) + 0.5) / 2];
-      // Window bays along each ring's perimeter, so the spacing is the same at
-      // any wall heading. Floors count up from the highest ground point so they
-      // stay level on a slope.
-      const { bayM } = style.facade;
-      const floorM = facadeFloorHeight(style, eave - high);
-      const perimeters = rings.map(ringStarts);
-      const facadeUnits = (ringIndex, j, x, y, z) => {
-        const ring = rings[ringIndex];
-        const a = ring[j];
-        const b = ring[(j + 1) % ring.length];
-        const length = a.distanceTo(b) || 1;
-        const along = ((x - a.x) * (b.x - a.x) + (z - a.y) * (b.y - a.y)) / length;
-        return [(perimeters[ringIndex][j] + along) / bayM, (y - high) / floorM];
-      };
-      if (pitchedRoof) {
-        for (const faces of [pitchedRoof.slopes, pitchedRoof.ends]) {
-          const isRoof = faces === pitchedRoof.slopes;
-          const color = isRoof ? roofColor : wallColor;
-          for (const [f, { a, b, c }] of faces.entries()) {
-            for (const { x, y, z } of [a, b, c]) {
-              positions.push(x, y, z);
-              facadeUvs.push(...(isRoof ? roofAtlasUv(x, z) : facadeUv));
-              facadeMetric.push(...(isRoof ? [0, 0] : facadeUnits(0, pitchedRoof.endEdges[f], x, y, z)));
-              tint.push(color.r, color.g, color.b);
-            }
-          }
-        }
-      } else {
-        const roofTriangles = THREE.ShapeUtils.triangulateShape(outer, holes);
-        if (!roofTriangles.length) continue;
-        const points = rings.flat();
-        for (const triangle of roofTriangles) {
-          for (const index of triangle.toReversed()) {
-            const point = points[index];
-            positions.push(point.x, roof, point.y);
-            facadeUvs.push(...roofAtlasUv(point.x, point.y));
-            facadeMetric.push(0, 0);
-            tint.push(roofColor.r, roofColor.g, roofColor.b);
-          }
-        }
-      }
-      if (colliders) colliders.push({ rings: rings.map(ring => ring.map(({ x, y }) => [x, y])), low, roof, pitchedRoof });
-      for (const [r, ring] of rings.entries()) {
-        for (let j = 0; j < ring.length; j++) {
-          const a = ring[j];
-          const b = ring[(j + 1) % ring.length];
-          const wall = [a.x, low, a.y, b.x, low, b.y, a.x, eave, a.y,
-            b.x, low, b.y, b.x, eave, b.y, a.x, eave, a.y];
-          positions.push(...wall);
-          facadeUvs.push(...facadeUv, ...facadeUv, ...facadeUv,
-            ...facadeUv, ...facadeUv, ...facadeUv);
-          for (let v = 0; v < 18; v += 3) facadeMetric.push(...facadeUnits(r, j, wall[v], wall[v + 1], wall[v + 2]));
-          for (let v = 0; v < 6; v++) tint.push(wallColor.r, wallColor.g, wallColor.b);
-        }
-      }
+      placements.push({
+        tier,
+        rings,
+        center: [cx, cy],
+        low,
+        high,
+        style,
+        overrideBaseColor: override?.material?.baseColor ?? null,
+        complete,
+      });
     }
   }
-  return buckets;
+  return placements;
+}
+
+function geometryFromBuffers(buffers) {
+  if (!buffers?.position?.length) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(buffers.position, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(buffers.normal, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uv, 2));
+  geometry.setAttribute('cityFacadeMetric', new THREE.BufferAttribute(buffers.cityFacadeMetric, 2));
+  geometry.setAttribute('color', new THREE.BufferAttribute(buffers.color, 3));
+  return geometry;
+}
+
+function hydrateTriangle(values, cache) {
+  const point = offset => {
+    const x = values[offset];
+    const y = values[offset + 1];
+    const z = values[offset + 2];
+    const key = `${x},${y},${z}`;
+    let vec = cache.get(key);
+    if (!vec) {
+      vec = new THREE.Vector3(x, y, z);
+      cache.set(key, vec);
+    }
+    return vec;
+  };
+  return new THREE.Triangle(point(0), point(3), point(6));
+}
+
+function hydrateColliders(rawColliders) {
+  if (!rawColliders?.length) return [];
+  return rawColliders.map(item => {
+    if (!item.pitchedRoof) {
+      return { rings: item.rings, low: item.low, roof: item.roof, pitchedRoof: null };
+    }
+    const cache = new Map();
+    return {
+      rings: item.rings,
+      low: item.low,
+      roof: item.roof,
+      pitchedRoof: {
+        shape: item.pitchedRoof.shape,
+        eave: item.pitchedRoof.eave,
+        slopes: item.pitchedRoof.slopes.map(values => hydrateTriangle(values, cache)),
+        ends: item.pitchedRoof.ends.map(values => hydrateTriangle(values, cache)),
+        endEdges: item.pitchedRoof.endEdges,
+      },
+    };
+  });
+}
+
+async function buildBuildingBuffersWithWorker({ placements, tierCount, splitByTier, includeColliders }) {
+  if (!placements.length) {
+    return {
+      tiers: Array.from({ length: splitByTier ? tierCount : 1 }, () => null),
+      colliders: includeColliders ? [] : null,
+    };
+  }
+  const payload = {
+    kind: 'buildingGeometry',
+    placements,
+    tierCount,
+    splitByTier,
+    includeColliders,
+    roofAtlasRgb: cityRoofAtlasRgb,
+  };
+  if (canUseGeographicTileWorker()) {
+    try {
+      const result = await decodeGeographicTileInWorker(payload);
+      if (result) return result;
+    } catch {
+      // Fall back to synchronous build below if the worker fails.
+    }
+  }
+  return buildBuildingGeometryBuffers(payload);
 }
 
 export function buildGeographicBuildingTiers(data, tile, project, terrain, exclude = () => false, colliders = null,
   overrides = [], options = {}) {
-  const buckets = buildBuildingBuckets(data, tile, project, terrain, exclude, colliders, overrides, {
-    ...options,
+  const { minTier = 0, maxTier = 2, decodedFeatures = null } = options;
+  const features = decodedFeatures ?? decodeGeographicBuildingTile({ data, tile, zoom }).features;
+  const placements = collectBuildingPlacements(features, tile, project, terrain, exclude, overrides, { minTier, maxTier });
+  if (!placements.length) {
+    return { geometries: BUILDING_DETAIL_TIERS.map(() => null), counts: BUILDING_DETAIL_TIERS.map(() => 0) };
+  }
+  const result = buildBuildingGeometryBuffers({
+    placements,
+    tierCount: BUILDING_DETAIL_TIERS.length,
     splitByTier: true,
+    includeColliders: Boolean(colliders),
+    roofAtlasRgb: cityRoofAtlasRgb,
   });
-  if (!buckets) return { geometries: BUILDING_DETAIL_TIERS.map(() => null), counts: BUILDING_DETAIL_TIERS.map(() => 0) };
+  if (colliders && result.colliders?.length) colliders.push(...hydrateColliders(result.colliders));
   return {
-    geometries: buckets.map(finalizeGeometryBucket),
-    counts: buckets.map(bucket => bucket.count),
+    geometries: result.tiers.map(geometryFromBuffers),
+    counts: result.tiers.map(tier => tier?.count ?? 0),
   };
 }
 
 export function buildGeographicBuildingTile(data, tile, project, terrain, exclude = () => false, colliders = null,
   overrides = []) {
-  const buckets = buildBuildingBuckets(data, tile, project, terrain, exclude, colliders, overrides, {
+  const features = decodeGeographicBuildingTile({ data, tile, zoom }).features;
+  const placements = collectBuildingPlacements(features, tile, project, terrain, exclude, overrides, {
     minTier: 0,
     maxTier: BUILDING_DETAIL_TIERS.length - 1,
-    splitByTier: false,
   });
-  return buckets ? finalizeGeometryBucket(buckets[0]) : null;
+  if (!placements.length) return null;
+  const result = buildBuildingGeometryBuffers({
+    placements,
+    tierCount: 1,
+    splitByTier: false,
+    includeColliders: Boolean(colliders),
+    roofAtlasRgb: cityRoofAtlasRgb,
+  });
+  if (colliders && result.colliders?.length) colliders.push(...hydrateColliders(result.colliders));
+  return geometryFromBuffers(result.tiers[0]);
 }
 
 function* collisionCells(minX, minZ, maxX, maxZ) {
@@ -440,6 +453,7 @@ function hasVisibleDetail(entry) {
 }
 
 function disposeTileEntry(entry) {
+  entry.disposed = true;
   if (entry.tiers) {
     for (const mesh of entry.tiers) {
       mesh?.removeFromParent();
@@ -518,6 +532,7 @@ export class GeographicBuildings {
     this.targetTier = BUILDING_DETAIL_TIERS.length - 1;
     this.landmarksVersion = 0;
     this.pending = null;
+    this.pendingUpgrade = null;
     this.retryAt = new Map();
   }
 
@@ -570,12 +585,12 @@ export class GeographicBuildings {
       if (this.pending && !this.aircraftTiles.has(this.pending.key)
         && aircraftTiles.some(({ key }) => !this.tiles.has(key))) this.pending.controller.abort();
     }
-    // Upgrade at most one loaded tile per frame when descending into finer tiers.
-    if (this.targetTier > 0) {
+    // Upgrade at most one loaded tile at a time when descending into finer tiers.
+    if (this.targetTier > 0 && !this.pendingUpgrade) {
       for (const candidate of this.wantedTiles ?? []) {
         const entry = this.tiles.get(candidate.key);
-        if ((entry?.decodedFeatures || entry?.rawData) && entry.builtMaxTier < this.targetTier) {
-          this.upgradeTile(entry, this.targetTier);
+        if ((entry?.decodedFeatures || entry?.rawData) && !entry.upgrading && entry.builtMaxTier < this.targetTier) {
+          void this.upgradeTile(entry, this.targetTier);
           break;
         }
       }
@@ -784,17 +799,11 @@ export class GeographicBuildings {
     if (this.pending && !wantedKeys.has(this.pending.key)) this.pending.controller.abort();
   }
 
-  upgradeTile(entry, targetTier) {
-    const maxTier = Math.min(targetTier, BUILDING_DETAIL_TIERS.length - 1);
-    if ((!entry.decodedFeatures && !entry.rawData) || entry.builtMaxTier >= maxTier) return;
-    const colliders = [];
-    const { geometries } = buildGeographicBuildingTiers(
-      entry.rawData, entry.tile, this.project, this.terrain, this.exclude, colliders, this.buildingOverrides,
-      { minTier: entry.builtMaxTier + 1, maxTier, decodedFeatures: entry.decodedFeatures },
-    );
-    addCollidersToIndex(entry.collisionCells, colliders);
-    for (let t = entry.builtMaxTier + 1; t <= maxTier; t++) {
-      const geometry = geometries[t];
+  applyUpgradeResult(entry, minTier, maxTier, result) {
+    if (entry.disposed || this.tiles.get(entry.tile.key) !== entry) return;
+    if (result.colliders?.length) addCollidersToIndex(entry.collisionCells, hydrateColliders(result.colliders));
+    for (let t = minTier; t <= maxTier; t++) {
+      const geometry = geometryFromBuffers(result.tiers[t]);
       if (!geometry) continue;
       geometry.computeBoundingBox();
       const mesh = new THREE.Mesh(geometry, this.tierMaterials[t]);
@@ -811,6 +820,41 @@ export class GeographicBuildings {
     }
   }
 
+  upgradeTile(entry, targetTier) {
+    const maxTier = Math.min(targetTier, BUILDING_DETAIL_TIERS.length - 1);
+    if (entry.disposed || entry.upgrading || (!entry.decodedFeatures && !entry.rawData) || entry.builtMaxTier >= maxTier) {
+      return;
+    }
+    const minTier = entry.builtMaxTier + 1;
+    const features = entry.decodedFeatures ?? decodeGeographicBuildingTile({ data: entry.rawData, tile: entry.tile, zoom }).features;
+    const placements = collectBuildingPlacements(
+      features, entry.tile, this.project, this.terrain, this.exclude, this.buildingOverrides, { minTier, maxTier },
+    );
+    const payload = {
+      kind: 'buildingGeometry',
+      placements,
+      tierCount: BUILDING_DETAIL_TIERS.length,
+      splitByTier: true,
+      includeColliders: true,
+      roofAtlasRgb: cityRoofAtlasRgb,
+    };
+    if (!placements.length || !canUseGeographicTileWorker()) {
+      this.applyUpgradeResult(entry, minTier, maxTier, buildBuildingGeometryBuffers(payload));
+      return;
+    }
+    entry.upgrading = true;
+    this.pendingUpgrade = entry;
+    void decodeGeographicTileInWorker(payload)
+      .catch(() => buildBuildingGeometryBuffers(payload))
+      .then(result => {
+        this.applyUpgradeResult(entry, minTier, maxTier, result ?? buildBuildingGeometryBuffers(payload));
+      })
+      .finally(() => {
+        entry.upgrading = false;
+        if (this.pendingUpgrade === entry) this.pendingUpgrade = null;
+      });
+  }
+
   async load(tile) {
     const controller = new AbortController();
     this.pending = { key: tile.key, controller };
@@ -818,7 +862,6 @@ export class GeographicBuildings {
       const response = await this.archive.getZxy(zoom, tile.x, tile.y, controller.signal);
       if (controller.signal.aborted) return;
       const buildMaxTier = Math.max(0, Math.min(this.targetTier, BUILDING_DETAIL_TIERS.length - 1));
-      const colliders = [];
       let decoded = null;
       if (response?.data) {
         if (canUseGeographicTileWorker()) {
@@ -836,13 +879,22 @@ export class GeographicBuildings {
         }
         decoded ??= decodeGeographicBuildingTile({ data: response.data, tile, zoom });
       }
-      const built = decoded?.features?.length && buildGeographicBuildingTiers(
-        null, tile, this.project, this.terrain, this.exclude, colliders, this.buildingOverrides,
-        { minTier: 0, maxTier: buildMaxTier, decodedFeatures: decoded.features },
-      );
-      const collisionCells = indexColliders(colliders);
+      const placements = decoded?.features?.length
+        ? collectBuildingPlacements(
+          decoded.features, tile, this.project, this.terrain, this.exclude, this.buildingOverrides,
+          { minTier: 0, maxTier: buildMaxTier },
+        )
+        : [];
+      const result = await buildBuildingBuffersWithWorker({
+        placements,
+        tierCount: BUILDING_DETAIL_TIERS.length,
+        splitByTier: true,
+        includeColliders: true,
+      });
+      if (controller.signal.aborted) return;
+      const collisionCells = indexColliders(hydrateColliders(result.colliders));
       const tiers = BUILDING_DETAIL_TIERS.map((_, t) => {
-        const geometry = built?.geometries[t] ?? null;
+        const geometry = geometryFromBuffers(result.tiers[t]);
         if (!geometry) return null;
         geometry.computeBoundingBox();
         const mesh = new THREE.Mesh(geometry, this.tierMaterials[t]);
@@ -857,6 +909,8 @@ export class GeographicBuildings {
         decodedFeatures: decoded?.features?.length && buildMaxTier < BUILDING_DETAIL_TIERS.length - 1
           ? decoded.features : null,
         builtMaxTier: buildMaxTier,
+        upgrading: false,
+        disposed: false,
         tiers,
         mesh: tiers.find(Boolean) ?? null,
         collisionCells,
