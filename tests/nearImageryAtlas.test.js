@@ -217,6 +217,46 @@ test('NearImageryAtlas reuses canvas/texture on shift and requires 2-tile shift 
   atlas.dispose();
 });
 
+test('NearImageryAtlas throttles reloads and caps zoom at high ground speed', async () => {
+  let time = 1000;
+  let fetches = 0;
+  const origin = { latitude: 35.4788, longitude: 134.7869 };
+  const atlas = new NearImageryAtlas({
+    project: (lat, lon) => wgs84ToLocal(lat, lon, origin),
+    getImagery: async () => {
+      fetches++;
+      return fakeTile();
+    },
+    tileCount: 6,
+    now: () => time,
+    createCanvas: fakeCanvas,
+  });
+
+  atlas.update(origin.latitude, origin.longitude, 130);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(fetches, 36);
+  assert.equal(atlas.snapshot().activeZoom, 17);
+
+  // Move ~400 m in 1 s (~400 m/s): high speed caps zoom to 15 AND reload cooldown blocks immediate refetch.
+  time += 1000;
+  atlas.update(origin.latitude + 0.0036, origin.longitude, 130);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(atlas.snapshot().targetZoom, 15);
+  assert.equal(fetches, 36, 'cooldown should prevent refetch inside 2.5s window');
+
+  // Once cooldown elapses, the speed-capped z15 atlas loads.
+  time += 2000;
+  atlas.update(origin.latitude + 0.0108, origin.longitude, 130);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(atlas.snapshot().activeZoom, 15);
+  assert.equal(fetches, 72);
+
+  atlas.dispose();
+});
+
 test('renderQuality enables nearImageryTiles only on balanced and high', () => {
   assert.equal(RENDER_QUALITY.high.nearImageryTiles, 8);
   assert.equal(RENDER_QUALITY.balanced.nearImageryTiles, 6);

@@ -14,6 +14,9 @@ import * as THREE from 'three';
 export const NEAR_IMAGERY_TILE_PX = 256;
 export const NEAR_IMAGERY_FADE_MS = 400;
 export const NEAR_IMAGERY_RETRY_MS = 15000;
+export const NEAR_IMAGERY_MIN_RELOAD_MS = 2500;
+export const NEAR_IMAGERY_FAST_Z16_SPEED_MPS = 140; // ~272 kt
+export const NEAR_IMAGERY_FAST_Z15_SPEED_MPS = 280; // ~544 kt
 export const NEAR_IMAGERY_EDGE_FADE = 0.12;
 export const NEAR_IMAGERY_ANTARCTICA_LAT = -60;
 
@@ -147,6 +150,10 @@ export class NearImageryAtlas {
     this.targetZoom = 0;
     this.blend = 0;
     this.lastUpdateAt = 0;
+    this.lastLoadAt = -Infinity;
+    this.lastLat = null;
+    this.lastLon = null;
+    this.speedMps = 0;
 
     this.placeholder = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
     this.placeholder.needsUpdate = true;
@@ -219,12 +226,31 @@ export class NearImageryAtlas {
     const dt = this.lastUpdateAt > 0 ? Math.max(0, now - this.lastUpdateAt) : 0;
     this.lastUpdateAt = now;
 
+    if (dt > 0 && dt < 5000 && this.lastLat != null && this.lastLon != null) {
+      const cosLat = Math.cos(lat * DEG2RAD);
+      const dxM = (lon - this.lastLon) * 111320 * cosLat;
+      const dyM = (lat - this.lastLat) * 110540;
+      const instSpeed = Math.hypot(dxM, dyM) / (dt / 1000);
+      if (Number.isFinite(instSpeed) && instSpeed < 1500) {
+        this.speedMps = this.speedMps === 0 ? instSpeed : this.speedMps * 0.8 + instSpeed * 0.2;
+      }
+    } else if (dt >= 5000) {
+      this.speedMps = 0;
+    }
+    this.lastLat = lat;
+    this.lastLon = lon;
+
     if (this.tileCount <= 0) {
       this.targetZoom = 0;
       return;
     }
 
-    const desiredZoom = selectNearImageryZoom(altitudeM, lat, this.activeWindow?.zoom ?? this.targetZoom);
+    let desiredZoom = selectNearImageryZoom(altitudeM, lat, this.activeWindow?.zoom ?? this.targetZoom);
+    if (desiredZoom > 15 && this.speedMps >= NEAR_IMAGERY_FAST_Z15_SPEED_MPS) {
+      desiredZoom = 15;
+    } else if (desiredZoom > 16 && this.speedMps >= NEAR_IMAGERY_FAST_Z16_SPEED_MPS) {
+      desiredZoom = 16;
+    }
     this.targetZoom = desiredZoom;
 
     if (desiredZoom > 0) {
@@ -239,7 +265,8 @@ export class NearImageryAtlas {
           retryBlocked = false;
         }
       }
-      if (!retryBlocked && this.pendingKey !== nextWin.key && this.shouldFetch(nextWin)) {
+      const reloadReady = !this.activeWindow || now - this.lastLoadAt >= NEAR_IMAGERY_MIN_RELOAD_MS;
+      if (!retryBlocked && reloadReady && this.pendingKey !== nextWin.key && this.shouldFetch(nextWin)) {
         void this.loadWindow(nextWin);
       }
     } else {
@@ -336,6 +363,7 @@ export class NearImageryAtlas {
     this.texture = texture;
     this.activeWindow = win;
     this.activeBounds = bounds;
+    this.lastLoadAt = this.now();
     this.retryKey = null;
     this.retryAt = 0;
     this.uniforms.uNearImageryMap.value = texture;

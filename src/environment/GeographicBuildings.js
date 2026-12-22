@@ -240,31 +240,50 @@ function findBuildingOverride(overrides, feature, center, tile) {
   return overrides.find(override => matchesBuildingOverride(override, feature, latitude, longitude)) ?? null;
 }
 
-function collectBuildingPlacements(features, tile, project, terrain, exclude = () => false, overrides = [],
-  { minTier = 0, maxTier = 2 } = {}) {
-  if (!features?.length) return [];
-  const placements = [];
-  for (let i = 0; i < features.length; i++) {
+function polygonAreaSq(ring) {
+  let area = 0;
+  const n = ring.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return Math.abs(area) * 0.5;
+}
+
+function collectBuildingPlacementsFromSlice(features, start, end, tile, project, terrain, exclude, overrides,
+  minTier, maxTier, out) {
+  for (let i = start; i < end; i++) {
     const feature = features[i];
     const { location, complete, polygons } = feature;
-    for (const polygon of polygons) {
-      const outerTileRing = polygon[0]?.slice(0, -1) ?? [];
-      if (outerTileRing.length < 3) continue;
+    for (let p = 0; p < polygons.length; p++) {
+      const polygon = polygons[p];
+      const outerTileRing = polygon[0];
+      if (!outerTileRing || outerTileRing.length < 4) continue;
+      const outerLen = outerTileRing.length - 1;
       let tileCenterX = 0;
       let tileCenterY = 0;
-      for (const [x, y] of outerTileRing) {
-        tileCenterX += x;
-        tileCenterY += y;
+      for (let j = 0; j < outerLen; j++) {
+        tileCenterX += outerTileRing[j][0];
+        tileCenterY += outerTileRing[j][1];
       }
-      const tileCenter = { x: tileCenterX / outerTileRing.length, y: tileCenterY / outerTileRing.length };
-      const rings = polygon.map(ring => ring.slice(0, -1).map(([x, y]) => {
-        const { latitude, longitude } = tileToWgs84(tile.x + x / feature.extent, tile.y + y / feature.extent, zoom);
-        return project(latitude, longitude);
-      }));
+      const tileCenter = { x: tileCenterX / outerLen, y: tileCenterY / outerLen };
+      const rings = new Array(polygon.length);
+      for (let r = 0; r < polygon.length; r++) {
+        const srcRing = polygon[r];
+        const ringLen = srcRing.length - 1;
+        const dstRing = new Array(ringLen);
+        for (let j = 0; j < ringLen; j++) {
+          const { latitude, longitude } = tileToWgs84(
+            tile.x + srcRing[j][0] / feature.extent,
+            tile.y + srcRing[j][1] / feature.extent,
+            zoom,
+          );
+          dstRing[j] = project(latitude, longitude);
+        }
+        rings[r] = dstRing;
+      }
       const outer = rings[0];
       if (outer.length < 3) continue;
-      const outerVecs = outer.map(([x, y]) => new THREE.Vector2(x, y));
-      const footprintAreaM2 = Math.abs(THREE.ShapeUtils.area(outerVecs));
+      const footprintAreaM2 = polygonAreaSq(outer);
       if (footprintAreaM2 < 3) continue;
       let cx = 0;
       let cy = 0;
@@ -274,10 +293,11 @@ function collectBuildingPlacements(features, tile, project, terrain, exclude = (
       }
       cx /= outer.length;
       cy /= outer.length;
+      if (Number.isFinite(terrain.size) && Math.max(Math.abs(cx), Math.abs(cy)) > terrain.size / 2) continue;
       const override = findBuildingOverride(overrides, feature, tileCenter, tile);
       if (override?.collision === 'suppress') continue;
-      if (exclude(cx, cy, outerVecs)
-        || (Number.isFinite(terrain.size) && Math.max(Math.abs(cx), Math.abs(cy)) > terrain.size / 2)) continue;
+      const outerPts = outer.map(([x, y]) => ({ x, y }));
+      if (exclude(cx, cy, outerPts)) continue;
       let low = Infinity;
       let high = -Infinity;
       for (let j = 0; j < outer.length; j++) {
@@ -289,7 +309,7 @@ function collectBuildingPlacements(features, tile, project, terrain, exclude = (
       const style = resolveBuildingStyle({ ...location, id: feature.id, properties: feature.properties, footprintAreaM2 });
       const tier = classifyBuildingTier(style.heightM, footprintAreaM2);
       if (tier < minTier || tier > maxTier) continue;
-      placements.push({
+      out.push({
         tier,
         rings,
         center: [cx, cy],
@@ -299,6 +319,39 @@ function collectBuildingPlacements(features, tile, project, terrain, exclude = (
         overrideBaseColor: override?.material?.baseColor ?? null,
         complete,
       });
+    }
+  }
+}
+
+function collectBuildingPlacements(features, tile, project, terrain, exclude = () => false, overrides = [],
+  { minTier = 0, maxTier = 2 } = {}) {
+  if (!features?.length) return [];
+  const placements = [];
+  collectBuildingPlacementsFromSlice(
+    features, 0, features.length, tile, project, terrain, exclude, overrides, minTier, maxTier, placements,
+  );
+  return placements;
+}
+
+const PLACEMENT_SLICE_BUDGET_MS = 6;
+const PLACEMENT_SLICE_SIZE = 128;
+
+async function collectBuildingPlacementsSliced(features, tile, project, terrain, exclude, overrides,
+  { minTier = 0, maxTier = 2 } = {}, signal = null) {
+  if (!features?.length) return [];
+  const placements = [];
+  let index = 0;
+  let sliceStart = performance.now();
+  while (index < features.length) {
+    if (signal?.aborted) return [];
+    const end = Math.min(features.length, index + PLACEMENT_SLICE_SIZE);
+    collectBuildingPlacementsFromSlice(
+      features, index, end, tile, project, terrain, exclude, overrides, minTier, maxTier, placements,
+    );
+    index = end;
+    if (index < features.length && performance.now() - sliceStart >= PLACEMENT_SLICE_BUDGET_MS) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStart = performance.now();
     }
   }
   return placements;
@@ -312,6 +365,13 @@ function geometryFromBuffers(buffers) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uv, 2));
   geometry.setAttribute('cityFacadeMetric', new THREE.BufferAttribute(buffers.cityFacadeMetric, 2));
   geometry.setAttribute('color', new THREE.BufferAttribute(buffers.color, 3));
+  if (buffers.bounds) {
+    const b = buffers.bounds;
+    geometry.boundingBox = new THREE.Box3(
+      new THREE.Vector3(b[0], b[1], b[2]),
+      new THREE.Vector3(b[3], b[4], b[5]),
+    );
+  }
   return geometry;
 }
 
@@ -612,6 +672,12 @@ export class GeographicBuildings {
             || (t === 0 && isCenter)
             || nearBuildingTile(mesh, position, radius)
             || nearBuildingTile(mesh, cameraPosition, radius);
+          // Avoid alphaHash discard (which defeats early-Z on mobile Vulkan TBDR GPUs)
+          // whenever a tier is fully opaque. Both materials are pre-compiled at startup.
+          if (t > 0 && mesh.visible) {
+            const targetMat = tierOpacities[t] >= 0.999 ? this.material : this.tierMaterials[t];
+            if (mesh.material !== targetMat) mesh.material = targetMat;
+          }
         }
       } else if (entry.mesh) {
         entry.mesh.visible = detailRadius === Infinity || key === cameraTiles[0]?.key || key === aircraftTiles[0]?.key
@@ -805,7 +871,7 @@ export class GeographicBuildings {
     for (let t = minTier; t <= maxTier; t++) {
       const geometry = geometryFromBuffers(result.tiers[t]);
       if (!geometry) continue;
-      geometry.computeBoundingBox();
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
       const mesh = new THREE.Mesh(geometry, this.tierMaterials[t]);
       mesh.receiveShadow = true;
       this.group.add(mesh);
@@ -880,11 +946,12 @@ export class GeographicBuildings {
         decoded ??= decodeGeographicBuildingTile({ data: response.data, tile, zoom });
       }
       const placements = decoded?.features?.length
-        ? collectBuildingPlacements(
+        ? await collectBuildingPlacementsSliced(
           decoded.features, tile, this.project, this.terrain, this.exclude, this.buildingOverrides,
-          { minTier: 0, maxTier: buildMaxTier },
+          { minTier: 0, maxTier: buildMaxTier }, controller.signal,
         )
         : [];
+      if (controller.signal.aborted) return;
       const result = await buildBuildingBuffersWithWorker({
         placements,
         tierCount: BUILDING_DETAIL_TIERS.length,
@@ -896,7 +963,7 @@ export class GeographicBuildings {
       const tiers = BUILDING_DETAIL_TIERS.map((_, t) => {
         const geometry = geometryFromBuffers(result.tiers[t]);
         if (!geometry) return null;
-        geometry.computeBoundingBox();
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
         const mesh = new THREE.Mesh(geometry, this.tierMaterials[t]);
         mesh.receiveShadow = true;
         this.group.add(mesh);

@@ -50,6 +50,10 @@ test('buildBuildingGeometryBuffers emits transferable Float32Arrays and unit nor
   assert.ok(tier1.uv instanceof Float32Array);
   assert.ok(tier1.cityFacadeMetric instanceof Float32Array);
   assert.ok(tier1.color instanceof Float32Array);
+  assert.equal(tier1.bounds.length, 6);
+  assert.ok(tier1.bounds[0] <= 0 && tier1.bounds[3] >= 20);
+  assert.ok(tier1.bounds[1] <= 10 && tier1.bounds[4] >= 21);
+  assert.ok(tier1.bounds[2] <= 0 && tier1.bounds[5] >= 12);
   assert.equal(tier1.normal.length, tier1.position.length);
   for (let i = 0; i < tier1.normal.length; i += 3) {
     const len = Math.hypot(tier1.normal[i], tier1.normal[i + 1], tier1.normal[i + 2]);
