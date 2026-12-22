@@ -64,3 +64,48 @@ test('buildBuildingGeometryBuffers emits transferable Float32Arrays and unit nor
   assert.equal(result.colliders[0].pitchedRoof.slopes.length, 4);
   assert.equal(result.colliders[0].pitchedRoof.slopes[0].length, 9);
 });
+
+test('buildBuildingGeometryBuffers packs colliders into transferable TypedArrays when packColliders=true', () => {
+  const square = [[0, 0], [20, 0], [20, 12], [0, 12]];
+  const result = buildBuildingGeometryBuffers({
+    placements: [{
+      tier: 1,
+      rings: [square],
+      center: [10, 6],
+      low: 10,
+      high: 12,
+      style: {
+        heightM: 9,
+        roofShape: 'gabled',
+        roofColor: '#886644',
+        floors: 3,
+        facade: { bayM: 4, floorM: 3 },
+      },
+      overrideBaseColor: null,
+      complete: true,
+    }],
+    tierCount: 3,
+    splitByTier: true,
+    includeColliders: true,
+    packColliders: true,
+    roofAtlasRgb: cityRoofAtlasRgb,
+  });
+
+  assert.equal(result.colliders, null);
+  const pc = result.packedColliders;
+  assert.ok(pc);
+  assert.equal(pc.count, 1);
+  assert.ok(pc.aabbs instanceof Float32Array);
+  assert.ok(pc.ringStart instanceof Int32Array);
+  assert.ok(pc.ringCount instanceof Int32Array);
+  assert.ok(pc.roofMeta instanceof Float32Array);
+  assert.ok(pc.roofEndCount instanceof Int32Array);
+  assert.ok(pc.ringRanges instanceof Int32Array);
+  assert.ok(pc.ringCoords instanceof Float32Array);
+  assert.ok(pc.triCoords instanceof Float32Array);
+  assert.ok(pc.triEndEdges instanceof Int32Array);
+  assert.deepEqual([...pc.aabbs], [0, 0, 20, 12, 10, 21]);
+  assert.equal(pc.roofMeta[0], 1); // gabled
+  assert.equal(pc.roofMeta[3], 4); // 4 slopes
+  assert.equal(pc.roofEndCount[0] >>> 16, 2); // 2 gable ends
+});

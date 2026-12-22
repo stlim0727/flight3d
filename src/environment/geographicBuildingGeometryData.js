@@ -97,25 +97,110 @@ function finalizeBucketBuffers(bucket) {
   };
 }
 
+function packBuildingColliders(colliders) {
+  const count = colliders.length;
+  const aabbs = new Float32Array(count * 6);
+  const ringStart = new Int32Array(count);
+  const ringCount = new Int32Array(count);
+  const roofMeta = new Float32Array(count * 5);
+  const roofEndCount = new Int32Array(count);
+  const ringRangesArr = [];
+  const ringCoordsArr = [];
+  const triCoordsArr = [];
+  const triEndEdgesArr = [];
+
+  for (let b = 0; b < count; b++) {
+    const c = colliders[b];
+    const outer = c.rings[0];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let j = 0; j < outer.length; j++) {
+      const x = outer[j][0];
+      const z = outer[j][1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    const base = b * 6;
+    aabbs[base] = minX;
+    aabbs[base + 1] = minZ;
+    aabbs[base + 2] = maxX;
+    aabbs[base + 3] = maxZ;
+    aabbs[base + 4] = c.low;
+    aabbs[base + 5] = c.roof;
+
+    ringStart[b] = ringRangesArr.length / 2;
+    ringCount[b] = c.rings.length;
+    for (let r = 0; r < c.rings.length; r++) {
+      const ring = c.rings[r];
+      ringRangesArr.push(ringCoordsArr.length / 2, ring.length);
+      for (let j = 0; j < ring.length; j++) {
+        ringCoordsArr.push(ring[j][0], ring[j][1]);
+      }
+    }
+
+    const rBase = b * 5;
+    if (c.pitchedRoof) {
+      const pr = c.pitchedRoof;
+      const slopeStart = triCoordsArr.length / 9;
+      for (let s = 0; s < pr.slopes.length; s++) {
+        const tri = pr.slopes[s];
+        for (let k = 0; k < 9; k++) triCoordsArr.push(tri[k]);
+      }
+      const endStart = triCoordsArr.length / 9;
+      for (let e = 0; e < pr.ends.length; e++) {
+        const tri = pr.ends[e];
+        for (let k = 0; k < 9; k++) triCoordsArr.push(tri[k]);
+      }
+      const edgeStart = triEndEdgesArr.length;
+      for (let e = 0; e < pr.endEdges.length; e++) triEndEdgesArr.push(pr.endEdges[e]);
+      roofMeta[rBase] = pr.shape === 'hipped' ? 2 : 1;
+      roofMeta[rBase + 1] = pr.eave;
+      roofMeta[rBase + 2] = slopeStart;
+      roofMeta[rBase + 3] = pr.slopes.length;
+      roofMeta[rBase + 4] = endStart;
+      roofEndCount[b] = (pr.ends.length << 16) | (edgeStart & 0xffff);
+    } else {
+      roofMeta[rBase] = 0;
+      roofEndCount[b] = 0;
+    }
+  }
+
+  return {
+    count,
+    aabbs,
+    ringStart,
+    ringCount,
+    roofMeta,
+    roofEndCount,
+    ringRanges: new Int32Array(ringRangesArr),
+    ringCoords: new Float32Array(ringCoordsArr),
+    triCoords: new Float32Array(triCoordsArr),
+    triEndEdges: new Int32Array(triEndEdgesArr),
+  };
+}
+
 /**
  * Pure worker-safe building mesh builder.
  *
  * Accepts pre-filtered building placements (with exact main-thread terrain heights
  * and exclusion checks already applied) and runs the expensive triangulation,
  * pitched-roof synthesis, wall extrusion, and normal computation off the main thread.
- * Returns transferable Float32Array buffers plus plain collider records.
+ * Returns transferable Float32Array buffers plus plain or packed binary collider records.
  */
 export function buildBuildingGeometryBuffers({
   placements,
   tierCount = 3,
   splitByTier = true,
   includeColliders = false,
+  packColliders = false,
   roofAtlasRgb,
 }) {
   if (!placements?.length) {
     return {
       tiers: Array.from({ length: splitByTier ? tierCount : 1 }, () => null),
-      colliders: includeColliders ? [] : null,
+      colliders: includeColliders && !packColliders ? [] : null,
+      packedColliders: null,
     };
   }
   const roofAtlasColor = new THREE.Color().setRGB(
@@ -244,6 +329,9 @@ export function buildBuildingGeometryBuffers({
 
   return {
     tiers: buckets.map(finalizeBucketBuffers),
-    colliders,
+    colliders: includeColliders && !packColliders ? colliders : null,
+    packedColliders: includeColliders && packColliders && colliders.length
+      ? packBuildingColliders(colliders)
+      : null,
   };
 }

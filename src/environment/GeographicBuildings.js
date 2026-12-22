@@ -413,22 +413,105 @@ function hydrateColliders(rawColliders) {
   });
 }
 
+function indexPackedColliders(packed) {
+  if (!packed?.count) return null;
+  const { count, aabbs } = packed;
+  const cells = new Map();
+  for (let b = 0; b < count; b++) {
+    const base = b * 6;
+    const cx0 = Math.floor(aabbs[base] / collisionCellSize);
+    const cz0 = Math.floor(aabbs[base + 1] / collisionCellSize);
+    const cx1 = Math.floor(aabbs[base + 2] / collisionCellSize);
+    const cz1 = Math.floor(aabbs[base + 3] / collisionCellSize);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const key = `${cx}/${cz}`;
+        let list = cells.get(key);
+        if (!list) {
+          list = [];
+          cells.set(key, list);
+        }
+        list.push(b);
+      }
+    }
+  }
+  return { packed, cells };
+}
+
+function unpackCollider(packed, b) {
+  const { aabbs, ringStart, ringCount, roofMeta, roofEndCount, ringRanges, ringCoords, triCoords, triEndEdges } = packed;
+  const base = b * 6;
+  const low = aabbs[base + 4];
+  const roof = aabbs[base + 5];
+  const rStart = ringStart[b];
+  const rCount = ringCount[b];
+  const rings = new Array(rCount);
+  for (let r = 0; r < rCount; r++) {
+    const metaIdx = (rStart + r) * 2;
+    const vStart = ringRanges[metaIdx];
+    const vCount = ringRanges[metaIdx + 1];
+    const ring = new Array(vCount);
+    for (let v = 0; v < vCount; v++) {
+      const ci = (vStart + v) * 2;
+      ring[v] = [ringCoords[ci], ringCoords[ci + 1]];
+    }
+    rings[r] = ring;
+  }
+  const rmBase = b * 5;
+  const shapeCode = roofMeta[rmBase];
+  let pitchedRoof = null;
+  if (shapeCode > 0) {
+    const eave = roofMeta[rmBase + 1];
+    const slopeStart = roofMeta[rmBase + 2];
+    const slopeCount = roofMeta[rmBase + 3];
+    const endStart = roofMeta[rmBase + 4];
+    const packedEnd = roofEndCount[b];
+    const endCount = packedEnd >>> 16;
+    const edgeStart = packedEnd & 0xffff;
+    const readTri = idx => {
+      const o = idx * 9;
+      return new THREE.Triangle(
+        new THREE.Vector3(triCoords[o], triCoords[o + 1], triCoords[o + 2]),
+        new THREE.Vector3(triCoords[o + 3], triCoords[o + 4], triCoords[o + 5]),
+        new THREE.Vector3(triCoords[o + 6], triCoords[o + 7], triCoords[o + 8]),
+      );
+    };
+    const slopes = new Array(slopeCount);
+    for (let s = 0; s < slopeCount; s++) slopes[s] = readTri(slopeStart + s);
+    const ends = new Array(endCount);
+    for (let e = 0; e < endCount; e++) ends[e] = readTri(endStart + e);
+    const endEdges = new Array(endCount);
+    for (let e = 0; e < endCount; e++) endEdges[e] = triEndEdges[edgeStart + e];
+    pitchedRoof = {
+      shape: shapeCode === 2 ? 'hipped' : 'gabled',
+      eave,
+      slopes,
+      ends,
+      endEdges,
+    };
+  }
+  return { rings, low, roof, pitchedRoof };
+}
+
 async function buildBuildingBuffersWithWorker({ placements, tierCount, splitByTier, includeColliders }) {
   if (!placements.length) {
     return {
       tiers: Array.from({ length: splitByTier ? tierCount : 1 }, () => null),
       colliders: includeColliders ? [] : null,
+      packedColliders: null,
     };
   }
+  const useWorker = canUseGeographicTileWorker();
   const payload = {
     kind: 'buildingGeometry',
     placements,
     tierCount,
     splitByTier,
     includeColliders,
+    packColliders: useWorker && includeColliders,
     roofAtlasRgb: cityRoofAtlasRgb,
   };
-  if (canUseGeographicTileWorker()) {
+  if (useWorker) {
     try {
       const result = await decodeGeographicTileInWorker(payload);
       if (result) return result;
@@ -436,7 +519,7 @@ async function buildBuildingBuffersWithWorker({ placements, tierCount, splitByTi
       // Fall back to synchronous build below if the worker fails.
     }
   }
-  return buildBuildingGeometryBuffers(payload);
+  return buildBuildingGeometryBuffers({ ...payload, packColliders: false });
 }
 
 export function buildGeographicBuildingTiers(data, tile, project, terrain, exclude = () => false, colliders = null,
@@ -906,7 +989,15 @@ export class GeographicBuildings {
 
   applyUpgradeResult(entry, minTier, maxTier, result) {
     if (entry.disposed || this.tiles.get(entry.tile.key) !== entry) return;
-    if (result.colliders?.length) addCollidersToIndex(entry.collisionCells, hydrateColliders(result.colliders));
+    if (result.packedColliders) {
+      const layer = indexPackedColliders(result.packedColliders);
+      if (layer) {
+        if (!entry.packedLayers) entry.packedLayers = [];
+        entry.packedLayers.push(layer);
+      }
+    } else if (result.colliders?.length) {
+      addCollidersToIndex(entry.collisionCells, hydrateColliders(result.colliders));
+    }
     for (let t = minTier; t <= maxTier; t++) {
       const geometry = geometryFromBuffers(result.tiers[t]);
       if (!geometry) continue;
@@ -960,11 +1051,12 @@ export class GeographicBuildings {
         tierCount: BUILDING_DETAIL_TIERS.length,
         splitByTier: true,
         includeColliders: true,
+        packColliders: true,
         roofAtlasRgb: cityRoofAtlasRgb,
       };
       return decodeGeographicTileInWorker(payload)
-        .catch(() => buildBuildingGeometryBuffers(payload))
-        .then(result => result ?? buildBuildingGeometryBuffers(payload));
+        .catch(() => buildBuildingGeometryBuffers({ ...payload, packColliders: false }))
+        .then(result => result ?? buildBuildingGeometryBuffers({ ...payload, packColliders: false }));
     }).then(result => {
       if (result) this.applyUpgradeResult(entry, minTier, maxTier, result);
     }).finally(() => {
@@ -1011,7 +1103,10 @@ export class GeographicBuildings {
         includeColliders: true,
       });
       if (controller.signal.aborted) return;
-      const collisionCells = await indexRawCollidersSliced(result.colliders, controller.signal);
+      const packedLayer = result.packedColliders ? indexPackedColliders(result.packedColliders) : null;
+      const collisionCells = packedLayer
+        ? new Map()
+        : await indexRawCollidersSliced(result.colliders, controller.signal);
       if (controller.signal.aborted) return;
       const tiers = BUILDING_DETAIL_TIERS.map((_, t) => {
         const geometry = geometryFromBuffers(result.tiers[t]);
@@ -1034,6 +1129,7 @@ export class GeographicBuildings {
         tiers,
         mesh: tiers.find(Boolean) ?? null,
         collisionCells,
+        packedLayers: packedLayer ? [packedLayer] : null,
         landmarks,
       });
       this._overviewDirty = true;
@@ -1061,8 +1157,30 @@ export class GeographicBuildings {
       if (this.isRunwaySafetyArea?.(pos.x, pos.z)) continue;
       for (const cell of collisionCells(pos.x - radius, pos.z - radius, pos.x + radius, pos.z + radius)) {
         for (const key of this.aircraftTiles ?? []) {
-          if (this.tiles.get(key)?.collisionCells.get(cell)?.some(collider => intersectsBuilding(probe, collider))) {
+          const entry = this.tiles.get(key);
+          if (!entry) continue;
+          if (entry.collisionCells.get(cell)?.some(collider => intersectsBuilding(probe, collider))) {
             return { point: pos.clone(), get part() { return probe.desc; } };
+          }
+          if (entry.packedLayers) {
+            for (let l = 0; l < entry.packedLayers.length; l++) {
+              const { packed, cells } = entry.packedLayers[l];
+              const list = cells.get(cell);
+              if (!list) continue;
+              const { aabbs } = packed;
+              for (let i = 0; i < list.length; i++) {
+                const b = list[i];
+                const base = b * 6;
+                if (pos.x + radius < aabbs[base] || pos.x - radius > aabbs[base + 2]
+                  || pos.z + radius < aabbs[base + 1] || pos.z - radius > aabbs[base + 3]
+                  || pos.y + radius < aabbs[base + 4] || pos.y - radius > aabbs[base + 5]) {
+                  continue;
+                }
+                if (intersectsBuilding(probe, unpackCollider(packed, b))) {
+                  return { point: pos.clone(), get part() { return probe.desc; } };
+                }
+              }
+            }
           }
         }
       }

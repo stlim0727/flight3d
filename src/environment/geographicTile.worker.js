@@ -17,6 +17,20 @@ self.addEventListener('message', event => {
           tier.color.buffer,
         );
       }
+      if (result.packedColliders) {
+        const pc = result.packedColliders;
+        transfer.push(
+          pc.aabbs.buffer,
+          pc.ringStart.buffer,
+          pc.ringCount.buffer,
+          pc.roofMeta.buffer,
+          pc.roofEndCount.buffer,
+          pc.ringRanges.buffer,
+          pc.ringCoords.buffer,
+          pc.triCoords.buffer,
+          pc.triEndEdges.buffer,
+        );
+      }
       self.postMessage({ id, ok: true, result }, transfer);
       return;
     }
