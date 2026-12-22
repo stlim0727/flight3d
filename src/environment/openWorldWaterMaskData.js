@@ -5,17 +5,33 @@ import { readLakeFeatures } from './lakeSurfaces.js';
 /** Default worker rasterization size for Overture z11 water tiles (extent 4096). */
 export const WATER_MASK_SAMPLES = 512;
 
+export function waterMaskFormat(water) {
+  if (!water?.length) return { size: 0, stride: 4, offset: 3 };
+  if (water.alphaOnly) {
+    return { size: Math.round(Math.sqrt(water.length)), stride: 1, offset: 0 };
+  }
+  return { size: Math.round(Math.sqrt(water.length / 4)), stride: 4, offset: 3 };
+}
+
 export function waterMaskSize(water) {
-  if (!water?.length) return 0;
-  return Math.round(Math.sqrt(water.length / 4));
+  return waterMaskFormat(water).size;
+}
+
+export function packAlphaWaterMask(rgba, size) {
+  const alpha = new Uint8Array(size * size);
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = rgba[i * 4 + 3];
+  }
+  alpha.alphaOnly = true;
+  return alpha;
 }
 
 export function sampleWaterMask(water, u, v) {
-  const size = waterMaskSize(water);
+  const { size, stride, offset } = waterMaskFormat(water);
   if (!size) return false;
   const col = Math.min(size - 1, Math.max(0, Math.floor(u * size)));
   const row = Math.min(size - 1, Math.max(0, Math.floor(v * size)));
-  return (water[(row * size + col) * 4 + 3] ?? 0) >= 128;
+  return (water[(row * size + col) * stride + offset] ?? 0) >= 128;
 }
 
 export function isWaterPolygon(feature) {
@@ -61,7 +77,8 @@ export function decodeWaterMaskData(data, size, { createCanvas = defaultCreateCa
     }
     context.fill('evenodd');
   }
-  const mask = context.getImageData(0, 0, size, size).data;
+  const rgba = context.getImageData(0, 0, size, size).data;
+  const mask = packAlphaWaterMask(rgba, size);
   const lakes = readLakeFeatures(layer, isWaterPolygon);
-  return { mask, lakes };
+  return { mask, lakes, alphaOnly: true };
 }
