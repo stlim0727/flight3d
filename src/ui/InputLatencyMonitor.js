@@ -1,6 +1,6 @@
 import {
   createInputLatencyState, addBootMark, addEventSample, addFallbackSample, discardSample,
-  addLongTask, recordSelection, shouldEmitSummary, buildReport, snapshot, THRESHOLDS,
+  addLongTask, addLongAnimationFrame, recordSelection, shouldEmitSummary, buildReport, snapshot, THRESHOLDS,
 } from '../core/inputLatency.js';
 
 const WATCHED_EVENTS = ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'mousedown', 'mouseup'];
@@ -77,6 +77,12 @@ export function installInputLatencyMonitor(g = globalThis) {
     const buffered = { value: false };
     observe({ init: { type: 'longtask', buffered: true }, onEntry: e => addLongTask(state, e) }, buffered);
     state.capability.longTask = buffered.value;
+  }
+
+  if (supported && supported.includes('long-animation-frame')) {
+    const buffered = { value: false };
+    observe({ init: { type: 'long-animation-frame', buffered: true }, onEntry: e => addLongAnimationFrame(state, e) }, buffered);
+    state.capability.longAnimationFrame = buffered.value;
   }
 
   const emitSummary = () => {

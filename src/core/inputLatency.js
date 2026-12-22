@@ -6,6 +6,7 @@
 
 const EVENT_CAPACITY = 128;
 const LONGTASK_CAPACITY = 64;
+const LONGFRAME_CAPACITY = 16;
 const SELECTION_CAPACITY = 32;
 export const THRESHOLDS = {
   eventMs: 100,        // an input taking longer than this is a breach
@@ -30,8 +31,15 @@ export function createInputLatencyState({
     samples: [],
     dropped: 0,
     longTasks: [],
+    longFrames: [],
     selections: [],
-    capability: { eventTiming: false, eventTimingBuffered: false, longTask: false, fallback: false },
+    capability: {
+      eventTiming: false,
+      eventTimingBuffered: false,
+      longTask: false,
+      longAnimationFrame: false,
+      fallback: false,
+    },
     bootSummaryEmitted: false,
     lastSummaryAtMs: null,
   };
@@ -105,6 +113,49 @@ export function addLongTask(state, { startTime, duration }) {
   const entry = { startMs: Math.round(startTime), durationMs: Math.round(duration) };
   push(state.longTasks, entry, state.longtaskCapacity, state);
   return entry;
+}
+
+function shortSourceUrl(url) {
+  if (!url) return '';
+  const str = String(url);
+  const slash = str.lastIndexOf('/');
+  return slash >= 0 ? str.slice(slash + 1) : str;
+}
+
+export function addLongAnimationFrame(state, entry) {
+  if (!entry || !Number.isFinite(entry.startTime) || !Number.isFinite(entry.duration) || entry.duration <= 0) {
+    return null;
+  }
+  const scripts = Array.isArray(entry.scripts)
+    ? entry.scripts
+      .filter(s => s && Number.isFinite(s.duration) && s.duration > 0)
+      .sort((a, b) => b.duration - a.duration)
+      .slice(0, 3)
+      .map(s => ({
+        invoker: s.invoker ? String(s.invoker).slice(0, 80) : '',
+        source: shortSourceUrl(s.sourceURL),
+        fn: s.sourceFunctionName ? String(s.sourceFunctionName).slice(0, 80) : '',
+        durationMs: Math.round(s.duration),
+        forcedLayoutMs: Number.isFinite(s.forcedStyleAndLayoutDuration)
+          ? Math.round(s.forcedStyleAndLayoutDuration)
+          : 0,
+      }))
+    : [];
+  const item = {
+    startMs: Math.round(entry.startTime),
+    durationMs: Math.round(entry.duration),
+    blockingMs: Number.isFinite(entry.blockingDuration) ? Math.round(entry.blockingDuration) : null,
+    renderGapMs: Number.isFinite(entry.renderStart) && entry.renderStart > entry.startTime
+      ? Math.round(entry.renderStart - entry.startTime)
+      : null,
+    styleLayoutMs: Number.isFinite(entry.styleAndLayoutStart) && Number.isFinite(entry.renderStart) && entry.styleAndLayoutStart >= entry.renderStart
+      ? Math.round(entry.styleAndLayoutStart - entry.renderStart)
+      : null,
+    scripts,
+  };
+  if (!Array.isArray(state.longFrames)) state.longFrames = [];
+  push(state.longFrames, item, LONGFRAME_CAPACITY, state);
+  return item;
 }
 
 /** Pair a queued lobby selection with its applied moment; auto-completes the newest open one. */
