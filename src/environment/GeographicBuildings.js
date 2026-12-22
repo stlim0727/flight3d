@@ -695,7 +695,6 @@ export class GeographicBuildings {
       }
     }
     const ultraLow = quality === 'ultraLow';
-    const balanced = quality === 'balanced';
     const detailRadius = ultraLow ? 200 : quality === 'performance' ? 550 : Infinity;
     for (const [key, entry] of this.tiles) {
       if (entry.tiers) {
@@ -707,12 +706,7 @@ export class GeographicBuildings {
             mesh.visible = false;
             continue;
           }
-          // On balanced, keep the major skyline (t=0) unbounded while trimming distant
-          // medium/minor footprints that blow past 1M+ triangles over dense megacities.
-          const tierMax = balanced
-            ? (t === 2 ? 450 : t === 1 ? 1500 : Infinity)
-            : BUILDING_DETAIL_TIERS[t].maxDistance;
-          const radius = Math.min(detailRadius, tierMax);
+          const radius = Math.min(detailRadius, BUILDING_DETAIL_TIERS[t].maxDistance);
           mesh.visible = radius === Infinity
             || (t === 0 && isCenter)
             || nearBuildingTile(mesh, position, radius)
