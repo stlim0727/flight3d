@@ -2,6 +2,22 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { readLakeFeatures } from './lakeSurfaces.js';
 
+/** Default worker rasterization size for Overture z11 water tiles (extent 4096). */
+export const WATER_MASK_SAMPLES = 512;
+
+export function waterMaskSize(water) {
+  if (!water?.length) return 0;
+  return Math.round(Math.sqrt(water.length / 4));
+}
+
+export function sampleWaterMask(water, u, v) {
+  const size = waterMaskSize(water);
+  if (!size) return false;
+  const col = Math.min(size - 1, Math.max(0, Math.floor(u * size)));
+  const row = Math.min(size - 1, Math.max(0, Math.floor(v * size)));
+  return (water[(row * size + col) * 4 + 3] ?? 0) >= 128;
+}
+
 export function isWaterPolygon(feature) {
   return feature.type === 3 && !feature.properties.is_intermittent
     && feature.properties.class !== 'swimming_pool';

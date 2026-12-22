@@ -12,6 +12,7 @@ import { ShoreDistanceAtlas } from './shoreDistanceField.js';
 import { ViirsNightLights, installViirsNightLights } from './viirsNightLights.js';
 import { TileCacheManager } from './TileCacheManager.js';
 import { sharedTileBudget } from './tileMainThreadBudget.js';
+import { sampleWaterMask, WATER_MASK_SAMPLES, waterMaskSize } from './openWorldWaterMaskData.js';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { INCHEON_PATCH } from '../geospatial/incheon.js';
@@ -726,7 +727,10 @@ export function buildOpenTerrainTile({ x, y, raster, east, south, southeast, wat
       const height = source[(row * sampleStep) % samples * samples + (col * sampleStep) % samples];
       const { latitude, longitude } = tileToWgs84(x + u, y + v, level);
       const [localX, localZ] = project(latitude, longitude);
-      const waterMaskWet = (water?.[(Math.min(row * sampleStep, samples - 1) * samples + Math.min(col * sampleStep, samples - 1)) * 4 + 3] ?? 0) >= 128;
+      const wSize = waterMaskSize(water);
+      const waterMaskWet = wSize
+        ? (water[(Math.min(Math.round(v * wSize), wSize - 1) * wSize + Math.min(Math.round(u * wSize), wSize - 1)) * 4 + 3] ?? 0) >= 128
+        : false;
       const wet = water ? waterMaskWet : (water === undefined ? height < 0 : height <= 0);
       appendVertex([localX, blendHeight?.(localX, localZ, height) ?? height, localZ, u, v, Number(wet)], height);
     }
@@ -846,7 +850,7 @@ function heightOnTriangle(positions, x, z, a, b, c, heights) {
   return yA * (1 - u - v) + yB * u + yC * v;
 }
 
-export function applyWaterMaskToGeometry(geometry, water, maskSamples = samples) {
+export function applyWaterMaskToGeometry(geometry, water, maskSamples = waterMaskSize(water) || samples) {
   const uv = geometry?.attributes?.uv;
   const rawHeight = geometry?.attributes?.rawHeight;
   const terrainWet = geometry?.attributes?.terrainWet;
@@ -1092,8 +1096,7 @@ export class OpenWorldTerrain {
     const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
       ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
     if (height === undefined) return undefined;
-    const pixel = (Math.floor(fy * samples) * samples + Math.floor(fx * samples)) * 4 + 3;
-    return { height, water: (tile.water?.[pixel] ?? 0) >= 128 };
+    return { height, water: tile.water ? sampleWaterMask(tile.water, fx, fy) : false };
   }
 
   sampleCoarseHeight(tile, x, z, fx, fy, unblended) {
@@ -1137,9 +1140,7 @@ export class OpenWorldTerrain {
     const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
     const water = this.tiles.get(keyOf(wrapX(tx), ty))?.water;
     if (!water) return undefined;
-    const row = Math.min(samples - 1, Math.floor(fy * samples));
-    const col = Math.min(samples - 1, Math.floor(fx * samples));
-    return water[(row * samples + col) * 4 + 3] >= 128;
+    return sampleWaterMask(water, fx, fy);
   }
 
   readyAt(x, z) {
@@ -1575,7 +1576,7 @@ export class OpenWorldTerrain {
           const decoded = await buildOpenWorldTileInWorker({
             kind: 'decodeWaterMask',
             data: result.data,
-            samples,
+            samples: WATER_MASK_SAMPLES,
           });
           if (signal?.aborted) return undefined;
           const mask = decoded.mask;

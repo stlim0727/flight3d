@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildOpenWorldTileInWorker, canUseOpenWorldTileWorker } from './openWorldTileWorkerPool.js';
 import { computeChamferShoreDistance, SHORE_MAX_DIST_M } from './shoreDistanceMath.js';
+import { waterMaskSize } from './openWorldWaterMaskData.js';
 
 export { computeChamferShoreDistance, SHORE_MAX_DIST_M };
 
@@ -194,10 +195,13 @@ export class ShoreDistanceAtlas {
         const [w, n, e, s] = owner.bounds;
         const u = Math.max(0, Math.min(1, (wx - w) / Math.max(1e-6, e - w)));
         const v = Math.max(0, Math.min(1, (wz - n) / Math.max(1e-6, s - n)));
-        const sx = Math.min(255, Math.max(0, Math.round(u * 255)));
-        const sy = Math.min(255, Math.max(0, Math.round(v * 255)));
+        const wSize = waterMaskSize(owner.water);
+        if (!wSize) continue;
+        const maxIdx = wSize - 1;
+        const sx = Math.min(maxIdx, Math.max(0, Math.round(u * maxIdx)));
+        const sy = Math.min(maxIdx, Math.max(0, Math.round(v * maxIdx)));
         // Overture water masks are RGBA Uint8Array with alpha >= 128 indicating wet.
-        const alpha = owner.water[(sy * 256 + sx) * 4 + 3] ?? 0;
+        const alpha = owner.water[(sy * wSize + sx) * 4 + 3] ?? 0;
         mask[rowOffset + col] = alpha >= 128 ? 1 : 0;
       }
     }
