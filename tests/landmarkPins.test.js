@@ -61,7 +61,7 @@ test('pin renderer shows localized pin markers with category icons', () => {
     const visible = container.children.filter(child => !child.hidden);
     assert.deepEqual(visible.map(labelOf).map(label => label.textContent).sort(),
       ['First Place · 1.1 km', 'Second Place · 1.1 km']);
-    assert.ok(visible.every(child => child.style.left.endsWith('px') && child.style.top.endsWith('px')));
+    assert.ok(visible.every(child => child.style.transform?.startsWith('translate3d(')));
     assert.ok(visible.every(child => childOf(child, 'landmark-pin__marker')));
     const icons = visible.map(iconOf).map(icon => icon.innerHTML);
     assert.ok(icons.every(svg => svg.startsWith('<svg')));
