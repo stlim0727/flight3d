@@ -45,7 +45,9 @@ export function buildSimpleOpenTerrainTileBuffers({
       const [localX, localZ] = wgs84ToLocal(latitude, longitude, origin);
       const waterCol = Math.min(col * sampleStep, samples - 1);
       const waterMaskWet = (water?.[(waterRow * samples + waterCol) * 4 + 3] ?? 0) >= 128;
-      const wet = water ? waterMaskWet : height <= 0;
+      // Only fall back to height <= 0 when the archive confirmed no water tile (null);
+      // when fetch failed / is pending retry (undefined), keep 0 m reclaimed land dry.
+      const wet = water ? waterMaskWet : (water === undefined ? height < 0 : height <= 0);
 
       const p3 = vIdx * 3;
       const p2 = vIdx * 2;

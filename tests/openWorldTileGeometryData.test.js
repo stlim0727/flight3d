@@ -45,3 +45,21 @@ test('buildSimpleOpenTerrainTileBuffers matches buildOpenTerrainTile attributes 
     }
   }
 });
+
+test('buildSimpleOpenTerrainTileBuffers keeps 0 m reclaimed land dry when water is undefined', () => {
+  const origin = { latitude: 35.55, longitude: 139.78 };
+  const samples = 256;
+  const zero = new Float32Array(samples * samples);
+  const pending = buildSimpleOpenTerrainTileBuffers({
+    x: 1819, y: 806, raster: zero, east: zero, south: zero, southeast: zero, water: undefined,
+    origin, level: 11, segments: 8, samples,
+  });
+  for (let i = 0; i < pending.terrainWet.length; i++) {
+    assert.equal(pending.terrainWet[i], 0);
+  }
+  const confirmedEmpty = buildSimpleOpenTerrainTileBuffers({
+    x: 1819, y: 806, raster: zero, east: zero, south: zero, southeast: zero, water: null,
+    origin, level: 11, segments: 8, samples,
+  });
+  assert.equal(confirmedEmpty.terrainWet[0], 1);
+});

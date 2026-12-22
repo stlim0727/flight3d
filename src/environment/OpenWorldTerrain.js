@@ -727,7 +727,7 @@ export function buildOpenTerrainTile({ x, y, raster, east, south, southeast, wat
       const { latitude, longitude } = tileToWgs84(x + u, y + v, level);
       const [localX, localZ] = project(latitude, longitude);
       const waterMaskWet = (water?.[(Math.min(row * sampleStep, samples - 1) * samples + Math.min(col * sampleStep, samples - 1)) * 4 + 3] ?? 0) >= 128;
-      const wet = water ? waterMaskWet : height <= 0;
+      const wet = water ? waterMaskWet : (water === undefined ? height < 0 : height <= 0);
       appendVertex([localX, blendHeight?.(localX, localZ, height) ?? height, localZ, u, v, Number(wet)], height);
     }
   }
@@ -844,6 +844,30 @@ function heightOnTriangle(positions, x, z, a, b, c, heights) {
   const yB = heights ? heights.getX(b) : positions.getY(b);
   const yC = heights ? heights.getX(c) : positions.getY(c);
   return yA * (1 - u - v) + yB * u + yC * v;
+}
+
+export function applyWaterMaskToGeometry(geometry, water, maskSamples = samples) {
+  const uv = geometry?.attributes?.uv;
+  const rawHeight = geometry?.attributes?.rawHeight;
+  const terrainWet = geometry?.attributes?.terrainWet;
+  const color = geometry?.attributes?.color;
+  if (!uv || !terrainWet || !water) return false;
+  const count = terrainWet.count;
+  for (let i = 0; i < count; i++) {
+    const u = uv.getX(i);
+    const v = 1 - uv.getY(i);
+    const col = Math.min(maskSamples - 1, Math.max(0, Math.round(u * maskSamples)));
+    const row = Math.min(maskSamples - 1, Math.max(0, Math.round(v * maskSamples)));
+    const wet = (water[(row * maskSamples + col) * 4 + 3] ?? 0) >= 128;
+    terrainWet.setX(i, wet ? 1 : 0);
+    if (color && rawHeight) {
+      const groundColor = terrainVertexColor(rawHeight.getX(i), wet);
+      color.setXYZ(i, groundColor.r, groundColor.g, groundColor.b);
+    }
+  }
+  terrainWet.needsUpdate = true;
+  if (color) color.needsUpdate = true;
+  return true;
 }
 
 export class OpenWorldTerrain {
@@ -1047,7 +1071,9 @@ export class OpenWorldTerrain {
     const sample = this.sampleSurface(x, z, unblended);
     if (!sample) return undefined;
     if (sample.lake) return { height: sample.height, water: true };
-    return { height: Math.max(0, sample.height), water: sample.water || sample.height <= 0 };
+    const { x: tx, y: ty } = this.coordinate(x, z);
+    const hasWater = Boolean(this.tiles.get(keyOf(wrapX(tx), ty))?.water);
+    return { height: Math.max(0, sample.height), water: hasWater ? sample.water : sample.height <= 0 };
   }
 
   sampleContact(x, z) {
@@ -1557,6 +1583,10 @@ export class OpenWorldTerrain {
     entry.waterRequest = null;
     entry.water = water;
     entry.waterRetryAt = performance.now() + 8000;
+    // Apply newly fetched mask in-place so land/sea transitions update without rebuilding the mesh.
+    if (water && entry.mesh?.geometry) {
+      applyWaterMaskToGeometry(entry.mesh.geometry, water, samples);
+    }
     // The tile was built without its lakes; rebuild it so their beds are levelled.
     if (water?.lakes?.length && entry.raster) {
       this.registerLakes(tile.key, tile.x, tile.y, water, entry.raster);
