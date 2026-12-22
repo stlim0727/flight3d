@@ -1569,7 +1569,23 @@ export class OpenWorldTerrain {
     try {
       const result = await this.waterSource.getZxy(zoom, x, y, AbortSignal.any([signal, AbortSignal.timeout(4500)]));
       // null is a successful lookup without a tile, undefined means retryable failure.
-      return result ? await readWaterMask(result.data, signal) : null;
+      if (!result) return null;
+      if (canUseOpenWorldTileWorker() && typeof OffscreenCanvas !== 'undefined') {
+        try {
+          const decoded = await buildOpenWorldTileInWorker({
+            kind: 'decodeWaterMask',
+            data: result.data,
+            samples,
+          });
+          if (signal?.aborted) return undefined;
+          const mask = decoded.mask;
+          mask.lakes = decoded.lakes;
+          return mask;
+        } catch {
+          // Fall back to time-sliced main-thread rasterization if worker decoding fails.
+        }
+      }
+      return await readWaterMask(result.data, signal);
     } catch {
       return undefined;
     }
