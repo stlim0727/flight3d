@@ -1,6 +1,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import polygonClipping from 'polygon-clipping';
+import { ShapeUtils, Vector2 } from 'three';
 import { tileToWgs84 } from '../geospatial/TileCoordinateSystem.js';
 import { extractBuildingLandmarks } from '../geospatial/overtureLandmarks.js';
 import { resolveBuildingStyle } from '../geospatial/regionalBuildingStyle.js';
@@ -193,6 +194,84 @@ export function decodeGeographicRoadTile({ data, tile, zoom = 13 }) {
   return { segments };
 }
 
+const GREEN_COLORS = {
+  park: 0x4a7a3a, garden: 0x5f8f43, grass: 0x6a9a4e, recreation_ground: 0x568a3c,
+  playground: 0x6f9a55, golf_course: 0x47763b, meadow: 0x64934a, green: 0x5b8c42,
+  village_green: 0x628f45,
+};
+const GREEN_MASK_RESOLUTION = 512;
+const GREEN_MASK_PADDING = 4;
+const GREEN_MASK_SIZE = GREEN_MASK_RESOLUTION + 2 * GREEN_MASK_PADDING;
+
+function pointInGreenRing(point, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > point[1]) !== (yj > point[1])
+      && point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function greenPolygonsOf(feature) {
+  const polygons = [];
+  const holes = [];
+  for (const raw of feature.loadGeometry()) {
+    const ring = raw.map(({ x, y }) => [x, y]);
+    if (ringArea(ring) > 0) polygons.push({ outer: ring, holes: [] });
+    else holes.push(ring);
+  }
+  for (const hole of holes) {
+    const owner = polygons.find(polygon => pointInGreenRing(hole[0], polygon.outer));
+    if (owner) owner.holes.push(hole);
+  }
+  return polygons;
+}
+
+/**
+ * Parse a green-space vector tile and pre-triangulate its polygons off the main thread.
+ * Returns plain structured-cloneable records with WGS84 coords + coverage UVs + earcut faces.
+ */
+export function decodeGeographicGreenTile({ data, tile, zoom = 13 }) {
+  const layer = data ? new VectorTile(new PbfReader(data)).layers.land_use : null;
+  if (!layer?.length) return { polygons: [] };
+  const polygons = [];
+  for (let i = 0; i < layer.length; i++) {
+    const feature = layer.feature(i);
+    const kind = feature.properties.class;
+    if (!Object.hasOwn(GREEN_COLORS, kind) || feature.type !== 3) continue;
+    const colorHex = GREEN_COLORS[kind];
+    const extent = feature.extent;
+    for (const polygon of greenPolygonsOf(feature)) {
+      const rings = [polygon.outer, ...polygon.holes].map(raw => {
+        const end = raw.length - 1;
+        const closed = end >= 0 && raw[0][0] === raw[end][0] && raw[0][1] === raw[end][1];
+        const pts = closed ? raw.slice(0, end) : raw;
+        return pts.map(([x, y]) => {
+          const { latitude, longitude } = tileToWgs84(tile.x + x / extent, tile.y + y / extent, zoom);
+          return [
+            latitude,
+            longitude,
+            (GREEN_MASK_PADDING + x / extent * GREEN_MASK_RESOLUTION) / GREEN_MASK_SIZE,
+            (GREEN_MASK_PADDING + y / extent * GREEN_MASK_RESOLUTION) / GREEN_MASK_SIZE,
+          ];
+        });
+      });
+      const [outer, ...holes] = rings;
+      if (!outer || outer.length < 3) continue;
+      // Triangulate in tile-local scaled coordinates (preserves winding & earcut topology).
+      const toVec = ring => ring.map(([, , u, v]) => new Vector2(u * GREEN_MASK_SIZE, v * GREEN_MASK_SIZE));
+      const outerVecs = toVec(outer);
+      if (Math.abs(ShapeUtils.area(outerVecs)) < 1e-4) continue;
+      const faces = ShapeUtils.triangulateShape(outerVecs, holes.map(toVec));
+      if (!faces.length) continue;
+      polygons.push({ colorHex, rings, faces });
+    }
+  }
+  return { polygons };
+}
+
 export function decodeGeographicTile(payload) {
   switch (payload?.kind) {
     case 'building':
@@ -201,6 +280,8 @@ export function decodeGeographicTile(payload) {
       return decodeGeographicOverviewTile(payload);
     case 'road':
       return decodeGeographicRoadTile(payload);
+    case 'green':
+      return decodeGeographicGreenTile(payload);
     default:
       throw new Error(`Unknown geographic tile decode kind: ${payload?.kind}`);
   }

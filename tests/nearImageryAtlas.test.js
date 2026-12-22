@@ -217,7 +217,7 @@ test('NearImageryAtlas reuses canvas/texture on shift and requires 2-tile shift 
   atlas.dispose();
 });
 
-test('NearImageryAtlas throttles reloads and caps zoom at high ground speed', async () => {
+test('NearImageryAtlas throttles reloads while keeping full z17 zoom', async () => {
   let time = 1000;
   let fetches = 0;
   const origin = { latitude: 35.4788, longitude: 134.7869 };
@@ -238,20 +238,21 @@ test('NearImageryAtlas throttles reloads and caps zoom at high ground speed', as
   assert.equal(fetches, 36);
   assert.equal(atlas.snapshot().activeZoom, 17);
 
-  // Move ~400 m in 1 s (~400 m/s): high speed caps zoom to 15 AND reload cooldown blocks immediate refetch.
+  // Move ~400 m in 1 s (~400 m/s): reload cooldown blocks immediate refetch,
+  // while targetZoom stays at full z17 (no speed-based zoom downgrade).
   time += 1000;
   atlas.update(origin.latitude + 0.0036, origin.longitude, 130);
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(atlas.snapshot().targetZoom, 15);
+  assert.equal(atlas.snapshot().targetZoom, 17);
   assert.equal(fetches, 36, 'cooldown should prevent refetch inside 2.5s window');
 
-  // Once cooldown elapses, the speed-capped z15 atlas loads.
+  // Once cooldown elapses, the shifted z17 atlas loads.
   time += 2000;
   atlas.update(origin.latitude + 0.0108, origin.longitude, 130);
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(atlas.snapshot().activeZoom, 15);
+  assert.equal(atlas.snapshot().activeZoom, 17);
   assert.equal(fetches, 72);
 
   atlas.dispose();

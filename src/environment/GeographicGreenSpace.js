@@ -1,10 +1,8 @@
 import * as THREE from 'three';
-import { VectorTile } from '@mapbox/vector-tile';
 import { applyLogDepthOffset } from './RunwayMarkings.js';
 import { addGroundSurfaceColor } from './groundSurfaceShader.js';
-import { PbfReader } from 'pbf';
 import { PMTiles } from 'pmtiles';
-import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
+import { localToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import { projectToLocal, INCHEON_PATCH } from '../geospatial/incheon.js';
 import { JEJU_ORIGIN } from '../geospatial/CorridorCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
@@ -12,6 +10,8 @@ import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { RENDER_QUALITY, resolveRenderQuality } from '../config/renderQuality.js';
 import { isGeographicLand } from './geographicLand.js';
 import { OPEN_WORLD_RENDER_MIN_Y } from './OpenWorldTerrain.js';
+import { decodeGeographicGreenTile } from './geographicTileDecode.js';
+import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
 
 // Parks are absent from the z11 parent tile the water loader reads, so green
 // space has its own z13 tile selection over the already-downloaded base archive.
@@ -26,47 +26,6 @@ const tileEnd = (1 - maskPadding / maskSize).toFixed(8);
 const source = new PMTiles(
   'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/2026-11-18.0/base.pmtiles',
 );
-const COLORS = {
-  park: 0x4a7a3a, garden: 0x5f8f43, grass: 0x6a9a4e, recreation_ground: 0x568a3c,
-  playground: 0x6f9a55, golf_course: 0x47763b, meadow: 0x64934a, green: 0x5b8c42,
-  village_green: 0x628f45,
-};
-// Keep urban parks and manicured lawns; leave broad natural forest/shrub/reserve
-// land cover to the underlying satellite imagery so mountain texture is preserved.
-const LAND_USE = new Set(Object.keys(COLORS));
-
-function ringArea(ring) {
-  return ring.reduce((sum, [x, y], i) => {
-    const [nextX, nextY] = ring[(i + 1) % ring.length];
-    return sum + x * nextY - nextX * y;
-  }, 0);
-}
-
-function pointInRing(point, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if ((yi > point[1]) !== (yj > point[1])
-      && point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-function polygonsOf(feature) {
-  const polygons = [];
-  const holes = [];
-  for (const raw of feature.loadGeometry()) {
-    const ring = raw.map(({ x, y }) => [x, y]);
-    if (ringArea(ring) > 0) polygons.push({ outer: ring, holes: [] });
-    else holes.push(ring);
-  }
-  for (const hole of holes) {
-    const owner = polygons.find(polygon => pointInRing(hole[0], polygon.outer));
-    if (owner) owner.holes.push(hole);
-  }
-  return polygons;
-}
 
 function createGreenMaterial(alphaMap) {
   const material = new THREE.MeshLambertMaterial({
@@ -100,19 +59,6 @@ function createGreenMaterial(alphaMap) {
   return applyLogDepthOffset(material, 3);
 }
 
-function ringOf(ring, tile, project, extent) {
-  const end = ring.length - 1;
-  const closed = ring[0][0] === ring[end][0] && ring[0][1] === ring[end][1];
-  return (closed ? ring.slice(0, end) : ring).map(([x, y]) => {
-    const { latitude, longitude } = tileToWgs84(tile.x + x / extent, tile.y + y / extent, zoom);
-    const [localX, localZ] = project(latitude, longitude);
-    return Object.assign(new THREE.Vector2(localX, localZ), {
-      u: (maskPadding + x / extent * maskResolution) / maskSize,
-      v: (maskPadding + y / extent * maskResolution) / maskSize,
-    });
-  });
-}
-
 function createCoverageMask() {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
@@ -136,8 +82,8 @@ function drawCoverage(context, rings) {
   context.fill('evenodd');
 }
 
-export function buildGeographicGreenTile(data, tile, project, terrain, exclude = () => false, coverage = null) {
-  const layers = new VectorTile(new PbfReader(data)).layers;
+function buildGreenGeometryFromDecoded(decodedPolygons, project, terrain, exclude = () => false, coverage = null) {
+  if (!decodedPolygons?.length) return null;
   const positions = [];
   const colors = [];
   const uvs = [];
@@ -183,28 +129,24 @@ export function buildGeographicGreenTile(data, tile, project, terrain, exclude =
     if (!centerMasked) triangles.push(a.index, b.index, c.index);
   };
 
-  for (const [name, allowed] of [['land_use', LAND_USE]]) {
-    const layer = layers[name];
-    for (let i = 0; i < (layer?.length ?? 0); i++) {
-      const feature = layer.feature(i);
-      const kind = feature.properties.class;
-      if (!allowed.has(kind) || feature.type !== 3) continue;
-      color.setHex(COLORS[kind]);
-      for (const polygon of polygonsOf(feature)) {
-        const rings = [polygon.outer, ...polygon.holes].map(ring => ringOf(ring, tile, project, feature.extent));
-        const [outer, ...holes] = rings;
-        if (!outer || outer.length < 3 || Math.abs(THREE.ShapeUtils.area(outer)) < 4) continue;
-        if (!rings.flat().every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) continue;
-        const faces = THREE.ShapeUtils.triangulateShape(outer, holes);
-        if (!faces.length) continue;
-        const firstTriangle = triangles.length;
-        const vertices = rings.flat().map(({ x, y, u, v }) => addVertex(x, y, u, v));
-        for (const face of faces) {
-          pushTriangle(vertices[face[2]], vertices[face[1]], vertices[face[0]]);
-        }
-        if (coverage && triangles.length > firstTriangle) drawCoverage(coverage, rings);
-      }
+  for (let i = 0; i < decodedPolygons.length; i++) {
+    const { colorHex, rings: wgsRings, faces } = decodedPolygons[i];
+    color.setHex(colorHex);
+    const rings = wgsRings.map(ring => ring.map(([latitude, longitude, u, v]) => {
+      const [localX, localZ] = project(latitude, longitude);
+      return { x: localX, y: localZ, u, v };
+    }));
+    const [outer] = rings;
+    if (!outer || outer.length < 3 || Math.abs(THREE.ShapeUtils.area(outer)) < 4) continue;
+    const flat = rings.flat();
+    if (!flat.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) continue;
+    const firstTriangle = triangles.length;
+    const vertices = flat.map(({ x, y, u, v }) => addVertex(x, y, u, v));
+    for (let f = 0; f < faces.length; f++) {
+      const face = faces[f];
+      pushTriangle(vertices[face[2]], vertices[face[1]], vertices[face[0]]);
     }
+    if (coverage && triangles.length > firstTriangle) drawCoverage(coverage, rings);
   }
   if (!triangles.length) return null;
   const geometry = new THREE.BufferGeometry();
@@ -214,6 +156,11 @@ export function buildGeographicGreenTile(data, tile, project, terrain, exclude =
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
   return geometry;
+}
+
+export function buildGeographicGreenTile(data, tile, project, terrain, exclude = () => false, coverage = null) {
+  const { polygons } = decodeGeographicGreenTile({ data, tile, zoom });
+  return buildGreenGeometryFromDecoded(polygons, project, terrain, exclude, coverage);
 }
 
 function disposeGreenMesh(mesh) {
@@ -296,10 +243,27 @@ export class GeographicGreenSpace {
       const response = await this.archive.getZxy(zoom, tile.x, tile.y, controller.signal);
       if (controller.signal.aborted) return;
       if (response?.data) this.onTileData?.(tile, zoom, response.data);
-      const coverage = response ? createCoverageMask() : null;
-      const geometry = response && buildGeographicGreenTile(
-        response.data, tile, this.project, this.terrain, this.exclude, coverage,
-      );
+      let decoded = null;
+      if (response?.data && canUseGeographicTileWorker()) {
+        try {
+          decoded = await decodeGeographicTileInWorker({
+            kind: 'green',
+            data: response.data,
+            tile: { key: tile.key, x: tile.x, y: tile.y },
+            zoom,
+          });
+        } catch {
+          decoded = null;
+        }
+        if (controller.signal.aborted) return;
+      }
+      if (response?.data && !decoded) {
+        decoded = decodeGeographicGreenTile({ data: response.data, tile, zoom });
+      }
+      const coverage = decoded?.polygons?.length ? createCoverageMask() : null;
+      const geometry = decoded?.polygons?.length
+        ? buildGreenGeometryFromDecoded(decoded.polygons, this.project, this.terrain, this.exclude, coverage)
+        : null;
       if (geometry) {
         const alphaMap = coverage ? new THREE.CanvasTexture(coverage.canvas) : null;
         if (alphaMap) alphaMap.flipY = false;
