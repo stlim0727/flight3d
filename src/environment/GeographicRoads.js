@@ -13,6 +13,7 @@ import { OPEN_WORLD_RENDER_MIN_Y } from './OpenWorldTerrain.js';
 import { isGeographicLand } from './geographicLand.js';
 import { decodeBridgeSpan, decodeGeographicRoadTile, decodeRoadWidth } from './geographicTileDecode.js';
 import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
+import { sharedTileBudget } from './tileMainThreadBudget.js';
 
 // Overture's z13 segment tiles carry the major road network; z14 adds footways,
 // steps and service roads that belong to a later, closer detail pass.
@@ -253,8 +254,8 @@ async function buildGeographicRoadTileFromSegmentsAsync(segments, project, terra
     const end = Math.min(segments.length, index + 32);
     buildRoadSegmentsInto(segments, index, end, project, terrain, exclude, lamps, samples, decks, positions, colors, indices, color);
     index = end;
-    if (index < segments.length && performance.now() - sliceStart >= 5) {
-      await new Promise(resolve => setTimeout(resolve, 0));
+    if (index < segments.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
       sliceStart = performance.now();
     }
   }

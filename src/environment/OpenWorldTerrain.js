@@ -11,6 +11,7 @@ import { NearImageryAtlas, NEAR_IMAGERY_EDGE_FADE } from './nearImageryAtlas.js'
 import { ShoreDistanceAtlas } from './shoreDistanceField.js';
 import { ViirsNightLights, installViirsNightLights } from './viirsNightLights.js';
 import { TileCacheManager } from './TileCacheManager.js';
+import { sharedTileBudget } from './tileMainThreadBudget.js';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { INCHEON_PATCH } from '../geospatial/incheon.js';
@@ -88,8 +89,8 @@ async function readWaterMask(data, signal) {
       context.closePath();
     }
     context.fill('evenodd');
-    if (i + 1 < count && (i + 1) % 16 === 0 && performance.now() - sliceStart >= 5) {
-      await new Promise(resolve => setTimeout(resolve, 0));
+    if (i + 1 < count && (i + 1) % 16 === 0 && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
       sliceStart = performance.now();
     }
   }
@@ -1837,12 +1838,11 @@ export class OpenWorldTerrain {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = samples * count;
     const context = canvas.getContext('2d', { alpha: false });
-    const sliceBudgetMs = 5;
     let sliceStart = performance.now();
     for (let i = 0; i < images.length; i++) {
       context.drawImage(images[i], (i % count) * samples, Math.floor(i / count) * samples);
-      if (i + 1 < images.length && (i + 1) % 8 === 0 && performance.now() - sliceStart >= sliceBudgetMs) {
-        await new Promise(resolve => setTimeout(resolve, 0));
+      if (i + 1 < images.length && (i + 1) % 8 === 0 && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+        await sharedTileBudget.yieldTurn();
         if (this.tiles.get(key) !== entry || this.detailWanted.get(key) !== level) return;
         sliceStart = performance.now();
       }
