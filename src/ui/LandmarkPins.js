@@ -8,6 +8,7 @@ import {
 } from '../config/landmarks.js';
 import { dedupeLandmarks } from '../geospatial/overtureLandmarks.js';
 import { landmarkPinIcon } from './landmarkPinIcons.js';
+import { CockpitOcclusionMask, isLandmarkOccluded } from './landmarkOcclusion.js';
 import { getLanguage } from '../i18n/index.js';
 
 const minRange = 200;
@@ -36,6 +37,11 @@ export class LandmarkPins {
     });
     this.position = new Vector3();
     this.clip = new Vector3();
+    this.cockpitOcclusion = new CockpitOcclusionMask();
+  }
+
+  dispose() {
+    this.cockpitOcclusion?.dispose();
   }
 
   update(sim, visible) {
@@ -72,20 +78,19 @@ export class LandmarkPins {
       kinds: this.kinds,
       terrain: this.terrain,
     });
-    const projected = [];
+    const maxVisible = width < 650 ? 3 : maxPins;
+    const placed = [];
     for (const { record, distance } of candidates) {
+      if (placed.length >= maxVisible) break;
       if (distance < minRange) continue;
       this.position.set(record.x, resolveLandmarkHeight(record, this.terrain) + LANDMARK_LABEL_OFFSET_M, record.z);
       this.clip.copy(this.position).project(camera);
       if (this.clip.z < -1 || this.clip.z > 1 || Math.abs(this.clip.x) > 0.8 || Math.abs(this.clip.y) > 0.68) continue;
-      projected.push({ distance, name: landmarkName(record, locale), icon: landmarkPinIcon(record),
-        x: (this.clip.x + 1) * width / 2, y: (1 - this.clip.y) * height / 2 });
-    }
-    const placed = [];
-    for (const candidate of projected) {
-      if (placed.length >= (width < 650 ? 3 : maxPins)) break;
-      if (placed.some(other => Math.abs(other.x - candidate.x) < 146 && Math.abs(other.y - candidate.y) < 42)) continue;
-      placed.push(candidate);
+      const x = (this.clip.x + 1) * width / 2;
+      const y = (1 - this.clip.y) * height / 2;
+      if (placed.some(other => Math.abs(other.x - x) < 146 && Math.abs(other.y - y) < 42)) continue;
+      if (isLandmarkOccluded(sim, this.position, this.clip, this.cockpitOcclusion)) continue;
+      placed.push({ distance, name: landmarkName(record, locale), icon: landmarkPinIcon(record), x, y });
     }
     for (const [i, pin] of this.pins.entries()) {
       const next = placed[i];

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
 import { PerspectiveCamera } from 'three';
 import { LandmarkPins } from '../src/ui/LandmarkPins.js';
 import { landmarkPinIcon } from '../src/ui/landmarkPinIcons.js';
+import {
+  COCKPIT_CUBE_FACES,
+  isOpaqueOccluderMaterial,
+  isTerrainOccluded,
+  sampleCockpitCubemapMask,
+} from '../src/ui/landmarkOcclusion.js';
+import { CockpitPhotoOverlay } from '../src/aircraft/CockpitPhotoOverlay.js';
+import { CameraSystem } from '../src/cameras/CameraSystem.js';
 import { inLanguage } from '../src/i18n/index.js';
 
 function fakeContainer() {
@@ -142,4 +151,222 @@ test('pin renderer merges streamed landmarks, prioritizes major landmarks over o
   } finally {
     delete globalThis.document;
   }
+});
+
+test('terrain occlusion hides landmarks behind intervening ridges and reveals them when line of sight clears', () => {
+  globalThis.document = {
+    createElement: () => ({
+      className: '', hidden: true, style: {}, textContent: '', innerHTML: '', children: [],
+      append(...nodes) { this.children.push(...nodes); },
+    }),
+  };
+  try {
+    // Mountain ridge crest at z = -1500 (|x| < 600) peaks at 420m and slopes down to 0m over ±250m.
+    const ridgeTerrain = {
+      getHeight(x, z) {
+        const dz = Math.abs(z + 1500);
+        if (dz < 250 && Math.abs(x) < 600) return 420 * (1 - dz / 250);
+        return 0;
+      },
+    };
+    const camera = new PerspectiveCamera(75, 1200 / 800, 1, 100000);
+    camera.position.set(0, 150, 0);
+    camera.lookAt(0, 150, -3000);
+
+    const streamLayer = {
+      version: 1,
+      records: [
+        // Directly behind the 420m ridge at z = -3000 (height 12m -> ray at z=-1500 is ~81m < 420m)
+        { id: 'hidden-town', names: { en: 'Hidden Valley Town', ko: '숨겨진 마을' },
+          x: 0, z: -3000, groundRelative: true, heightOffsetM: 0, kinds: ['city'], importance: 5, streamed: true },
+        // On top of the ridge itself at z = -1500 (clear line of sight to summit)
+        { id: 'ridge-peak', names: { en: 'Ridge Peak', ko: '능선 정상' },
+          x: 200, z: -1500, groundRelative: true, heightOffsetM: 0, kinds: ['peak'], importance: 4, streamed: true },
+        // Clear valley landmark off to the right of the ridge (halfway x = 750 > 600)
+        { id: 'clear-bay', names: { en: 'Open Bay', ko: '탁 트인 만' },
+          x: 1500, z: -3000, groundRelative: true, heightOffsetM: 0, kinds: ['water'], importance: 3, streamed: true },
+      ],
+    };
+
+    const sim = {
+      camera,
+      activeAirport: 'incheon',
+      world: { customOrigin: { latitude: 35.5, longitude: 134.8 } },
+      currentTerrain: ridgeTerrain,
+      currentAirport: {},
+      geographicLandmarkLayer: streamLayer,
+    };
+
+    const container = fakeContainer();
+    const pins = new LandmarkPins(container);
+    inLanguage('en', () => pins.update(sim, true));
+    let visible = container.children.filter(c => !c.hidden).map(c => labelOf(c).textContent);
+    assert.ok(!visible.some(t => t.startsWith('Hidden Valley Town')), 'landmark behind mountain ridge must be hidden');
+    assert.ok(visible.some(t => t.startsWith('Ridge Peak')), 'peak on ridge crest remains visible');
+    assert.ok(visible.some(t => t.startsWith('Open Bay')), 'unoccluded landmark remains visible');
+
+    // Climb high enough to see over the 420m ridge into the valley beyond
+    camera.position.set(0, 950, 0);
+    camera.lookAt(0, 150, -3000);
+    inLanguage('en', () => pins.update(sim, true));
+    visible = container.children.filter(c => !c.hidden).map(c => labelOf(c).textContent);
+    assert.ok(visible.some(t => t.startsWith('Hidden Valley Town')), 'valley landmark appears once aircraft climbs over ridge');
+
+    // Unloaded terrain returning null/NaN must not falsely occlude
+    assert.equal(isTerrainOccluded(
+      new THREE.Vector3(0, 100, 0),
+      new THREE.Vector3(0, 100, -2000),
+      { getHeight: () => null },
+    ), false);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('3D cockpit occlusion hides landmarks behind opaque panels while ignoring glass, shadow proxies, and HUD mode', () => {
+  globalThis.document = {
+    createElement: () => ({
+      className: '', hidden: true, style: {}, textContent: '', innerHTML: '', children: [],
+      append(...nodes) { this.children.push(...nodes); },
+    }),
+  };
+  try {
+    const camera = new PerspectiveCamera(75, 1200 / 800, 0.1, 100000);
+    camera.position.set(0, 100, 0);
+    camera.lookAt(0, 100, -1000);
+
+    // Build a minimal 3D cockpit in front of the camera:
+    // - opaque lower glareshield covering y < 100 (blocks lower landmark)
+    // - transparent windshield covering y >= 100 (must NOT block upper landmark)
+    // - invisible shadow proxy covering everything (must NOT block anything)
+    const aircraftGroup = new THREE.Group();
+    const glareshield = new THREE.Mesh(
+      new THREE.PlaneGeometry(4, 2),
+      new THREE.MeshStandardMaterial({ color: 0x22262e, side: THREE.DoubleSide }),
+    );
+    glareshield.position.set(0, 98.8, -1.2); // covers y in [97.8, 99.8] at z = -1.2
+    const windshield = new THREE.Mesh(
+      new THREE.PlaneGeometry(4, 3),
+      new THREE.MeshBasicMaterial({ color: 0x88b0cc, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    windshield.position.set(0, 101.2, -1.2);
+    const shadowProxy = new THREE.Mesh(
+      new THREE.PlaneGeometry(6, 6),
+      new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    shadowProxy.position.set(0, 100, -1.0);
+    aircraftGroup.add(glareshield, windshield, shadowProxy);
+    aircraftGroup.updateMatrixWorld(true);
+
+    assert.equal(isOpaqueOccluderMaterial(glareshield.material), true);
+    assert.equal(isOpaqueOccluderMaterial(windshield.material), false);
+    assert.equal(isOpaqueOccluderMaterial(shadowProxy.material), false);
+
+    const streamLayer = {
+      version: 1,
+      records: [
+        // Below eye line (y = -200 at z = -1000 -> intersects z = -1.2 at y = 99.64, inside glareshield)
+        { id: 'below-dash', names: { en: 'Below Glareshield', ko: '계기판 아래' },
+          x: 0, z: -1000, height: -200, kinds: ['city'], importance: 5, streamed: true },
+        // Above eye line (y = 300 at z = -1000 -> intersects z = -1.2 at y = 100.24, through windshield)
+        { id: 'through-glass', names: { en: 'Through Windshield', ko: '전방 유리 너머' },
+          x: 0, z: -1000, height: 300, kinds: ['peak'], importance: 5, streamed: true },
+      ],
+    };
+
+    const sim = {
+      camera,
+      cameraSystem: { mode: CameraSystem.MODES.COCKPIT },
+      aircraft: { group: aircraftGroup, isCockpit: true },
+      activeAirport: 'incheon',
+      world: { customOrigin: { latitude: 35.5, longitude: 134.8 } },
+      currentTerrain: { getHeight: () => -500 },
+      currentAirport: {},
+      geographicLandmarkLayer: streamLayer,
+    };
+
+    const container = fakeContainer();
+    const pins = new LandmarkPins(container);
+    inLanguage('en', () => pins.update(sim, true));
+    let visible = container.children.filter(c => !c.hidden).map(c => labelOf(c).textContent);
+    assert.ok(!visible.some(t => t.startsWith('Below Glareshield')), 'landmark behind opaque cockpit panel must be hidden');
+    assert.ok(visible.some(t => t.startsWith('Through Windshield')), 'landmark visible through transparent glass must remain visible');
+
+    // In HUD camera mode the airframe is hidden, so both landmarks should appear
+    sim.cameraSystem.mode = CameraSystem.MODES.HUD;
+    inLanguage('en', () => pins.update(sim, true));
+    visible = container.children.filter(c => !c.hidden).map(c => labelOf(c).textContent);
+    assert.ok(visible.some(t => t.startsWith('Below Glareshield')), 'HUD mode does not apply cockpit occlusion');
+    assert.ok(visible.some(t => t.startsWith('Through Windshield')));
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('cubemap occlusion mask sampling matches Three.js PerspectiveCamera projection across all 6 faces', () => {
+  const size = 64;
+  const cam = new PerspectiveCamera(90, 1, 0.05, 40);
+  const dirs = [
+    new THREE.Vector3(1, 0.21, -0.31),
+    new THREE.Vector3(-1, -0.41, 0.27),
+    new THREE.Vector3(0.31, 1, 0.41),
+    new THREE.Vector3(-0.21, -1, -0.51),
+    new THREE.Vector3(0.41, -0.31, 1),
+    new THREE.Vector3(-0.35, 0.45, -1),
+  ];
+  for (const dir of dirs) {
+    const faces = Array.from({ length: 6 }, () => new Uint8Array(size * size));
+    for (let f = 0; f < 6; f++) {
+      const { right, up, forward } = COCKPIT_CUBE_FACES[f];
+      const basis = new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(...right),
+        new THREE.Vector3(...up),
+        new THREE.Vector3(-forward[0], -forward[1], -forward[2]),
+      );
+      cam.quaternion.setFromRotationMatrix(basis);
+      cam.updateMatrixWorld(true);
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      const local = dir.clone().applyMatrix4(cam.matrixWorldInverse);
+      if (local.z < -0.05) {
+        const p = dir.clone().project(cam);
+        if (Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) {
+          const px = Math.min(size - 1, Math.max(0, Math.floor((p.x * 0.5 + 0.5) * size)));
+          const py = Math.min(size - 1, Math.max(0, Math.floor((p.y * 0.5 + 0.5) * size)));
+          faces[f][py * size + px] = 255;
+        }
+      }
+    }
+    assert.equal(sampleCockpitCubemapMask({ size, faces }, dir), true, `matches ${dir.toArray()}`);
+    assert.equal(sampleCockpitCubemapMask({ size, faces }, dir.clone().negate()), false);
+  }
+});
+
+test('2D photo cockpit overlay occludes opaque panel and live display cutouts but allows transparent windshield', () => {
+  const overlay = new CockpitPhotoOverlay();
+  overlay.onResize(1376, 768);
+  overlay.enabled = true;
+
+  // Synthetic 16x8 mask: top half transparent (windshield), bottom half opaque (glareshield/MIP)
+  const w = 16;
+  const h = 8;
+  const alpha = new Uint8Array(w * h);
+  for (let y = 4; y < h; y++) {
+    for (let x = 0; x < w; x++) alpha[y * w + x] = 255;
+  }
+  overlay._alphaMask = { width: w, height: h, alpha };
+
+  // Upper windshield (ndcY = +0.5 -> v = 0.25 -> transparent)
+  assert.equal(overlay.isScreenPointOccluded(0, 0.5), false, 'transparent windshield is not occluded');
+  // Lower opaque panel (ndcY = -0.5 -> v = 0.75 -> opaque)
+  assert.equal(overlay.isScreenPointOccluded(0, -0.5), true, 'opaque panel occludes landmarks');
+
+  // Even if mask were transparent at the PFD display bezel cutout (px=670, py=530 in 1376x768),
+  // the live instrument screen rectangle itself must still occlude exterior landmarks.
+  overlay._alphaMask = { width: w, height: h, alpha: new Uint8Array(w * h) };
+  const pfdNdcX = ((670 / 1376) * 2 - 1);
+  const pfdNdcY = 1 - (530 / 768) * 2;
+  assert.equal(overlay.isScreenPointOccluded(pfdNdcX, pfdNdcY), true, 'live PFD display rect occludes landmarks');
+
+  overlay.enabled = false;
+  assert.equal(overlay.isScreenPointOccluded(pfdNdcX, pfdNdcY), false, 'disabled photo overlay never occludes');
 });
