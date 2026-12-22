@@ -19,6 +19,19 @@ import {
 import { inLanguage } from '../i18n/index.js';
 
 let posthogInstance = null;
+let sessionRecordingPaused = false;
+
+/** Pause or resume PostHog rrweb session recording (e.g. pause during active flight). */
+export function setSessionRecordingPaused(paused) {
+  const next = Boolean(paused);
+  if (sessionRecordingPaused === next) return;
+  sessionRecordingPaused = next;
+  if (!posthogInstance) return;
+  try {
+    if (next) posthogInstance.stopSessionRecording?.();
+    else posthogInstance.startSessionRecording?.();
+  } catch { /* Recording API unavailable. */ }
+}
 let initialized = false;
 let initPromise = null;
 let activeSim = null;
@@ -96,7 +109,7 @@ export async function initAnalytics(sim = null) {
         disable_session_recording: false,
         // Disable high-frequency canvas video to preserve 60/120fps GPU performance
         record_canvas: false,
-        persistence: 'localStorage+cookie',
+        persistence: 'localStorage',
         // Cohorts and person-level insights join on person profiles; the default
         // 'if_enabled' drops them, leaving behavioral cohorts unable to calculate.
         person_profiles: 'always',
@@ -104,6 +117,9 @@ export async function initAnalytics(sim = null) {
           distinctID: getOrCreateAnonymousId(),
         },
         loaded: (ph) => {
+          if (sessionRecordingPaused) {
+            try { ph.stopSessionRecording?.(); } catch { /* Recording API unavailable. */ }
+          }
           ph.register({
             app: 'flight3d',
             buildVersion: typeof __BUILD_INFO__ !== 'undefined' ? __BUILD_INFO__.version : 'dev',
