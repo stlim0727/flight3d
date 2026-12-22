@@ -161,12 +161,7 @@ export function roadLamps(points, width, heightAt, spacing) {
  * level-separated segments are deliberately omitted until span handling exists.
  * Lamp bases are collected in the optional array when night lighting is active.
  */
-function buildGeographicRoadTileFromSegments(segments, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null) {
-  if (!segments?.length) return null;
-  const positions = [];
-  const colors = [];
-  const indices = [];
-  const color = new THREE.Color();
+function buildRoadSegmentsInto(segments, start, end, project, terrain, exclude, lamps, samples, decks, positions, colors, indices, color) {
   const rawHeightAt = (x, z) => terrain.getHeight(x, z);
   const heightAt = (x, z) => {
     const h = rawHeightAt(x, z);
@@ -177,7 +172,8 @@ function buildGeographicRoadTileFromSegments(segments, project, terrain, exclude
     && !exclude(point.x, point.z)
     && !(Number.isFinite(terrain.size) && Math.max(Math.abs(point.x), Math.abs(point.z)) > terrain.size / 2);
 
-  for (const { roadClass, span, width, colorHex, rings } of segments) {
+  for (let i = start; i < end; i++) {
+    const { roadClass, span, width, colorHex, rings } = segments[i];
     color.setHex(colorHex);
     for (const ring of rings) {
       if (ring.length < 2) continue;
@@ -223,6 +219,9 @@ function buildGeographicRoadTileFromSegments(segments, project, terrain, exclude
       emit();
     }
   }
+}
+
+function finalizeRoadGeometry(positions, colors, indices) {
   if (!indices.length) return null;
   const geometry = new THREE.BufferGeometry();
   geometry.setIndex(indices);
@@ -230,6 +229,37 @@ function buildGeographicRoadTileFromSegments(segments, project, terrain, exclude
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function buildGeographicRoadTileFromSegments(segments, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null) {
+  if (!segments?.length) return null;
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  buildRoadSegmentsInto(segments, 0, segments.length, project, terrain, exclude, lamps, samples, decks, positions, colors, indices, new THREE.Color());
+  return finalizeRoadGeometry(positions, colors, indices);
+}
+
+async function buildGeographicRoadTileFromSegmentsAsync(segments, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null, signal = null) {
+  if (!segments?.length) return null;
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const color = new THREE.Color();
+  let index = 0;
+  let sliceStart = performance.now();
+  while (index < segments.length) {
+    if (signal?.aborted) return null;
+    const end = Math.min(segments.length, index + 32);
+    buildRoadSegmentsInto(segments, index, end, project, terrain, exclude, lamps, samples, decks, positions, colors, indices, color);
+    index = end;
+    if (index < segments.length && performance.now() - sliceStart >= 5) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStart = performance.now();
+    }
+  }
+  if (signal?.aborted) return null;
+  return finalizeRoadGeometry(positions, colors, indices);
 }
 
 export function buildGeographicRoadTile(data, tile, project, terrain, exclude = () => false, lamps = null, samples = null, decks = null) {
@@ -559,8 +589,9 @@ export class GeographicRoads {
         if (controller.signal.aborted) return;
       }
       const geometry = response && (decoded
-        ? buildGeographicRoadTileFromSegments(decoded.segments, this.project, this.terrain, this.exclude, lamps, samples, decks)
+        ? await buildGeographicRoadTileFromSegmentsAsync(decoded.segments, this.project, this.terrain, this.exclude, lamps, samples, decks, controller.signal)
         : buildGeographicRoadTile(response.data, tile, this.project, this.terrain, this.exclude, lamps, samples, decks));
+      if (controller.signal.aborted) return;
       if (geometry) {
         const mesh = new THREE.Mesh(geometry, this.material);
         mesh.receiveShadow = true;

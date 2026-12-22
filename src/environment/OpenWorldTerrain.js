@@ -70,10 +70,13 @@ function tileContext() {
   return canvas.getContext('2d', { willReadFrequently: true });
 }
 
-function readWaterMask(data) {
+async function readWaterMask(data, signal) {
   const context = tileContext();
   const layer = new VectorTile(new PbfReader(data)).layers.water;
-  for (let i = 0; i < (layer?.length ?? 0); i++) {
+  const count = layer?.length ?? 0;
+  let sliceStart = performance.now();
+  for (let i = 0; i < count; i++) {
+    if (signal?.aborted) return undefined;
     const feature = layer.feature(i);
     if (!isWaterPolygon(feature)) continue;
     const scale = samples / feature.extent;
@@ -85,7 +88,12 @@ function readWaterMask(data) {
       context.closePath();
     }
     context.fill('evenodd');
+    if (i + 1 < count && (i + 1) % 16 === 0 && performance.now() - sliceStart >= 5) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStart = performance.now();
+    }
   }
+  if (signal?.aborted) return undefined;
   const mask = context.getImageData(0, 0, samples, samples).data;
   // Lake polygons travel with the mask so lakes get one level each (#1443).
   mask.lakes = readLakeFeatures(layer, isWaterPolygon);
@@ -1532,7 +1540,7 @@ export class OpenWorldTerrain {
     try {
       const result = await this.waterSource.getZxy(zoom, x, y, AbortSignal.any([signal, AbortSignal.timeout(4500)]));
       // null is a successful lookup without a tile, undefined means retryable failure.
-      return result ? readWaterMask(result.data) : null;
+      return result ? await readWaterMask(result.data, signal) : null;
     } catch {
       return undefined;
     }
