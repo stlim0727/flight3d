@@ -489,14 +489,32 @@ function* collisionCells(minX, minZ, maxX, maxZ) {
 }
 
 function addCollidersToIndex(cells, colliders) {
-  for (const collider of colliders) {
-    const [outer] = collider.rings;
-    const xs = outer.map(point => point[0]);
-    const zs = outer.map(point => point[1]);
-    for (const key of collisionCells(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs))) {
-      const cell = cells.get(key) ?? [];
-      if (!cells.has(key)) cells.set(key, cell);
-      cell.push(collider);
+  for (let i = 0; i < colliders.length; i++) {
+    const collider = colliders[i];
+    const outer = collider.rings[0];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let j = 0; j < outer.length; j++) {
+      const x = outer[j][0];
+      const z = outer[j][1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    const cx0 = Math.floor(minX / collisionCellSize);
+    const cx1 = Math.floor(maxX / collisionCellSize);
+    const cz0 = Math.floor(minZ / collisionCellSize);
+    const cz1 = Math.floor(maxZ / collisionCellSize);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const key = `${cx}/${cz}`;
+        let cell = cells.get(key);
+        if (!cell) {
+          cell = [];
+          cells.set(key, cell);
+        }
+        cell.push(collider);
+      }
     }
   }
   return cells;
@@ -504,6 +522,27 @@ function addCollidersToIndex(cells, colliders) {
 
 function indexColliders(colliders) {
   return addCollidersToIndex(new Map(), colliders);
+}
+
+const COLLIDER_SLICE_SIZE = 256;
+
+async function indexRawCollidersSliced(rawColliders, signal = null) {
+  const cells = new Map();
+  if (!rawColliders?.length) return cells;
+  let index = 0;
+  let sliceStart = performance.now();
+  while (index < rawColliders.length) {
+    if (signal?.aborted) return cells;
+    const end = Math.min(rawColliders.length, index + COLLIDER_SLICE_SIZE);
+    const hydrated = hydrateColliders(rawColliders.slice(index, end));
+    addCollidersToIndex(cells, hydrated);
+    index = end;
+    if (index < rawColliders.length && performance.now() - sliceStart >= PLACEMENT_SLICE_BUDGET_MS) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStart = performance.now();
+    }
+  }
+  return cells;
 }
 
 function hasVisibleDetail(entry) {
@@ -656,6 +695,7 @@ export class GeographicBuildings {
       }
     }
     const ultraLow = quality === 'ultraLow';
+    const balanced = quality === 'balanced';
     const detailRadius = ultraLow ? 200 : quality === 'performance' ? 550 : Infinity;
     for (const [key, entry] of this.tiles) {
       if (entry.tiers) {
@@ -667,7 +707,12 @@ export class GeographicBuildings {
             mesh.visible = false;
             continue;
           }
-          const radius = Math.min(detailRadius, BUILDING_DETAIL_TIERS[t].maxDistance);
+          // On balanced, keep the major skyline (t=0) unbounded while trimming distant
+          // medium/minor footprints that blow past 1M+ triangles over dense megacities.
+          const tierMax = balanced
+            ? (t === 2 ? 450 : t === 1 ? 1500 : Infinity)
+            : BUILDING_DETAIL_TIERS[t].maxDistance;
+          const radius = Math.min(detailRadius, tierMax);
           mesh.visible = radius === Infinity
             || (t === 0 && isCenter)
             || nearBuildingTile(mesh, position, radius)
@@ -959,7 +1004,8 @@ export class GeographicBuildings {
         includeColliders: true,
       });
       if (controller.signal.aborted) return;
-      const collisionCells = indexColliders(hydrateColliders(result.colliders));
+      const collisionCells = await indexRawCollidersSliced(result.colliders, controller.signal);
+      if (controller.signal.aborted) return;
       const tiers = BUILDING_DETAIL_TIERS.map((_, t) => {
         const geometry = geometryFromBuffers(result.tiers[t]);
         if (!geometry) return null;
