@@ -2,6 +2,7 @@ import { buildSimpleOpenTerrainTileBuffers } from './openWorldTileGeometryData.j
 import { decodeTerrarium, repairElevationSpikes } from './openWorldElevationData.js';
 import { computeChamferShoreDistance } from './shoreDistanceMath.js';
 import { decodeWaterMaskData } from './openWorldWaterMaskData.js';
+import { computeDemShadowHalfData } from './terrainDemShadowMath.js';
 
 self.addEventListener('message', event => {
   const { id, payload } = event.data || {};
@@ -21,6 +22,13 @@ self.addEventListener('message', event => {
     if (payload?.kind === 'decodeWaterMask') {
       const result = decodeWaterMaskData(payload.data, payload.samples);
       self.postMessage({ id, ok: true, result }, [result.mask.buffer]);
+      return;
+    }
+    if (payload?.kind === 'demShadowAtlas') {
+      const result = computeDemShadowHalfData(
+        payload.entries, payload.originX, payload.originZ, payload.span, payload.size,
+      );
+      self.postMessage({ id, ok: true, result }, [result.buffer]);
       return;
     }
     const result = buildSimpleOpenTerrainTileBuffers(payload);

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { buildOpenWorldTileInWorker, canUseOpenWorldTileWorker } from './openWorldTileWorkerPool.js';
+import { computeDemShadowHalfData } from './terrainDemShadowMath.js';
 
 export const DEM_SHADOW_SIZE = 512;
 export const DEM_SHADOW_RECENTER_M = 6000;
@@ -32,6 +34,8 @@ export class TerrainDemShadowAtlas {
     this.centerX = Number.NaN;
     this.centerZ = Number.NaN;
     this.dirty = true;
+    this.disposed = false;
+    this.reqId = 0;
 
     this.uniforms = {
       uDemShadowTex: { value: this.texture },
@@ -86,51 +90,7 @@ export class TerrainDemShadowAtlas {
     const originZ = centerZ - span * 0.5;
     const size = this.size;
     const invSpan = 1 / span;
-    const step = span / (size - 1);
-    const halfData = this.halfData;
-    const toHalf = THREE.DataUtils.toHalfFloat;
-
-    // Fast tile-raster fill: sample each texel from its owning z11 tile.
-    let lastEntry = null;
-    for (let row = 0; row < size; row++) {
-      const wz = originZ + row * step;
-      const rowOffset = row * size;
-      for (let col = 0; col < size; col++) {
-        const wx = originX + col * step;
-        let owner = lastEntry;
-        if (
-          !owner
-          || wx < owner.bounds[0]
-          || wx > owner.bounds[2]
-          || wz < owner.bounds[1]
-          || wz > owner.bounds[3]
-        ) {
-          owner = null;
-          for (let i = 0; i < entries.length; i++) {
-            const candidate = entries[i];
-            const b = candidate.bounds;
-            if (wx >= b[0] && wx <= b[2] && wz >= b[1] && wz <= b[3]) {
-              owner = candidate;
-              lastEntry = candidate;
-              break;
-            }
-          }
-        }
-        let h = 0;
-        if (owner) {
-          const [w, n, e, s] = owner.bounds;
-          const u = Math.max(0, Math.min(1, (wx - w) / Math.max(1e-6, e - w)));
-          const v = Math.max(0, Math.min(1, (wz - n) / Math.max(1e-6, s - n)));
-          const sx = Math.min(255, Math.max(0, Math.round(u * 255)));
-          const sy = Math.min(255, Math.max(0, Math.round(v * 255)));
-          h = owner.raster[sy * 256 + sx];
-          if (!Number.isFinite(h)) h = 0;
-          else if (h < -450) h = -450;
-          else if (h > 9200) h = 9200;
-        }
-        halfData[rowOffset + col] = toHalf(h);
-      }
-    }
+    const reqId = ++this.reqId;
 
     this.originX = originX;
     this.originZ = originZ;
@@ -138,12 +98,37 @@ export class TerrainDemShadowAtlas {
     this.centerX = centerX;
     this.centerZ = centerZ;
     this.dirty = false;
-    this.texture.needsUpdate = true;
-    this.uniforms.uDemShadowBounds.value.set(originX, originZ, invSpan, 1);
+
+    const applyResult = (halfData) => {
+      if (this.disposed || reqId !== this.reqId) return;
+      this.halfData.set(halfData);
+      this.texture.needsUpdate = true;
+      this.uniforms.uDemShadowBounds.value.set(originX, originZ, invSpan, 1);
+    };
+
+    if (canUseOpenWorldTileWorker()) {
+      const workerEntries = entries.map(({ bounds, raster }) => ({ bounds, raster }));
+      buildOpenWorldTileInWorker({
+        kind: 'demShadowAtlas',
+        entries: workerEntries,
+        originX,
+        originZ,
+        span,
+        size,
+      }).then(applyResult, () => {
+        if (this.disposed || reqId !== this.reqId) return;
+        applyResult(computeDemShadowHalfData(entries, originX, originZ, span, size));
+      });
+      return true;
+    }
+
+    applyResult(computeDemShadowHalfData(entries, originX, originZ, span, size));
     return true;
   }
 
   dispose() {
+    this.disposed = true;
+    this.reqId++;
     this.texture.dispose();
     this.uniforms.uDemShadowBounds.value.set(0, 0, 0, 0);
   }
