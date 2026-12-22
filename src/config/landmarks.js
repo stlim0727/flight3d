@@ -94,19 +94,24 @@ export function landmarkName(record, language) {
 export function nearestLandmarks(records, origin, { limit = 5, maxDistanceM = 45000, kinds, terrain } = {}) {
   const wanted = Array.isArray(kinds) && kinds.length ? new Set(kinds) : null;
   const candidates = [];
-  for (const record of records) {
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
     if (wanted && !record.kinds?.some(kind => wanted.has(kind))) continue;
     const dx = record.x - origin.x;
-    const dy = resolveLandmarkHeight(record, terrain) + LANDMARK_LABEL_OFFSET_M - origin.y;
     const dz = record.z - origin.z;
-    const squared = dx * dx + dy * dy + dz * dz;
-    if (!Number.isFinite(squared) || squared > landmarkRangeM(record, maxDistanceM) ** 2) continue;
+    const rangeM = landmarkRangeM(record, maxDistanceM);
+    const rangeSq = rangeM * rangeM;
+    const horizSq = dx * dx + dz * dz;
+    if (!Number.isFinite(horizSq) || horizSq > rangeSq) continue;
+    const dy = resolveLandmarkHeight(record, terrain) + LANDMARK_LABEL_OFFSET_M - origin.y;
+    const squared = horizSq + dy * dy;
+    if (!Number.isFinite(squared) || squared > rangeSq) continue;
     const distance = Math.sqrt(squared);
     candidates.push({ record, distance, score: landmarkPriorityScore(record, distance) });
   }
   candidates.sort((a, b) => b.score - a.score
     || a.distance - b.distance
-    || String(a.record.id).localeCompare(String(b.record.id)));
+    || (String(a.record.id) < String(b.record.id) ? -1 : String(a.record.id) > String(b.record.id) ? 1 : 0));
   return Number.isFinite(limit) ? candidates.slice(0, Math.max(0, limit)) : candidates;
 }
 

@@ -418,23 +418,60 @@ function preferenceRank(a, b) {
 export function dedupeLandmarks(records) {
   const ordered = [...records].filter(Boolean).sort(preferenceRank);
   const kept = [];
-  for (const record of ordered) {
+  const seenWikidata = new Set();
+  const seenIds = new Set();
+  const byNameKey = new Map();
+  const airports = [];
+  const nameDistSq = 5000 ** 2;
+  const airportDistSq = 2500 ** 2;
+  const isNearName = (list, record) => {
+    if (!list) return false;
+    for (let i = 0; i < list.length; i++) {
+      if (horizontalDistanceSq(record, list[i]) <= nameDistSq) return true;
+    }
+    return false;
+  };
+  for (let i = 0; i < ordered.length; i++) {
+    const record = ordered[i];
+    if (record.wikidata && seenWikidata.has(record.wikidata)) continue;
+    if (record.id != null && seenIds.has(record.id)) continue;
     const koKey = normalizeNameKey(record.names?.ko ?? record.ko);
     const enKey = normalizeNameKey(record.names?.en ?? record.en);
-    const isAirport = record.kinds?.includes('airport');
-    const duplicate = kept.some(other => {
-      if (record.wikidata && other.wikidata === record.wikidata) return true;
-      if (record.id != null && other.id === record.id) return true;
-      const distSq = horizontalDistanceSq(record, other);
-      if (distSq <= 5000 ** 2) {
-        const otherKo = normalizeNameKey(other.names?.ko ?? other.ko);
-        const otherEn = normalizeNameKey(other.names?.en ?? other.en);
-        if ((koKey && otherKo && koKey === otherKo) || (enKey && otherEn && enKey === otherEn)) return true;
+    if ((koKey && isNearName(byNameKey.get(koKey), record))
+      || (enKey && isNearName(byNameKey.get(enKey), record))) {
+      continue;
+    }
+    const isAirport = Boolean(record.kinds?.includes('airport'));
+    if (isAirport) {
+      let dupAirport = false;
+      for (let j = 0; j < airports.length; j++) {
+        if (horizontalDistanceSq(record, airports[j]) <= airportDistSq) {
+          dupAirport = true;
+          break;
+        }
       }
-      if (isAirport && other.kinds?.includes('airport') && distSq <= 2500 ** 2) return true;
-      return false;
-    });
-    if (!duplicate) kept.push(record);
+      if (dupAirport) continue;
+      airports.push(record);
+    }
+    kept.push(record);
+    if (record.wikidata) seenWikidata.add(record.wikidata);
+    if (record.id != null) seenIds.add(record.id);
+    if (koKey) {
+      let list = byNameKey.get(koKey);
+      if (!list) {
+        list = [];
+        byNameKey.set(koKey, list);
+      }
+      list.push(record);
+    }
+    if (enKey && enKey !== koKey) {
+      let list = byNameKey.get(enKey);
+      if (!list) {
+        list = [];
+        byNameKey.set(enKey, list);
+      }
+      list.push(record);
+    }
   }
   return kept;
 }

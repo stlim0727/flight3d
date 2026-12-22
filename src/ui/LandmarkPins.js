@@ -38,6 +38,10 @@ export class LandmarkPins {
     this.position = new Vector3();
     this.clip = new Vector3();
     this.cockpitOcclusion = new CockpitOcclusionMask();
+    this._cachedRecords = null;
+    this._cachedCandidates = [];
+    this._cachedAt = -Infinity;
+    this._cachedPos = new Vector3(Infinity, Infinity, Infinity);
   }
 
   dispose() {
@@ -73,11 +77,19 @@ export class LandmarkPins {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     const locale = getLanguage();
-    const candidates = nearestLandmarks(this.records, camera.position, {
-      limit: Infinity,
-      kinds: this.kinds,
-      terrain: this.terrain,
-    });
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const movedFar = this._cachedPos.distanceToSquared(camera.position) > 150 * 150;
+    if (this._cachedRecords !== this.records || movedFar || now - this._cachedAt >= 150) {
+      this._cachedRecords = this.records;
+      this._cachedAt = now;
+      this._cachedPos.copy(camera.position);
+      this._cachedCandidates = nearestLandmarks(this.records, camera.position, {
+        limit: Infinity,
+        kinds: this.kinds,
+        terrain: this.terrain,
+      });
+    }
+    const candidates = this._cachedCandidates;
     const maxVisible = width < 650 ? 3 : maxPins;
     const placed = [];
     for (const { record, distance } of candidates) {
