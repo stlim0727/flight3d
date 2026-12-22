@@ -607,6 +607,12 @@ function imageryTexture(image, anisotropy = defaultAnisotropy) {
   return texture;
 }
 
+function disposeImageryTexture(texture) {
+  if (!texture) return;
+  if (typeof texture.image?.close === 'function') texture.image.close();
+  texture.dispose();
+}
+
 function parentImageryTexture(image, x, y, anisotropy) {
   const sourceWidth = image?.naturalWidth ?? image?.width;
   const sourceHeight = image?.naturalHeight ?? image?.height;
@@ -1868,12 +1874,12 @@ export class OpenWorldTerrain {
       blend.value = THREE.MathUtils.clamp(blend.value + (fadingIn ? 1 : -1) * elapsed / detailFadeMs, 0, 1);
       if (entry.previousDetailMap && blend.value === 1) {
         this.applyImagery(entry, entry.baseMap);
-        entry.previousDetailMap.dispose();
+        disposeImageryTexture(entry.previousDetailMap);
         entry.previousDetailMap = null;
       }
       entry.detailUpdatedAt = now;
       if (!wanted && blend.value === 0) {
-        entry.detailMap.dispose();
+        disposeImageryTexture(entry.detailMap);
         entry.detailMap = null;
         entry.detail.map.value = entry.baseMap;
         entry.detailLevel = zoom;
@@ -1967,16 +1973,36 @@ export class OpenWorldTerrain {
     }
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = samples * count;
-    const context = canvas.getContext('2d');
-    for (const [i, image] of images.entries()) {
-      context.drawImage(image, (i % count) * samples, Math.floor(i / count) * samples);
+    const context = canvas.getContext('2d', { alpha: false });
+    const sliceBudgetMs = 5;
+    let sliceStart = performance.now();
+    for (let i = 0; i < images.length; i++) {
+      context.drawImage(images[i], (i % count) * samples, Math.floor(i / count) * samples);
+      if (i + 1 < images.length && (i + 1) % 8 === 0 && performance.now() - sliceStart >= sliceBudgetMs) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (this.tiles.get(key) !== entry || this.detailWanted.get(key) !== level) return;
+        sliceStart = performance.now();
+      }
+    }
+    let textureSource = canvas;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(canvas);
+        if (this.tiles.get(key) !== entry || this.detailWanted.get(key) !== level) {
+          bitmap.close?.();
+          return;
+        }
+        textureSource = bitmap;
+      } catch {
+        textureSource = canvas;
+      }
     }
     const replacing = Boolean(entry.detailMap);
     if (replacing) {
       entry.previousDetailMap = entry.detailMap;
       this.applyImagery(entry, entry.previousDetailMap);
     }
-    entry.detailMap = imageryTexture(canvas, this.imageryBudget.anisotropy);
+    entry.detailMap = imageryTexture(textureSource, this.imageryBudget.anisotropy);
     entry.detailLevel = level;
     entry.detail.map.value = entry.detailMap;
     entry.detail.blend.value = replacing ? 1e-4 : 0;
@@ -2231,8 +2257,8 @@ export class OpenWorldTerrain {
     patchMesh?.geometry.dispose();
     demPatch?.geometry.dispose();
     baseMap?.dispose();
-    detailMap?.dispose();
-    previousDetailMap?.dispose();
+    disposeImageryTexture(detailMap);
+    disposeImageryTexture(previousDetailMap);
     mesh.material.dispose();
   }
 

@@ -325,10 +325,16 @@ export class NearImageryAtlas {
       texture.wrapS = THREE.ClampToEdgeWrapping;
       texture.wrapT = THREE.ClampToEdgeWrapping;
     }
+    let sliceStart = this.now();
     for (let i = 0; i < total; i++) {
       const col = i % tileCount;
       const row = Math.floor(i / tileCount);
       context.drawImage(images[i], col * NEAR_IMAGERY_TILE_PX, row * NEAR_IMAGERY_TILE_PX);
+      if (i + 1 < total && (i + 1) % 6 === 0 && this.now() - sliceStart >= 5) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (this.disposed || reqId !== this.requestId) return;
+        sliceStart = this.now();
+      }
     }
     texture.needsUpdate = true;
 

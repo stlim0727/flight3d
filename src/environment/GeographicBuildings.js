@@ -932,32 +932,45 @@ export class GeographicBuildings {
     }
     const minTier = entry.builtMaxTier + 1;
     const features = entry.decodedFeatures ?? decodeGeographicBuildingTile({ data: entry.rawData, tile: entry.tile, zoom }).features;
-    const placements = collectBuildingPlacements(
-      features, entry.tile, this.project, this.terrain, this.exclude, this.buildingOverrides, { minTier, maxTier },
-    );
-    const payload = {
-      kind: 'buildingGeometry',
-      placements,
-      tierCount: BUILDING_DETAIL_TIERS.length,
-      splitByTier: true,
-      includeColliders: true,
-      roofAtlasRgb: cityRoofAtlasRgb,
-    };
-    if (!placements.length || !canUseGeographicTileWorker()) {
+    if (!canUseGeographicTileWorker()) {
+      const placements = collectBuildingPlacements(
+        features, entry.tile, this.project, this.terrain, this.exclude, this.buildingOverrides, { minTier, maxTier },
+      );
+      const payload = {
+        kind: 'buildingGeometry',
+        placements,
+        tierCount: BUILDING_DETAIL_TIERS.length,
+        splitByTier: true,
+        includeColliders: true,
+        roofAtlasRgb: cityRoofAtlasRgb,
+      };
       this.applyUpgradeResult(entry, minTier, maxTier, buildBuildingGeometryBuffers(payload));
       return;
     }
     entry.upgrading = true;
     this.pendingUpgrade = entry;
-    void decodeGeographicTileInWorker(payload)
-      .catch(() => buildBuildingGeometryBuffers(payload))
-      .then(result => {
-        this.applyUpgradeResult(entry, minTier, maxTier, result ?? buildBuildingGeometryBuffers(payload));
-      })
-      .finally(() => {
-        entry.upgrading = false;
-        if (this.pendingUpgrade === entry) this.pendingUpgrade = null;
-      });
+    void collectBuildingPlacementsSliced(
+      features, entry.tile, this.project, this.terrain, this.exclude, this.buildingOverrides,
+      { minTier, maxTier },
+    ).then(placements => {
+      if (entry.disposed || this.tiles.get(entry.tile.key) !== entry || !placements.length) return null;
+      const payload = {
+        kind: 'buildingGeometry',
+        placements,
+        tierCount: BUILDING_DETAIL_TIERS.length,
+        splitByTier: true,
+        includeColliders: true,
+        roofAtlasRgb: cityRoofAtlasRgb,
+      };
+      return decodeGeographicTileInWorker(payload)
+        .catch(() => buildBuildingGeometryBuffers(payload))
+        .then(result => result ?? buildBuildingGeometryBuffers(payload));
+    }).then(result => {
+      if (result) this.applyUpgradeResult(entry, minTier, maxTier, result);
+    }).finally(() => {
+      entry.upgrading = false;
+      if (this.pendingUpgrade === entry) this.pendingUpgrade = null;
+    });
   }
 
   async load(tile) {
