@@ -14,6 +14,7 @@ import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { decodeGeographicBuildingTile, decodeGeographicOverviewTile } from './geographicTileDecode.js';
 import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
+import { sharedTileBudget } from './tileMainThreadBudget.js';
 import {
   buildBuildingGeometryBuffers,
   facadeFloorHeight,
@@ -333,7 +334,6 @@ function collectBuildingPlacements(features, tile, project, terrain, exclude = (
   return placements;
 }
 
-const PLACEMENT_SLICE_BUDGET_MS = 6;
 const PLACEMENT_SLICE_SIZE = 128;
 
 async function collectBuildingPlacementsSliced(features, tile, project, terrain, exclude, overrides,
@@ -349,8 +349,8 @@ async function collectBuildingPlacementsSliced(features, tile, project, terrain,
       features, index, end, tile, project, terrain, exclude, overrides, minTier, maxTier, placements,
     );
     index = end;
-    if (index < features.length && performance.now() - sliceStart >= PLACEMENT_SLICE_BUDGET_MS) {
-      await new Promise(resolve => setTimeout(resolve, 0));
+    if (index < features.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
       sliceStart = performance.now();
     }
   }
@@ -620,8 +620,8 @@ async function indexRawCollidersSliced(rawColliders, signal = null) {
     const hydrated = hydrateColliders(rawColliders.slice(index, end));
     addCollidersToIndex(cells, hydrated);
     index = end;
-    if (index < rawColliders.length && performance.now() - sliceStart >= PLACEMENT_SLICE_BUDGET_MS) {
-      await new Promise(resolve => setTimeout(resolve, 0));
+    if (index < rawColliders.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
       sliceStart = performance.now();
     }
   }
