@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PbfWriter } from 'pbf';
-import { decodeWaterMaskData, isWaterPolygon } from '../src/environment/openWorldWaterMaskData.js';
+import { decodeWaterMaskData, isWaterPolygon, sampleWaterMask, WATER_MASK_SAMPLES, waterMaskSize } from '../src/environment/openWorldWaterMaskData.js';
 
 function makeWaterTilePbf({ isIntermittent = false, cls = 'ocean', subtype = 'ocean', extent = 4096 } = {}) {
   // Minimal empty-water MVT tile with one polygon feature in the 'water' layer.
@@ -63,4 +63,22 @@ test('decodeWaterMaskData rasterizes water polygons and extracts lakes using inj
   const pool = decodeWaterMaskData(poolPbf, 64, { createCanvas: () => fakeCanvas });
   assert.equal(ops.length, 0);
   assert.equal(pool.lakes.length, 0);
+});
+
+test('waterMaskSize and sampleWaterMask handle both 256 and 512 masks', () => {
+  assert.equal(WATER_MASK_SAMPLES, 512);
+  for (const size of [256, 512]) {
+    const mask = new Uint8ClampedArray(size * size * 4);
+    assert.equal(waterMaskSize(mask), size);
+    // Mark east half wet
+    for (let r = 0; r < size; r++) {
+      for (let c = size / 2; c < size; c++) {
+        mask[(r * size + c) * 4 + 3] = 255;
+      }
+    }
+    assert.equal(sampleWaterMask(mask, 0.25, 0.5), false);
+    assert.equal(sampleWaterMask(mask, 0.75, 0.5), true);
+  }
+  assert.equal(waterMaskSize(null), 0);
+  assert.equal(sampleWaterMask(null, 0.5, 0.5), false);
 });

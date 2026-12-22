@@ -1,5 +1,6 @@
 import { tileToWgs84, wgs84ToLocal } from '../geospatial/TileCoordinateSystem.js';
 import { terrainVertexColor } from './streamedDemDetail.js';
+import { waterMaskSize } from './openWorldWaterMaskData.js';
 
 /**
  * Pure worker-safe builder for open-world terrain tiles that do not intersect
@@ -29,13 +30,14 @@ export function buildSimpleOpenTerrainTileBuffers({
   const color = new Float32Array(vertexCount * 3);
   const terrainWet = new Float32Array(vertexCount);
   const data = [raster, east, south, southeast];
+  const maskSize = waterMaskSize(water);
 
   let vIdx = 0;
   for (let row = 0; row < stride; row++) {
     const v = row / segments;
     const isBottom = v === 1;
     const sampleRow = (row * sampleStep) % samples;
-    const waterRow = Math.min(row * sampleStep, samples - 1);
+    const waterRow = maskSize ? Math.min(Math.round(v * maskSize), maskSize - 1) : 0;
     for (let col = 0; col < stride; col++) {
       const u = col / segments;
       const source = data[(u === 1 ? 1 : 0) + (isBottom ? 2 : 0)];
@@ -43,8 +45,8 @@ export function buildSimpleOpenTerrainTileBuffers({
       const height = source[sampleRow * samples + sampleCol];
       const { latitude, longitude } = tileToWgs84(x + u, y + v, level);
       const [localX, localZ] = wgs84ToLocal(latitude, longitude, origin);
-      const waterCol = Math.min(col * sampleStep, samples - 1);
-      const waterMaskWet = (water?.[(waterRow * samples + waterCol) * 4 + 3] ?? 0) >= 128;
+      const waterCol = maskSize ? Math.min(Math.round(u * maskSize), maskSize - 1) : 0;
+      const waterMaskWet = maskSize ? (water[(waterRow * maskSize + waterCol) * 4 + 3] ?? 0) >= 128 : false;
       // Only fall back to height <= 0 when the archive confirmed no water tile (null);
       // when fetch failed / is pending retry (undefined), keep 0 m reclaimed land dry.
       const wet = water ? waterMaskWet : (water === undefined ? height < 0 : height <= 0);
