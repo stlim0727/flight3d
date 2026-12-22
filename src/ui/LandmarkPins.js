@@ -33,7 +33,7 @@ export class LandmarkPins {
       marker.append(icon);
       element.append(label, marker);
       container.append(element);
-      return { element, label, icon, lastLabel: '', lastIcon: '' };
+      return { element, label, icon, lastLabel: '', lastIcon: '', lastTransform: '', lastHidden: true };
     });
     this.position = new Vector3();
     this.clip = new Vector3();
@@ -42,14 +42,35 @@ export class LandmarkPins {
     this._cachedCandidates = [];
     this._cachedAt = -Infinity;
     this._cachedPos = new Vector3(Infinity, Infinity, Infinity);
+    this._heightCache = new WeakMap();
+    this._containerHidden = null;
+    this._containerWidth = 0;
+    this._containerHeight = 0;
+    this._resizeObserver = null;
+    if (typeof ResizeObserver === 'function' && container) {
+      this._resizeObserver = new ResizeObserver(entries => {
+        const rect = entries[0]?.contentRect;
+        if (rect) {
+          this._containerWidth = rect.width;
+          this._containerHeight = rect.height;
+        }
+      });
+      this._resizeObserver.observe(container);
+    }
   }
 
   dispose() {
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
     this.cockpitOcclusion?.dispose();
   }
 
   update(sim, visible) {
-    this.container.hidden = !visible;
+    const hidden = !visible;
+    if (this._containerHidden !== hidden) {
+      this.container.hidden = hidden;
+      this._containerHidden = hidden;
+    }
     if (!visible) return;
     const streamLayer = this.places === undefined ? sim.geographicLandmarkLayer : null;
     const streamVersion = streamLayer?.version ?? 0;
@@ -70,12 +91,17 @@ export class LandmarkPins {
       this.records = streamedRecords?.length
         ? dedupeLandmarks([...baseRecords, ...streamedRecords])
         : baseRecords;
+      this._heightCache = new WeakMap();
       this.loaded = true;
     }
     const { camera } = sim;
     camera.updateMatrixWorld();
-    const width = this.container.clientWidth;
-    const height = this.container.clientHeight;
+    if (!this._containerWidth || !this._containerHeight) {
+      this._containerWidth = this.container.clientWidth;
+      this._containerHeight = this.container.clientHeight;
+    }
+    const width = this._containerWidth;
+    const height = this._containerHeight;
     const locale = getLanguage();
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const movedFar = this._cachedPos.distanceToSquared(camera.position) > 150 * 150;
@@ -95,7 +121,12 @@ export class LandmarkPins {
     for (const { record, distance } of candidates) {
       if (placed.length >= maxVisible) break;
       if (distance < minRange) continue;
-      this.position.set(record.x, resolveLandmarkHeight(record, this.terrain) + LANDMARK_LABEL_OFFSET_M, record.z);
+      let recordHeight = this._heightCache.get(record);
+      if (recordHeight === undefined) {
+        recordHeight = resolveLandmarkHeight(record, this.terrain);
+        this._heightCache.set(record, recordHeight);
+      }
+      this.position.set(record.x, recordHeight + LANDMARK_LABEL_OFFSET_M, record.z);
       this.clip.copy(this.position).project(camera);
       if (this.clip.z < -1 || this.clip.z > 1 || Math.abs(this.clip.x) > 0.8 || Math.abs(this.clip.y) > 0.68) continue;
       const x = (this.clip.x + 1) * width / 2;
@@ -106,10 +137,17 @@ export class LandmarkPins {
     }
     for (const [i, pin] of this.pins.entries()) {
       const next = placed[i];
-      pin.element.hidden = !next;
+      const nextHidden = !next;
+      if (pin.lastHidden !== nextHidden) {
+        pin.element.hidden = nextHidden;
+        pin.lastHidden = nextHidden;
+      }
       if (!next) continue;
-      pin.element.style.left = `${next.x}px`;
-      pin.element.style.top = `${next.y}px`;
+      const nextTransform = `translate3d(${next.x.toFixed(1)}px, ${next.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      if (pin.lastTransform !== nextTransform) {
+        pin.element.style.transform = nextTransform;
+        pin.lastTransform = nextTransform;
+      }
       const nextLabel = `${next.name} · ${(next.distance / 1000).toFixed(1)} km`;
       if (pin.lastLabel !== nextLabel) {
         pin.label.textContent = nextLabel;

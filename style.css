@@ -22,7 +22,10 @@
 }
 .landmark-pin {
   position: absolute;
+  left: 0;
+  top: 0;
   transform: translate(-50%, -100%);
+  will-change: transform;
   display: flex;
   flex-direction: column;
   align-items: center;
