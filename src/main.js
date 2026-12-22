@@ -125,6 +125,7 @@ import { SimulatorInputCoordinator } from './core/SimulatorInputCoordinator.js';
 import {
   initAnalytics,
   getPostHogConfig,
+  setSessionRecordingPaused,
   trackEvent,
   trackFlightPerformance,
   trackFlightStart,
@@ -911,6 +912,7 @@ class FlightSimulator {
     const held = state === FLOW.DEBRIEF || state === FLOW.PAUSED || this.gameFlow.canResumeFromLobby();
     this.syncAudioPause();
     document.body.dataset.flow = state;
+    setSessionRecordingPaused(state === FLOW.FLIGHT);
     if (state !== FLOW.FLIGHT && this.cameraSystem) this.cameraSystem.chartPitchOffset = 0;
     if (state === FLOW.FLIGHT) {
       collapseMapAttribution();
