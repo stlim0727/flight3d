@@ -1262,3 +1262,52 @@ test('sample honors loaded water mask saying land at 0 m elevation', () => {
   assert.equal(world.sample(px, pz).water, true, 'missing mask falls back to height <= 0');
   world.dispose();
 });
+
+test('loadImageryDetail flips ImageBitmap rows during decode and sets flipY false', async () => {
+  const originalDocument = globalThis.document;
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+  const calls = [];
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({ drawImage() {} }),
+  };
+  globalThis.document = { createElement: () => canvas };
+  globalThis.createImageBitmap = async (source, options) => {
+    calls.push({ source, options });
+    return { width: source.width, height: source.height, close() {} };
+  };
+  try {
+    const imageryCache = {
+      getTileImage: async () => ({ width: 256, height: 256 }),
+      dispose() {},
+    };
+    const world = new OpenWorldTerrain({ origin, imageryCache });
+    const key = `${x}/${y}`;
+    const entry = {
+      mesh: new Mesh(),
+      detail: { map: { value: null }, blend: { value: 0 } },
+      detailMap: null,
+      detailLevel: 11,
+      detailUpdatedAt: 0,
+    };
+    world.tiles.set(key, entry);
+    world.detailWanted.set(key, 12);
+
+    await world.loadImageryDetail(key, entry, 12);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].options, { imageOrientation: 'flipY' });
+    assert.equal(entry.detailMap.flipY, false);
+
+    // Fallback to raw canvas keeps flipY true when createImageBitmap rejects.
+    globalThis.createImageBitmap = async () => { throw new Error('unsupported'); };
+    world.detailWanted.set(key, 13);
+    await world.loadImageryDetail(key, entry, 13);
+    assert.equal(entry.detailMap.image, canvas);
+    assert.equal(entry.detailMap.flipY, true);
+    world.dispose();
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+  }
+});
