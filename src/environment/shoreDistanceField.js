@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { buildOpenWorldTileInWorker, canUseOpenWorldTileWorker } from './openWorldTileWorkerPool.js';
+import { computeChamferShoreDistance, SHORE_MAX_DIST_M } from './shoreDistanceMath.js';
+
+export { computeChamferShoreDistance, SHORE_MAX_DIST_M };
 
 export const SHORE_FIELD_SIZE = 256;
-export const SHORE_MAX_DIST_M = 1200;
 export const SHORE_RECENTER_M = 6000;
 export const SHORE_IMAGERY_PX = 512;
 const IMAGERY_REFRESH_MS = 2500;
@@ -15,60 +18,6 @@ export const shoreDistanceUniforms = {
   uShoreImageryTex: { value: null },
   uShoreImageryEnabled: { value: 0 },
 };
-
-/**
- * 2-pass chamfer distance transform over a binary water mask (1 = water, 0 = land).
- * Produces shore distance in metres, capped at maxDistM, encoded as 0..255.
- */
-export function computeChamferShoreDistance(waterMask, size, cellMeters, maxDistM = SHORE_MAX_DIST_M) {
-  const count = size * size;
-  const dist = new Float32Array(count);
-  const diag = cellMeters * Math.SQRT2;
-  for (let i = 0; i < count; i++) dist[i] = waterMask[i] ? maxDistM : 0;
-
-  // Forward pass (top-left to bottom-right)
-  for (let y = 0; y < size; y++) {
-    const row = y * size;
-    for (let x = 0; x < size; x++) {
-      const i = row + x;
-      let d = dist[i];
-      if (d === 0) continue;
-      if (x > 0) d = Math.min(d, dist[i - 1] + cellMeters);
-      if (y > 0) {
-        const up = i - size;
-        d = Math.min(d, dist[up] + cellMeters);
-        if (x > 0) d = Math.min(d, dist[up - 1] + diag);
-        if (x + 1 < size) d = Math.min(d, dist[up + 1] + diag);
-      }
-      dist[i] = d;
-    }
-  }
-
-  // Backward pass (bottom-right to top-left)
-  for (let y = size - 1; y >= 0; y--) {
-    const row = y * size;
-    for (let x = size - 1; x >= 0; x--) {
-      const i = row + x;
-      let d = dist[i];
-      if (d === 0) continue;
-      if (x + 1 < size) d = Math.min(d, dist[i + 1] + cellMeters);
-      if (y + 1 < size) {
-        const dn = i + size;
-        d = Math.min(d, dist[dn] + cellMeters);
-        if (x + 1 < size) d = Math.min(d, dist[dn + 1] + diag);
-        if (x > 0) d = Math.min(d, dist[dn - 1] + diag);
-      }
-      dist[i] = d;
-    }
-  }
-
-  const out = new Uint8Array(count);
-  const scale = 255 / maxDistM;
-  for (let i = 0; i < count; i++) {
-    out[i] = Math.min(255, Math.max(0, Math.round(dist[i] * scale)));
-  }
-  return out;
-}
 
 /**
  * Rolling GPU shore distance field built from active z11 Overture water masks.
@@ -99,6 +48,8 @@ export class ShoreDistanceAtlas {
     this.originZ = 0;
     this.span = 0;
     this.dirty = true;
+    this.disposed = false;
+    this.reqId = 0;
     this.imageryCanvas = null;
     this.imageryTexture = null;
     this.imageryCount = 0;
@@ -251,22 +202,47 @@ export class ShoreDistanceAtlas {
       }
     }
 
-    const encoded = computeChamferShoreDistance(mask, size, cellMeters, this.maxDistM);
-    this.data.set(encoded);
-    this.texture.needsUpdate = true;
     this.centerX = centerX;
     this.centerZ = centerZ;
     this.originX = originX;
     this.originZ = originZ;
     this.span = span;
     this.dirty = false;
-    shoreDistanceUniforms.uShoreFieldTex.value = this.texture;
-    shoreDistanceUniforms.uShoreFieldBounds.value.set(originX, originZ, 1 / span, 1);
+    const reqId = ++this.reqId;
+
+    const commit = encoded => {
+      if (this.disposed || reqId !== this.reqId) return;
+      this.data.set(encoded);
+      this.texture.needsUpdate = true;
+      shoreDistanceUniforms.uShoreFieldTex.value = this.texture;
+      shoreDistanceUniforms.uShoreFieldBounds.value.set(originX, originZ, 1 / span, 1);
+    };
+
+    if (canUseOpenWorldTileWorker()) {
+      const workerMask = mask.slice();
+      void buildOpenWorldTileInWorker(
+        { kind: 'chamferShoreDistance', mask: workerMask, size, cellMeters, maxDistM: this.maxDistM },
+        [workerMask.buffer],
+      ).then(encoded => {
+        if (encoded) commit(encoded);
+        else if (!this.disposed && reqId === this.reqId) {
+          commit(computeChamferShoreDistance(mask, size, cellMeters, this.maxDistM));
+        }
+      }).catch(() => {
+        if (!this.disposed && reqId === this.reqId) {
+          commit(computeChamferShoreDistance(mask, size, cellMeters, this.maxDistM));
+        }
+      });
+    } else {
+      commit(computeChamferShoreDistance(mask, size, cellMeters, this.maxDistM));
+    }
     this.paintImagery(entries, originX, originZ, span);
     return true;
   }
 
   dispose() {
+    this.disposed = true;
+    this.reqId++;
     if (shoreDistanceUniforms.uShoreFieldTex.value === this.texture) {
       shoreDistanceUniforms.uShoreFieldTex.value = null;
       shoreDistanceUniforms.uShoreFieldBounds.value.set(0, 0, 0, 0);

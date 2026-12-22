@@ -1,11 +1,19 @@
 import { buildSimpleOpenTerrainTileBuffers } from './openWorldTileGeometryData.js';
 import { decodeTerrarium, repairElevationSpikes } from './openWorldElevationData.js';
+import { computeChamferShoreDistance } from './shoreDistanceMath.js';
 
 self.addEventListener('message', event => {
   const { id, payload } = event.data || {};
   try {
     if (payload?.kind === 'decodeTerrarium') {
       const result = repairElevationSpikes(decodeTerrarium(payload.rgba));
+      self.postMessage({ id, ok: true, result }, [result.buffer]);
+      return;
+    }
+    if (payload?.kind === 'chamferShoreDistance') {
+      const result = computeChamferShoreDistance(
+        payload.mask, payload.size, payload.cellMeters, payload.maxDistM,
+      );
       self.postMessage({ id, ok: true, result }, [result.buffer]);
       return;
     }
