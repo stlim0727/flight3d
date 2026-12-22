@@ -52,6 +52,7 @@ function gatherOpenWorldTiles(openWorld) {
     farTileKeys: [...(openWorld.farTiles?.keys() ?? [])].slice(0, MAX_ACTIVE_TILE_KEYS)
       .map(key => farZoom === null ? key : `${farZoom}/${key}`),
     imageryBudget: { ...(openWorld.imageryBudget ?? {}) },
+    nearImagery: openWorld.nearImageryAtlas?.snapshot() ?? null,
     truncated: entries.length > tiles.length,
   };
 }

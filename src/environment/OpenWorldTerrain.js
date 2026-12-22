@@ -7,6 +7,7 @@ import { PbfReader } from 'pbf';
 import { applyFarSunShadow } from './FarSunShadow.js';
 import { addTerrainAirLight, cloudLightUniforms } from './CloudLight.js';
 import { TerrainDemShadowAtlas, installTerrainDemShadow } from './terrainDemShadow.js';
+import { NearImageryAtlas, NEAR_IMAGERY_EDGE_FADE } from './nearImageryAtlas.js';
 import { ShoreDistanceAtlas } from './shoreDistanceField.js';
 import { ViirsNightLights, installViirsNightLights } from './viirsNightLights.js';
 import { TileCacheManager } from './TileCacheManager.js';
@@ -296,13 +297,15 @@ export function applyTerrainMaterialQuality(material, quality) {
   }
 }
 
-function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null, demShadowAtlas = null, viirsNightLights = null) {
+function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette = null, grain = null, demShadowAtlas = null, viirsNightLights = null, nearImageryAtlas = null) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.defines = terrainMaterialDefines(quality);
   const useDemShadow = Boolean(demShadowAtlas);
   const useViirsNight = Boolean(viirsNightLights) && !material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE;
+  const useNearImagery = Boolean(nearImageryAtlas) && !material.defines.QUALITY_ULTRALOW && !material.defines.QUALITY_PERFORMANCE;
   if (useDemShadow) material.defines.TERRAIN_DEM_SHADOW = 1;
   if (useViirsNight) material.defines.TERRAIN_VIIRS_NIGHT = 1;
+  if (useNearImagery) material.defines.TERRAIN_NEAR_IMAGERY = 1;
   // One program per imagery path and ground-layer detail; presets that share both share it.
   material.customProgramCacheKey = () => (
     material.defines?.QUALITY_ULTRALOW === 1 ? 'open-world-terrain-ultralow'
@@ -320,10 +323,18 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
     shader.uniforms.terrainDetailBlend = detail.blend;
     shader.uniforms.terrainDistanceFade = distanceFade;
     shader.uniforms.terrainSeaColor = { value: new THREE.Color(seaPalette?.shallowColor ?? 0x426982) };
+    if (useNearImagery) {
+      shader.uniforms.uNearImageryMap = nearImageryAtlas.uniforms.uNearImageryMap;
+      shader.uniforms.uNearImageryBounds = nearImageryAtlas.uniforms.uNearImageryBounds;
+      shader.uniforms.uNearImageryBlend = nearImageryAtlas.uniforms.uNearImageryBlend;
+    }
     shader.vertexShader = `
       #if (defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1) || (defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1)
       #else
         varying vec3 vTerrainViewPosition;
+        #if defined(TERRAIN_NEAR_IMAGERY) && TERRAIN_NEAR_IMAGERY == 1
+          varying vec2 vTerrainLocalXZ;
+        #endif
       #endif
       attribute float terrainWet;
       varying float vTerrainWet;
@@ -339,6 +350,9 @@ function terrainMaterial(detail, distanceFade, quality = 'balanced', seaPalette 
       #if (defined(QUALITY_ULTRALOW) && QUALITY_ULTRALOW == 1) || (defined(QUALITY_PERFORMANCE) && QUALITY_PERFORMANCE == 1)
       #else
         vTerrainViewPosition = mvPosition.xyz;
+        #if defined(TERRAIN_NEAR_IMAGERY) && TERRAIN_NEAR_IMAGERY == 1
+          vTerrainLocalXZ = transformed.xz;
+        #endif
       #endif
       vTerrainWet = terrainWet;`,
     );
@@ -400,6 +414,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
           vec3 unsharpBaseCenter = diffuseColor.rgb;
           vec3 unsharpDetailCenter = diffuseColor.rgb;
           float unsharpEdgeBlend = 0.0;
+          float nearImageryWeight = 0.0;
           if (terrainDetailBlend > 0.0) {
             vec4 detailTexel = terrainDetailTexel(vMapUv, vTerrainWet);
             unsharpDetailCenter = detailTexel.rgb;
@@ -418,6 +433,20 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
               diffuseColor = mix(diffuseColor, textureGrad(terrainBaseMap, vMapUv, uvDx, uvDy), edgeBlend);
             }
           }
+          #if defined(TERRAIN_NEAR_IMAGERY) && TERRAIN_NEAR_IMAGERY == 1
+            if (uNearImageryBlend > 0.001) {
+              vec2 nearUv = vec2(
+                (vTerrainLocalXZ.x - uNearImageryBounds.x) * uNearImageryBounds.z,
+                1.0 - (vTerrainLocalXZ.y - uNearImageryBounds.y) * uNearImageryBounds.w
+              );
+              if (nearUv.x > 0.0 && nearUv.x < 1.0 && nearUv.y > 0.0 && nearUv.y < 1.0) {
+                float nearEdge = min(min(nearUv.x, 1.0 - nearUv.x), min(nearUv.y, 1.0 - nearUv.y));
+                nearImageryWeight = uNearImageryBlend * smoothstep(0.0, ${NEAR_IMAGERY_EDGE_FADE.toFixed(2)}, nearEdge);
+                vec4 nearTexel = texture2D(uNearImageryMap, nearUv);
+                diffuseColor.rgb = mix(diffuseColor.rgb, nearTexel.rgb, nearImageryWeight);
+              }
+            }
+          #endif
           ${seaTint}
           // Restore natural micro-contrast and chroma of baked satellite imagery.
           float camDistM = length(vTerrainViewPosition);
@@ -426,7 +455,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
             vec2 sharpDx = dFdx(vMapUv) * 0.84;
             vec2 sharpDy = dFdy(vMapUv) * 0.84;
             if (vTerrainWet < 0.5) {
-              float baseSharpFade = 1.0 - smoothstep(24000.0, 78000.0, camDistM);
+              float baseSharpFade = (1.0 - smoothstep(24000.0, 78000.0, camDistM)) * (1.0 - nearImageryWeight);
               float effectiveBaseWeight = 1.0 - terrainDetailBlend * (1.0 - unsharpEdgeBlend);
               if (effectiveBaseWeight > 0.01 && baseSharpFade > 0.01) {
                 float baseTexels = float(textureSize(map, 0).x);
@@ -436,7 +465,7 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
                 diffuseColor.rgb *= 1.0 + baseDetail * baseSharpFade * 0.9 * effectiveBaseWeight;
               }
               if (terrainDetailBlend > 0.01) {
-                float detailSharpFade = 1.0 - smoothstep(16000.0, 48000.0, camDistM);
+                float detailSharpFade = (1.0 - smoothstep(16000.0, 48000.0, camDistM)) * (1.0 - nearImageryWeight);
                 if (detailSharpFade > 0.01) {
                   float detailTexels = float(textureSize(terrainDetailMap, 0).x);
                   vec2 detailGrad = vec2(0.0);
@@ -505,6 +534,12 @@ ${seaPalette ? 'varying float vTerrainBelowSea;' : ''}
       #else
         uniform float terrainDistanceFade;
         varying vec3 vTerrainViewPosition;
+        #if defined(TERRAIN_NEAR_IMAGERY) && TERRAIN_NEAR_IMAGERY == 1
+          uniform sampler2D uNearImageryMap;
+          uniform vec4 uNearImageryBounds;
+          uniform float uNearImageryBlend;
+          varying vec2 vTerrainLocalXZ;
+        #endif
         // 4-tap anisotropic unsharp mask + luminance gradient (reuses already-sampled center texel).
         float terrainImageryUnsharp(sampler2D tex, vec2 uv, vec3 center, float texSize, vec2 dx, vec2 dy, out vec2 gradXZ) {
           vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
@@ -976,6 +1011,15 @@ export class OpenWorldTerrain {
     this.shoreAtlas = (this.renderQuality === 'high' || this.renderQuality === 'balanced')
       ? new ShoreDistanceAtlas()
       : null;
+    const nearTiles = RENDER_QUALITY[this.renderQuality].nearImageryTiles ?? 0;
+    this.nearImageryAtlas = (this.renderQuality === 'high' || this.renderQuality === 'balanced') && nearTiles > 0
+      ? new NearImageryAtlas({
+        project: (lat, lon) => this.project(lat, lon),
+        getImagery: (level, x, y) => this.getImagery(level, x, y),
+        tileCount: nearTiles,
+        anisotropy: this.imageryBudget.anisotropy,
+      })
+      : null;
     // Lukla's anchor draws the same triangles as the streamed localMesh; let the
     // streamed surface (sharper imagery, ground layers) win wherever it has loaded.
     // The anchor gets no layers: under a logarithmic depth buffer it is shaded even
@@ -1253,6 +1297,10 @@ export class OpenWorldTerrain {
     this.imageryBudget = next;
     this.nextImagerySelection = 0;
     if (qualityChanged) {
+      this.nearImageryAtlas?.setConfig({
+        tileCount: preset.nearImageryTiles ?? 0,
+        anisotropy,
+      });
       for (const entry of this.tiles.values()) {
         if (entry.mesh?.material) {
           applyTerrainMaterialQuality(entry.mesh.material, resolvedQuality);
@@ -1266,6 +1314,7 @@ export class OpenWorldTerrain {
       }
     }
     if (anisotropyChanged) {
+      this.nearImageryAtlas?.setConfig({ anisotropy });
       for (const entry of this.tiles.values()) {
         for (const tex of [entry.baseMap, entry.detailMap, entry.previousDetailMap]) {
           if (tex) {
@@ -1317,6 +1366,10 @@ export class OpenWorldTerrain {
     }
     this.updateSilhouettePatch(position, camera);
     this.updateImageryDetail(camera, viewportHeight);
+    if (this.nearImageryAtlas) {
+      const eyeWgs = localToWgs84(grainEye.x, grainEye.z, this.origin);
+      this.nearImageryAtlas.update(eyeWgs.latitude, eyeWgs.longitude, Math.max(0, grainEye.y));
+    }
     this.updateTileResources();
     if (this.demShadowAtlas && this.demShadowAtlas.needsRebuild(position.x, position.z)) {
       this.demShadowAtlas.rebuild(this.tiles, position.x, position.z);
@@ -2074,7 +2127,7 @@ export class OpenWorldTerrain {
         edges: { value: new THREE.Vector4(1, 1, 1, 1) },
         corners: { value: new THREE.Vector4(1, 1, 1, 1) },
       };
-      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette, this.grain, this.demShadowAtlas, this.viirsNightLights);
+      const material = terrainMaterial(detail, this.distanceFade, this.renderQuality, this.seaPalette, this.grain, this.demShadowAtlas, this.viirsNightLights, this.nearImageryAtlas);
       if (local) applyFarSunShadow(material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
@@ -2205,6 +2258,7 @@ export class OpenWorldTerrain {
     this.lakeWater.dispose();
     this.demShadowAtlas?.dispose();
     this.shoreAtlas?.dispose();
+    this.nearImageryAtlas?.dispose();
     this.viirsNightLights?.dispose();
     this.group.removeFromParent();
   }
