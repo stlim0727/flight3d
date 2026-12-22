@@ -462,8 +462,9 @@ ${seaPalette ? 'varying float vTerrainSeaHeight;' : ''}
   return material;
 }
 
-function imageryTexture(image, anisotropy = defaultAnisotropy) {
+function imageryTexture(image, anisotropy = defaultAnisotropy, { flipY = true } = {}) {
   const texture = new THREE.Texture(image);
+  texture.flipY = flipY;
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
   texture.needsUpdate = true;
@@ -1897,16 +1898,21 @@ export class OpenWorldTerrain {
       }
     }
     let textureSource = canvas;
+    let flipY = true;
     if (typeof createImageBitmap === 'function') {
       try {
-        const bitmap = await createImageBitmap(canvas);
+        // WebGL ignores UNPACK_FLIP_Y_WEBGL for ImageBitmap sources, so flip rows
+        // during decode to keep Web Mercator row 0 (north) aligned with v = 1.
+        const bitmap = await createImageBitmap(canvas, { imageOrientation: 'flipY' });
         if (this.tiles.get(key) !== entry || this.detailWanted.get(key) !== level) {
           bitmap.close?.();
           return;
         }
         textureSource = bitmap;
+        flipY = false;
       } catch {
         textureSource = canvas;
+        flipY = true;
       }
     }
     const replacing = Boolean(entry.detailMap);
@@ -1914,7 +1920,7 @@ export class OpenWorldTerrain {
       entry.previousDetailMap = entry.detailMap;
       this.applyImagery(entry, entry.previousDetailMap);
     }
-    entry.detailMap = imageryTexture(textureSource, this.imageryBudget.anisotropy);
+    entry.detailMap = imageryTexture(textureSource, this.imageryBudget.anisotropy, { flipY });
     entry.detailLevel = level;
     entry.detail.map.value = entry.detailMap;
     entry.detail.blend.value = replacing ? 1e-4 : 0;
