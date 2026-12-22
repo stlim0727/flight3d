@@ -26,6 +26,21 @@ export class FlightPerformanceMonitor {
     this.gpu = [];
     this.calls = [];
     this.triangles = [];
+    this.updateBreakdown = null;
+  }
+
+  addBreakdown(timings) {
+    if (!this.context || !timings) return;
+    if (!this.updateBreakdown) this.updateBreakdown = {};
+    for (const [key, value] of Object.entries(timings)) {
+      if (!Number.isFinite(value) || value < 0) continue;
+      let bucket = this.updateBreakdown[key];
+      if (!bucket) {
+        bucket = [];
+        this.updateBreakdown[key] = bucket;
+      }
+      if (bucket.length < MAX_SAMPLES) bucket.push(value);
+    }
   }
 
   begin(now, context) {
@@ -55,11 +70,15 @@ export class FlightPerformanceMonitor {
   buildReport(reason) {
     if (!this.context || !this.frames.length) return null;
     const frameMs = summary(this.frames);
+    const updateBreakdown = this.updateBreakdown
+      ? Object.fromEntries(Object.entries(this.updateBreakdown).map(([k, v]) => [k, summary(v)]))
+      : null;
     return {
       version: 1, ...this.context, reason, windowMs: this.frameStart - this.started,
       windowStartMs: this.started, windowEndMs: this.frameStart,
       frames: this.frames.length, fps: Math.round(100000 / frameMs.mean) / 100,
       frameMs, updateMs: summary(this.update), renderSubmitMs: summary(this.render), gpuMs: summary(this.gpu),
+      ...(updateBreakdown ? { updateBreakdown } : {}),
       drawCalls: summary(this.calls), triangles: summary(this.triangles),
       framesOver50Ms: this.frames.filter(ms => ms > 50).length,
       framesOver100Ms: this.frames.filter(ms => ms > 100).length,

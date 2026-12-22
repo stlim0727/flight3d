@@ -2172,12 +2172,34 @@ class FlightSimulator {
     }
     this.sky.updateSun(this.position, this.camera.position);
     if (this._geoLayers) {
-      this._geoLayers.updateOpenWorldTerrain(this);
-      this._geoLayers.updateParisShowcase(this);
-      this._geoLayers.updateGeographicBuildings(this, frameDelta);
-      this._geoLayers.updateGeographicRoads(this, frameDelta);
-      this._geoLayers.updateGeographicGreenSpace(this);
-      this._geoLayers.updateGeographicLandmarks(this);
+      if (measureFlight) {
+        const t0 = performance.now();
+        this._geoLayers.updateOpenWorldTerrain(this);
+        const t1 = performance.now();
+        this._geoLayers.updateParisShowcase(this);
+        this._geoLayers.updateGeographicBuildings(this, frameDelta);
+        const t2 = performance.now();
+        this._geoLayers.updateGeographicRoads(this, frameDelta);
+        const t3 = performance.now();
+        this._geoLayers.updateGeographicGreenSpace(this);
+        const t4 = performance.now();
+        this._geoLayers.updateGeographicLandmarks(this);
+        const t5 = performance.now();
+        this._frameUpdateBreakdown = {
+          terrain: t1 - t0,
+          buildings: t2 - t1,
+          roads: t3 - t2,
+          green: t4 - t3,
+          landmarks: t5 - t4,
+        };
+      } else {
+        this._geoLayers.updateOpenWorldTerrain(this);
+        this._geoLayers.updateParisShowcase(this);
+        this._geoLayers.updateGeographicBuildings(this, frameDelta);
+        this._geoLayers.updateGeographicRoads(this, frameDelta);
+        this._geoLayers.updateGeographicGreenSpace(this);
+        this._geoLayers.updateGeographicLandmarks(this);
+      }
     }
     this.currentAirport?.nightLighting?.update(this.sky.sunPosition.y);
     if (!this.gameFlow.isPhysicsFrozen()) {
@@ -2255,9 +2277,15 @@ class FlightSimulator {
     this.foliage?.updateCityLod(this.world?.coastalLocalCamera(this.camera.position) ?? this.camera.position);
 
     // 7. Update HTML HUD & Diagnostics Inspector & Touch Controls
+    const hudT0 = measureFlight ? performance.now() : 0;
     this.updateHUD();
     this.landmarkPins ??= new LandmarkPins(document.getElementById('landmark-pins'));
     this.landmarkPins.update(this, this.gameFlow.state === FLOW.FLIGHT && !this.startingFlight && !this.isCrashed && !this.pilotageFlight);
+    if (measureFlight && this._frameUpdateBreakdown) {
+      this._frameUpdateBreakdown.hud = performance.now() - hudT0;
+      this.flightPerformance.addBreakdown(this._frameUpdateBreakdown);
+      this._frameUpdateBreakdown = null;
+    }
     this.touchControls.updateUI();
     this.diagnostics.update(frameDelta, this.telemetry);
     this.pilotPhysiologyFx?.update(this.cameraSystem?.mode, this.telemetry?.pilot, this.playerLocalizedDamage?.cockpitHits === 1);
