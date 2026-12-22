@@ -120,22 +120,23 @@ export class CockpitHudCanvas {
     }
   }
 
-  strokeContrastPath(ctx, lineWidth = 2.2) {
+  strokeContrastPath(ctx, lineWidth = 1.8) {
+    const scaledWidth = lineWidth * 0.82;
     ctx.save();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(2, 20, 9, 0.78)';
-    ctx.lineWidth = lineWidth + 2.2;
+    ctx.strokeStyle = 'rgba(2, 20, 9, 0.50)';
+    ctx.lineWidth = scaledWidth + 1.4;
     ctx.stroke();
     ctx.restore();
-    ctx.lineWidth = lineWidth;
+    ctx.lineWidth = scaledWidth;
     ctx.stroke();
   }
 
   drawTextWithContrast(ctx, text, x, y) {
     ctx.save();
     ctx.shadowBlur = 0;
-    ctx.lineWidth = 3.2;
-    ctx.strokeStyle = 'rgba(2, 20, 9, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(2, 20, 9, 0.62)';
     ctx.strokeText(text, x, y);
     ctx.restore();
     ctx.fillText(text, x, y);
@@ -160,27 +161,28 @@ export class CockpitHudCanvas {
 
     // Subtle optical combiner glass tint and edge coating
     const glassGrad = ctx.createRadialGradient(cx, cy, w * 0.08, cx, cy, w * 0.52);
-    glassGrad.addColorStop(0, 'rgba(10, 42, 22, 0.20)');
-    glassGrad.addColorStop(0.8, 'rgba(8, 36, 18, 0.28)');
-    glassGrad.addColorStop(1, 'rgba(20, 90, 45, 0.38)');
+    glassGrad.addColorStop(0, 'rgba(10, 42, 22, 0.10)');
+    glassGrad.addColorStop(0.8, 'rgba(8, 36, 18, 0.15)');
+    glassGrad.addColorStop(1, 'rgba(20, 90, 45, 0.22)');
     ctx.fillStyle = glassGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Combiner edge bevel highlight
     this.defineCombinerPath(ctx, w, h, 8);
-    ctx.strokeStyle = 'rgba(64, 255, 140, 0.52)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(64, 255, 140, 0.34)';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     // Primary HUD phosphor style
     const hudGreen = '#3dff8b';
     const hudBright = '#9effc2';
+    ctx.globalAlpha = 0.84;
     ctx.strokeStyle = hudGreen;
     ctx.fillStyle = hudGreen;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.shadowColor = 'rgba(0, 255, 108, 0.6)';
-    ctx.shadowBlur = 3;
+    ctx.shadowColor = 'rgba(0, 255, 108, 0.38)';
+    ctx.shadowBlur = 1.8;
 
     // 1. Conformal Pitch Ladder & Horizon Line (clipped to central combiner FOV)
     this.drawAttitudeAndPitchLadder(ctx, cx, cy, w, h, hudGreen, hudBright);
@@ -668,7 +670,7 @@ export function configureF16HudMesh(mesh, hudCanvas) {
     name: 'F-16-hud',
     map: hudCanvas.texture,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.84,
     depthWrite: false,
     side: THREE.FrontSide,
     toneMapped: false,
@@ -752,7 +754,7 @@ export function createB737HudCombiner(hudCanvas) {
     name: 'B737-hgs-hud',
     map: hudCanvas?.texture || null,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.84,
     depthWrite: false,
     side: THREE.FrontSide,
     toneMapped: false,

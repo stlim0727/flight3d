@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PerspectiveCamera, Object3D, Euler, Quaternion, Vector3 } from 'three';
 import { projectHudDirection, hudDirection } from '../src/ui/HudProjection.js';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
-import { HudView } from '../src/ui/HudView.js';
+import { HudView, HUD_VISUAL_STYLE } from '../src/ui/HudView.js';
 
 const close = (a,b) => assert.ok(Math.abs(a-b) < 1e-6, `${a} ≠ ${b}`);
 test('HUD horizon projection follows pitch, roll, heading wrap and field of view', () => {
@@ -141,4 +141,59 @@ test('boresight reticles vanish when the view turns away instead of sticking to 
   view.drawReflectorReticle(800, 600, 1, null);
   view.drawGunSight(800, 600, 1, { rounds: 100, aim: null });
   assert.ok(lines.length > 0, 'off-center boresight is not pinned to screen center');
+});
+
+test('conformal HUD uses subtle translucency and thinner strokes', () => {
+  const originalDocument = globalThis.document;
+  const originalPixelRatio = globalThis.devicePixelRatio;
+  const overlay = { append() {} };
+  const body = { classList: { contains: () => false, toggle() {} }, append() {} };
+  const createElement = () => ({
+    hidden: true,
+    style: {},
+    setAttribute() {},
+    querySelector: () => ({ getContext: () => null }),
+  });
+  globalThis.document = { getElementById: () => overlay, body, createElement };
+  globalThis.devicePixelRatio = 1;
+  try {
+    const camera = new PerspectiveCamera(60, 390 / 844, 0.25, 100000);
+    const system = new CameraSystem(camera, null);
+    const view = new HudView({
+      cameraSystem: system,
+      camera,
+      quaternion: new Quaternion(),
+      telemetry: { iasKnots: 199, altitudeFt: 804, vsiFpm: -400, headingDeg: 358 },
+    });
+    const strokeRecords = [];
+    const stateStack = [];
+    const ctxState = { globalAlpha: 1, lineWidth: 1, strokeStyle: '', fillStyle: '', font: '', shadowBlur: 0 };
+    const noop = () => {};
+    view.ctx = new Proxy(ctxState, {
+      get(target, key) {
+        if (key === 'save') return () => stateStack.push({ ...target });
+        if (key === 'restore') return () => Object.assign(target, stateStack.pop() || {});
+        if (key === 'stroke' || key === 'strokeRect') {
+          return () => strokeRecords.push({ op: key, alpha: target.globalAlpha, lineWidth: target.lineWidth });
+        }
+        return key in target ? target[key] : noop;
+      },
+      set(target, key, value) { target[key] = value; return true; },
+    });
+    view.root.clientWidth = 390;
+    view.root.clientHeight = 844;
+    system.setMode(CameraSystem.MODES.HUD, true);
+    view.update();
+
+    assert.ok(strokeRecords.length > 10, 'draws conformal HUD symbology');
+    assert.ok(HUD_VISUAL_STYLE.flightAlpha <= 0.7, 'base HUD opacity stays translucent');
+    assert.ok(HUD_VISUAL_STYLE.lineWidth <= 1.1, 'base HUD stroke stays thin');
+    assert.ok(strokeRecords.every(r => r.alpha <= 0.8), 'all HUD strokes remain translucent');
+    assert.ok(strokeRecords.every(r => r.lineWidth <= 1.1), 'all HUD strokes stay thin');
+    // Only the two compact readout boxes use strokeRect; tape rails are open-sided paths.
+    assert.equal(strokeRecords.filter(r => r.op === 'strokeRect').length, 2);
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.devicePixelRatio = originalPixelRatio;
+  }
 });

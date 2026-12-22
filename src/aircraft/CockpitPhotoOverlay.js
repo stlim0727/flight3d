@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 
+// Live instrument display rectangles in 1376x768 panel pixel coordinates.
+// Rendered behind transparent PNG bezel cutouts, so these areas also occlude exterior labels.
+const PHOTO_DISPLAY_RECTS = Object.freeze([
+  Object.freeze({ x: 605, y: 456, w: 131, h: 149 }),
+  Object.freeze({ x: 768, y: 456, w: 132, h: 149 }),
+  Object.freeze({ x: 950, y: 458, w: 58, h: 87 }),
+  Object.freeze({ x: 1034, y: 456, w: 132, h: 149 }),
+]);
+
 /**
  * Helper to safely load textures in both Browser and Node.js environments
  */
@@ -54,6 +63,7 @@ export class CockpitPhotoOverlay {
 
     // Subtle yoke articulation state
     this.yokeRollAngle = 0;
+    this._alphaMask = null;
 
     this.initMeshes();
   }
@@ -178,6 +188,60 @@ export class CockpitPhotoOverlay {
     if (this.ndCanvas?.texture) this.ndCanvas.texture.needsUpdate = true;
     if (this.eicasCanvas?.texture) this.eicasCanvas.texture.needsUpdate = true;
     if (this.isfdCanvas?.texture) this.isfdCanvas.texture.needsUpdate = true;
+  }
+
+  /**
+   * Builds a compact cached alpha mask from the loaded photo panel texture so
+   * screen-space overlays (e.g. landmark labels) can test windshield vs. panel occlusion in O(1).
+   */
+  ensureAlphaMask() {
+    if (this._alphaMask) return this._alphaMask;
+    const img = this.panelTexture?.image;
+    if (!img || !(img.width > 0) || !(img.height > 0) || img.complete === false) return null;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const width = 256;
+    const height = 144;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext?.('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, width, height);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = pixels[i * 4 + 3];
+    this._alphaMask = { width, height, alpha };
+    return this._alphaMask;
+  }
+
+  /**
+   * Returns true when a projected screen NDC point `(ndcX, ndcY)` lands on an
+   * opaque cockpit panel, pillar, glareshield, or instrument display area.
+   */
+  isScreenPointOccluded(ndcX, ndcY) {
+    if (!this.enabled) return false;
+    const screenAspect = this.camera.right || this.panelAspect;
+    const scaleX = this.group.scale.x || 1;
+    const scaleY = this.group.scale.y || 1;
+    const localX = (ndcX * screenAspect) / scaleX;
+    const localY = ndcY / scaleY;
+    const u = (localX + this.panelAspect) / (2 * this.panelAspect);
+    const v = (1 - localY) / 2;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+
+    const px = u * this.panelWidth;
+    const py = v * this.panelHeight;
+    for (const rect of PHOTO_DISPLAY_RECTS) {
+      if (px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h) {
+        return true;
+      }
+    }
+
+    const mask = this.ensureAlphaMask();
+    if (!mask) return false;
+    const mx = Math.min(mask.width - 1, Math.max(0, Math.floor(u * mask.width)));
+    const my = Math.min(mask.height - 1, Math.max(0, Math.floor(v * mask.height)));
+    return mask.alpha[my * mask.width + mx] >= 128;
   }
 
   /**

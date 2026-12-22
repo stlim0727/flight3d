@@ -9,7 +9,23 @@ import { hudDirection, projectHudDirection } from './HudProjection.js';
 
 export const MAX_BANDIT_LOCATOR_RANGE_M = 15000;
 
-const tapeWidth = (scale) => Math.max(54, 76 * scale);
+export const HUD_VISUAL_STYLE = Object.freeze({
+  flightAlpha: 0.62,
+  pitchAlpha: 0.54,
+  boresightAlpha: 0.72,
+  tapeAlpha: 0.62,
+  tapeReadoutAlpha: 0.80,
+  combatAlpha: 0.72,
+  weaponBlockAlpha: 0.66,
+  seekerAlpha: 0.28,
+  lineWidth: 1.0,
+  thinLineWidth: 0.85,
+  targetLineWidth: 1.2,
+  shadowColor: 'rgba(8, 22, 14, 0.52)',
+  shadowBlur: 1.5,
+});
+
+const tapeWidth = (scale) => Math.max(48, 68 * scale);
 
 function strokeContactSymbol(ctx, x, y, size, shape) {
   ctx.beginPath();
@@ -420,10 +436,12 @@ export class HudView {
     }
     const narrow = width < 700, touch = document.body.classList.contains('touch-mode');
     const hy = height * (touch && (narrow || height < 550) ? .62 : .79);
-    const font = Math.max(11, 15 * scale);
-    ctx.strokeStyle = '#b8ff9b'; ctx.fillStyle = '#b8ff9b'; ctx.lineWidth = 1.5;
-    ctx.font = `600 ${font}px monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#142b1c'; ctx.shadowBlur = 3;
+    const font = Math.max(10.5, 14 * scale);
+    ctx.save();
+    ctx.strokeStyle = '#b8ff9b'; ctx.fillStyle = '#b8ff9b'; ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
+    ctx.globalAlpha = HUD_VISUAL_STYLE.flightAlpha;
+    ctx.font = `500 ${font}px monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = HUD_VISUAL_STYLE.shadowColor; ctx.shadowBlur = HUD_VISUAL_STYLE.shadowBlur;
     const project = (h, e) => projectHudDirection(hudDirection(h, e), this.sim.camera, width, height);
     const segment = (e, start, end) => {
       ctx.beginPath();
@@ -437,9 +455,12 @@ export class HudView {
       ctx.stroke();
     };
     // Clip only the conformal symbols: side tapes and menus retain fixed positions.
-    ctx.save(); ctx.beginPath(); ctx.rect(width * (width < 700 ? .37 : .31), height * .14, width * (width < 700 ? .26 : .38), Math.max(0, hy - 35 - height * .14)); ctx.clip();
+    ctx.save();
+    ctx.globalAlpha = HUD_VISUAL_STYLE.pitchAlpha;
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
+    ctx.beginPath(); ctx.rect(width * (width < 700 ? .37 : .31), height * .14, width * (width < 700 ? .26 : .38), Math.max(0, hy - 35 - height * .14)); ctx.clip();
     for (let pitch = -80; pitch <= 80; pitch += 5) {
-      ctx.setLineDash(pitch < 0 ? [5, 4] : []);
+      ctx.setLineDash(pitch < 0 ? [4, 5] : []);
       const span = pitch === 0 ? 30 : 9;
       segment(pitch, -span, -2); segment(pitch, 2, span);
       if (pitch && pitch % 10 === 0) {
@@ -451,26 +472,31 @@ export class HudView {
     }
     ctx.restore(); ctx.setLineDash([]);
     const cx = width / 2, cy = height / 2;
-    ctx.beginPath(); ctx.moveTo(cx - 42 * scale, cy); ctx.lineTo(cx - 10, cy);
-    ctx.moveTo(cx + 10, cy); ctx.lineTo(cx + 42 * scale, cy); ctx.moveTo(cx, cy - 15); ctx.lineTo(cx, cy - 9);
-    ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.stroke();
+    ctx.save();
+    ctx.globalAlpha = HUD_VISUAL_STYLE.boresightAlpha;
+    ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
+    ctx.beginPath(); ctx.moveTo(cx - 34 * scale, cy); ctx.lineTo(cx - 8, cy);
+    ctx.moveTo(cx + 8, cy); ctx.lineTo(cx + 34 * scale, cy); ctx.moveTo(cx, cy - 13); ctx.lineTo(cx, cy - 7.5);
+    ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, 7.5, 0, Math.PI * 2); ctx.stroke();
     // Portrait clipping leaves little room for ladder labels; retain a numeric pitch.
     if (narrow) {
       const forward = hudDirection(0, 0).applyQuaternion(this.sim.camera.quaternion);
       const pitch = Math.asin(Math.max(-1, Math.min(1, forward.y))) * 180 / Math.PI;
-      ctx.fillText(`${pitch > 0 ? '+' : ''}${pitch.toFixed(0)}°`, cx, cy + 25);
+      ctx.fillText(`${pitch > 0 ? '+' : ''}${pitch.toFixed(0)}°`, cx, cy + 23);
     }
+    ctx.restore();
     // Roll scale: aircraft pointer rotates against the fixed angle marks.
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
     const radius = Math.min(width * .14, height * .21), ry = height * .29;
     for (const degrees of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
       const a = degrees * Math.PI / 180;
       ctx.beginPath(); ctx.moveTo(cx + Math.sin(a) * radius, ry - Math.cos(a) * radius);
-      ctx.lineTo(cx + Math.sin(a) * (radius + 8), ry - Math.cos(a) * (radius + 8)); ctx.stroke();
+      ctx.lineTo(cx + Math.sin(a) * (radius + 6), ry - Math.cos(a) * (radius + 6)); ctx.stroke();
     }
     const up = hudDirection(0, 90).applyQuaternion(this.sim.camera.quaternion.clone().invert());
     const roll = Math.atan2(up.x, up.y);
     ctx.save(); ctx.translate(cx, ry); ctx.rotate(roll);
-    ctx.beginPath(); ctx.moveTo(0, -radius + 5); ctx.lineTo(-5, -radius + 15); ctx.lineTo(5, -radius + 15); ctx.closePath(); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(0, -radius + 5); ctx.lineTo(-4.5, -radius + 14); ctx.lineTo(4.5, -radius + 14); ctx.closePath(); ctx.stroke(); ctx.restore();
     const tapeY = height * .46;
     // Portrait has no room to clear the conformal centre; landscape must not press into the corner controls.
     const gutter = tapeWidth(scale) / 2 + 12;
@@ -479,18 +505,19 @@ export class HudView {
     const altX = hug ? width - gutter : width * .735;
     this.tape(speedX, tapeY, Math.max(0, data.iasKnots || 0), 10, 'KT', scale);
     this.tape(altX, tapeY, data.altitudeFt || 0, 100, 'FT', scale);
-    ctx.fillText(`${data.vsiFpm > 0 ? '+' : ''}${Math.round(data.vsiFpm || 0)} FPM`, altX, tapeY + Math.min(145, height * .21) + 22);
+    ctx.globalAlpha = HUD_VISUAL_STYLE.flightAlpha;
+    ctx.fillStyle = '#b8ff9b';
+    ctx.fillText(`${data.vsiFpm > 0 ? '+' : ''}${Math.round(data.vsiFpm || 0)} FPM`, altX, tapeY + Math.min(145, height * .21) + 20);
     const spacing = Math.max(2, Math.min(4, width / 360));
     ctx.save(); ctx.beginPath(); ctx.rect(cx - width * .18, hy - 22, width * .36, 55); ctx.clip();
     for (let delta = -60; delta <= 60; delta++) {
       const degree = heading + delta;
       if (degree % 5 !== 0) continue;
       const x = cx + delta * spacing;
-      ctx.beginPath(); ctx.moveTo(x, hy); ctx.lineTo(x, hy + (degree % 10 === 0 ? 10 : 5)); ctx.stroke();
-      if (degree % (narrow ? 30 : 10) === 0) ctx.fillText(String((degree % 360 + 360) % 360).padStart(3, '0'), x, hy + 23);
+      ctx.beginPath(); ctx.moveTo(x, hy); ctx.lineTo(x, hy + (degree % 10 === 0 ? 8 : 4)); ctx.stroke();
+      if (degree % (narrow ? 30 : 10) === 0) ctx.fillText(String((degree % 360 + 360) % 360).padStart(3, '0'), x, hy + 21);
     }
-    ctx.restore(); ctx.fillText(`${String(heading).padStart(3, '0')}°`, cx, hy - 13);
-    if (combat) this.drawCombat(width, height, scale, combat);
+    ctx.restore(); ctx.fillText(`${String(heading).padStart(3, '0')}°`, cx, hy - 12);
     const destination = data.destination;
     if (destination) {
       const known = Number.isFinite(destination.bearingDeg) && Number.isFinite(destination.distanceNm);
@@ -499,10 +526,13 @@ export class HudView {
       const range = known ? ` ${destination.synthetic ? '~' : ''}${Math.round(destination.distanceNm)}NM` : '';
       const prepare = destination.prepare === 'loading' ? ' PREP'
         : destination.prepare === 'failed' ? ' NO DATA' : '';
+      ctx.globalAlpha = 0.72;
       ctx.fillStyle = '#fbbf24';
       ctx.fillText(`DEST ${destination.code}${bearing}${range}${prepare}`, cx, hy - font * 2.2);
       ctx.fillStyle = '#b8ff9b';
     }
+    ctx.restore();
+    if (combat) this.drawCombat(width, height, scale, combat);
   }
 
   /** Project a world point into HUD pixels; behind-eye points clamp to the frame. */
@@ -554,12 +584,13 @@ export class HudView {
     ctx.save();
     ctx.strokeStyle = ivory;
     ctx.fillStyle = ivory;
-    ctx.lineWidth = 1.4;
-    ctx.font = `600 ${font}px monospace`;
+    ctx.globalAlpha = 0.68;
+    ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
+    ctx.font = `500 ${font}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#0c1014';
-    ctx.shadowBlur = 4;
+    ctx.shadowColor = 'rgba(12, 16, 20, 0.52)';
+    ctx.shadowBlur = HUD_VISUAL_STYLE.shadowBlur;
 
     // Compact heading compass strip with live vessel markers
     const spacing = Math.max(2.2, Math.min(4, width / 340));
@@ -639,10 +670,10 @@ export class HudView {
     ctx.save();
     ctx.strokeStyle = hasAmmo ? amber : dimAmber;
     ctx.fillStyle = hasAmmo ? amber : dimAmber;
-    ctx.shadowColor = 'rgba(255, 140, 20, 0.55)';
-    ctx.shadowBlur = 6;
-    ctx.globalAlpha = hasAmmo ? 0.9 : 0.45;
-    ctx.lineWidth = 1.6;
+    ctx.shadowColor = 'rgba(255, 140, 20, 0.42)';
+    ctx.shadowBlur = 3;
+    ctx.globalAlpha = hasAmmo ? 0.68 : 0.35;
+    ctx.lineWidth = 1.1;
 
     // Outer optical ring
     ctx.beginPath();
@@ -650,7 +681,7 @@ export class HudView {
     ctx.stroke();
 
     // Inner range ring
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
     ctx.beginPath();
     ctx.arc(bx, by, innerR, 0, Math.PI * 2);
     ctx.stroke();
@@ -676,16 +707,18 @@ export class HudView {
     const ctx = this.ctx;
     const caps = this.resolveCapabilities(state);
     const reflector = hudFlightOverlay(caps) === 'reflector';
-    ctx.lineWidth = 1.5;
+    ctx.save();
+    ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
+    ctx.globalAlpha = HUD_VISUAL_STYLE.combatAlpha;
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = reflector ? '#0c1014' : '#142b1c';
-    ctx.shadowBlur = 3;
+    ctx.shadowColor = reflector ? 'rgba(12, 16, 20, 0.52)' : HUD_VISUAL_STYLE.shadowColor;
+    ctx.shadowBlur = HUD_VISUAL_STYLE.shadowBlur;
     const green = '#b8ff9b';
     const amber = reflector ? '#ffaa44' : '#ffcc66';
     const red = '#ff6b57';
     const friendlyBlue = '#60a5fa';
-    const font = Math.max(11, 15 * scale);
-    const small = Math.max(10, 12 * scale);
+    const font = Math.max(10.5, 13.5 * scale);
+    const small = Math.max(9.5, 11.5 * scale);
     const target = state.selectedTarget;
 
     // Seeker field-of-view circle is gated on missile capability.
@@ -697,8 +730,9 @@ export class HudView {
           * Math.tan(MathUtils.degToRad(28));
         ctx.save();
         ctx.strokeStyle = target && state.lockProgress > 0 ? amber : green;
-        ctx.globalAlpha = .55;
-        ctx.setLineDash([6, 7]);
+        ctx.globalAlpha = HUD_VISUAL_STYLE.seekerAlpha;
+        ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
+        ctx.setLineDash([5, 8]);
         ctx.beginPath(); ctx.arc(boresight.x, boresight.y, radius, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
       }
@@ -718,36 +752,39 @@ export class HudView {
         const x = screen.x;
         const y = screen.y;
         const locked = caps.hasMissiles && Boolean(state.locked);
-        const size = Math.max(14, 20 * scale);
+        const size = Math.max(13, 18 * scale);
         const targetColor = reflector
           ? (target.faction === 'friendly' ? friendlyBlue : red)
           : (locked ? amber : green);
+        ctx.save();
         ctx.strokeStyle = targetColor;
         ctx.fillStyle = targetColor;
-        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = locked ? 0.84 : 0.74;
+        ctx.lineWidth = HUD_VISUAL_STYLE.targetLineWidth;
         strokeContactSymbol(ctx, x, y, size, locked ? 'diamond' : 'corners');
         if (!locked && caps.hasMissiles && state.lockProgress > 0) {
           ctx.beginPath();
-          ctx.arc(x, y, size + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.lockProgress);
+          ctx.arc(x, y, size + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * state.lockProgress);
           ctx.stroke();
         }
 
-        ctx.font = `600 ${small}px monospace`;
+        ctx.font = `500 ${small}px monospace`;
         ctx.textAlign = 'center';
-        ctx.fillText(`${target.callsign}  ${(state.rangeM / 1852).toFixed(1)} NM`, x, y - size - 14);
+        ctx.fillText(`${target.callsign}  ${(state.rangeM / 1852).toFixed(1)} NM`, x, y - size - 13);
         if (!reflector && Number.isFinite(state.closureMps)) {
           const closure = Math.round(state.closureMps * 1.94384);
-          ctx.fillText(`${closure >= 0 ? '+' : ''}${closure} KT`, x, y + size + 15);
+          ctx.fillText(`${closure >= 0 ? '+' : ''}${closure} KT`, x, y + size + 14);
         }
         if (caps.hasMissiles) {
           if (locked && state.remaining > 0 && state.nextMissileType && state.rangeM <= state.nextMissileType.seekerRangeM) {
             ctx.fillStyle = amber;
-            ctx.fillText(t('weapons.shoot'), x, y - size - 31);
+            ctx.fillText(t('weapons.shoot'), x, y - size - 29);
           } else if (state.lockProgress > 0 && !locked) {
             ctx.fillStyle = green;
-            ctx.fillText(t('weapons.acquiring'), x, y - size - 31);
+            ctx.fillText(t('weapons.acquiring'), x, y - size - 29);
           }
         }
+        ctx.restore();
       }
     }
 
@@ -764,8 +801,9 @@ export class HudView {
     const blockX = width < 700 ? width * .5 : Math.max(90 * scale, width * .12);
     const blockY = width < 700 ? height * .17 : height * .23;
     let line = 0;
+    ctx.globalAlpha = HUD_VISUAL_STYLE.weaponBlockAlpha;
     ctx.textAlign = 'left';
-    ctx.font = `600 ${font}px monospace`;
+    ctx.font = `500 ${font}px monospace`;
     if (caps.hasMissiles) {
       const label = state.nextMissileType ? t(state.nextMissileType.labelKey) : t('weapons.empty');
       ctx.fillStyle = state.remaining > 0 ? green : amber;
@@ -786,6 +824,7 @@ export class HudView {
       ctx.fillStyle = amber;
       ctx.fillText(`${t('weapons.inFlight')} ${state.missilesInFlight}`, blockX, blockY + (font + 5) * line);
     }
+    ctx.restore();
   }
 
   /**
@@ -805,9 +844,9 @@ export class HudView {
     if (!bore) return;
     const bx = bore.x, by = bore.y;
     ctx.save();
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
     ctx.strokeStyle = gun.rounds > 0 ? green : amber;
-    ctx.globalAlpha = .85;
+    ctx.globalAlpha = .58;
     const size = Math.max(5, 6 * scale);
     ctx.beginPath(); ctx.moveTo(bx - size, by); ctx.lineTo(bx - size * .35, by);
     ctx.moveTo(bx + size * .35, by); ctx.lineTo(bx + size, by);
@@ -825,8 +864,8 @@ export class HudView {
     ctx.save();
     ctx.strokeStyle = amber;
     ctx.fillStyle = amber;
-    ctx.globalAlpha = .9;
-    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = .72;
+    ctx.lineWidth = 1.1;
     ctx.setLineDash([4, 5]);
     const spread = Math.max(18, 24 * scale);
     ctx.beginPath();
@@ -836,11 +875,11 @@ export class HudView {
     ctx.setLineDash([]);
     const radius = Math.max(7, 9 * scale);
     ctx.beginPath(); ctx.arc(px, py, radius, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(px, py, 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.font = `600 ${Math.max(10, 12 * scale)}px monospace`;
+    ctx.beginPath(); ctx.arc(px, py, 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `500 ${Math.max(9.5, 11.5 * scale)}px monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${Math.round(aim.rangeM)} m`, px, py + radius + 13);
-    if (gun.firing) ctx.fillText(t('weapons.gun'), px, py - radius - 12);
+    ctx.fillText(`${Math.round(aim.rangeM)} m`, px, py + radius + 12);
+    if (gun.firing) ctx.fillText(t('weapons.gun'), px, py - radius - 11);
     ctx.restore();
   }
 
@@ -888,7 +927,7 @@ export class HudView {
   drawRwr(width, height, scale, rwr) {
     if (!rwr) return;
     const ctx = this.ctx;
-    const radius = Math.max(34, 46 * scale);
+    const radius = Math.max(32, 44 * scale);
     const narrow = width < 700;
     const cx = narrow ? width * .85 : width - radius - 26;
     const cy = narrow ? height * .23 : height - radius - 26;
@@ -896,8 +935,8 @@ export class HudView {
     const color = level >= 3 ? '#ff6b57' : level === 2 ? '#ffcc66' : level === 1 ? '#b8ff9b' : '#6f8f76';
     ctx.save();
     ctx.strokeStyle = color;
-    ctx.globalAlpha = level ? .95 : .45;
-    ctx.lineWidth = level >= 3 ? 2.2 : 1.3;
+    ctx.globalAlpha = level ? (level >= 3 ? .82 : .60) : .30;
+    ctx.lineWidth = level >= 3 ? 1.5 : .9;
     ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.arc(cx, cy, radius * .16, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath();
@@ -907,43 +946,71 @@ export class HudView {
       const a = contact.bearingRad;
       const r0 = radius * .38, r1 = radius * .9;
       ctx.strokeStyle = contact.level >= 3 ? '#ff6b57' : contact.level === 2 ? '#ffcc66' : '#b8ff9b';
-      ctx.lineWidth = contact.level >= 2 ? 2 : 1.2;
+      ctx.lineWidth = contact.level >= 2 ? 1.3 : .9;
       ctx.beginPath();
       ctx.moveTo(cx + Math.sin(a) * r0, cy - Math.cos(a) * r0);
       ctx.lineTo(cx + Math.sin(a) * r1, cy - Math.cos(a) * r1);
       ctx.stroke();
     }
-    ctx.restore();
     ctx.fillStyle = color;
-    ctx.font = `600 ${Math.max(9, 11 * scale)}px monospace`;
+    ctx.globalAlpha = level ? .72 : .42;
+    ctx.font = `500 ${Math.max(9, 10.5 * scale)}px monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText('RWR', cx, cy + radius + 12);
-    if (level) ctx.fillText(String(rwr.levelName || '').toUpperCase(), cx, cy + radius + 12 + Math.max(10, 12 * scale));
+    ctx.fillText('RWR', cx, cy + radius + 11);
+    if (level) ctx.fillText(String(rwr.levelName || '').toUpperCase(), cx, cy + radius + 11 + Math.max(10, 11.5 * scale));
+    ctx.restore();
   }
 
   tape(x, y, value, step, unit, scale) {
-    const ctx = this.ctx, half = Math.min(145, this.root.clientHeight * .21);
+    const ctx = this.ctx;
+    const viewportHeight = this.viewportSize?.().height || this.root?.clientHeight || 0;
+    const half = Math.min(140, viewportHeight * .20);
     const w = tapeWidth(scale), pixels = half / (step * 3);
-    ctx.fillStyle = 'rgba(9,24,36,.18)'; ctx.fillRect(x - w / 2, y - half, w, half * 2);
-    ctx.strokeStyle = '#b8ff9b'; ctx.strokeRect(x - w / 2, y - half, w, half * 2);
-    ctx.fillStyle = '#b8ff9b'; ctx.fillText(unit, x, y - half - 14);
+    const isLeft = unit === 'KT';
+    const edgeX = isLeft ? x + w / 2 : x - w / 2;
+    const tickDir = isLeft ? -1 : 1;
+    const font = Math.max(10.5, 14 * scale);
+
+    ctx.save();
+    ctx.globalAlpha = HUD_VISUAL_STYLE.tapeAlpha;
+    ctx.fillStyle = 'rgba(9,24,36,.07)';
+    ctx.fillRect(x - w / 2, y - half, w, half * 2);
+
+    // Open-sided hairline rail with subtle end caps instead of a heavy enclosed box.
+    ctx.strokeStyle = '#b8ff9b';
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
+    ctx.beginPath();
+    ctx.moveTo(edgeX + tickDir * 6, y - half);
+    ctx.lineTo(edgeX, y - half);
+    ctx.lineTo(edgeX, y + half);
+    ctx.lineTo(edgeX + tickDir * 6, y + half);
+    ctx.stroke();
+
+    ctx.fillStyle = '#b8ff9b';
+    ctx.font = `500 ${font}px monospace`;
+    ctx.fillText(unit, x, y - half - 12);
     ctx.save(); ctx.beginPath(); ctx.rect(x - w / 2, y - half + 1, w, half * 2 - 2); ctx.clip();
     for (let i = -4; i <= 4; i++) {
       const tick = Math.floor(value / step) * step + i * step;
       if (unit === 'KT' && tick < 0) continue;
       const ty = y - (tick - value) * pixels;
-      ctx.beginPath(); ctx.moveTo(x + w / 2 - 9, ty); ctx.lineTo(x + w / 2, ty); ctx.stroke();
-      ctx.fillText(String(tick), x - 3, ty);
+      ctx.beginPath(); ctx.moveTo(edgeX + tickDir * 6, ty); ctx.lineTo(edgeX, ty); ctx.stroke();
+      ctx.fillText(String(tick), x + tickDir * 3, ty);
     }
     ctx.restore();
-    const bx = x - w / 2 - 3, by = y - 17, bw = w + 6, bh = 34;
+
+    const bx = x - w / 2 - 2, by = y - 14, bw = w + 4, bh = 28;
     // Punch the ticks out from under the readout so the box can stay translucent without ghosting.
-    ctx.save(); ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'destination-out';
+    ctx.save(); ctx.shadowBlur = 0; ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-out';
     ctx.fillRect(bx, by, bw, bh); ctx.restore();
-    ctx.fillStyle = 'rgba(16,42,32,.55)'; ctx.fillRect(bx, by, bw, bh);
+
+    ctx.fillStyle = 'rgba(10,28,20,.28)';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
     ctx.strokeRect(bx, by, bw, bh);
-    ctx.fillStyle = '#cbffb2'; ctx.font = `600 ${Math.max(16, 24 * scale)}px monospace`;
+    ctx.globalAlpha = HUD_VISUAL_STYLE.tapeReadoutAlpha;
+    ctx.fillStyle = '#cbffb2'; ctx.font = `500 ${Math.max(14, 20 * scale)}px monospace`;
     ctx.fillText(String(Math.round(value)), x, y);
-    ctx.font = `600 ${Math.max(11, 15 * scale)}px monospace`;
+    ctx.restore();
   }
 }
