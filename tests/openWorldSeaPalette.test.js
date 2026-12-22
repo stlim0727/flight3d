@@ -126,8 +126,8 @@ test('Midway bathymetry is masked before texture sampling at every render qualit
         fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
       };
       tile.mesh.material.onBeforeCompile(shader);
-      assert.match(shader.vertexShader, /vTerrainBelowSea = float\(transformed.y < -1\.05\);\s*transformed.y = max/);
-      assert.match(shader.fragmentShader, /if \(vTerrainBelowSea > 0\.999\) discard;[\s\S]*#include <map_fragment>/);
+      assert.match(shader.vertexShader, /vTerrainSeaHeight = transformed\.y;\s*transformed\.y = max/);
+      assert.match(shader.fragmentShader, /if \(vTerrainSeaHeight < 0\.0 \|\| \(vTerrainWet > 0\.5 && vTerrainSeaHeight < 5\.0\)\) discard;[\s\S]*#include <map_fragment>/);
     } finally {
       world.dispose();
     }
