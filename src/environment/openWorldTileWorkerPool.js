@@ -34,14 +34,14 @@ export function canUseOpenWorldTileWorker() {
   return !workerFailed && typeof Worker !== 'undefined';
 }
 
-export function buildOpenWorldTileInWorker(payload) {
+export function buildOpenWorldTileInWorker(payload, transfer = []) {
   const active = ensureWorker();
   if (!active) return Promise.resolve(null);
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
-      active.postMessage({ id, payload });
+      active.postMessage({ id, payload }, transfer);
     } catch (error) {
       pending.delete(id);
       reject(error);
