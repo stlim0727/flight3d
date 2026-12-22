@@ -70,13 +70,31 @@ function serializeTriangle(tri) {
 function finalizeBucketBuffers(bucket) {
   if (!bucket.positions.length) return null;
   const position = new Float32Array(bucket.positions);
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < position.length; i += 3) {
+    const x = position[i];
+    const y = position[i + 1];
+    const z = position[i + 2];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
   const normal = computeFlatNormals(position);
   const uv = new Float32Array(bucket.facadeUvs);
   const cityFacadeMetric = new Float32Array(bucket.facadeMetric);
   const color = bucket.tint.length === position.length
     ? new Float32Array(bucket.tint)
     : new Float32Array(position.length).fill(1);
-  return { position, normal, uv, cityFacadeMetric, color, count: bucket.count };
+  return {
+    position,
+    normal,
+    uv,
+    cityFacadeMetric,
+    color,
+    bounds: [minX, minY, minZ, maxX, maxY, maxZ],
+    count: bucket.count,
+  };
 }
 
 /**
