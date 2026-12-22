@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, PerspectiveCamera, PlaneGeometry, Raycaster, ShaderLib, Texture, UniformsUtils, Vector3, Vector4 } from 'three';
-import { applyTerrainMaterialQuality, buildLocalImageryGeometry, buildOpenTerrainTile, buildReducedTerrainGeometry, decodeTerrarium, OpenWorldTerrain, repairElevationSpikes, updateOpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
+import { applyTerrainMaterialQuality, applyWaterMaskToGeometry, buildLocalImageryGeometry, buildOpenTerrainTile, buildReducedTerrainGeometry, decodeTerrarium, OpenWorldTerrain, repairElevationSpikes, updateOpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
 import { tileToWgs84, wgs84ToLocal } from '../src/geospatial/TileCoordinateSystem.js';
 import { UnifiedWorld, REGION_EXTENTS } from '../src/world/UnifiedWorld.js';
 import { createWorldAirportFacade } from '../src/world/WorldAirportFacade.js';
@@ -1210,5 +1210,55 @@ test('water mask lookup ignores the DEM sea-level fallback and reports unknown t
   assert.equal(world.waterMaskAt(...at(0.2, 0.2)), undefined, 'failed fetch awaiting retry');
   assert.equal(world.waterMaskAt(0, 0), undefined, 'protected airport surface');
   world.tiles.clear();
+  world.dispose();
+});
+
+test('missing water fetch keeps 0 m reclaimed land dry and retryWater applies mask in-place', () => {
+  const project = (lat, lon) => wgs84ToLocal(lat, lon, origin);
+  const zeroRaster = flat(0);
+  const pending = buildOpenTerrainTile({
+    x, y, raster: zeroRaster, east: zeroRaster, south: zeroRaster, southeast: zeroRaster,
+    water: undefined, project, level: 11, subdivisions: 8,
+  });
+  const wetAttr = pending.geometry.attributes.terrainWet;
+  for (let i = 0; i < wetAttr.count; i++) {
+    assert.equal(wetAttr.getX(i), 0, 'undefined water must not turn 0 m land into sea');
+  }
+
+  // Confirmed empty archive tile (null) keeps legacy height <= 0 fallback.
+  const empty = buildOpenTerrainTile({
+    x, y, raster: zeroRaster, east: zeroRaster, south: zeroRaster, southeast: zeroRaster,
+    water: null, project, level: 11, subdivisions: 8,
+  });
+  assert.equal(empty.geometry.attributes.terrainWet.getX(0), 1);
+
+  // Applying a water mask in-place flips only wet pixels.
+  const mask = new Uint8ClampedArray(256 * 256 * 4);
+  for (let row = 0; row < 256; row++) {
+    for (let col = 128; col < 256; col++) {
+      mask[(row * 256 + col) * 4 + 3] = 255;
+    }
+  }
+  assert.equal(applyWaterMaskToGeometry(pending.geometry, mask, 256), true);
+  assert.equal(wetAttr.getX(0), 0, 'west edge stays dry');
+  assert.equal(wetAttr.getX(8), 1, 'east edge flips to wet');
+});
+
+test('sample honors loaded water mask saying land at 0 m elevation', () => {
+  const world = new OpenWorldTerrain({ origin, protectedAreas: [] });
+  const project = world.project;
+  const zeroRaster = flat(0);
+  const { geometry } = buildOpenTerrainTile({
+    x, y, raster: zeroRaster, east: zeroRaster, south: zeroRaster, southeast: zeroRaster,
+    water: new Uint8ClampedArray(256 * 256 * 4), project,
+  });
+  const mesh = new Mesh(geometry);
+  const dryMask = new Uint8ClampedArray(256 * 256 * 4);
+  world.tiles.set(`${x}/${y}`, { mesh, water: dryMask });
+  const { latitude, longitude } = tileToWgs84(x + 0.25, y + 0.25, 11);
+  const [px, pz] = project(latitude, longitude);
+  assert.equal(world.sample(px, pz).water, false, 'loaded dry mask overrides height <= 0');
+  world.tiles.get(`${x}/${y}`).water = null;
+  assert.equal(world.sample(px, pz).water, true, 'missing mask falls back to height <= 0');
   world.dispose();
 });
