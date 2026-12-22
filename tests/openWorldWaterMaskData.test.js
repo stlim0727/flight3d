@@ -52,8 +52,11 @@ test('decodeWaterMaskData rasterizes water polygons and extracts lakes using inj
   };
 
   const lakePbf = makeWaterTilePbf({ cls: 'lake', subtype: 'lake' });
-  const { mask, lakes } = decodeWaterMaskData(lakePbf, 64, { createCanvas: () => fakeCanvas });
-  assert.equal(mask, maskData);
+  const { mask, lakes, alphaOnly } = decodeWaterMaskData(lakePbf, 64, { createCanvas: () => fakeCanvas });
+  assert.equal(alphaOnly, true);
+  assert.equal(mask.length, 64 * 64);
+  assert.equal(mask[0], 255);
+  assert.equal(mask.alphaOnly, true);
   assert.ok(ops.includes('fill:evenodd'));
   assert.equal(lakes.length, 1);
   assert.equal(lakes[0].rings.length, 1);

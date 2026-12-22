@@ -12,7 +12,7 @@ import { ShoreDistanceAtlas } from './shoreDistanceField.js';
 import { ViirsNightLights, installViirsNightLights } from './viirsNightLights.js';
 import { TileCacheManager } from './TileCacheManager.js';
 import { sharedTileBudget } from './tileMainThreadBudget.js';
-import { sampleWaterMask, WATER_MASK_SAMPLES, waterMaskSize } from './openWorldWaterMaskData.js';
+import { sampleWaterMask, WATER_MASK_SAMPLES, waterMaskFormat, waterMaskSize } from './openWorldWaterMaskData.js';
 import { localToWgs84, tileToWgs84, wgs84ToLocal, wgs84ToTile } from '../geospatial/TileCoordinateSystem.js';
 import luklaGrid from '../config/luklaTerrainGrid.json' with { type: 'json' };
 import { INCHEON_PATCH } from '../geospatial/incheon.js';
@@ -727,9 +727,9 @@ export function buildOpenTerrainTile({ x, y, raster, east, south, southeast, wat
       const height = source[(row * sampleStep) % samples * samples + (col * sampleStep) % samples];
       const { latitude, longitude } = tileToWgs84(x + u, y + v, level);
       const [localX, localZ] = project(latitude, longitude);
-      const wSize = waterMaskSize(water);
+      const { size: wSize, stride: wStride, offset: wOffset } = waterMaskFormat(water);
       const waterMaskWet = wSize
-        ? (water[(Math.min(Math.round(v * wSize), wSize - 1) * wSize + Math.min(Math.round(u * wSize), wSize - 1)) * 4 + 3] ?? 0) >= 128
+        ? (water[(Math.min(Math.round(v * wSize), wSize - 1) * wSize + Math.min(Math.round(u * wSize), wSize - 1)) * wStride + wOffset] ?? 0) >= 128
         : false;
       const wet = water ? waterMaskWet : (water === undefined ? height < 0 : height <= 0);
       appendVertex([localX, blendHeight?.(localX, localZ, height) ?? height, localZ, u, v, Number(wet)], height);
@@ -857,12 +857,13 @@ export function applyWaterMaskToGeometry(geometry, water, maskSamples = waterMas
   const color = geometry?.attributes?.color;
   if (!uv || !terrainWet || !water) return false;
   const count = terrainWet.count;
+  const { stride: wStride, offset: wOffset } = waterMaskFormat(water);
   for (let i = 0; i < count; i++) {
     const u = uv.getX(i);
     const v = 1 - uv.getY(i);
     const col = Math.min(maskSamples - 1, Math.max(0, Math.round(u * maskSamples)));
     const row = Math.min(maskSamples - 1, Math.max(0, Math.round(v * maskSamples)));
-    const wet = (water[(row * maskSamples + col) * 4 + 3] ?? 0) >= 128;
+    const wet = (water[(row * maskSamples + col) * wStride + wOffset] ?? 0) >= 128;
     terrainWet.setX(i, wet ? 1 : 0);
     if (color && rawHeight) {
       const groundColor = terrainVertexColor(rawHeight.getX(i), wet);
@@ -1580,6 +1581,7 @@ export class OpenWorldTerrain {
           });
           if (signal?.aborted) return undefined;
           const mask = decoded.mask;
+          if (decoded.alphaOnly) mask.alphaOnly = true;
           mask.lakes = decoded.lakes;
           return mask;
         } catch {
