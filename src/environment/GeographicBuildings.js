@@ -75,53 +75,47 @@ function groupOverviewByDetailKey(detailKeys) {
   return [...buckets.entries()].map(([key, indices]) => ({ key, indices: Int32Array.from(indices) }));
 }
 
-function buildOverviewTileFromCandidates(candidates, tile, project, terrain, exclude) {
-  if (!candidates?.length) return null;
-  const occupied = new Set();
-  const positions = [];
-  const detailKeys = [];
-  const footprintOffsets = [];
-  // Proxies tall enough to be the major tier, whose detail mesh has no range limit.
-  const majorProxies = [];
-  const boxes = [];
-  for (const { west, north, east, south, extent, cell, latitude, longitude, style, detailKey } of candidates) {
-    if (occupied.has(cell)) continue;
-    const [localX, localZ] = project(latitude, longitude);
-    if (Number.isFinite(terrain.size) && Math.max(Math.abs(localX), Math.abs(localZ)) > terrain.size / 2) continue;
-    const height = terrain.getHeight(localX, localZ);
-    // At this scale a mapped footprint still contributes light where the flight surface
-    // lacks local terrain. Its source coordinates remain the anchor.
-    occupied.add(cell);
-    positions.push(localX, (Number.isFinite(height) ? height : 0) + 30, localZ);
-    detailKeys.push(detailKey);
+function appendOverviewCandidate(candidate, tile, project, terrain, exclude, occupied, positions, detailKeys, footprintOffsets, majorProxies, boxes) {
+  const { west, north, east, south, extent, cell, latitude, longitude, style, detailKey } = candidate;
+  if (occupied.has(cell)) return;
+  const [localX, localZ] = project(latitude, longitude);
+  if (Number.isFinite(terrain.size) && Math.max(Math.abs(localX), Math.abs(localZ)) > terrain.size / 2) return;
+  const height = terrain.getHeight(localX, localZ);
+  // At this scale a mapped footprint still contributes light where the flight surface
+  // lacks local terrain. Its source coordinates remain the anchor.
+  occupied.add(cell);
+  positions.push(localX, (Number.isFinite(height) ? height : 0) + 30, localZ);
+  detailKeys.push(detailKey);
 
-    footprintOffsets.push(-1);
-    majorProxies.push(0);
-    if (!isGeographicLand(terrain, localX, localZ, height)) continue;
-    const { latitude: nwLat, longitude: nwLon } = tileToWgs84(
-      tile.x + west / extent, tile.y + north / extent, overviewZoom,
-    );
-    const { latitude: seLat, longitude: seLon } = tileToWgs84(
-      tile.x + east / extent, tile.y + south / extent, overviewZoom,
-    );
-    const [x0, z0] = project(nwLat, nwLon);
-    const [x1, z1] = project(seLat, seLon);
-    const width = Math.min(180, Math.abs(x1 - x0) * 0.75);
-    const depth = Math.min(180, Math.abs(z1 - z0) * 0.75);
-    if (width * depth < 65) continue;
-    const corners = [
-      { x: localX - width / 2, y: localZ - depth / 2 },
-      { x: localX - width / 2, y: localZ + depth / 2 },
-      { x: localX + width / 2, y: localZ - depth / 2 },
-      { x: localX + width / 2, y: localZ + depth / 2 },
-    ];
-    if (exclude(localX, localZ, corners)) continue;
-    const base = Math.min(height, ...corners.map(point => terrain.getHeight(point.x, point.y)));
-    if (!Number.isFinite(base)) continue;
-    footprintOffsets[footprintOffsets.length - 1] = boxes.length;
-    majorProxies[majorProxies.length - 1] = Number(style.heightM >= BUILDING_DETAIL_TIERS[0].minHeight);
-    boxes.push({ x: localX, z: localZ, base, width, depth, top: height + style.heightM, roofColor: style.roofColor });
-  }
+  footprintOffsets.push(-1);
+  majorProxies.push(0);
+  if (!isGeographicLand(terrain, localX, localZ, height)) return;
+  const { latitude: nwLat, longitude: nwLon } = tileToWgs84(
+    tile.x + west / extent, tile.y + north / extent, overviewZoom,
+  );
+  const { latitude: seLat, longitude: seLon } = tileToWgs84(
+    tile.x + east / extent, tile.y + south / extent, overviewZoom,
+  );
+  const [x0, z0] = project(nwLat, nwLon);
+  const [x1, z1] = project(seLat, seLon);
+  const width = Math.min(180, Math.abs(x1 - x0) * 0.75);
+  const depth = Math.min(180, Math.abs(z1 - z0) * 0.75);
+  if (width * depth < 65) return;
+  const corners = [
+    { x: localX - width / 2, y: localZ - depth / 2 },
+    { x: localX - width / 2, y: localZ + depth / 2 },
+    { x: localX + width / 2, y: localZ - depth / 2 },
+    { x: localX + width / 2, y: localZ + depth / 2 },
+  ];
+  if (exclude(localX, localZ, corners)) return;
+  const base = Math.min(height, ...corners.map(point => terrain.getHeight(point.x, point.y)));
+  if (!Number.isFinite(base)) return;
+  footprintOffsets[footprintOffsets.length - 1] = boxes.length;
+  majorProxies[majorProxies.length - 1] = Number(style.heightM >= BUILDING_DETAIL_TIERS[0].minHeight);
+  boxes.push({ x: localX, z: localZ, base, width, depth, top: height + style.heightM, roofColor: style.roofColor });
+}
+
+function finalizeOverviewTile(positions, detailKeys, footprintOffsets, majorProxies, boxes) {
   if (!positions.length) return null;
   const lights = new THREE.BufferGeometry();
   lights.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -137,6 +131,49 @@ function buildOverviewTileFromCandidates(candidates, tile, project, terrain, exc
   };
 }
 
+function buildOverviewTileFromCandidates(candidates, tile, project, terrain, exclude) {
+  if (!candidates?.length) return null;
+  const occupied = new Set();
+  const positions = [];
+  const detailKeys = [];
+  const footprintOffsets = [];
+  // Proxies tall enough to be the major tier, whose detail mesh has no range limit.
+  const majorProxies = [];
+  const boxes = [];
+  for (const candidate of candidates) {
+    appendOverviewCandidate(candidate, tile, project, terrain, exclude, occupied, positions, detailKeys, footprintOffsets, majorProxies, boxes);
+  }
+  return finalizeOverviewTile(positions, detailKeys, footprintOffsets, majorProxies, boxes);
+}
+
+const OVERVIEW_SLICE_SIZE = 256;
+
+async function buildOverviewTileFromCandidatesSliced(candidates, tile, project, terrain, exclude, signal = null) {
+  if (!candidates?.length) return null;
+  const occupied = new Set();
+  const positions = [];
+  const detailKeys = [];
+  const footprintOffsets = [];
+  const majorProxies = [];
+  const boxes = [];
+  let index = 0;
+  let sliceStart = performance.now();
+  while (index < candidates.length) {
+    if (signal?.aborted) return null;
+    const end = Math.min(candidates.length, index + OVERVIEW_SLICE_SIZE);
+    for (let i = index; i < end; i++) {
+      appendOverviewCandidate(candidates[i], tile, project, terrain, exclude, occupied, positions, detailKeys, footprintOffsets, majorProxies, boxes);
+    }
+    index = end;
+    if (index < candidates.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
+      sliceStart = performance.now();
+    }
+  }
+  if (signal?.aborted) return null;
+  return finalizeOverviewTile(positions, detailKeys, footprintOffsets, majorProxies, boxes);
+}
+
 function buildOverviewTile(data, tile, project, terrain, exclude) {
   const { candidates } = decodeGeographicOverviewTile({ data, tile, overviewZoom, detailZoom: zoom });
   return buildOverviewTileFromCandidates(candidates, tile, project, terrain, exclude);
@@ -144,28 +181,48 @@ function buildOverviewTile(data, tile, project, terrain, exclude) {
 
 const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
 const boxVertexCount = boxGeometry.attributes.position.count;
+const boxIndexArray = boxGeometry.index.array;
+const boxIndexCount = boxIndexArray.length;
 
 function buildSilhouettes(boxes) {
   if (!boxes.length) return null;
-  const positions = [];
-  const normals = [];
-  const indices = [];
-  const colors = new Float32Array(boxes.length * boxVertexCount * 4).fill(1);
+  const vertexCount = boxes.length * boxVertexCount;
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const indices = vertexCount > 65535
+    ? new Uint32Array(boxes.length * boxIndexCount)
+    : new Uint16Array(boxes.length * boxIndexCount);
+  const colors = new Float32Array(vertexCount * 4).fill(1);
   const { position, normal } = boxGeometry.attributes;
-  for (const [i, { x, z, base, width, depth, top, roofColor }] of boxes.entries()) {
+  const srcPos = position.array;
+  const srcNorm = normal.array;
+  for (let i = 0; i < boxes.length; i++) {
+    const { x, z, base, width, depth, top, roofColor } = boxes[i];
     const mid = (base + top) / 2;
+    const height = top - base;
     const tint = roofColor && roofTint(roofColor, silhouetteColor);
+    const vBase = i * boxVertexCount;
     for (let v = 0; v < boxVertexCount; v++) {
-      positions.push(x + width * position.getX(v), mid + (top - base) * position.getY(v), z + depth * position.getZ(v));
-      normals.push(normal.getX(v), normal.getY(v), normal.getZ(v));
-      if (tint && normal.getY(v) === 1) tint.toArray(colors, (i * boxVertexCount + v) * 4);
+      const s3 = v * 3;
+      const d3 = (vBase + v) * 3;
+      positions[d3] = x + width * srcPos[s3];
+      positions[d3 + 1] = mid + height * srcPos[s3 + 1];
+      positions[d3 + 2] = z + depth * srcPos[s3 + 2];
+      const ny = srcNorm[s3 + 1];
+      normals[d3] = srcNorm[s3];
+      normals[d3 + 1] = ny;
+      normals[d3 + 2] = srcNorm[s3 + 2];
+      if (tint && ny === 1) tint.toArray(colors, (vBase + v) * 4);
     }
-    for (const index of boxGeometry.index.array) indices.push(i * boxVertexCount + index);
+    const iBase = i * boxIndexCount;
+    for (let k = 0; k < boxIndexCount; k++) {
+      indices[iBase + k] = vBase + boxIndexArray[k];
+    }
   }
   const geometry = new THREE.BufferGeometry();
-  geometry.setIndex(indices);
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
   geometry.attributes.color.setUsage(THREE.DynamicDrawUsage);
   return geometry;
@@ -411,6 +468,44 @@ function hydrateColliders(rawColliders) {
       },
     };
   });
+}
+
+const PACKED_COLLIDER_SLICE_SIZE = 512;
+
+async function indexPackedCollidersSliced(packed, signal = null) {
+  if (!packed?.count) return null;
+  const { count, aabbs } = packed;
+  const cells = new Map();
+  let index = 0;
+  let sliceStart = performance.now();
+  while (index < count) {
+    if (signal?.aborted) return null;
+    const end = Math.min(count, index + PACKED_COLLIDER_SLICE_SIZE);
+    for (let b = index; b < end; b++) {
+      const base = b * 6;
+      const cx0 = Math.floor(aabbs[base] / collisionCellSize);
+      const cz0 = Math.floor(aabbs[base + 1] / collisionCellSize);
+      const cx1 = Math.floor(aabbs[base + 2] / collisionCellSize);
+      const cz1 = Math.floor(aabbs[base + 3] / collisionCellSize);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const key = `${cx}/${cz}`;
+          let list = cells.get(key);
+          if (!list) {
+            list = [];
+            cells.set(key, list);
+          }
+          list.push(b);
+        }
+      }
+    }
+    index = end;
+    if (index < count && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
+      sliceStart = performance.now();
+    }
+  }
+  return { packed, cells };
 }
 
 function indexPackedColliders(packed) {
@@ -942,8 +1037,9 @@ export class GeographicBuildings {
         if (controller.signal.aborted) return;
       }
       const overview = response && (decoded
-        ? buildOverviewTileFromCandidates(decoded.candidates, tile, this.project, this.terrain, this.exclude)
+        ? await buildOverviewTileFromCandidatesSliced(decoded.candidates, tile, this.project, this.terrain, this.exclude, controller.signal)
         : buildOverviewTile(response.data, tile, this.project, this.terrain, this.exclude));
+      if (controller.signal.aborted) return;
       if (!overview) {
         this.overviewTiles.set(tile.key, null);
         return;
@@ -1103,7 +1199,10 @@ export class GeographicBuildings {
         includeColliders: true,
       });
       if (controller.signal.aborted) return;
-      const packedLayer = result.packedColliders ? indexPackedColliders(result.packedColliders) : null;
+      const packedLayer = result.packedColliders
+        ? await indexPackedCollidersSliced(result.packedColliders, controller.signal)
+        : null;
+      if (controller.signal.aborted) return;
       const collisionCells = packedLayer
         ? new Map()
         : await indexRawCollidersSliced(result.colliders, controller.signal);
