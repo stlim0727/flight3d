@@ -808,9 +808,13 @@ export class GeographicBuildings {
     this.tiles = new Map();
     this.targetTier = BUILDING_DETAIL_TIERS.length - 1;
     this.landmarksVersion = 0;
-    this.pending = null;
+    this.pendingLoads = new Map();
+    this.maxConcurrentLoads = 3;
     this.pendingUpgrade = null;
     this.retryAt = new Map();
+    this._prevPos = null;
+    this._travelDirX = 0;
+    this._travelDirZ = 0;
   }
 
   tilesNear(position) {
@@ -822,11 +826,24 @@ export class GeographicBuildings {
     const worldTiles = 2 ** level;
     const { latitude, longitude } = localToWgs84(position.x, position.z, this.origin);
     const center = wgs84ToTile(latitude, longitude, level);
-    return neighbors.map(([dx, dy]) => {
+    const tiles = neighbors.map(([dx, dy]) => {
       const x = (center.x + dx + worldTiles) % worldTiles;
       const y = center.y + dy;
-      return { key: `${x}/${y}`, x, y };
+      return { key: `${x}/${y}`, x, y, dx, dy };
     }).filter(tile => tile.y >= 0 && tile.y < worldTiles);
+    // Prioritize tiles ahead of travel direction (keep center tile first).
+    const dirX = this._travelDirX;
+    const dirZ = this._travelDirZ;
+    if (level === zoom && (dirX !== 0 || dirZ !== 0)) {
+      const first = tiles[0];
+      const rest = tiles.slice(1).sort((a, b) => {
+        const dotA = a.dx * dirX + a.dy * dirZ;
+        const dotB = b.dx * dirX + b.dy * dirZ;
+        return dotB - dotA;
+      });
+      return [first, ...rest];
+    }
+    return tiles;
   }
 
   hasGround(tile, level) {
@@ -851,6 +868,16 @@ export class GeographicBuildings {
       this.tierMaterials[t].emissiveIntensity = night * 0.75;
       this.tierMaterials[t].opacity = tierOpacities[t];
     }
+    if (this._prevPos) {
+      const mvx = position.x - this._prevPos.x;
+      const mvz = position.z - this._prevPos.z;
+      const dist = Math.hypot(mvx, mvz);
+      if (dist > 0.5 && dist < 5000) {
+        this._travelDirX = mvx / dist;
+        this._travelDirZ = mvz / dist;
+      }
+    }
+    this._prevPos = { x: position.x, z: position.z };
     const aircraftTiles = this.tilesNear(position);
     const cameraTiles = cameraPosition === position ? [] : this.tilesNear(cameraPosition);
     const selection = `${aircraftTiles[0]?.key ?? ''}:${cameraTiles[0]?.key ?? ''}`;
@@ -859,8 +886,11 @@ export class GeographicBuildings {
       this.aircraftTiles = new Set(aircraftTiles.map(tile => tile.key));
       this.wantedTiles = [...new Map([...aircraftTiles, ...cameraTiles].map(tile => [tile.key, tile])).values()];
       this.retainTiles(this.wantedTiles);
-      if (this.pending && !this.aircraftTiles.has(this.pending.key)
-        && aircraftTiles.some(({ key }) => !this.tiles.has(key))) this.pending.controller.abort();
+      for (const [key, controller] of this.pendingLoads) {
+        if (!this.aircraftTiles.has(key) && aircraftTiles.some(t => !this.tiles.has(t.key) && !this.pendingLoads.has(t.key))) {
+          controller.abort();
+        }
+      }
     }
     // Upgrade at most one loaded tile at a time when descending into finer tiers.
     if (this.targetTier > 0 && !this.pendingUpgrade) {
@@ -903,11 +933,25 @@ export class GeographicBuildings {
       }
     }
     this.updateOverview(cameraPosition, night, elapsed, ultraLow);
-    if (this.pending) return;
+    if (this.pendingLoads.size >= this.maxConcurrentLoads) return;
     const now = performance.now();
-    const tile = this.wantedTiles.find(candidate => !this.tiles.has(candidate.key)
-      && now >= (this.retryAt.get(candidate.key) ?? 0) && this.hasGround(candidate, zoom));
-    if (tile) void this.load(tile);
+    // Keep candidate order prioritized along current travel direction.
+    const ordered = this._travelDirX || this._travelDirZ
+      ? [...this.wantedTiles].sort((a, b) => {
+        if (a.key === aircraftTiles[0]?.key) return -1;
+        if (b.key === aircraftTiles[0]?.key) return 1;
+        const dotA = (a.dx ?? 0) * this._travelDirX + (a.dy ?? 0) * this._travelDirZ;
+        const dotB = (b.dx ?? 0) * this._travelDirX + (b.dy ?? 0) * this._travelDirZ;
+        return dotB - dotA;
+      })
+      : this.wantedTiles;
+    for (const candidate of ordered) {
+      if (this.pendingLoads.size >= this.maxConcurrentLoads) break;
+      if (this.tiles.has(candidate.key) || this.pendingLoads.has(candidate.key)) continue;
+      if (now < (this.retryAt.get(candidate.key) ?? 0)) continue;
+      if (!this.hasGround(candidate, zoom)) continue;
+      void this.load(candidate);
+    }
   }
 
   updateOverview(cameraPosition, night, elapsed, reducedDetail = false) {
@@ -1080,7 +1124,9 @@ export class GeographicBuildings {
     }
     if (removedLandmarks) this.landmarksVersion++;
     for (const key of this.retryAt.keys()) if (!wantedKeys.has(key)) this.retryAt.delete(key);
-    if (this.pending && !wantedKeys.has(this.pending.key)) this.pending.controller.abort();
+    for (const [key, controller] of this.pendingLoads) {
+      if (!wantedKeys.has(key)) controller.abort();
+    }
   }
 
   applyUpgradeResult(entry, minTier, maxTier, result) {
@@ -1163,7 +1209,7 @@ export class GeographicBuildings {
 
   async load(tile) {
     const controller = new AbortController();
-    this.pending = { key: tile.key, controller };
+    this.pendingLoads.set(tile.key, controller);
     try {
       const response = await this.archive.getZxy(zoom, tile.x, tile.y, controller.signal);
       if (controller.signal.aborted) return;
@@ -1237,7 +1283,9 @@ export class GeographicBuildings {
     } catch {
       if (!controller.signal.aborted) this.retryAt.set(tile.key, performance.now() + 5000);
     } finally {
-      this.pending = null;
+      if (this.pendingLoads.get(tile.key) === controller) {
+        this.pendingLoads.delete(tile.key);
+      }
     }
   }
 
@@ -1288,7 +1336,8 @@ export class GeographicBuildings {
   }
 
   dispose() {
-    this.pending?.controller.abort();
+    for (const controller of this.pendingLoads.values()) controller.abort();
+    this.pendingLoads.clear();
     this.retainOverviewTiles(new Set());
     this.group.removeFromParent();
     for (const entry of this.tiles.values()) {
