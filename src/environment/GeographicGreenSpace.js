@@ -72,16 +72,21 @@ function createCoverageMask() {
   return context;
 }
 
+let _blurScratchCanvas = null;
+let _blurScratchContext = null;
+
 function finalizeCoverageMask(context) {
   if (!context?.canvas || typeof document === 'undefined') return;
-  const blurred = document.createElement('canvas');
-  blurred.width = blurred.height = maskSize;
-  const dst = blurred.getContext('2d', { alpha: false });
-  if (!dst) return;
-  // Apply blur once over the completed mask instead of re-blurring per polygon fill.
-  dst.filter = 'blur(1px)';
-  dst.drawImage(context.canvas, 0, 0);
-  context.drawImage(blurred, 0, 0);
+  if (!_blurScratchCanvas) {
+    _blurScratchCanvas = document.createElement('canvas');
+    _blurScratchCanvas.width = _blurScratchCanvas.height = maskSize;
+    _blurScratchContext = _blurScratchCanvas.getContext('2d', { alpha: false });
+  }
+  if (!_blurScratchContext) return;
+  // Apply blur once over the completed mask using a reused scratch canvas.
+  _blurScratchContext.filter = 'blur(1px)';
+  _blurScratchContext.drawImage(context.canvas, 0, 0);
+  context.drawImage(_blurScratchCanvas, 0, 0);
 }
 
 function drawCoverage(context, rings) {
@@ -184,21 +189,38 @@ function buildGreenGeometryFromDecoded(decodedPolygons, project, terrain, exclud
   return finalizeGreenGeometry(state);
 }
 
-const GREEN_SLICE_SIZE = 4;
+const GREEN_FACE_SLICE_SIZE = 16;
 
 async function buildGreenGeometryFromDecodedAsync(decodedPolygons, project, terrain, exclude = () => false, coverage = null, signal = null) {
   if (!decodedPolygons?.length) return null;
   const state = createGreenGeometryState(terrain, exclude, coverage);
-  let index = 0;
   let sliceStart = performance.now();
-  while (index < decodedPolygons.length) {
+  for (let i = 0; i < decodedPolygons.length; i++) {
     if (signal?.aborted) return null;
-    const end = Math.min(decodedPolygons.length, index + GREEN_SLICE_SIZE);
-    for (let i = index; i < end; i++) {
-      appendDecodedGreenPolygon(state, decodedPolygons[i], project);
+    const { colorHex, rings: wgsRings, faces } = decodedPolygons[i];
+    state.color.setHex(colorHex);
+    const rings = wgsRings.map(ring => ring.map(([latitude, longitude, u, v]) => {
+      const [localX, localZ] = project(latitude, longitude);
+      return { x: localX, y: localZ, u, v };
+    }));
+    const [outer] = rings;
+    if (!outer || outer.length < 3 || Math.abs(THREE.ShapeUtils.area(outer)) < 4) continue;
+    const flat = rings.flat();
+    if (!flat.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) continue;
+    const firstTriangle = state.triangles.length;
+    const vertices = flat.map(({ x, y, u, v }) => state.addVertex(x, y, u, v));
+    for (let f = 0; f < faces.length; f++) {
+      const face = faces[f];
+      state.pushTriangle(vertices[face[2]], vertices[face[1]], vertices[face[0]]);
+      if ((f + 1) % GREEN_FACE_SLICE_SIZE === 0 && f + 1 < faces.length
+        && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+        await sharedTileBudget.yieldTurn(signal);
+        if (signal?.aborted) return null;
+        sliceStart = performance.now();
+      }
     }
-    index = end;
-    if (index < decodedPolygons.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+    if (state.coverage && state.triangles.length > firstTriangle) drawCoverage(state.coverage, rings);
+    if (i + 1 < decodedPolygons.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
       await sharedTileBudget.yieldTurn(signal);
       sliceStart = performance.now();
     }
