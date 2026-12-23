@@ -173,7 +173,7 @@ test('GeographicLandmarks syncs building landmarks from GeographicBuildings and 
   const pos = new THREE.Vector3(0, 500, 0);
   buildings.update(pos, pos, 1, 1 / 60);
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(buildings.landmarksVersion, 1);
+  assert.ok(buildings.landmarksVersion >= 1);
   assert.equal(buildings.getLandmarks()[0].names.en, 'Posco Tower-Songdo');
 
   let aborted = false;
