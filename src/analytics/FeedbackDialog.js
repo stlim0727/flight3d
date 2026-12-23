@@ -11,6 +11,7 @@ let feedbackOverlay = null;
 let currentSim = null;
 let closeHandler = null;
 let sending = false;
+let submitFailed = false;
 let diagnosticsSnapshot = null;
 let fullReportSnapshot = null;
 let screenshotSnapshot = null;
@@ -125,8 +126,9 @@ export function openFeedbackDialog(sim = null, options = {}) {
   }
 
   const textarea = feedbackOverlay.querySelector('[data-feedback-text]');
-  // Closing a failed report must not erase its text or replace the incident snapshot.
-  if (!diagnosticsSnapshot || !textarea.value.trim()) {
+  // Only keep the previous snapshot/text when reopening after a failed send attempt.
+  if (!diagnosticsSnapshot || !submitFailed || !textarea.value.trim()) {
+    submitFailed = false;
     diagnosticsSnapshot = gatherUserFeedbackContext(currentSim);
     fullReportSnapshot = gatherUserFeedbackFullReport(currentSim);
     screenshotSnapshot = captureFeedbackScreenshot(currentSim);
@@ -474,6 +476,7 @@ function createFeedbackOverlay(getSim) {
     try {
       await sendUserFeedback({ report });
       accepted = true;
+      submitFailed = false;
       setStatus(`서버가 신고를 접수했습니다. 신고 ID: ${report.reportId}`);
       sim?.showToast?.(() => `서버가 신고를 접수했습니다. 신고 ID: ${report.reportId}`);
       messageInput.value = ''; expectedInput.value = ''; stepsInput.value = ''; contactInput.value = '';
@@ -481,6 +484,7 @@ function createFeedbackOverlay(getSim) {
       pendingReport = null; pendingSignature = null; diagnosticsSnapshot = null;
       fullReportSnapshot = null; screenshotSnapshot = null;
     } catch (error) {
+      submitFailed = true;
       setStatus(`${error.message} 신고 ID: ${report.reportId}`, true);
       status.scrollIntoView({ block: 'nearest' });
     } finally {
