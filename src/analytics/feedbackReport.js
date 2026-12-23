@@ -1,6 +1,7 @@
 import { createSortie } from '../replay/ReplayStore.js';
 import { worldPositionToWgs84 } from '../geospatial/airportGeodesy.js';
 import { longTaskSummary, windowSummary } from '../core/inputLatency.js';
+import { getWorkerMessagesInWindow } from '../core/workerTrace.js';
 
 const finite = value => Number.isFinite(value) ? value : null;
 const vector = value => value ? ['x', 'y', 'z'].map(axis => finite(value[axis])) : null;
@@ -222,6 +223,12 @@ function gatherLongTaskDiagnostics(sim) {
     : (typeof performance !== 'undefined' ? performance.now() : 0);
   const tasks = Array.isArray(state.longTasks) ? state.longTasks : [];
   const frames = Array.isArray(state.longFrames) ? state.longFrames : [];
+  const longFrames = frames.slice(-MAX_RECENT_LONGTASKS).map(frame => {
+    const hasWorker = Array.isArray(frame?.scripts) && frame.scripts.some(s => s?.invoker === 'Worker.onmessage');
+    if (!hasWorker) return frame;
+    const workers = getWorkerMessagesInWindow(frame.startMs, frame.startMs + frame.durationMs);
+    return workers.length ? { ...frame, workers } : frame;
+  });
   return {
     last30s: longTaskSummary(state, nowMs - 30_000, nowMs),
     retained: longTaskSummary(state, -Infinity, nowMs),
@@ -229,7 +236,7 @@ function gatherLongTaskDiagnostics(sim) {
       startMs: finite(task?.startMs),
       durationMs: finite(task?.durationMs),
     })),
-    ...(frames.length ? { longFrames: frames.slice(-MAX_RECENT_LONGTASKS) } : {}),
+    ...(longFrames.length ? { longFrames } : {}),
     inputWorst30s: windowSummary(state, nowMs - 30_000, nowMs),
     capability: state.capability ? { ...state.capability } : null,
   };

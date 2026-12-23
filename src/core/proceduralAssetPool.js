@@ -1,6 +1,7 @@
 import { generateEffectAtlasData } from '../effects/effectFlipbookData.js';
 import { createCloudDensityData } from '../environment/cloudDensityData.js';
 import { generateAllTerrainTextureBuffers } from '../environment/terrainTextureData.js';
+import { recordWorkerMessage } from './workerTrace.js';
 
 let worker = null;
 let workerFailed = false;
@@ -24,6 +25,7 @@ function getWorker() {
       const entry = pending.get(id);
       if (!entry) return;
       pending.delete(id);
+      recordWorkerMessage('proceduralAssets', entry.type);
       if (ok) entry.resolve(result);
       else entry.reject(new Error(error || 'Worker task failed'));
     });
@@ -53,7 +55,7 @@ export function requestProceduralAsset(type, payload = {}) {
   }
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { type, resolve, reject });
     activeWorker.postMessage({ id, type, payload });
   }).catch(() => runSyncFallback(type, payload));
 }
