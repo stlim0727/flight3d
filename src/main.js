@@ -526,6 +526,7 @@ class FlightSimulator {
       verifiedGltfLoader: this.verifiedGltfLoader,
     });
     this.addonVessels.replayRecorder = this.replayRecorder;
+    this.replayRecorder.attachVesselLayer?.(this.addonVessels);
     this.collisionDetector = new CollisionDetector(
       null,
       null,

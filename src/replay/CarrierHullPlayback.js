@@ -29,6 +29,12 @@ export function createCarrierHullPlayback(layer, track, { createLoader = null } 
   const loader = createLoader?.() ?? layer._loader ?? null;
   let disposed = false;
   if (loader) {
+    if (typeof layer.pinAsset === 'function') {
+      layer.pinAsset(descriptor.model);
+    } else if (layer._assetPins && layer._loader === loader) {
+      layer._assetPins.set(descriptor.model.url, descriptor.model);
+      layer._loader.assetForUrl = url => layer._assetPins.get(url) ?? null;
+    }
     loader.load(descriptor.model.url, gltf => {
       if (disposed || layer.views.get(instance.id) !== root) {
         layer._disposeObjectTree(gltf.scene);

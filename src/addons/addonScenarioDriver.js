@@ -67,6 +67,7 @@ export function createAddonScenarioDriver(sim, {
     scriptEffects = null;
     scriptEntities?.dispose();
     scriptEntities = null;
+    sim.replayRecorder?.attachEntityLayer?.(null);
     scriptPool?.dispose();
     scriptPool = null;
     scriptHosts = [];
@@ -86,10 +87,14 @@ export function createAddonScenarioDriver(sim, {
       const needed = antiAirCount + (raidApproach ? 12 : 0);
       scriptEntities = createEntities(
         sim.scene,
-        needed > 0
-          ? { maxPending: Math.max(12, needed), maxActive: Math.max(16, needed), maxSpawns: Math.max(64, needed + 32) }
-          : undefined,
+        {
+          ...(needed > 0
+            ? { maxPending: Math.max(12, needed), maxActive: Math.max(16, needed), maxSpawns: Math.max(64, needed + 32) }
+            : {}),
+          onChange: event => sim.replayRecorder?.recordEntityEvent?.(event),
+        },
       );
+      sim.replayRecorder?.attachEntityLayer?.(scriptEntities);
     }
     if (sim.scene && descriptors.some(script => script.capabilities.includes('fx.emit'))) {
       scriptEffects = createScenarioEffects(sim.scene);

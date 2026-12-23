@@ -1,5 +1,5 @@
 import { createCarrierLightPlayback } from '../replay/CarrierLightPlayback.js';
-import { createCarrierHullPlayback } from '../replay/CarrierHullPlayback.js';
+import { createEntityReplayPlayback } from '../replay/EntityReplayPlayback.js';
 import { CombatReplayPlayback } from '../replay/CombatReplayPlayback.js';
 import { sampleTrack, sampleRemote, trackDuration, findSpan, poseIsHeld, STATE_FIELDS, OBJECT_FIELDS } from '../replay/TrackSampler.js';
 import { RemoteAircraft } from '../multiplayer/RemoteAircraft.js';
@@ -220,13 +220,13 @@ export class ReplayDirector {
     this._combat.load(track.combat);
     this._carrierLight = createCarrierLightPlayback(sim.scene, track.metadata?.carrierLight);
     this._carrierLight?.seek(0);
-    this._hulls = (Array.isArray(track.metadata?.vessels) ? track.metadata.vessels : []).map(item =>
-      createCarrierHullPlayback(sim.addonVessels, {
-        descriptor: item.descriptor,
-        placement: { id: item.id, faction: item.faction, x: item.x, y: item.y, z: item.z },
-        velocity: item.velocity, headingDeg: item.headingDeg, startSec: item.startSec,
-      })).filter(Boolean);
-    this._hulls.forEach(hull => hull.seek(this.progressSec));
+    this._entities = createEntityReplayPlayback({
+      scene: sim.scene,
+      vesselLayer: sim.addonVessels,
+      metadata: track.metadata,
+    });
+    this._hulls = this._entities.items.filter(item => item.instance);
+    this._entities.seek(this.progressSec);
     this._carrierEffects = createCarrierLightPlayback(sim.scene, track.metadata?.carrierEffects, CARRIER_EFFECTS_KIND);
     this._carrierEffects?.seek(0);
     this._combat.seek(0);
@@ -274,7 +274,7 @@ export class ReplayDirector {
     this._combat?.seek(this.progressSec);
     this._carrierLight?.seek(this.progressSec);
     this._carrierEffects?.seek(this.progressSec);
-    this._hulls?.forEach(hull => hull.seek(this.progressSec));
+    this._entities?.seek(this.progressSec);
     this._applyPose(true);
     this._applyCombatLoadout();
     this.reseed();
@@ -328,7 +328,7 @@ export class ReplayDirector {
     this._combat?.update(this.paused ? 0 : dt * this.speed, this.progressSec);
     this._carrierLight?.seek(this.progressSec);
     this._carrierEffects?.seek(this.progressSec);
-    this._hulls?.forEach(hull => hull.seek(this.progressSec));
+    this._entities?.seek(this.progressSec);
     this._applyCombatLoadout();
     // Replay owns the rendered pose too: physics interpolation has no steps to blend.
     this.sim.renderPose.reset(this.sim.position, this.sim.quaternion);
@@ -374,7 +374,8 @@ export class ReplayDirector {
     this._combat?.stop();
     this._carrierLight?.dispose();
     this._carrierLight = null;
-    this._hulls?.forEach(hull => hull.dispose());
+    this._entities?.dispose();
+    this._entities = null;
     this._hulls = [];
     this._carrierEffects?.dispose();
     this._carrierEffects = null;
