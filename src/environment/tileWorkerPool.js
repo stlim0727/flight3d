@@ -1,3 +1,5 @@
+import { recordWorkerMessage } from '../core/workerTrace.js';
+
 /**
  * Shared least-loaded Web Worker pool for tile decoding and mesh generation.
  *
@@ -37,6 +39,7 @@ export function createTileWorkerPool({
         if (!entry) return;
         pending.delete(id);
         if (entry.slot.active > 0) entry.slot.active--;
+        recordWorkerMessage(name, entry.kind);
         if (ok) entry.resolve(result);
         else entry.reject(new Error(error || `${name} task failed`));
       });
@@ -93,7 +96,7 @@ export function createTileWorkerPool({
     const id = nextId++;
     slot.active++;
     return new Promise((resolve, reject) => {
-      pending.set(id, { slot, resolve, reject });
+      pending.set(id, { slot, kind: payload?.kind || 'default', resolve, reject });
       try {
         if (transfer?.length) slot.worker.postMessage({ id, payload }, transfer);
         else slot.worker.postMessage({ id, payload });
