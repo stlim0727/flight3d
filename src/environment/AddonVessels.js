@@ -240,8 +240,7 @@ export class AddonVesselLayer {
 
     const gen = this._clearGeneration;
     if (this._loader && descriptor.model?.url) {
-      this._assetPins.set(descriptor.model.url, descriptor.model);
-      this._loader.assetForUrl = url => this._assetPins.get(url) ?? null;
+      this.pinAsset(descriptor.model);
       this._loader.load(descriptor.model.url, gltf => {
         if (gen !== this._clearGeneration || this.views.get(instance.id) !== root) {
           this._disposeObjectTree(gltf.scene);
@@ -259,6 +258,12 @@ export class AddonVesselLayer {
       });
     }
     return instance;
+  }
+
+  pinAsset(model) {
+    if (!this._loader || !model?.url) return;
+    this._assetPins.set(model.url, model);
+    this._loader.assetForUrl = url => this._assetPins.get(url) ?? null;
   }
 
   clear() {

@@ -22,6 +22,47 @@ function exactArray(value, length) {
   return Array.isArray(value) && value.length === length && value.every(Number.isFinite) ? [...value] : null;
 }
 
+const ENTITY_SAMPLE_INTERVAL_SEC = 1.0;
+const MAX_RECORDED_ENTITIES = 64;
+const MAX_ENTITY_SAMPLES = 32;
+const round2 = value => Math.round(value * 100) / 100;
+const round1 = value => Math.round(value * 10) / 10;
+
+function validAssetRef(asset) {
+  if (!asset || typeof asset !== 'object') return null;
+  if (!/^https?:\/\//.test(asset.url ?? '') || asset.url.length > 2048) return null;
+  const sha256 = typeof asset.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(asset.sha256)
+    ? asset.sha256.toLowerCase()
+    : null;
+  const ref = { url: asset.url, ...(sha256 ? { sha256 } : {}) };
+  if (asset.transform && typeof asset.transform === 'object' && !Array.isArray(asset.transform)) {
+    ref.transform = structuredClone(asset.transform);
+  }
+  return ref;
+}
+
+function poseTuple(timeSec, pose) {
+  return [
+    round2(timeSec),
+    round2(pose.x ?? 0),
+    round2(pose.y ?? 0),
+    round2(pose.z ?? 0),
+    round1(pose.headingDeg ?? 0),
+    round1(pose.pitchDeg ?? 0),
+    round1(pose.rollDeg ?? 0),
+  ];
+}
+
+function slimEntitySamples(samples, maxCount) {
+  if (!Array.isArray(samples) || samples.length <= maxCount) return samples;
+  if (maxCount <= 1) return [samples[0]];
+  const result = [samples[0]];
+  const step = (samples.length - 1) / (maxCount - 1);
+  for (let i = 1; i < maxCount - 1; i++) result.push(samples[Math.round(i * step)]);
+  result.push(samples.at(-1));
+  return result;
+}
+
 export class ReplayRecorder {
   constructor({ maxTrackBytes, maxBase64Bytes } = {}) {
     this.maxTrackBytes = Number.isFinite(maxTrackBytes)
@@ -30,11 +71,25 @@ export class ReplayRecorder {
     this.maxBase64Bytes = Number.isFinite(maxBase64Bytes)
       ? maxBase64Bytes
       : base64ByteLength(this.maxTrackBytes);
+    this._vesselLayer = null;
+    this._entityLayer = null;
+    this._vesselDescriptors = new WeakMap();
+    this.vessels = [];
+    this.entities = new Map();
+    this._nextEntitySample = 0;
+  }
+
+  attachVesselLayer(layer) {
+    this._vesselLayer = layer ?? null;
+  }
+
+  attachEntityLayer(layer) {
+    this._entityLayer = layer ?? null;
   }
 
   start(metadata) {
     // A crash belongs to the sortie that had it, never to one started from its metadata.
-    const { crash, carrierLight, carrierEffects, vessels, ...sortie } = metadata ?? {};
+    const { crash, carrierLight, carrierEffects, vessels, entities, ...sortie } = metadata ?? {};
     this.metadata = sortie;
     this.active = true;
     this.overflow = false;
@@ -51,11 +106,22 @@ export class ReplayRecorder {
     this.carrierLight = null;
     this.carrierEffects = null;
     this.vessels = [];
+    this.entities = new Map();
+    this._nextEntitySample = ENTITY_SAMPLE_INTERVAL_SEC;
     this._combatTargets = new Map();
     this._nextBanditSample = 0;
     this._nextMissileSample = 0;
     this._nextDiagnosticSample = 0;
     this._lastCombatSystem = null;
+    // Snapshot world objects already alive in the attached layers (e.g. spectator
+    // takeover, debrief continue, or scenario restarts that call start() after spawn).
+    for (const instance of this._vesselLayer?.vessels ?? []) {
+      const descriptor = this._vesselDescriptors.get(instance) ?? instance?.descriptor;
+      if (descriptor) this.registerVessel(instance, descriptor);
+    }
+    for (const item of this._entityLayer?.snapshot?.() ?? []) {
+      this.recordEntityEvent({ op: 'spawn', ...item });
+    }
     this._measureMetadata();
   }
 
@@ -72,16 +138,114 @@ export class ReplayRecorder {
     if (!instance || !descriptor || typeof descriptor !== 'object') return;
     if (!/^https?:\/\//.test(descriptor.model?.url ?? '')
       || typeof descriptor.model?.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(descriptor.model.sha256)) return;
+    this._vesselDescriptors.set(instance, descriptor);
     if (this.vessels.some(item => item.instance === instance)) return;
+    const startSec = this.active ? this.elapsed : 0;
+    const x = instance.position?.x ?? 0;
+    const y = instance.position?.y ?? 0;
+    const z = instance.position?.z ?? 0;
+    const vx = instance.velocity?.x ?? 0;
+    const vz = instance.velocity?.z ?? 0;
+    const headingDeg = instance.headingDeg ?? 0;
     this.vessels.push({
-      instance, descriptor,
+      instance,
+      descriptor,
       pose: {
         id: instance.id, faction: instance.faction,
-        x: instance.position.x, y: instance.position.y, z: instance.position.z,
-        velocity: { x: instance.velocity.x, z: instance.velocity.z },
-        headingDeg: instance.headingDeg, startSec: this.active ? this.elapsed : 0,
+        x, y, z,
+        velocity: { x: vx, z: vz },
+        headingDeg, startSec,
       },
+      samples: [poseTuple(startSec, { x, y, z, headingDeg })],
     });
+  }
+
+  /** Record script-spawned world objects (spawn / setPose / despawn). */
+  recordEntityEvent(event) {
+    if (!this.active || !event || typeof event.id !== 'string') return;
+    const timeSec = this.elapsed;
+    if (event.op === 'spawn') {
+      const asset = validAssetRef(event.asset);
+      if (!asset || !event.pose) return;
+      if (this.entities.size >= MAX_RECORDED_ENTITIES && !this.entities.has(event.id)) return;
+      this.entities.set(event.id, {
+        id: event.id,
+        kind: 'object',
+        asset,
+        startSec: round2(timeSec),
+        endSec: null,
+        samples: [poseTuple(timeSec, event.pose)],
+      });
+      return;
+    }
+    const entry = this.entities.get(event.id);
+    if (!entry) return;
+    if (event.op === 'setPose' && event.pose) {
+      const tuple = poseTuple(timeSec, event.pose);
+      const last = entry.samples.at(-1);
+      if (last && Math.abs(last[1] - tuple[1]) < 0.05 && Math.abs(last[2] - tuple[2]) < 0.05
+        && Math.abs(last[3] - tuple[3]) < 0.05 && Math.abs(last[4] - tuple[4]) < 0.2
+        && Math.abs(last[5] - tuple[5]) < 0.2 && Math.abs(last[6] - tuple[6]) < 0.2) return;
+      if (entry.samples.length < MAX_ENTITY_SAMPLES) entry.samples.push(tuple);
+      else entry.samples[entry.samples.length - 1] = tuple;
+      return;
+    }
+    if (event.op === 'despawn') {
+      entry.endSec = round2(timeSec);
+    }
+  }
+
+  _sampleVessels() {
+    if (!this.vessels.length || this.elapsed + 1e-9 < this._nextEntitySample) return;
+    this._nextEntitySample = this.elapsed + ENTITY_SAMPLE_INTERVAL_SEC;
+    for (const item of this.vessels) {
+      const { instance, pose, samples } = item;
+      const x = instance.position?.x;
+      const y = instance.position?.y ?? 0;
+      const z = instance.position?.z;
+      const headingDeg = instance.headingDeg ?? pose.headingDeg;
+      if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+      // Only append a keyframe if the vessel deviated from constant-velocity extrapolation.
+      const elapsed = Math.max(0, this.elapsed - pose.startSec);
+      const predX = pose.x + pose.velocity.x * elapsed;
+      const predZ = pose.z + pose.velocity.z * elapsed;
+      const drifted = Math.hypot(x - predX, z - predZ) > 0.5
+        || Math.abs(y - pose.y) > 0.5
+        || Math.abs(headingDeg - pose.headingDeg) > 0.2;
+      if (!drifted) continue;
+      const tuple = poseTuple(this.elapsed, { x, y, z, headingDeg });
+      if (samples.length < MAX_ENTITY_SAMPLES) samples.push(tuple);
+      else samples[samples.length - 1] = tuple;
+    }
+  }
+
+  _buildEntityMetadata(maxSamples = MAX_ENTITY_SAMPLES) {
+    const out = [];
+    for (const item of this.vessels) {
+      const asset = validAssetRef(item.descriptor?.model);
+      if (!asset) continue;
+      const entry = {
+        id: item.pose.id,
+        kind: 'vessel',
+        ...(item.pose.faction ? { faction: item.pose.faction } : {}),
+        asset,
+        startSec: round2(item.pose.startSec),
+        velocity: { x: round2(item.pose.velocity.x), z: round2(item.pose.velocity.z) },
+        samples: slimEntitySamples(item.samples, maxSamples),
+      };
+      out.push(entry);
+    }
+    for (const item of this.entities.values()) {
+      out.push({
+        id: item.id,
+        kind: 'object',
+        asset: item.asset,
+        startSec: item.startSec,
+        ...(item.endSec != null ? { endSec: item.endSec } : {}),
+        samples: slimEntitySamples(item.samples, maxSamples),
+      });
+    }
+    return out;
   }
 
   /** @param quaternion the authoritative body attitude; a pose track cannot be rebuilt from attitude angles. */
@@ -90,6 +254,7 @@ export class ReplayRecorder {
     this.elapsed += dt;
     this._lastCombatSystem = combat;
     this._observeCombat(combat);
+    this._sampleVessels();
     if (!telemetry || !REQUIRED.every(key => Number.isFinite(telemetry[key]))) return;
     if (!isQuaternion(quaternion)) return;
     this.validDuration += dt;
@@ -460,6 +625,21 @@ export class ReplayRecorder {
     if (this.samples.length < 2 || this.validDuration + 1e-9 < REPLAY_MIN_DURATION_SEC) {
       this.active = false;
       return null;
+    }
+    if (this.vessels.length || this.entities.size) {
+      // Write compact unified entities first; decimate keyframes under tight budgets
+      // instead of silently dropping carriers or world objects.
+      let entities = this._buildEntityMetadata(MAX_ENTITY_SAMPLES);
+      for (const limit of [MAX_ENTITY_SAMPLES, 8, 2, 1]) {
+        entities = this._buildEntityMetadata(limit);
+        this.metadata.entities = entities;
+        this._measureMetadata();
+        if (this.samples.length <= this.capacity()) break;
+      }
+      if (this.samples.length > this.capacity()) {
+        delete this.metadata.entities;
+        this._measureMetadata();
+      }
     }
     if (this.vessels.length) {
       this.metadata.vessels = this.vessels.map(item => ({

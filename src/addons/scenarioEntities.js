@@ -35,6 +35,7 @@ export function createScenarioEntities(scene, {
   maxPending = DEFAULT_MAX_PENDING,
   maxActive = MAX_ACTIVE,
   maxSpawns = MAX_SPAWNS,
+  onChange = null,
 } = {}) {
   const entities = new Map();
   let elapsed = 0;
@@ -46,11 +47,14 @@ export function createScenarioEntities(scene, {
     entity.abort.abort();
     entity.root.removeFromParent();
     if (entity.model) disposeModel(entity.model);
+    onChange?.({ op: 'despawn', id: key });
   }
 
   // Models face -Z. Heading turns clockwise from above, positive pitch raises
   // the nose and positive roll lowers the right wing.
   function setPose(entity, { x, y, z, headingDeg, pitchDeg = 0, rollDeg = 0 }, duration = 0) {
+    const pose = { x, y, z, headingDeg, pitchDeg, rollDeg };
+    entity.lastPose = pose;
     const position = new Vector3(x, y, z);
     const rotation = new Quaternion().setFromEuler(new Euler(pitchDeg * DEG, -headingDeg * DEG, -rollDeg * DEG, 'YXZ'));
     if (duration === 0) {
@@ -67,10 +71,11 @@ export function createScenarioEntities(scene, {
   }
 
   async function spawn(key, owner, asset, pose) {
-    const entity = { owner, root: new Group(), abort: new AbortController(), model: null, motion: null };
+    const entity = { owner, asset, lastPose: null, root: new Group(), abort: new AbortController(), model: null, motion: null };
     entity.root.name = key;
     setPose(entity, pose);
     entities.set(key, entity);
+    onChange?.({ op: 'spawn', id: key, asset, pose: entity.lastPose });
     pending++;
     spawns++;
     try {
@@ -101,6 +106,14 @@ export function createScenarioEntities(scene, {
     getAnchor(owner, id) {
       return entities.get(`${owner}:${id}`)?.root ?? null;
     },
+    snapshot() {
+      const items = [];
+      for (const [id, entity] of entities) {
+        if (!entity.asset?.url || !entity.lastPose) continue;
+        items.push({ id, asset: entity.asset, pose: { ...entity.lastPose } });
+      }
+      return items;
+    },
     apply(owner, assets, operations) {
       for (const operation of operations) {
         const key = `${owner}:${operation.id}`;
@@ -111,7 +124,10 @@ export function createScenarioEntities(scene, {
             void spawn(key, owner, assets.find(asset => asset.id === operation.assetId), operation.pose);
             break;
           case 'setPose':
-            if (entity) setPose(entity, operation.pose, operation.lerpSec);
+            if (entity) {
+              setPose(entity, operation.pose, operation.lerpSec);
+              onChange?.({ op: 'setPose', id: key, pose: entity.lastPose });
+            }
             break;
           case 'despawn':
             if (entity) remove(key, entity);
