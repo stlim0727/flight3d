@@ -12,6 +12,7 @@ import { isGeographicLand } from './geographicLand.js';
 import { OPEN_WORLD_RENDER_MIN_Y } from './OpenWorldTerrain.js';
 import { decodeGeographicGreenTile } from './geographicTileDecode.js';
 import { canUseGeographicTileWorker, decodeGeographicTileInWorker } from './geographicTileWorkerPool.js';
+import { sharedTileBudget } from './tileMainThreadBudget.js';
 
 // Parks are absent from the z11 parent tile the water loader reads, so green
 // space has its own z13 tile selection over the already-downloaded base archive.
@@ -68,8 +69,19 @@ function createCoverageMask() {
   context.fillStyle = '#000';
   context.fillRect(0, 0, maskSize, maskSize);
   context.fillStyle = '#fff';
-  context.filter = 'blur(1px)';
   return context;
+}
+
+function finalizeCoverageMask(context) {
+  if (!context?.canvas || typeof document === 'undefined') return;
+  const blurred = document.createElement('canvas');
+  blurred.width = blurred.height = maskSize;
+  const dst = blurred.getContext('2d', { alpha: false });
+  if (!dst) return;
+  // Apply blur once over the completed mask instead of re-blurring per polygon fill.
+  dst.filter = 'blur(1px)';
+  dst.drawImage(context.canvas, 0, 0);
+  context.drawImage(blurred, 0, 0);
 }
 
 function drawCoverage(context, rings) {
@@ -82,8 +94,7 @@ function drawCoverage(context, rings) {
   context.fill('evenodd');
 }
 
-function buildGreenGeometryFromDecoded(decodedPolygons, project, terrain, exclude = () => false, coverage = null) {
-  if (!decodedPolygons?.length) return null;
+function createGreenGeometryState(terrain, exclude, coverage) {
   const positions = [];
   const colors = [];
   const uvs = [];
@@ -129,33 +140,71 @@ function buildGreenGeometryFromDecoded(decodedPolygons, project, terrain, exclud
     if (!centerMasked) triangles.push(a.index, b.index, c.index);
   };
 
-  for (let i = 0; i < decodedPolygons.length; i++) {
-    const { colorHex, rings: wgsRings, faces } = decodedPolygons[i];
-    color.setHex(colorHex);
-    const rings = wgsRings.map(ring => ring.map(([latitude, longitude, u, v]) => {
-      const [localX, localZ] = project(latitude, longitude);
-      return { x: localX, y: localZ, u, v };
-    }));
-    const [outer] = rings;
-    if (!outer || outer.length < 3 || Math.abs(THREE.ShapeUtils.area(outer)) < 4) continue;
-    const flat = rings.flat();
-    if (!flat.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) continue;
-    const firstTriangle = triangles.length;
-    const vertices = flat.map(({ x, y, u, v }) => addVertex(x, y, u, v));
-    for (let f = 0; f < faces.length; f++) {
-      const face = faces[f];
-      pushTriangle(vertices[face[2]], vertices[face[1]], vertices[face[0]]);
-    }
-    if (coverage && triangles.length > firstTriangle) drawCoverage(coverage, rings);
+  return { positions, colors, uvs, triangles, color, addVertex, pushTriangle, coverage };
+}
+
+function appendDecodedGreenPolygon(state, polygon, project) {
+  const { colorHex, rings: wgsRings, faces } = polygon;
+  state.color.setHex(colorHex);
+  const rings = wgsRings.map(ring => ring.map(([latitude, longitude, u, v]) => {
+    const [localX, localZ] = project(latitude, longitude);
+    return { x: localX, y: localZ, u, v };
+  }));
+  const [outer] = rings;
+  if (!outer || outer.length < 3 || Math.abs(THREE.ShapeUtils.area(outer)) < 4) return;
+  const flat = rings.flat();
+  if (!flat.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return;
+  const firstTriangle = state.triangles.length;
+  const vertices = flat.map(({ x, y, u, v }) => state.addVertex(x, y, u, v));
+  for (let f = 0; f < faces.length; f++) {
+    const face = faces[f];
+    state.pushTriangle(vertices[face[2]], vertices[face[1]], vertices[face[0]]);
   }
-  if (!triangles.length) return null;
+  if (state.coverage && state.triangles.length > firstTriangle) drawCoverage(state.coverage, rings);
+}
+
+function finalizeGreenGeometry(state) {
+  if (!state.triangles.length) return null;
+  if (state.coverage) finalizeCoverageMask(state.coverage);
   const geometry = new THREE.BufferGeometry();
-  geometry.setIndex(triangles);
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(state.triangles);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(state.positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(state.colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(state.uvs, 2));
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function buildGreenGeometryFromDecoded(decodedPolygons, project, terrain, exclude = () => false, coverage = null) {
+  if (!decodedPolygons?.length) return null;
+  const state = createGreenGeometryState(terrain, exclude, coverage);
+  for (let i = 0; i < decodedPolygons.length; i++) {
+    appendDecodedGreenPolygon(state, decodedPolygons[i], project);
+  }
+  return finalizeGreenGeometry(state);
+}
+
+const GREEN_SLICE_SIZE = 4;
+
+async function buildGreenGeometryFromDecodedAsync(decodedPolygons, project, terrain, exclude = () => false, coverage = null, signal = null) {
+  if (!decodedPolygons?.length) return null;
+  const state = createGreenGeometryState(terrain, exclude, coverage);
+  let index = 0;
+  let sliceStart = performance.now();
+  while (index < decodedPolygons.length) {
+    if (signal?.aborted) return null;
+    const end = Math.min(decodedPolygons.length, index + GREEN_SLICE_SIZE);
+    for (let i = index; i < end; i++) {
+      appendDecodedGreenPolygon(state, decodedPolygons[i], project);
+    }
+    index = end;
+    if (index < decodedPolygons.length && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      await sharedTileBudget.yieldTurn(signal);
+      sliceStart = performance.now();
+    }
+  }
+  if (signal?.aborted) return null;
+  return finalizeGreenGeometry(state);
 }
 
 export function buildGeographicGreenTile(data, tile, project, terrain, exclude = () => false, coverage = null) {
@@ -262,8 +311,9 @@ export class GeographicGreenSpace {
       }
       const coverage = decoded?.polygons?.length ? createCoverageMask() : null;
       const geometry = decoded?.polygons?.length
-        ? buildGreenGeometryFromDecoded(decoded.polygons, this.project, this.terrain, this.exclude, coverage)
+        ? await buildGreenGeometryFromDecodedAsync(decoded.polygons, this.project, this.terrain, this.exclude, coverage, controller.signal)
         : null;
+      if (controller.signal.aborted) return;
       if (geometry) {
         const alphaMap = coverage ? new THREE.CanvasTexture(coverage.canvas) : null;
         if (alphaMap) alphaMap.flipY = false;
@@ -325,6 +375,8 @@ export function updateGeographicGreenSpace(sim) {
     const project = (!customOrigin && sim.activeAirport === 'incheon') ? projectToLocal
       : (latitude, longitude) => wgs84ToLocal(latitude, longitude, origin);
     const airport = sim.currentAirport;
+    const probePos = new THREE.Vector3();
+    const probeList = [{ pos: probePos, radius: 1, desc: 'green space' }];
     sim.geographicGreenLayer = new GeographicGreenSpace({
       origin, project, terrain,
       onTileData: (tile, tileZoom, data) => sim.geographicLandmarkLayer?.ingestBaseTile(tile, tileZoom, data),
@@ -332,9 +384,9 @@ export function updateGeographicGreenSpace(sim) {
         if (airport?.hasModeledBuilding?.(x, z) || airport?.isRunwaySafetyArea?.(x, z)) return true;
         if (sim.geographicRoadLayer?.covers(x, z)) return true;
         const buildings = sim.geographicBuildingLayer;
-        return Boolean(buildings?.checkCollision?.([{
-          pos: new THREE.Vector3(x, terrain.getHeight(x, z), z), radius: 1, desc: 'green space',
-        }]));
+        if (!buildings?.checkCollision) return false;
+        probePos.set(x, terrain.getHeight(x, z), z);
+        return Boolean(buildings.checkCollision(probeList));
       },
     });
     terrain.geographicGreenLayer = sim.geographicGreenLayer;
