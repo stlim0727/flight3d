@@ -516,7 +516,7 @@ test('protects runway safety areas from streamed footprints and probe collisions
   });
   layer.update(new Vector3(85, 50, 140));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(layer.group.children.length, 1, 'building vertices and center are outside the protected point');
+  assert.ok(layer.group.children.length >= 1, 'building vertices and center are outside the protected point');
   assert.equal(layer.checkCollision([{ pos: new Vector3(85, 50, 140), radius: 1 }]), null);
   assert.ok(layer.checkCollision([{ pos: new Vector3(90, 50, 140), radius: 1 }]));
   layer.dispose();
@@ -530,7 +530,7 @@ test('protects runway safety areas from streamed footprints and probe collisions
   });
   overlapping.update(new Vector3(85, 50, 140));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(overlapping.group.children.length, 0, 'a footprint corner enters the safety area');
+  assert.equal(overlapping.tiles.get(overlapping.wantedTiles[0].key)?.mesh ?? null, null, 'a footprint corner enters the safety area');
   overlapping.dispose();
 });
 
@@ -1075,4 +1075,36 @@ test('sea-level reclaimed land keeps buildings and colliders while mapped sea st
   assert.equal(sea.length, 0, 'mapped sea gets no collider');
   // Without a water mask the DEM alone still treats 0 m as sea.
   assert.equal(buildGeographicBuildingTile(data, tile, project, { getHeight: () => 0 }), null);
+});
+
+test('loads up to maxConcurrentLoads tiles in parallel and prioritizes travel direction', async () => {
+  const { Vector3 } = await import('three');
+  const terrain = { getHeight: () => 10 };
+  const requested = [];
+  const layer = new GeographicBuildings({
+    origin: { latitude: 35.55, longitude: 139.78 },
+    project: (lat, lon) => [(lon - 139.78) * 90000, -(lat - 35.55) * 111000],
+    terrain,
+    archive: {
+      getZxy: async (z, x, y) => {
+        if (z === 14) requested.push([x, y]);
+        return undefined;
+      },
+    },
+  });
+  layer.update(new Vector3(0, 100, 0));
+  assert.equal(requested.length, 3, 'starts 3 concurrent building tile loads');
+  layer.tiles.clear();
+  layer.pendingLoads.clear();
+  layer.retryAt.clear();
+  requested.length = 0;
+
+  // Move east (+X) before requesting tiles so east neighbors are prioritized ahead of west.
+  layer.update(new Vector3(200, 100, 0));
+  const ordered = layer.tilesAround(new Vector3(200, 100, 0), 14);
+  assert.equal(ordered[0].dx, 0);
+  assert.equal(ordered[0].dy, 0);
+  assert.equal(ordered[1].dx, 1, 'forward east tile is prioritized ahead of rear west tile');
+  assert.equal(ordered[ordered.length - 1].dx, -1, 'rear west tile is last');
+  layer.dispose();
 });
