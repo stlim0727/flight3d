@@ -219,13 +219,14 @@ function disposeGreenMesh(mesh) {
 }
 
 export class GeographicGreenSpace {
-  constructor({ origin, project, terrain, exclude, archive = source, onTileData = null }) {
+  constructor({ origin, project, terrain, exclude, archive = source, onTileData = null, renderOverlay = true }) {
     this.origin = origin;
     this.project = project;
     this.terrain = terrain;
     this.exclude = exclude ?? (() => false);
     this.archive = archive;
     this.onTileData = onTileData;
+    this.renderOverlay = renderOverlay;
     this.group = new THREE.Group();
     this.group.name = 'Geographic parks and green space';
     this.tiles = new Map();
@@ -292,6 +293,11 @@ export class GeographicGreenSpace {
       const response = await this.archive.getZxy(zoom, tile.x, tile.y, controller.signal);
       if (controller.signal.aborted) return;
       if (response?.data) this.onTileData?.(tile, zoom, response.data);
+      if (!this.renderOverlay) {
+        this.tiles.set(tile.key, null);
+        this.retryAt.delete(tile.key);
+        return;
+      }
       let decoded = null;
       if (response?.data && canUseGeographicTileWorker()) {
         try {
@@ -374,24 +380,16 @@ export function updateGeographicGreenSpace(sim) {
   if (origin && terrain?.mesh && !sim.geographicGreenLayer) {
     const project = (!customOrigin && sim.activeAirport === 'incheon') ? projectToLocal
       : (latitude, longitude) => wgs84ToLocal(latitude, longitude, origin);
-    const airport = sim.currentAirport;
-    const probePos = new THREE.Vector3();
-    const probeList = [{ pos: probePos, radius: 1, desc: 'green space' }];
     sim.geographicGreenLayer = new GeographicGreenSpace({
       origin, project, terrain,
+      // Satellite imagery (z15–z17) already renders parks/grass photorealistically.
+      // Keep base z13 fetches solely to feed streaming landmarks without procedural overlays.
+      renderOverlay: false,
       onTileData: (tile, tileZoom, data) => sim.geographicLandmarkLayer?.ingestBaseTile(tile, tileZoom, data),
-      exclude: (x, z) => {
-        if (airport?.hasModeledBuilding?.(x, z) || airport?.isRunwaySafetyArea?.(x, z)) return true;
-        if (sim.geographicRoadLayer?.covers(x, z)) return true;
-        const buildings = sim.geographicBuildingLayer;
-        if (!buildings?.checkCollision) return false;
-        probePos.set(x, terrain.getHeight(x, z), z);
-        return Boolean(buildings.checkCollision(probeList));
-      },
     });
     terrain.geographicGreenLayer = sim.geographicGreenLayer;
     terrain.mesh.add(sim.geographicGreenLayer.group);
   }
   sim.geographicGreenLayer?.update(sim.position, sim.camera.position);
-  setMapAttributionSource('geographic-green-attribution', Boolean(sim.geographicGreenLayer?.tiles.size));
+  setMapAttributionSource('geographic-green-attribution', Boolean(sim.geographicGreenLayer?.renderOverlay && sim.geographicGreenLayer?.tiles.size));
 }
