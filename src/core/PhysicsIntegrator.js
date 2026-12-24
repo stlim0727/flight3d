@@ -177,24 +177,35 @@ export class PhysicsIntegratorMethods {
       const dx = this.position.x - heli.position[0];
       const dy = this.position.y - heli.position[1];
       const dz = this.position.z - heli.position[2];
+      const curGroundY = groundHeightAt(this.position.x, this.position.z);
+      let terrainTileSnapped = false;
       if (dx * dx + dy * dy + dz * dz > 4.0) {
-        const gY = groundHeightAt(this.position.x, this.position.z);
-        const safeY = Math.max(this.position.y, gY - heli.specs.skidBottomY + 0.05);
+        const safeY = Math.max(this.position.y, curGroundY - heli.specs.skidBottomY + 0.05);
         heli.position = [this.position.x, safeY, this.position.z];
         heli.velocity = [this.linearVelocity.x, this.linearVelocity.y, this.linearVelocity.z];
         heli.quaternion = [this.quaternion.x, this.quaternion.y, this.quaternion.z, this.quaternion.w];
         heli.angularVelocity = [0, 0, 0];
         heli.engineOn = true;
         heli.rotorOmega = heli.omegaNominal;
-        heli.agl = Math.max(0, safeY + heli.specs.skidBottomY - gY);
+        heli.agl = Math.max(0, safeY + heli.specs.skidBottomY - curGroundY);
         heli.onGround = heli.agl < 0.25;
         heli.clearForceTrim();
+        this._prevHeliGroundY = curGroundY;
+        terrainTileSnapped = true;
         if (this.controls) {
           this.controls.virtualElevator = null;
           this.controls.virtualAileron = null;
           this.controls.virtualRudder = null;
         }
+      } else if (typeof this._prevHeliGroundY === 'number' && curGroundY - this._prevHeliGroundY > 3.0) {
+        // Streamed DEM tile just arrived beneath the helicopter (e.g. Jamsil 0 -> 22.5 m).
+        // Lift the helicopter cleanly with the new ground datum instead of exploding/crashing.
+        const liftY = curGroundY - this._prevHeliGroundY;
+        heli.position[1] = Math.max(heli.position[1] + liftY, curGroundY - heli.specs.skidBottomY + 0.05);
+        this.position.y = heli.position[1];
+        terrainTileSnapped = true;
       }
+      this._prevHeliGroundY = curGroundY;
 
       this.controls.update(dt, this.telemetry.iasKnots, this.currentAircraftId);
       const t = heli.step(dt, {
@@ -247,7 +258,7 @@ export class PhysicsIntegratorMethods {
       });
       this.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
 
-      const rotorStrike = detectRotorStrike(t, groundHeightAt, heli.specs);
+      const rotorStrike = terrainTileSnapped ? null : detectRotorStrike(t, groundHeightAt, heli.specs);
       if (rotorStrike) {
         // Immediate mechanical disintegration: rotor stops driving on impact
         heli.engineOn = false;
