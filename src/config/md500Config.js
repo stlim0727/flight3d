@@ -5,11 +5,24 @@ import { MD500_SPECS } from '../physics/HelicopterPhysics.js';
  * Physical rotor/mass parameters are sourced from MD500_SPECS so rendering,
  * collision/skid contact, and HelicopterPhysics share one source of truth.
  */
+export const MD500_MASS_DISTRIBUTION = Object.freeze({
+  referenceMassKg: MD500_SPECS.massKg,
+  tanks: Object.freeze([
+    Object.freeze({ id: 'center', capacityKg: 195, priority: 0, position: Object.freeze({ x: 0, y: -0.35, z: 0.1 }) }),
+  ]),
+  stations: Object.freeze([
+    Object.freeze({ id: 'cabin', capacityKg: 494, position: Object.freeze({ x: 0, y: -0.1, z: -0.4 }) }),
+  ]),
+  parts: Object.freeze([]),
+});
+
 export const MD500_CONFIG = Object.freeze({
   id: 'MD500',
   name: 'MD 500',
   shortName: 'MD 500',
+  description: 'Single-turbine light utility helicopter with five-blade main rotor and skid landing gear',
   isHelicopter: true,
+  massDistribution: MD500_MASS_DISTRIBUTION,
   specs: Object.freeze({
     type: 'helicopter',
     category: 'light-utility',
@@ -23,10 +36,29 @@ export const MD500_CONFIG = Object.freeze({
   }),
   massProperties: Object.freeze({
     emptyMassKg: 672,
+    emptyWeightKg: 672,
     maxTakeoffMassKg: 1361,
+    maxTakeoffWeightKg: 1361,
     currentMassKg: MD500_SPECS.massKg,
     fuelCapacityKg: 195,
     wingAreaM2: Math.PI * MD500_SPECS.rotorRadiusM ** 2,
+    Ixx: MD500_SPECS.ixx,
+    Iyy: MD500_SPECS.iyy,
+    Izz: MD500_SPECS.izz,
+  }),
+  propulsion: Object.freeze({
+    numEngines: 1,
+    engineName: 'Allison 250-C20B',
+    maxStaticThrustPerEngineN: 18500.0,
+    idleN1Percent: 60.0,
+    togaN1Percent: 100.0,
+    spoolUpTimeSec: 1.5,
+    spoolDownTimeSec: 2.0,
+    reverseThrustEfficiency: 0.0,
+    baseFuelFlowKgPerHour: 45.0,
+    maxFuelFlowKgPerHour: 110.0,
+    fuelCapacityKg: 195.0,
+    momentArmMeters: 0.0,
   }),
   aerodynamics: Object.freeze({
     wingAreaM2: Math.PI * MD500_SPECS.rotorRadiusM ** 2,
@@ -57,6 +89,10 @@ export const MD500_CONFIG = Object.freeze({
     cockpitOffset: Object.freeze([0.32, 0.25, -0.78]),
     chaseDistance: 13.5,
     chaseHeight: 3.8,
+  }),
+  cockpit: Object.freeze({
+    captainEyePos: Object.freeze({ x: 0.32, y: 0.25, z: -0.78 }),
+    chaseDistance: 13.5,
   }),
   dimensions: Object.freeze({
     wingspanM: MD500_SPECS.rotorRadiusM * 2,
