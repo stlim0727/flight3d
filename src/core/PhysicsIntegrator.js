@@ -7,6 +7,7 @@ import { cockpitCasterState } from '../aircraft/CockpitLighting.js';
 import { GForceFilter } from '../physics/loadFactor.js';
 import { BODY_SUPPORT_POINTS, resolveBodySupportPoints } from '../physics/groundContacts.js';
 import { FlightPhysicsCore } from '../physics/FlightPhysicsCore.js';
+import { HelicopterPhysics } from '../physics/HelicopterPhysics.js';
 import { stepPhysics } from './physicsTiming.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { FLOW } from '../ui/GameFlowController.js';
@@ -165,8 +166,8 @@ export class PhysicsIntegratorMethods {
       ? (pos, time, out) => this.windField.sample(pos, time, out)
       : null;
 
-    if (this.currentAircraftId === 'MD500' && this.helicopterPhysics && !this.isCrashed) {
-      const heli = this.helicopterPhysics;
+    if (this.currentAircraftId === 'MD500' && !this.isCrashed) {
+      const heli = this.helicopterPhysics ??= new HelicopterPhysics();
       const groundHeightAt = (x, z) => groundSurface?.getGroundHeight?.(x, z) ?? 0;
 
       // Keep HelicopterPhysics synchronized whenever a scenario spawn, resetPosition,
