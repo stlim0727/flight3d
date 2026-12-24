@@ -27,18 +27,18 @@ export const JAMSIL_HELI_ORIGIN = Object.freeze({
 export function buildJamsilHeliWaypoints(x0 = 0, z0 = 0, gY0 = 0) {
   return [
     // Phase 1: vertical liftoff to clear ground effect into stable hover
-    { id: 'liftoff', stage: 'LIFTOFF', x: x0, z: z0, altM: gY0 + 32, speedMps: 0, maxTiltDeg: 10, maxClimbMps: 6.5, acceptDistM: 12, acceptAltM: 5 },
+    { id: 'liftoff', stage: 'LIFTOFF', x: x0, z: z0, altM: gY0 + 24, speedMps: 0, maxTiltDeg: 10, maxClimbMps: 6.5, acceptDistM: 12, acceptAltM: 5 },
     // Phase 2: nose-down ETL acceleration dash westbound toward Lotte corridor
-    { id: 'dash-1', stage: 'DEPARTURE', x: x0 - 240, z: z0 - 120, altM: gY0 + 48, speedMps: 30, maxTiltDeg: 34, acceptDistM: 32 },
-    // Phase 3: acrobatic S-curve slalom weaving between high-rise blocks
-    { id: 'weave-1', stage: 'WEAVE', x: x0 - 500, z: z0 - 20, altM: gY0 + 78, speedMps: 34, maxTiltDeg: 40, acceptDistM: 34 },
-    { id: 'weave-2', stage: 'WEAVE', x: x0 - 760, z: z0 - 210, altM: gY0 + 42, speedMps: 36, maxTiltDeg: 42, acceptDistM: 34 },
-    { id: 'weave-3', stage: 'WEAVE', x: x0 - 1020, z: z0 - 40, altM: gY0 + 88, speedMps: 34, maxTiltDeg: 40, acceptDistM: 34 },
+    { id: 'dash-1', stage: 'DEPARTURE', x: x0 - 240, z: z0 - 110, altM: gY0 + 30, speedMps: 30, maxTiltDeg: 38, acceptDistM: 34 },
+    // Phase 3: ultra-low acrobatic S-curve slalom carving between high-rise towers
+    { id: 'weave-1', stage: 'WEAVE', x: x0 - 480, z: z0 - 15, altM: gY0 + 44, speedMps: 34, maxTiltDeg: 46, acceptDistM: 36 },
+    { id: 'weave-2', stage: 'WEAVE', x: x0 - 740, z: z0 - 190, altM: gY0 + 24, speedMps: 36, maxTiltDeg: 48, acceptDistM: 36 },
+    { id: 'weave-3', stage: 'WEAVE', x: x0 - 980, z: z0 - 30, altM: gY0 + 48, speedMps: 34, maxTiltDeg: 46, acceptDistM: 36 },
     // Phase 4: steep high-bank 180° return turn
-    { id: 'return-turn', stage: 'CLIMB_TURN', x: x0 - 780, z: z0 + 180, altM: gY0 + 72, speedMps: 28, maxTiltDeg: 38, acceptDistM: 36 },
-    { id: 'return-run', stage: 'APPROACH', x: x0 - 260, z: z0 + 70, altM: gY0 + 42, speedMps: 24, maxTiltDeg: 28, acceptDistM: 32 },
+    { id: 'return-turn', stage: 'CLIMB_TURN', x: x0 - 760, z: z0 + 165, altM: gY0 + 42, speedMps: 28, maxTiltDeg: 42, acceptDistM: 36 },
+    { id: 'return-run', stage: 'APPROACH', x: x0 - 260, z: z0 + 65, altM: gY0 + 28, speedMps: 24, maxTiltDeg: 30, acceptDistM: 32 },
     // Phase 5: flare into low hover directly over the flat takeoff/landing pad
-    { id: 'hover-pad', stage: 'APPROACH', x: x0, z: z0, altM: gY0 + 16, speedMps: 12, maxTiltDeg: 18, maxSinkMps: 3.5, acceptDistM: 8, acceptAltM: 4 },
+    { id: 'hover-pad', stage: 'APPROACH', x: x0, z: z0, altM: gY0 + 14, speedMps: 12, maxTiltDeg: 18, maxSinkMps: 3.5, acceptDistM: 8, acceptAltM: 4 },
     // Phase 6: vertical touchdown onto the flat pad and idle collective
     { id: 'touchdown', stage: 'LANDING', x: x0, z: z0, altM: gY0 + 1.0, speedMps: 0, maxTiltDeg: 8, maxSinkMps: 1.6, acceptDistM: 10, requireGround: true },
   ];
@@ -187,9 +187,11 @@ export class JamsilHeliDemoScenario {
       }
     }
 
-    const ctrl = this.completed
-      ? this.pilot.computeControls(telemetry, { ...wp, idleOnGround: true }, dt)
-      : this.pilot.computeControls(telemetry, this.currentWaypoint, dt);
+    const liveObstacles = sim?.foliage?.buildingData ?? telemetry.obstacles ?? null;
+    const activeTarget = this.completed
+      ? { ...wp, idleOnGround: true, obstacles: liveObstacles }
+      : { ...this.currentWaypoint, obstacles: liveObstacles };
+    const ctrl = this.pilot.computeControls(telemetry, activeTarget, dt);
 
     if (isDirectorCall && sim?.controls) {
       sim.controls.throttle = ctrl.collective;

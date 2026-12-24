@@ -84,8 +84,68 @@ export class HelicopterPilot {
     // 1. Desired horizontal velocity vector in world space
     const cruiseSpeed = target.speedMps ?? 18;
     const approachSpeed = Math.min(cruiseSpeed, dist * 0.48);
-    const desVx = dist > 0.25 ? (dx / dist) * approachSpeed : 0;
-    const desVz = dist > 0.25 ? (dz / dist) * approachSpeed : 0;
+    let desVx = dist > 0.25 ? (dx / dist) * approachSpeed : 0;
+    let desVz = dist > 0.25 ? (dz / dist) * approachSpeed : 0;
+
+    // 1b. Obstacle-aware ultra-low building avoidance & gap threading
+    const obstacles = target.obstacles;
+    let altClearBoost = 0;
+    if (Array.isArray(obstacles) && obstacles.length > 0) {
+      const spdNow = Math.hypot(vx, vz);
+      const look1 = 1.1;
+      const look2 = 2.0;
+      const rotorClear = 4.025 + 48.0 + Math.min(28, spdNow * 0.65); // Turn-radius aware clearance
+      let repX = 0;
+      let repZ = 0;
+      const speed = Math.hypot(desVx, desVz) || 1;
+      const dirX = desVx / speed;
+      const dirZ = desVz / speed;
+
+      for (const b of obstacles) {
+        const bw = b.width ?? b.w ?? 20;
+        const bd = b.depth ?? b.d ?? 20;
+        const bh = b.height ?? b.h ?? 60;
+        const roofY = (b.baseY ?? 0) + bh;
+        if (py > roofY + 10) continue; // Safely above this roof
+
+        const bRad = Math.hypot(bw * 0.5, bd * 0.5);
+        const radius = bRad + rotorClear;
+        for (const [qx, qz, weight] of [
+          [px, pz, 1.4],
+          [px + vx * look1, pz + vz * look1, 1.0],
+          [px + vx * look2, pz + vz * look2, 0.7],
+        ]) {
+          const rx = qx - b.x;
+          const rz = qz - b.z;
+          const d = Math.hypot(rx, rz);
+          if (d >= radius) continue;
+          const pen = (radius - d) / radius;
+          const strength = (pen ** 1.15) * 95.0 * weight;
+          let nx = d > 0.01 ? rx / d : -dirZ;
+          let nz = d > 0.01 ? rz / d : dirX;
+          // If approaching nearly head-on, slice sideways around the tower
+          const headOn = -(nx * dirX + nz * dirZ);
+          if (headOn > 0.25) {
+            const side = (nx * -dirZ + nz * dirX) >= 0 ? 1 : -1;
+            nx = nx * 0.45 + -dirZ * side * 0.95;
+            nz = nz * 0.45 + dirX * side * 0.95;
+          }
+          repX += nx * strength;
+          repZ += nz * strength;
+          if (d < bRad + 18 && roofY < 130) {
+            altClearBoost = Math.max(altClearBoost, (roofY + 14 - py) * 0.5);
+          }
+        }
+      }
+      desVx += repX;
+      desVz += repZ;
+      const newSpd = Math.hypot(desVx, desVz);
+      const maxSpd = Math.max(cruiseSpeed * 1.1, 18);
+      if (newSpd > maxSpd) {
+        desVx = (desVx / newSpd) * maxSpd;
+        desVz = (desVz / newSpd) * maxSpd;
+      }
+    }
 
     // Velocity error in body frame
     const { vFwd: errFwd, vRight: errRight } = worldToBodyHoriz(desVx - vx, desVz - vz, yaw);
@@ -102,7 +162,7 @@ export class HelicopterPilot {
     const aileron = clamp(-(rollCmd - roll) * 3.6 + wz * 1.35, -1, 1);
 
     // 3. Vertical channel -> collective with hover feedforward & tilt compensation
-    const altErr = target.altM - py;
+    const altErr = (target.altM + altClearBoost) - py;
     const maxClimb = target.maxClimbMps ?? 6.5;
     const maxSink = target.maxSinkMps ?? 4.0;
     const vsiCmd = clamp(altErr * 0.85, -maxSink, maxClimb);
