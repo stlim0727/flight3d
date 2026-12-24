@@ -1,4 +1,5 @@
 import { HelicopterPilot } from '../../pilot/HelicopterPilot.js';
+import { buildHelicopterObservation } from '../../pilot/HelicopterObservation.js';
 
 /**
  * Seoul Jamsil acrobatic helicopter demo (MD 500).
@@ -117,6 +118,7 @@ export class JamsilHeliDemoScenario {
         sim.telemetry.radioAltFt = 0.16;
       }
     }
+    this._obsTick = 0;
     this.pilot.reset();
     this.waypoints = buildJamsilHeliWaypoints(x0, z0, gY0);
     this.index = 0;
@@ -132,6 +134,7 @@ export class JamsilHeliDemoScenario {
       sim.controls.virtualAileron = null;
       sim.controls.virtualRudder = null;
     }
+    this._obsTick = 0;
     this.pilot.reset();
     this.waypoints = [];
     this.index = 0;
@@ -187,11 +190,18 @@ export class JamsilHeliDemoScenario {
       }
     }
 
-    const liveObstacles = sim?.foliage?.buildingData ?? telemetry.obstacles ?? null;
+    // Outer harness boundary: build a frozen, FOV/range-limited observation packet.
+    // The pilot NEVER receives sim, foliage, or the unfiltered buildingData array.
+    const rawBuildings = sim?.foliage?.buildingData ?? telemetry.obstacles ?? null;
+    this._obsTick = (this._obsTick ?? 0) + 1;
+    const observation = buildHelicopterObservation(telemetry, rawBuildings, {
+      tick: this._obsTick,
+      noiseEnabled: true,
+    });
     const activeTarget = this.completed
-      ? { ...wp, idleOnGround: true, obstacles: liveObstacles }
-      : { ...this.currentWaypoint, obstacles: liveObstacles };
-    const ctrl = this.pilot.computeControls(telemetry, activeTarget, dt);
+      ? { ...wp, idleOnGround: true }
+      : { ...this.currentWaypoint };
+    const ctrl = this.pilot.computeControls(observation, activeTarget, dt);
 
     if (isDirectorCall && sim?.controls) {
       sim.controls.throttle = ctrl.collective;

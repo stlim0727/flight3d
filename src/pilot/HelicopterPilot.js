@@ -88,7 +88,8 @@ export class HelicopterPilot {
     let desVz = dist > 0.25 ? (dz / dist) * approachSpeed : 0;
 
     // 1b. Obstacle-aware ultra-low building avoidance & gap threading
-    const obstacles = target.obstacles;
+    // Consumes ONLY the harness-filtered `visibleObstacles` (never raw buildingData).
+    const obstacles = telemetry.visibleObstacles ?? target.obstacles;
     let altClearBoost = 0;
     if (Array.isArray(obstacles) && obstacles.length > 0) {
       const spdNow = Math.hypot(vx, vz);
