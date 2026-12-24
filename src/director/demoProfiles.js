@@ -1,6 +1,9 @@
 /** Demo choices are separate from manual spawn presets. */
 export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
   const sihwa={id:'sihwa-tour',labelKey:'demo.sihwa.name',briefingKey:'demo.sihwa.briefing'};
+  if (aircraftId === 'MD500') return [
+    { id: 'jamsil-acrobatic', labelKey: 'demo.md500.jamsil.name', briefingKey: 'demo.md500.jamsil.briefing' },
+  ];
   if(airport==='incheon' && aircraftId==='F16')return [
     sihwa,
     { id: 'gimpo-sortie', labelKey: 'demo.f16.gimpo.name', briefingKey: 'demo.f16.gimpo.briefing' },

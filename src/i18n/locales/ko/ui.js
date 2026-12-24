@@ -494,6 +494,8 @@ export default {
   "lobby.regional.pick": "지역 선택",
   "lobby.briefing.scenario.regional": "선택한 지역 상공에서 순항을 시작합니다.",
   "lobby.briefing.scenario.jamsil": "잠실 동쪽 상공에서 시작해 롯데월드타워와 서울 도심 방향으로 순항합니다.",
+  "demo.md500.jamsil.name": "잠실 아크로바틱 헬기 데모",
+  "demo.md500.jamsil.briefing": "잠실 근처 평지에서 이륙해 순수 파일럿 조종만으로 빌딩 사이를 아크로바틱 기동으로 누빈 뒤 다시 착륙합니다.",
   "lobby.briefing.scenario.cruise": "상공 순항 단계.",
   "lobby.briefing.scenario.bridge": "C172 자동 선택 · 교량 3개 · 무풍\n도심을 남북으로 가로지르는 운하 수면 위 10 m, 89 kt로 시작해 북쪽으로 날아갑니다. 정해진 경로나 통과 판정 없이 자유롭게 비행하세요. 교량·건물·운하 벽·수면에 닿으면 충돌합니다.",
   "lobby.briefing.scenario.cliff": "절벽 끝 24번 활주로 내리막 이륙.",

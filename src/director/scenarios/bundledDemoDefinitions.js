@@ -13,6 +13,7 @@ import { CessnaProximityScenario } from './CessnaProximityScenario.js';
 import { CoastalDemoScenario } from './CoastalDemoScenario.js';
 import { NeonDepartureScenario } from './NeonDepartureScenario.js';
 import { F16GimpoScenario } from './F16GimpoScenario.js';
+import { JamsilHeliDemoScenario } from './JamsilHeliDemoScenario.js';
 
 function departureManualControlOptions(translationPrefix, flightNumber, spoken, korean) {
   return [
@@ -51,6 +52,7 @@ function departureManualControlOptions(translationPrefix, flightNumber, spoken, 
 
 // Earlier definitions match more specific profiles before airport or aircraft defaults.
 const DEMOS = [
+  { slot: 'jamsilHeliScenario', Scenario: JamsilHeliDemoScenario, aircraft: 'MD500', profile: 'jamsil-acrobatic', opening: 'LIFTOFF' },
   { slot: 'f16GimpoScenario', Scenario: F16GimpoScenario, airport: 'incheon', profile: 'gimpo-sortie', opening: 'PREPARE' },
   {
     slot: 'sihwaTourScenario', Scenario: SihwaTourScenario, airport: 'incheon', profile: 'sihwa-tour',
