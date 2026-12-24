@@ -7,18 +7,22 @@ import {
   CESSNA_172,
   AIRCRAFT_SPECS as CORE_AIRCRAFT_SPECS,
 } from '@stlim0727/flightsim-core/config/aircraftConfigs.js';
+import { MD500_CONFIG, MD500_AIRCRAFT_SPEC } from './md500Config.js';
 export * from '@stlim0727/flightsim-core/config/aircraftConfigs.js';
+export { MD500_CONFIG, MD500_AIRCRAFT_SPEC } from './md500Config.js';
 
 export const AIRCRAFT_REGISTRY = Object.freeze({
   B738: BOEING_737_800,
   F16: F16_FALCON,
   C172: CESSNA_172,
+  MD500: MD500_CONFIG,
 });
 
 export const AIRCRAFT_SPECS = Object.freeze({
   B738: CORE_AIRCRAFT_SPECS.B738,
   F16: CORE_AIRCRAFT_SPECS.F16,
   C172: CORE_AIRCRAFT_SPECS.C172,
+  MD500: MD500_AIRCRAFT_SPEC,
 });
 
 export const AircraftSpecs = AIRCRAFT_SPECS;

@@ -45,6 +45,8 @@ import { CDUCanvas } from './aircraft/CDUCanvas.js';
 import { Boeing737 } from './aircraft/Boeing737.js';
 import { Cessna172 } from './aircraft/Cessna172.js';
 import { F16 } from './aircraft/F16.js';
+import { MD500 } from './aircraft/MD500.js';
+import { HelicopterPhysics } from './physics/HelicopterPhysics.js';
 import { RENDER_QUALITY, RENDER_QUALITY_KEY, initialRenderQuality, effectiveShadowMapSizes, renderPixelRatio, applyFlatShading } from './config/renderQuality.js';
 import { WaterOcean } from './environment/WaterOcean.js';
 import { SkyAtmosphere } from './environment/SkyAtmosphere.js';
@@ -1491,6 +1493,8 @@ class FlightSimulator {
       })
       : visualId === 'F16'
       ? new F16()
+      : visualId === 'MD500'
+        ? new MD500()
       : visualId === 'C172'
         ? new Cessna172(this.pfdCanvas, this.ndCanvas)
         : new Boeing737(
@@ -1777,6 +1781,43 @@ class FlightSimulator {
       this.scene.add(instance.group);
     }
     this.loadAircraftConfig(config);
+    const isHelicopter = aircraftId === 'MD500';
+    if (isHelicopter) {
+      this.helicopterPhysics ??= new HelicopterPhysics();
+      this.helicopterPhysics.reset({
+        x: this.position?.x ?? 0,
+        y: Math.max(this.position?.y ?? 1.378, 1.378),
+        z: this.position?.z ?? 0,
+        engineOn: true,
+      });
+    }
+    this.touchControls?.setHelicopterMode?.(isHelicopter, {
+      onCaptureTrim: () => this.helicopterPhysics?.captureForceTrim(this.controls.elevator, this.controls.aileron),
+      onClearTrim: () => this.helicopterPhysics?.clearForceTrim(),
+      onToggleSas: () => {
+        if (!this.helicopterPhysics) return false;
+        this.helicopterPhysics.sasEnabled = !this.helicopterPhysics.sasEnabled;
+        return this.helicopterPhysics.sasEnabled;
+      },
+      onToggleYawAssist: () => {
+        if (!this.helicopterPhysics) return false;
+        this.helicopterPhysics.yawAssist = !this.helicopterPhysics.yawAssist;
+        return this.helicopterPhysics.yawAssist;
+      },
+      onToggleEngine: () => {
+        if (!this.helicopterPhysics) return false;
+        this.helicopterPhysics.engineOn = !this.helicopterPhysics.engineOn;
+        return this.helicopterPhysics.engineOn;
+      },
+    });
+    if (this.controls) {
+      this.controls.onCaptureForceTrim = isHelicopter
+        ? () => this.helicopterPhysics?.captureForceTrim(this.controls.elevator, this.controls.aileron)
+        : null;
+      this.controls.onClearForceTrim = isHelicopter
+        ? () => this.helicopterPhysics?.clearForceTrim()
+        : null;
+    }
 
     if (this.cockpitOcclusion && this.aircraft.cockpit) {
       this.cockpitOcclusion.cockpit = this.aircraft.cockpit;

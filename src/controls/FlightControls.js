@@ -142,6 +142,10 @@ export class FlightControls extends FlightControlLaws {
       case 'KeyR':
         if (this.onToggleReverser) this.onToggleReverser();
         break;
+      case 'KeyT':
+        if (e.altKey) this.onClearForceTrim?.();
+        else this.onCaptureForceTrim?.();
+        break;
       case 'Enter':
         // Fire remains separate from Space so the brake key keeps one meaning.
         if (!e.repeat && !e.target?.closest?.('button, a, input, textarea, select') && this.onFireMissile) {
