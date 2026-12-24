@@ -189,6 +189,11 @@ export class PhysicsIntegratorMethods {
         heli.agl = Math.max(0, safeY + heli.specs.skidBottomY - gY);
         heli.onGround = heli.agl < 0.25;
         heli.clearForceTrim();
+        if (this.controls) {
+          this.controls.virtualElevator = null;
+          this.controls.virtualAileron = null;
+          this.controls.virtualRudder = null;
+        }
       }
 
       this.controls.update(dt, this.telemetry.iasKnots, this.currentAircraftId);

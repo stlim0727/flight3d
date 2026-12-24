@@ -107,9 +107,19 @@ export class JamsilHeliDemoScenario {
   }
 
   stop() {
+    const sim = this.director?.sim;
+    if (sim?.controls) {
+      sim.controls.virtualElevator = null;
+      sim.controls.virtualAileron = null;
+      sim.controls.virtualRudder = null;
+    }
+    this.pilot.reset();
+    this.waypoints = [];
+    this.index = 0;
+    this.stage = 'IDLE';
     this.result = this.completed
       ? { status: 'completed', airborne: false }
-      : { status: 'cancelled', airborne: Boolean(this.director?.sim?.telemetry?.agl > 1) };
+      : { status: 'cancelled', airborne: Boolean(sim?.telemetry?.agl > 1) };
   }
 
   recordFailure(crashResult) {
