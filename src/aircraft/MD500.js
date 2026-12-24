@@ -19,6 +19,8 @@ export class MD500 {
     this.mainRotor = null;
     this.tailRotor = null;
     this.gltfModel = null;
+    this.glassMeshes = [];
+    this.interiorClutterMeshes = [];
     this.isCrashed = false;
     this.isCockpit = false;
     this.lightsOn = true;
@@ -54,6 +56,28 @@ export class MD500 {
       if (child.isMesh) {
         child.castShadow = true;
         child.receiveShadow = true;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        const isGlass = mats.some((m) => m && m.transparent && m.opacity < 0.5);
+        if (isGlass) {
+          for (const m of mats) {
+            if (!m || m.userData?.md500Saved) continue;
+            m.userData = {
+              ...m.userData,
+              md500Saved: {
+                color: m.color ? m.color.clone() : null,
+                opacity: m.opacity,
+                depthWrite: m.depthWrite,
+                envMapIntensity: m.envMapIntensity,
+                side: m.side,
+              },
+            };
+          }
+          this.glassMeshes.push(child);
+        }
+        // Opaque decimated interior meshes that surround/clip the pilot eye point
+        if (/^Object_(12|13|14|15)$/.test(child.name)) {
+          this.interiorClutterMeshes.push(child);
+        }
       }
     });
 
@@ -62,7 +86,40 @@ export class MD500 {
     if (this.flatShading) {
       applyFlatShading(this.group, true);
     }
+    if (this.isCockpit) {
+      this.applyCockpitVisibility(true);
+    }
     return this;
+  }
+
+  applyCockpitVisibility(isCockpit) {
+    for (const mesh of this.glassMeshes) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const saved = m?.userData?.md500Saved;
+        if (!saved) continue;
+        if (isCockpit) {
+          // Replace Sketchfab's dark double-sided tint with near-clear single-pass glass
+          if (m.color) m.color.setHex(0xf4f7fa);
+          m.opacity = 0.03;
+          m.depthWrite = false;
+          m.envMapIntensity = 0.25;
+          m.side = THREE.FrontSide;
+        } else {
+          if (saved.color && m.color) m.color.copy(saved.color);
+          m.opacity = saved.opacity;
+          m.depthWrite = saved.depthWrite;
+          m.envMapIntensity = saved.envMapIntensity;
+          m.side = saved.side;
+        }
+        m.needsUpdate = true;
+      }
+      if (isCockpit) mesh.castShadow = false;
+      else mesh.castShadow = true;
+    }
+    for (const mesh of this.interiorClutterMeshes) {
+      mesh.visible = !isCockpit;
+    }
   }
 
   /**
@@ -91,6 +148,7 @@ export class MD500 {
 
   setCockpitMode(isCockpit) {
     this.isCockpit = Boolean(isCockpit);
+    this.applyCockpitVisibility(this.isCockpit);
   }
 
   setLights(on) {
