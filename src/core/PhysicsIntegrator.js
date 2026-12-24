@@ -166,9 +166,31 @@ export class PhysicsIntegratorMethods {
       : null;
 
     if (this.currentAircraftId === 'MD500' && this.helicopterPhysics && !this.isCrashed) {
-      this.controls.update(dt, this.telemetry.iasKnots, this.currentAircraftId);
+      const heli = this.helicopterPhysics;
       const groundHeightAt = (x, z) => groundSurface?.getGroundHeight?.(x, z) ?? 0;
-      const t = this.helicopterPhysics.step(dt, {
+
+      // Keep HelicopterPhysics synchronized whenever a scenario spawn, resetPosition,
+      // or custom-origin teleport moves this.position externally. Without this,
+      // high-elevation spawns (e.g. Leh 4500 m) cause massive skid penetration impulses.
+      const dx = this.position.x - heli.position[0];
+      const dy = this.position.y - heli.position[1];
+      const dz = this.position.z - heli.position[2];
+      if (dx * dx + dy * dy + dz * dz > 4.0) {
+        const gY = groundHeightAt(this.position.x, this.position.z);
+        const safeY = Math.max(this.position.y, gY - heli.specs.skidBottomY + 0.05);
+        heli.position = [this.position.x, safeY, this.position.z];
+        heli.velocity = [this.linearVelocity.x, this.linearVelocity.y, this.linearVelocity.z];
+        heli.quaternion = [this.quaternion.x, this.quaternion.y, this.quaternion.z, this.quaternion.w];
+        heli.angularVelocity = [0, 0, 0];
+        heli.engineOn = true;
+        heli.rotorOmega = heli.omegaNominal;
+        heli.agl = Math.max(0, safeY + heli.specs.skidBottomY - gY);
+        heli.onGround = heli.agl < 0.25;
+        heli.clearForceTrim();
+      }
+
+      this.controls.update(dt, this.telemetry.iasKnots, this.currentAircraftId);
+      const t = heli.step(dt, {
         collective: this.controls.throttle,
         elevator: this.controls.elevator,
         aileron: this.controls.aileron,
@@ -180,15 +202,33 @@ export class PhysicsIntegratorMethods {
       this.angularVelocity.set(t.angularVelocity[0], t.angularVelocity[1], t.angularVelocity[2]);
       this.aircraft.group.position.copy(this.position);
       this.aircraft.group.quaternion.copy(this.quaternion);
+
+      const euler = this._heliEuler ??= new THREE.Euler(0, 0, 0, 'YXZ');
+      euler.setFromQuaternion(this.quaternion, 'YXZ');
+      const rad2deg = 180 / Math.PI;
+      const headingDeg = ((-euler.y * rad2deg) % 360 + 360) % 360;
+      const groundSpeed = Math.hypot(t.velocity[0], t.velocity[2]);
+      const vsiFpm = t.vsi * 196.8504;
+      const gForce = Math.max(0, t.thrustN / (heli.specs.massKg * 9.80665));
+
       Object.assign(this.telemetry, {
         ias: t.ias,
         iasKnots: t.ias * 1.94384,
         tas: t.ias,
+        tasKnots: t.ias * 1.94384,
+        groundSpeedKnots: groundSpeed * 1.94384,
         vsi: t.vsi,
-        verticalSpeedFpm: t.vsi * 196.8504,
+        vsiFpm,
+        verticalSpeedFpm: vsiFpm,
         altitude: t.position[1],
         altitudeFt: t.position[1] * 3.28084,
         agl: t.agl,
+        radioAltFt: t.agl * 3.28084,
+        pitchDeg: euler.x * rad2deg,
+        rollDeg: -euler.z * rad2deg,
+        headingDeg,
+        gForce,
+        massKg: heli.specs.massKg,
         onGround: t.onGround,
         mainRotorAngle: t.mainRotorAngle,
         tailRotorAngle: t.tailRotorAngle,
