@@ -265,8 +265,8 @@ export class PhysicsIntegratorMethods {
             : rotorStrike.reason === 'rollover'
               ? 'Dynamic rollover'
               : 'Main rotor ground strike',
-          point: rotorStrike.point,
-          normal: rotorStrike.normal,
+          point: new THREE.Vector3(rotorStrike.point.x, rotorStrike.point.y, rotorStrike.point.z),
+          normal: new THREE.Vector3(rotorStrike.normal.x, rotorStrike.normal.y, rotorStrike.normal.z),
         }, this.linearVelocity);
       }
       return;

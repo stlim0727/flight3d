@@ -87,6 +87,17 @@ export class JamsilHeliDemoScenario {
       z0 = sim.position.z ?? 0;
       gY0 = (sim.position.y ?? 0) - (sim.telemetry?.agl ?? 0);
     }
+    if (sim?.helicopterPhysics) {
+      const skidY = sim.helicopterPhysics.specs?.skidBottomY ?? -1.378;
+      const startY = Math.max(gY0 - skidY + 0.05, sim.position?.y ?? 0);
+      sim.helicopterPhysics.reset({ x: x0, y: startY, z: z0, headingRad: 0, engineOn: true });
+      sim.position?.set?.(x0, startY, z0);
+      sim.linearVelocity?.set?.(0, 0, 0);
+      sim.quaternion?.set?.(0, 0, 0, 1);
+      sim.angularVelocity?.set?.(0, 0, 0);
+      sim.isCrashed = false;
+      sim.aircraft?.resetCrashVisuals?.();
+    }
     this.pilot.reset();
     this.waypoints = buildJamsilHeliWaypoints(x0, z0, gY0);
     this.index = 0;
