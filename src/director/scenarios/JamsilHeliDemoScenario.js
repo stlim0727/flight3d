@@ -120,6 +120,7 @@ export class JamsilHeliDemoScenario {
     }
     this._obsTick = 0;
     this.pilot.reset();
+    this._padGroundY = gY0;
     this.waypoints = buildJamsilHeliWaypoints(x0, z0, gY0);
     this.index = 0;
     this.stage = this.waypoints[0].stage;
@@ -169,6 +170,15 @@ export class JamsilHeliDemoScenario {
 
     if (!this.waypoints.length) {
       this.start(telemetry.position[0], telemetry.position[2], telemetry.position[1] - telemetry.agl);
+    } else if (isDirectorCall && this.stage === 'LIFTOFF' && sim) {
+      // Re-anchor waypoints when Jamsil DEM tile streams in (e.g. 0 m -> 22.5 m MSL)
+      const wp0 = this.waypoints[0];
+      const liveGroundY = sim.currentTerrain?.getHeight?.(wp0.x, wp0.z)
+        ?? sim.terrainProviderOverride?.getHeight?.(wp0.x, wp0.z);
+      if (Number.isFinite(liveGroundY) && Math.abs(liveGroundY - (this._padGroundY ?? 0)) > 2.0) {
+        this._padGroundY = liveGroundY;
+        this.waypoints = buildJamsilHeliWaypoints(wp0.x, wp0.z, liveGroundY);
+      }
     }
     const wp = this.currentWaypoint;
     const [px, py, pz] = telemetry.position;
