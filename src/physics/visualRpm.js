@@ -1,2 +1,7 @@
 // Implementation lives in the independently versioned flightsim-core package.
-export * from '@stlim0727/flightsim-core/physics/visualRpm.js';
+export {
+  pistonRpmFromN1,
+  fanRpmFromN1,
+  rpmToRadPerSec,
+  rpmToDegPerSec,
+} from '@stlim0727/flightsim-core';

@@ -1,2 +1,5 @@
 // Implementation lives in the independently versioned flightsim-core package.
-export * from '@stlim0727/flightsim-core/physics/UrbanWindField.js';
+export {
+  URBAN_WIND,
+  UrbanWindField,
+} from '@stlim0727/flightsim-core';

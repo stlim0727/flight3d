@@ -1,2 +1,5 @@
 // Implementation lives in the independently versioned flightsim-core package.
-export * from '@stlim0727/flightsim-core/controls/AutopilotControlSession.js';
+export {
+  PILOT_CONTROL_AXES,
+  AutopilotControlSession,
+} from '@stlim0727/flightsim-core';

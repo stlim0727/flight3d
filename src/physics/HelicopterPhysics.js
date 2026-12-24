@@ -1,2 +1,8 @@
 // Implementation lives in the independently versioned flightsim-core package.
-export * from '@stlim0727/flightsim-core/physics/HelicopterPhysics.js';
+export {
+  MD500_SPECS,
+  airDensityAtAltitude,
+  groundEffectFactor,
+  solveInducedVelocity,
+  HelicopterPhysics,
+} from '@stlim0727/flightsim-core';
