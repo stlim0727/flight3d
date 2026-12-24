@@ -154,13 +154,20 @@ export class HelicopterPilot {
     // 2. Desired pitch & roll attitude from velocity error
     // Nose-down (-pitch) accelerates forward (+vFwd); bank right (-roll) accelerates right (+vRight)
     const maxTilt = ((target.maxTiltDeg ?? 28) * Math.PI) / 180;
-    const pitchCmd = clamp(-errFwd * 0.055, -maxTilt, maxTilt);
-    const rollCmd = clamp(-errRight * 0.055, -maxTilt, maxTilt);
+    let pitchCmd = clamp(-errFwd * 0.048, -maxTilt, maxTilt);
+    let rollCmd = clamp(-errRight * 0.048, -maxTilt, maxTilt);
+    // Cap the COMBINED tilt vector so simultaneous pitch+roll cannot exceed maxTilt
+    const cmdNorm = Math.hypot(pitchCmd, rollCmd);
+    if (cmdNorm > maxTilt) {
+      const s = maxTilt / cmdNorm;
+      pitchCmd *= s;
+      rollCmd *= s;
+    }
 
-    // Inner-loop PD attitude control -> cyclic inputs
+    // Inner-loop PD attitude control with stronger rate damping to prevent high-g overshoot
     // elevator > 0 -> nose up (+pitch); aileron > 0 -> bank right (-roll)
-    const elevator = clamp((pitchCmd - pitch) * 3.8 - wx * 1.45, -1, 1);
-    const aileron = clamp(-(rollCmd - roll) * 3.6 + wz * 1.35, -1, 1);
+    const elevator = clamp((pitchCmd - pitch) * 3.4 - wx * 1.95, -1, 1);
+    const aileron = clamp(-(rollCmd - roll) * 3.2 + wz * 1.90, -1, 1);
 
     // 3. Vertical channel -> collective with hover feedforward & tilt compensation
     const altErr = (target.altM + altClearBoost) - py;
