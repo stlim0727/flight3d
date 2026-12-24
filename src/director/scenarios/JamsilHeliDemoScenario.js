@@ -82,14 +82,28 @@ export class JamsilHeliDemoScenario {
 
   start(x0 = 0, z0 = 0, gY0 = 0) {
     const sim = this.director?.sim;
-    if (sim?.position && arguments.length === 0) {
-      x0 = sim.position.x ?? 0;
-      z0 = sim.position.z ?? 0;
-      gY0 = (sim.position.y ?? 0) - (sim.telemetry?.agl ?? 0);
+    const isDirectorStart = arguments.length === 0;
+    if (isDirectorStart && sim) {
+      // Stream actual Seoul Jamsil terrain/buildings centered at (0, 0) instead of Incheon Airport
+      if (sim.world?.setCustomOrigin) {
+        sim.world.setCustomOrigin(
+          { latitude: JAMSIL_HELI_ORIGIN.latitude, longitude: JAMSIL_HELI_ORIGIN.longitude },
+          sim.scene ?? null,
+        );
+        x0 = 0;
+        z0 = 0;
+      } else if (sim.position) {
+        x0 = sim.position.x ?? 0;
+        z0 = sim.position.z ?? 0;
+      }
+      gY0 = sim.currentTerrain?.getHeight?.(x0, z0)
+        ?? sim.terrainProviderOverride?.getHeight?.(x0, z0)
+        ?? 0;
     }
     if (sim?.helicopterPhysics) {
       const skidY = sim.helicopterPhysics.specs?.skidBottomY ?? -1.378;
-      const startY = Math.max(gY0 - skidY + 0.05, sim.position?.y ?? 0);
+      // Always start squarely on the flat ground (never inherit an airborne altitude)
+      const startY = gY0 - skidY + 0.05;
       sim.helicopterPhysics.reset({ x: x0, y: startY, z: z0, headingRad: 0, engineOn: true });
       sim.position?.set?.(x0, startY, z0);
       sim.linearVelocity?.set?.(0, 0, 0);
@@ -97,6 +111,11 @@ export class JamsilHeliDemoScenario {
       sim.angularVelocity?.set?.(0, 0, 0);
       sim.isCrashed = false;
       sim.aircraft?.resetCrashVisuals?.();
+      if (sim.telemetry) {
+        sim.telemetry.onGround = true;
+        sim.telemetry.agl = 0.05;
+        sim.telemetry.radioAltFt = 0.16;
+      }
     }
     this.pilot.reset();
     this.waypoints = buildJamsilHeliWaypoints(x0, z0, gY0);
