@@ -34,4 +34,14 @@ describe('JamsilHeliDemoScenario flown purely by HelicopterPilot', () => {
     assert.ok(maxSpeed > 22, `expected fast acrobatic weave (>22 m/s), got ${maxSpeed.toFixed(1)} m/s`);
     assert.equal(scenario.completed, true, `expected demo to land and complete, ended at stage=${scenario.stage} (wp ${scenario.index}/${scenario.waypoints.length - 1})`);
   });
+
+  it('implements enterStage(LIFTOFF) required by DemoFlightDirector startup', () => {
+    const scenario = new JamsilHeliDemoScenario({
+      sim: { position: { x: 10, y: 1.4, z: -20 }, telemetry: { agl: 0 } },
+      updateBanner() {},
+    });
+    scenario.enterStage(JamsilHeliDemoScenario.STAGES.LIFTOFF);
+    assert.equal(scenario.stage, 'LIFTOFF');
+    assert.ok(scenario.waypoints.length > 0);
+  });
 });
