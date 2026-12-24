@@ -776,7 +776,7 @@ export class TouchFlightControls {
       bar.innerHTML = `
         <button type="button" class="btn-touch-heli" data-heli-action="trim" title="Tap: set force trim, Hold: clear">TRIM</button>
         <button type="button" class="btn-touch-heli active" data-heli-action="sas">SAS</button>
-        <button type="button" class="btn-touch-heli" data-heli-action="yaw">YAW-A</button>
+        <button type="button" class="btn-touch-heli active" data-heli-action="yaw">YAW-A</button>
         <button type="button" class="btn-touch-heli active" data-heli-action="rot">ROT</button>
       `;
       let trimHold = null;
