@@ -6,6 +6,7 @@ import { t } from '../i18n/index.js';
 import { MasterMixerChain } from './nodes/MasterMixerChain.js';
 import { TurbofanSynthesizer } from './nodes/TurbofanSynthesizer.js';
 import { PistonSynthesizer } from './nodes/PistonSynthesizer.js';
+import { HelicopterSynthesizer } from './nodes/HelicopterSynthesizer.js';
 import { RemoteEngineAudio } from './nodes/RemoteEngineAudio.js';
 import { AirflowSynthesizer } from './nodes/AirflowSynthesizer.js';
 import { AirframeSoundEffects } from './nodes/AirframeSoundEffects.js';
@@ -53,6 +54,7 @@ export class FlightAudio {
   get threatLevel() { return this.warnings ? this.warnings.threatLevel : this._threatLevel; }
   set threatLevel(v) { if (this.warnings) this.warnings.threatLevel = v; else this._threatLevel = v; }
   get isPiston() { return this.profile.engineType === 'piston'; }
+  get isHelicopter() { return this.profile.engineType === 'turboshaft'; }
   get effectiveVolume() { return (this.isMuted || this.isPaused) ? 0.0 : this.volume; }
   get gunFireNodes() { return this.combat?.gunFireNodes ?? null; }
   set gunFireNodes(v) { if (this.combat) this.combat.gunFireNodes = v; }
@@ -78,7 +80,7 @@ export class FlightAudio {
   silenceEngines() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.turbofan?.silence(now); this.piston?.silence(now); this.warnings?.silence(now); this.impacts?.silence(now);
+    this.turbofan?.silence(now); this.piston?.silence(now); this.helicopter?.silence(now); this.warnings?.silence(now); this.impacts?.silence(now);
   }
 
   loadAircraftConfig(config = {}) {
@@ -89,6 +91,7 @@ export class FlightAudio {
       idleN1: config.propulsion?.idleN1Percent ?? 22, maxN1: config.propulsion?.togaN1Percent ?? 100,
       idleRpm: s.idleRpm ?? 700, maxRpm: s.maxRpm ?? 2700,
       cylinders: s.cylinders ?? 4, propellerBlades: s.propellerBlades ?? 2,
+      rotorBlades: s.rotorBlades ?? 5, nominalRpm: s.nominalRpm ?? 492,
       hasStallHorn: this.aircraftId === 'C172' || config.stallWarning?.type === 'pneumaticHorn',
     };
     this.reset();
@@ -109,6 +112,7 @@ export class FlightAudio {
       this.airflow = new AirflowSynthesizer(this.ctx, this.cockpitFilter);
       this.turbofan = new TurbofanSynthesizer(this.ctx, this.engineBus);
       this.piston = new PistonSynthesizer(this.ctx, this.engineBus, this.turbofan.engineNoiseBuffer);
+      this.helicopter = new HelicopterSynthesizer(this.ctx, this.engineBus, this.turbofan.engineNoiseBuffer);
       this.airframe = new AirframeSoundEffects(this.ctx, this.cockpitFilter);
       this.impacts = new ImpactSoundEffects(this.ctx, this.cockpitFilter);
       this.warnings = new WarningSynthesizer(this.ctx, this.masterGain, this.cockpitFilter);
@@ -221,8 +225,17 @@ export class FlightAudio {
     }
 
     this.warnings?.updateGStrain(state, now, isCockpitCam);
-    if (this.isPiston) this.piston?.update(state, now, this.profile, doppler);
-    else this.turbofan?.update(state, now, doppler);
+    if (this.isHelicopter) {
+      this.turbofan?.silence(now);
+      this.piston?.silence(now);
+      this.helicopter?.update(state, now, this.profile, doppler);
+    } else if (this.isPiston) {
+      this.helicopter?.silence(now);
+      this.piston?.update(state, now, this.profile, doppler);
+    } else {
+      this.helicopter?.silence(now);
+      this.turbofan?.update(state, now, doppler);
+    }
     this.airflow?.update(state, now);
     this.airframe?.update(state, now);
     this.impacts?.updateScrape(state.bodyScrape, now);
