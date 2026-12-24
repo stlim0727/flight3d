@@ -1,16 +1,17 @@
+import { FORBIDDEN_TOP_LEVEL_KEYS } from './ObservationContract.js';
+import { validateCommand, validatePlainData } from './PilotProtocol.js';
+
 /**
- * Outer-harness observation boundary for helicopter pilots.
+ * Outer-harness observation & command boundary for helicopter pilots,
+ * built directly on the shared PilotProtocol and ObservationContract layers.
  *
  * The harness (NOT the pilot) filters world state into a frozen,
- * observation-limited snapshot before invoking the pilot:
+ * observation-limited plain-data snapshot before invoking the pilot:
  *   - No raw `sim`, `world`, `foliage`, `buildingData`, or `groundTruth` refs.
  *   - Only obstacles inside the forward canopy FOV (±fovHalfDeg) and range (maxRangeM).
  *   - Optional deterministic sensor noise on instrument readings.
+ *   - Pilot commands are validated through PilotProtocol.validateCommand().
  */
-
-const FORBIDDEN_KEYS = new Set([
-  'sim', 'simulator', 'world', 'foliage', 'buildingData', 'groundTruth', 'truth', 'rawTarget', 'futurePath',
-]);
 
 export const DEFAULT_HELI_SENSOR_LIMITS = Object.freeze({
   fovHalfDeg: 85,   // MD 500 bubble canopy forward visual sector (±85° from nose)
@@ -32,7 +33,7 @@ export function assertHelicopterObservation(obs) {
   if (!obs || typeof obs !== 'object') {
     throw new Error('Observation boundary violation: observation must be an object');
   }
-  for (const key of FORBIDDEN_KEYS) {
+  for (const key of FORBIDDEN_TOP_LEVEL_KEYS) {
     if (key in obs) {
       throw new Error(`Observation boundary violation: forbidden key "${key}"`);
     }
@@ -40,7 +41,36 @@ export function assertHelicopterObservation(obs) {
   if (!Array.isArray(obs.visibleObstacles)) {
     throw new Error('Observation boundary violation: visibleObstacles must be an array');
   }
+  const plain = validatePlainData(obs);
+  if (!plain.ok) {
+    throw new Error(`Observation boundary violation: ${plain.error}`);
+  }
   return obs;
+}
+
+/**
+ * Validate a helicopter pilot command through the shared PilotProtocol contract.
+ * Maps helicopter `collective` [0..1] onto protocol `throttle` [0..1] with `brakes: 0`.
+ */
+export function validateHelicopterCommand(ctrl) {
+  const mapped = {
+    elevator: ctrl?.elevator,
+    aileron: ctrl?.aileron,
+    rudder: ctrl?.rudder,
+    throttle: ctrl?.collective,
+    brakes: 0,
+  };
+  const checked = validateCommand(mapped);
+  if (!checked.ok) return checked;
+  return {
+    ok: true,
+    command: {
+      collective: checked.command.throttle,
+      elevator: checked.command.elevator,
+      aileron: checked.command.aileron,
+      rudder: checked.command.rudder,
+    },
+  };
 }
 
 /**

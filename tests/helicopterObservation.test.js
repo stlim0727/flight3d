@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildHelicopterObservation,
   assertHelicopterObservation,
+  validateHelicopterCommand,
 } from '../src/pilot/HelicopterObservation.js';
 
 const baseTel = {
@@ -46,5 +47,13 @@ describe('HelicopterObservation (outer harness boundary)', () => {
     const b = buildHelicopterObservation(baseTel, [], { noiseEnabled: true, tick: 42, seed: 's1' });
     assert.deepEqual(a.position, b.position);
     assert.notDeepEqual(a.position, baseTel.position);
+  });
+
+  it('validates helicopter commands through shared PilotProtocol', () => {
+    const ok = validateHelicopterCommand({ collective: 0.55, elevator: -0.2, aileron: 0.3, rudder: -0.1 });
+    assert.equal(ok.ok, true);
+    assert.deepEqual(ok.command, { collective: 0.55, elevator: -0.2, aileron: 0.3, rudder: -0.1 });
+    assert.equal(validateHelicopterCommand({ collective: 1.5, elevator: 0, aileron: 0, rudder: 0 }).ok, false);
+    assert.equal(validateHelicopterCommand({ collective: 0.5, elevator: Number.NaN, aileron: 0, rudder: 0 }).ok, false);
   });
 });

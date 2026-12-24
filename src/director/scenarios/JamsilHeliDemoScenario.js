@@ -1,5 +1,5 @@
 import { HelicopterPilot } from '../../pilot/HelicopterPilot.js';
-import { buildHelicopterObservation } from '../../pilot/HelicopterObservation.js';
+import { buildHelicopterObservation, validateHelicopterCommand } from '../../pilot/HelicopterObservation.js';
 
 /**
  * Seoul Jamsil acrobatic helicopter demo (MD 500).
@@ -201,7 +201,11 @@ export class JamsilHeliDemoScenario {
     const activeTarget = this.completed
       ? { ...wp, idleOnGround: true }
       : { ...this.currentWaypoint };
-    const ctrl = this.pilot.computeControls(observation, activeTarget, dt);
+    const rawCtrl = this.pilot.computeControls(observation, activeTarget, dt);
+    const checked = validateHelicopterCommand(rawCtrl);
+    const ctrl = checked.ok
+      ? checked.command
+      : { collective: observation.hoverCollectiveEst ?? 0.52, elevator: 0, aileron: 0, rudder: 0 };
 
     if (isDirectorCall && sim?.controls) {
       sim.controls.throttle = ctrl.collective;
