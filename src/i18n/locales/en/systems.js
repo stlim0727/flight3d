@@ -103,6 +103,7 @@ export default {
   "notice.ap.modes": "Autopilot: {modes}",
   "aircraft.b738": "✈️ Boeing 737",
   "aircraft.f16": "F-16 Fighting Falcon",
+  "aircraft.md500": "MD 500",
   "aircraft.c172": "🛩️ Cessna 172",
   "notice.aircraft": "Aircraft: {name}",
   "warning.stall": "⚠️ STALL WARNING - LOWER THE NOSE ⚠️",

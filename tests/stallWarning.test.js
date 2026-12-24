@@ -29,7 +29,7 @@ describe('aircraft stall warning sensors', () => {
 
   it('warns in fast inverted descending flight, then clears on unloaded acceleration', () => {
     const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.0, 0, Math.PI, 'YXZ'));
-    for (const config of Object.values(AIRCRAFT_REGISTRY)) {
+    for (const config of Object.values(AIRCRAFT_REGISTRY).filter(c => !c.isHelicopter)) {
       const aero = new Aerodynamics(config);
       const alpha = config.aerodynamics.alphaStallDeg + 8;
       const a = THREE.MathUtils.degToRad(alpha);
@@ -47,7 +47,7 @@ describe('aircraft stall warning sensors', () => {
   });
 
   it('does not treat negative-AoA separation as a positive-AoA sensor warning', () => {
-    for (const config of Object.values(AIRCRAFT_REGISTRY)) {
+    for (const config of Object.values(AIRCRAFT_REGISTRY).filter(c => !c.isHelicopter)) {
       const result = sample(new Aerodynamics(config), -40);
       assert.equal(result.isStalled, true);
       assert.equal(result.isStallWarning, false);
@@ -70,7 +70,7 @@ describe('aircraft stall warning sensors', () => {
   });
 
   it('inhibits warnings with negligible airflow and leaves forces independent of warning tuning', () => {
-    for (const config of Object.values(AIRCRAFT_REGISTRY)) {
+    for (const config of Object.values(AIRCRAFT_REGISTRY).filter(c => !c.isHelicopter)) {
       assert.equal(sample(new Aerodynamics(config), 40, 2).isStallWarning, false);
       const a = new Aerodynamics(config), b = new Aerodynamics({ ...config, stallWarning: { marginDeg: 12 } });
       const x = sample(a, 8), y = sample(b, 8);

@@ -33,16 +33,18 @@ describe('Plane-Agnostic Core Infrastructure', () => {
         assert.ok(config.massProperties.Iyy > 0);
         assert.ok(config.massProperties.Izz > 0);
 
+        // Propulsion
+        assert.ok(config.propulsion.numEngines >= 1);
+        assert.ok(config.propulsion.maxStaticThrustPerEngineN > 0);
+        assert.ok(config.propulsion.fuelCapacityKg > 0);
+
+        if (config.isHelicopter) continue;
+
         // Aerodynamics
         assert.ok(config.aerodynamics.wingspanM > 0);
         assert.ok(config.aerodynamics.wingAreaM2 > 0);
         assert.ok(config.aerodynamics.claPerRad > 0);
         assert.ok(Array.isArray(config.aerodynamics.flapAngles));
-
-        // Propulsion
-        assert.ok(config.propulsion.numEngines >= 1);
-        assert.ok(config.propulsion.maxStaticThrustPerEngineN > 0);
-        assert.ok(config.propulsion.fuelCapacityKg > 0);
 
         // Landing Gear
         assert.ok(Array.isArray(config.landingGear.contacts));

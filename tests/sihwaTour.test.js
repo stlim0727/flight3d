@@ -8,7 +8,7 @@ import {DemoFlightDirector} from '../src/director/DemoFlightDirector.js';
 const features=JSON.parse(fs.readFileSync(new URL('../public/scenery/incheon/sihwa/features.json',import.meta.url))).features;
 
 test('all registered aircraft offer the Sihwa tour without replacing their existing Incheon default',()=>{
-  for(const id of Object.keys(AIRCRAFT_REGISTRY)) {
+  for(const id of Object.keys(AIRCRAFT_REGISTRY).filter(k=>!AIRCRAFT_REGISTRY[k].isHelicopter)) {
     assert.ok(demoProfiles(id,'incheon').some(p=>p.id==='sihwa-tour'));
     const d=new DemoFlightDirector({currentAircraftId:id,activeAirport:'incheon'});d.profile='sihwa-tour';
     assert.equal(d.getActiveScenario(),d.sihwaTourScenario);
@@ -21,7 +21,7 @@ test('all registered aircraft offer the Sihwa tour without replacing their exist
 });
 
 test('each closed route stays inside the sourced region and reaches all landmark corridors',()=>{
-  for(const id of Object.keys(AIRCRAFT_REGISTRY)) {
+  for(const id of Object.keys(AIRCRAFT_REGISTRY).filter(k=>!AIRCRAFT_REGISTRY[k].isHelicopter)) {
     const r=sihwaTourRoute(features,id),a=r.point(0),b=r.point(r.total);
     assert.ok(Math.hypot(a.x-b.x,a.z-b.z)<1e-7);
     for(let s=0;s<r.total;s+=25){const p=r.point(s),q=r.point(s+.01);assert.ok(Math.max(Math.abs(p.x),Math.abs(p.z))<24500);assert.ok(Math.hypot(q.x-p.x,q.z-p.z)<.011);}

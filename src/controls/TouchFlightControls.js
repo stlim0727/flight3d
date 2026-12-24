@@ -91,6 +91,12 @@ export class TouchFlightControls {
     // Throttle Drag State
     this.throttleActive = false;
     this.throttlePointerId = null;
+    this.throttleOriginX = 0;
+    this.helicopterMode = false;
+    this.heliCallbacks = {};
+    this.heliActionBar = null;
+    this.hoverRefLine = null;
+    this.hoverRefNorm = 0.52;
 
     // DOM References
     this.overlay = null;
@@ -662,13 +668,14 @@ export class TouchFlightControls {
     if (this.controls.onUserInteract) this.controls.onUserInteract();
     this.throttleActive = true;
     this.throttlePointerId = e.pointerId;
+    this.throttleOriginX = e.clientX;
     this.throttleTrack.setPointerCapture(e.pointerId);
-    this.updateThrottleFromPointer(e.clientY);
+    this.updateThrottleFromPointer(e.clientY, e.clientX);
   }
 
   onThrottlePointerMove(e) {
     if (!this.throttleActive || e.pointerId !== this.throttlePointerId) return;
-    this.updateThrottleFromPointer(e.clientY);
+    this.updateThrottleFromPointer(e.clientY, e.clientX);
   }
 
   onThrottlePointerUp(e) {
@@ -676,15 +683,25 @@ export class TouchFlightControls {
     this.controls?.onUserInteract?.();
     this.throttleActive = false;
     this.throttlePointerId = null;
+    if (this.helicopterMode) {
+      // Anti-torque pedal springs back to neutral when thumb lifts; collective stays put
+      this.controls?.setTouchRudder?.(0);
+    }
   }
 
-  updateThrottleFromPointer(clientY) {
+  updateThrottleFromPointer(clientY, clientX = this.throttleOriginX) {
     const rect = this.throttleTrack.getBoundingClientRect();
     const relativeY = clientY - rect.top;
-    // Top of track = 1.0 (TOGA), bottom = 0.0 (IDLE)
+    // Top of track = 1.0 (TOGA / MAX COLL), bottom = 0.0 (IDLE / FLAT)
     const clampedY = Math.max(0, Math.min(rect.height, relativeY));
     const normalized = 1.0 - (clampedY / rect.height);
     this.setThrottleValue(normalized);
+    if (this.helicopterMode) {
+      // Horizontal slide on left collective track controls anti-torque yaw pedals
+      const dx = clientX - this.throttleOriginX;
+      const yawNorm = Math.max(-1, Math.min(1, dx / 48));
+      this.controls?.setTouchRudder?.(Math.abs(yawNorm) < 0.08 ? 0 : yawNorm);
+    }
   }
 
   setThrottleValue(val) {
@@ -695,9 +712,15 @@ export class TouchFlightControls {
     const pct = Math.round(clamped * 100);
     if (this.throttleReadout) {
       let label = `${pct}%`;
-      if (pct >= 98) label = 'TOGA 100%';
-      else if (pct >= 82 && pct <= 88) label = 'CLB 85%';
-      else if (pct <= 2) label = 'IDLE';
+      if (this.helicopterMode) {
+        if (pct >= 98) label = 'MAX 100%';
+        else if (Math.abs(clamped - this.hoverRefNorm) <= 0.04) label = `HVR ${pct}%`;
+        else if (pct <= 2) label = 'FLAT';
+      } else {
+        if (pct >= 98) label = 'TOGA 100%';
+        else if (pct >= 82 && pct <= 88) label = 'CLB 85%';
+        else if (pct <= 2) label = 'IDLE';
+      }
       this.throttleReadout.textContent = label;
     }
 
@@ -708,6 +731,86 @@ export class TouchFlightControls {
       // 0% throttle is bottom (100% top offset), 100% throttle is top (0% top offset)
       this.throttleThumb.style.top = `${(1.0 - clamped) * 100}%`;
     }
+  }
+
+  setHoverReferenceMark(norm) {
+    if (!Number.isFinite(norm)) return;
+    this.hoverRefNorm = Math.max(0, Math.min(1, norm));
+    if (this.hoverRefLine) {
+      this.hoverRefLine.style.top = `${(1 - this.hoverRefNorm) * 100}%`;
+    }
+  }
+
+  setHelicopterMode(enabled, callbacks = {}) {
+    this.helicopterMode = Boolean(enabled);
+    this.heliCallbacks = callbacks || {};
+    if (!this.overlay) return;
+
+    const headerLabel = this.overlay.querySelector('.touch-throttle-card .touch-label');
+    if (headerLabel) {
+      headerLabel.textContent = this.helicopterMode ? 'COLL + YAW' : 'THROTTLE';
+    }
+    const presetLabels = this.helicopterMode
+      ? [['1.0', 'MAX'], ['0.85', 'CLB'], ['0.55', 'HVR'], ['0.0', 'FLAT']]
+      : [['1.0', 'TOGA'], ['0.85', 'CLB'], ['0.55', 'APP'], ['0.0', 'IDLE']];
+    for (const [val, txt] of presetLabels) {
+      const btn = this.overlay.querySelector(`.btn-touch-preset[data-thr="${val}"]`);
+      if (btn) btn.textContent = txt;
+    }
+
+    if (this.throttleTrack && !this.hoverRefLine) {
+      const line = document.createElement('div');
+      line.className = 'throttle-detent detent-hover';
+      line.style.cssText = 'top:48%;height:2px;background:#38bdf8;box-shadow:0 0 6px #38bdf8;opacity:0.9;pointer-events:none;';
+      this.throttleTrack.appendChild(line);
+      this.hoverRefLine = line;
+    }
+    if (this.hoverRefLine) {
+      this.hoverRefLine.style.display = this.helicopterMode ? '' : 'none';
+    }
+
+    if (!this.heliActionBar) {
+      const bar = document.createElement('div');
+      bar.className = 'touch-heli-actions';
+      bar.style.cssText = 'position:fixed;right:18px;bottom:188px;display:flex;gap:8px;z-index:40;pointer-events:auto;';
+      bar.innerHTML = `
+        <button type="button" class="btn-touch-heli" data-heli-action="trim" title="Tap: set force trim, Hold: clear">TRIM</button>
+        <button type="button" class="btn-touch-heli active" data-heli-action="sas">SAS</button>
+        <button type="button" class="btn-touch-heli" data-heli-action="yaw">YAW-A</button>
+        <button type="button" class="btn-touch-heli active" data-heli-action="rot">ROT</button>
+      `;
+      let trimHold = null;
+      bar.querySelector('[data-heli-action="trim"]')?.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        trimHold = setTimeout(() => {
+          trimHold = null;
+          this.heliCallbacks.onClearTrim?.();
+        }, 450);
+      });
+      bar.querySelector('[data-heli-action="trim"]')?.addEventListener('pointerup', (e) => {
+        e.stopPropagation();
+        if (trimHold) {
+          clearTimeout(trimHold);
+          trimHold = null;
+          this.heliCallbacks.onCaptureTrim?.();
+        }
+      });
+      bar.querySelector('[data-heli-action="sas"]')?.addEventListener('click', (e) => {
+        const on = this.heliCallbacks.onToggleSas?.();
+        e.currentTarget.classList.toggle('active', Boolean(on));
+      });
+      bar.querySelector('[data-heli-action="yaw"]')?.addEventListener('click', (e) => {
+        const on = this.heliCallbacks.onToggleYawAssist?.();
+        e.currentTarget.classList.toggle('active', Boolean(on));
+      });
+      bar.querySelector('[data-heli-action="rot"]')?.addEventListener('click', (e) => {
+        const on = this.heliCallbacks.onToggleEngine?.();
+        e.currentTarget.classList.toggle('active', Boolean(on));
+      });
+      this.overlay.appendChild(bar);
+      this.heliActionBar = bar;
+    }
+    this.heliActionBar.style.display = this.helicopterMode ? 'flex' : 'none';
   }
 
   /* ---------------- Rudder Bar Handling ---------------- */

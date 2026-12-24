@@ -1,0 +1,18 @@
+MD 500 3D Model
+================
+
+Title:    MD 500
+Author:   VTX (https://sketchfab.com/VTX_car)
+Source:   https://sketchfab.com/3d-models/md-500-8f3123774eb549cd80a84c6e3fc9359d
+License:  CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+Modifications made for Flight3d:
+- Baked Sketchfab hierarchy transforms and rotated 180 degrees around Z so the
+  exported glTF faces -Z forward (+X starboard, +Y up) in metres.
+- Separated the main rotor blades/hub (Object_13, Object_31) under a MainRotor
+  pivot node and separated the tail rotor assembly from Object_34 under a
+  TailRotor pivot node for real-time rotation.
+- Decimated dense non-rotor meshes (149,455 -> 61,976 triangles) and enabled
+  Draco mesh compression (level 6).
+
+This model is redistributed under the same CC-BY-NC-SA-4.0 license.

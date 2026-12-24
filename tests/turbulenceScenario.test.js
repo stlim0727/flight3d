@@ -154,7 +154,7 @@ test('transient stall, G-LOC, damage and engine failure cannot earn a safe-cruis
   }
 });
 
-for (const aircraftId of Object.keys(AIRCRAFT_REGISTRY)) test(`${aircraftId}: all three levels fly 60 s, spatial wind gradients at every level`, () => {
+for (const aircraftId of Object.keys(AIRCRAFT_REGISTRY).filter(id => !AIRCRAFT_REGISTRY[id].isHelicopter)) test(`${aircraftId}: all three levels fly 60 s, spatial wind gradients at every level`, () => {
   let previousRollRange = 0;
   for (const [id] of levels) {
     const sim = flight(undefined, id, aircraftId);

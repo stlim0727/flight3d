@@ -20,8 +20,9 @@ test('compatibility imports share package classes, terrain helpers, and aircraft
   assert.equal(FlightPhysicsCore, packageApi.FlightPhysicsCore);
   assert.equal(FlightControlLaws, packageApi.FlightControlLaws);
   assert.equal(FlightWarningsCore, packageApi.FlightWarningsCore);
-  assert.deepEqual(Object.keys(AIRCRAFT_REGISTRY), ['B738', 'F16', 'C172']);
-  for (const id of Object.keys(AIRCRAFT_REGISTRY)) {
+  const coreKeys = Object.keys(AIRCRAFT_REGISTRY).filter(id => !AIRCRAFT_REGISTRY[id].isHelicopter);
+  assert.deepEqual(coreKeys, ['B738', 'F16', 'C172']);
+  for (const id of coreKeys) {
     assert.equal(AIRCRAFT_REGISTRY[id], packageApi.AIRCRAFT_REGISTRY[id]);
   }
   assert.equal(analyticTerrainProvider, packageApi.analyticTerrainProvider);

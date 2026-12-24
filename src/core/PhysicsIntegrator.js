@@ -165,6 +165,43 @@ export class PhysicsIntegratorMethods {
       ? (pos, time, out) => this.windField.sample(pos, time, out)
       : null;
 
+    if (this.currentAircraftId === 'MD500' && this.helicopterPhysics && !this.isCrashed) {
+      this.controls.update(dt, this.telemetry.iasKnots, this.currentAircraftId);
+      const groundHeightAt = (x, z) => groundSurface?.getGroundHeight?.(x, z) ?? 0;
+      const t = this.helicopterPhysics.step(dt, {
+        collective: this.controls.throttle,
+        elevator: this.controls.elevator,
+        aileron: this.controls.aileron,
+        rudder: this.controls.rudder,
+      }, groundHeightAt);
+      this.position.set(t.position[0], t.position[1], t.position[2]);
+      this.linearVelocity.set(t.velocity[0], t.velocity[1], t.velocity[2]);
+      this.quaternion.set(t.quaternion[0], t.quaternion[1], t.quaternion[2], t.quaternion[3]);
+      this.angularVelocity.set(t.angularVelocity[0], t.angularVelocity[1], t.angularVelocity[2]);
+      this.aircraft.group.position.copy(this.position);
+      this.aircraft.group.quaternion.copy(this.quaternion);
+      Object.assign(this.telemetry, {
+        ias: t.ias,
+        iasKnots: t.ias * 1.94384,
+        tas: t.ias,
+        vsi: t.vsi,
+        verticalSpeedFpm: t.vsi * 196.8504,
+        altitude: t.position[1],
+        altitudeFt: t.position[1] * 3.28084,
+        agl: t.agl,
+        onGround: t.onGround,
+        mainRotorAngle: t.mainRotorAngle,
+        tailRotorAngle: t.tailRotorAngle,
+        rotorRpmPct: t.rotorRpmPct,
+        torquePct: t.torquePct,
+        groundEffect: t.groundEffect,
+        hoverCollectiveEst: t.hoverCollectiveEst,
+        engineOn: t.engineOn,
+      });
+      this.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
+      return;
+    }
+
     if (this.isCrashed) {
       core.integrateSubstep(dt, {}, environment);
       this.syncFromPhysicsCore(core);

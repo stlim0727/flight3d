@@ -18,7 +18,7 @@ import { createLobbyLeafletMap, DEFAULT_ZOOM } from './lobbyLeafletMap.js';
 import { airportDisplayName, airportProfile } from '../config/airportProfile.js';
 const MAP_SEARCH_LIMIT = 20;
 const BUILTIN_REGION_AIRPORT_CODES = Object.freeze({ incheon: 'RKSI', jeju: 'RKPC' });
-const AIRCRAFT_BUTTONS = { B738: 'lobby-aircraft-b738', C172: 'lobby-aircraft-c172', F16: 'lobby-aircraft-f16' };
+const AIRCRAFT_BUTTONS = { B738: 'lobby-aircraft-b738', C172: 'lobby-aircraft-c172', F16: 'lobby-aircraft-f16', MD500: 'lobby-aircraft-md500' };
 /** Aircraft the lobby offers, so warmup can prepare exactly this set. */
 export const LOBBY_AIRCRAFT_IDS = Object.keys(AIRCRAFT_BUTTONS);
 const LANGUAGE_BUTTONS = { en: 'lobby-lang-en', ko: 'lobby-lang-ko' };
@@ -1061,6 +1061,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     ['lobby-aircraft-b738', () => onAircraft?.('B738')],
     ['lobby-aircraft-c172', () => onAircraft?.('C172')],
     ['lobby-aircraft-f16', () => onAircraft?.('F16')],
+    ['lobby-aircraft-md500', () => onAircraft?.('MD500')],
   ]) {
     document.getElementById(id)?.addEventListener('click', () => {
       handler();
