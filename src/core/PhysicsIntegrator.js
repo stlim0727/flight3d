@@ -9,6 +9,7 @@ import { BODY_SUPPORT_POINTS, resolveBodySupportPoints } from '../physics/ground
 import { FlightPhysicsCore } from '../physics/FlightPhysicsCore.js';
 import { HelicopterPhysics } from '../physics/HelicopterPhysics.js';
 import { stepPhysics } from './physicsTiming.js';
+import { detectRotorStrike } from '../physics/md500RotorStrike.js';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 import { FLOW } from '../ui/GameFlowController.js';
 import { trackFlightCrash } from '../analytics/posthog.js';
@@ -240,6 +241,34 @@ export class PhysicsIntegratorMethods {
         engineOn: t.engineOn,
       });
       this.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
+
+      const rotorStrike = detectRotorStrike(t, groundHeightAt, heli.specs);
+      if (rotorStrike) {
+        // Immediate mechanical disintegration: rotor stops driving on impact
+        heli.engineOn = false;
+        heli.rotorOmega = 0;
+        heli.torquePct = 0;
+        this.telemetry.rotorRpmPct = 0;
+        this.telemetry.torquePct = 0;
+        this.telemetry.engineOn = false;
+        this.telemetry.mainRotorAngle = t.mainRotorAngle;
+        this.aircraft.triggerCrashVisuals?.({
+          mainRotorAngle: t.mainRotorAngle,
+          rotorRpmPct: t.rotorRpmPct,
+          groundY: rotorStrike.point.y,
+        });
+        this.triggerCrash({
+          reason: rotorStrike.reason,
+          type: rotorStrike.type,
+          message: rotorStrike.reason === 'tail-rotor-strike'
+            ? 'Tail rotor ground strike'
+            : rotorStrike.reason === 'rollover'
+              ? 'Dynamic rollover'
+              : 'Main rotor ground strike',
+          point: rotorStrike.point,
+          normal: rotorStrike.normal,
+        }, this.linearVelocity);
+      }
       return;
     }
 

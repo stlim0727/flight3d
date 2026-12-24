@@ -25,6 +25,10 @@ export class MD500 {
     this.isCockpit = false;
     this.lightsOn = true;
     this.flatShading = false;
+    this.rotorDebris = [];
+    this.debrisGroup = new THREE.Group();
+    this.debrisGroup.name = 'MD500_rotorDebris';
+    this.group.add(this.debrisGroup);
 
     // Fallback rotor phase if updated without HelicopterPhysics telemetry
     this.fallbackMainAngle = 0;
@@ -128,7 +132,10 @@ export class MD500 {
    * Tail rotor spins around local X axis.
    */
   update(dt, state = {}) {
-    if (this.isCrashed) return;
+    if (this.isCrashed) {
+      this.updateRotorDebris(dt);
+      return;
+    }
     if (typeof state.mainRotorAngle === 'number') {
       if (this.mainRotor) this.mainRotor.rotation.y = state.mainRotorAngle;
     } else if (this.mainRotor) {
@@ -156,14 +163,85 @@ export class MD500 {
     this.lightsGroup.visible = this.lightsOn && !this.isCrashed;
   }
 
-  triggerCrashVisuals() {
+  updateRotorDebris(dt) {
+    if (!this.rotorDebris.length || dt <= 0) return;
+    const g = 9.80665;
+    for (const piece of this.rotorDebris) {
+      piece.vy -= g * dt;
+      piece.mesh.position.x += piece.vx * dt;
+      piece.mesh.position.y += piece.vy * dt;
+      piece.mesh.position.z += piece.vz * dt;
+      piece.mesh.rotation.x += piece.rx * dt;
+      piece.mesh.rotation.y += piece.ry * dt;
+      piece.mesh.rotation.z += piece.rz * dt;
+      // Floor bounce relative to local skid ground plane (y = -1.378)
+      const floorY = MD500_SPECS.skidBottomY + 0.06;
+      if (piece.mesh.position.y < floorY) {
+        piece.mesh.position.y = floorY;
+        piece.vy = Math.abs(piece.vy) * 0.28;
+        piece.vx *= 0.72;
+        piece.vz *= 0.72;
+        piece.rx *= 0.75;
+        piece.ry *= 0.75;
+        piece.rz *= 0.75;
+      }
+    }
+  }
+
+  triggerCrashVisuals(impact = {}) {
+    if (this.isCrashed) return;
     this.isCrashed = true;
     this.lightsGroup.visible = false;
+
+    // Shatter main & tail rotors and fling 5 broken blades tangentially by centrifugal force
+    if (this.mainRotor) this.mainRotor.visible = false;
+    if (this.tailRotor) this.tailRotor.visible = false;
+
+    const baseAngle = typeof impact.mainRotorAngle === 'number'
+      ? impact.mainRotorAngle
+      : this.fallbackMainAngle;
+    const rpmFrac = Math.max(0.2, Math.min(1.2, (impact.rotorRpmPct ?? 100) / 100));
+    const releaseSpeed = 20 * rpmFrac; // Tangential fling speed (m/s)
+    const blades = MD500_SPECS.rotorBlades ?? 5;
+    const bladeGeo = new THREE.BoxGeometry(MD500_SPECS.rotorRadiusM * 0.72, 0.035, 0.17);
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1f242b, roughness: 0.55, metalness: 0.35 });
+
+    for (let i = 0; i < blades; i++) {
+      const theta = baseAngle + (i * Math.PI * 2) / blades;
+      const mesh = new THREE.Mesh(bladeGeo, bladeMat);
+      mesh.castShadow = true;
+      const rMid = MD500_SPECS.rotorRadiusM * 0.45;
+      mesh.position.set(
+        Math.cos(theta) * rMid,
+        MD500_SPECS.rotorMastHeightM,
+        -Math.sin(theta) * rMid,
+      );
+      mesh.rotation.y = theta;
+      this.debrisGroup.add(mesh);
+
+      // CCW rotation from above (+Y): tangent vector is (-sin(theta), 0, -cos(theta))
+      const spread = 0.85 + (i % 3) * 0.18;
+      this.rotorDebris.push({
+        mesh,
+        vx: -Math.sin(theta) * releaseSpeed * spread + Math.cos(theta) * 4.5,
+        vy: 3.5 + (i % 2) * 2.4,
+        vz: -Math.cos(theta) * releaseSpeed * spread - Math.sin(theta) * 4.5,
+        rx: (i % 2 === 0 ? 1 : -1) * (5.5 + i * 0.9),
+        ry: 9.0 + i * 1.4,
+        rz: (i % 2 === 0 ? -1 : 1) * (4.2 + i * 0.7),
+      });
+    }
   }
 
   resetCrashVisuals() {
     this.isCrashed = false;
     this.lightsGroup.visible = this.lightsOn;
+    if (this.mainRotor) this.mainRotor.visible = true;
+    if (this.tailRotor) this.tailRotor.visible = true;
+    for (const piece of this.rotorDebris) {
+      this.debrisGroup.remove(piece.mesh);
+    }
+    this.rotorDebris = [];
   }
 
   setFlatShading(flatShading) {
