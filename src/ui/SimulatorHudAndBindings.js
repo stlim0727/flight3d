@@ -1235,6 +1235,7 @@ class SimulatorHudAndBindingsMethods {
     });
 
     const toggleYokes = () => {
+      if (!this.aircraft.cockpit?.toggleYokes) return;
       const visible = this.aircraft.cockpit.toggleYokes();
       const button = document.getElementById('btn-yokes');
       if (button) {

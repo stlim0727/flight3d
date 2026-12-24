@@ -1819,8 +1819,8 @@ class FlightSimulator {
         : null;
     }
 
-    if (this.cockpitOcclusion && this.aircraft.cockpit) {
-      this.cockpitOcclusion.cockpit = this.aircraft.cockpit;
+    if (this.cockpitOcclusion) {
+      this.cockpitOcclusion.cockpit = this.aircraft.cockpit ?? null;
     }
 
     if (this.cameraSystem) {
@@ -2176,7 +2176,7 @@ class FlightSimulator {
 
     // 4. Update Cockpit Visibility & Audio
     let isCockpit = this.cameraSystem.mode === CameraSystem.MODES.COCKPIT;
-    if (!this.cameraSystem.photoCockpit && this.aircraft.cockpit.cockpitModelFailed) {
+    if (!this.cameraSystem.photoCockpit && this.aircraft.cockpit?.cockpitModelFailed) {
       // The GLTF interior is the only 3D cockpit geometry, and it never arrived.
       // The exterior groups are hidden in this mode, so pull the view out. A held
       // entry has no view to pull: it only stops waiting, and must still say why.
@@ -2286,7 +2286,7 @@ class FlightSimulator {
       dt: frameDelta,
       casterState: cockpitCasterState(this.aircraft.cockpit),
     });
-    this.aircraft.cockpit.syncLighting(this.sky, this.quaternion, frameDelta);
+    this.aircraft.cockpit?.syncLighting(this.sky, this.quaternion, frameDelta);
     if (this.cockpitPhotoOverlay) {
       this.cockpitPhotoOverlay.enabled = isPhotoCockpit && this.cameraSystem.supportsPhotoCockpit;
       if (this.cockpitPhotoOverlay.enabled) {

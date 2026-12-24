@@ -797,7 +797,7 @@ export class PhysicsIntegratorMethods {
       dt: simSeconds,
       casterState: cockpitCasterState(this.aircraft.cockpit),
     });
-    this.aircraft.cockpit.syncLighting(this.sky, this.quaternion, simSeconds);
+    this.aircraft.cockpit?.syncLighting(this.sky, this.quaternion, simSeconds);
     this.water.update(simSeconds, this.camera ? this.camera.position : this.position);
     this.explosionSystem.update(simSeconds);
     if (this.isCrashed) this.cameraSystem.updateCrashView(simSeconds);

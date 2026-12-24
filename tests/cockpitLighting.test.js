@@ -179,3 +179,13 @@ it('warmup preserves independent photo deck visibility and skips performance unt
   assert.equal(camera.layers.mask, 8);
   assert.equal(target, previous);
 });
+
+it('cockpit lighting and occlusion safely ignore aircraft without a cockpit (e.g. MD500)', () => {
+  assert.equal(cockpitCasterState(null), '');
+  assert.equal(cockpitCasterState(undefined), '');
+
+  const ao = new CockpitOcclusion(new THREE.Scene(), new THREE.PerspectiveCamera(), null);
+  assert.equal(ao.canWarm('high'), false);
+  assert.doesNotThrow(() => ao.render({}, 'high'));
+  assert.doesNotThrow(() => ao.warm({}, 'high'));
+});

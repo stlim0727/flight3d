@@ -68,6 +68,7 @@ export function shadeCockpitMaterial(material, transfer = null) {
 
 /** A cheap signature of the animated casters, independent of aircraft world pose. */
 export function cockpitCasterState(cockpit) {
+  if (!cockpit) return '';
   return [cockpit.yokesVisible, ...(cockpit.gltfYokes ?? []).flatMap(yoke => [
     yoke.rotation.z, yoke.position.z,
   ]), ...(cockpit.gltfEngineControls?.throttles ?? []).map(pivot => pivot.rotation.x),
