@@ -1734,6 +1734,7 @@ class FlightSimulator {
         z: this.position?.z ?? 0,
         engineOn: true,
       });
+      this.helicopterPhysics.yawAssist = true;
     }
     this.touchControls?.setHelicopterMode?.(isHelicopter, {
       onCaptureTrim: () => this.helicopterPhysics?.captureForceTrim(this.controls.elevator, this.controls.aileron),

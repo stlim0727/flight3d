@@ -9,8 +9,8 @@ export const OBSERVATION_MODES = Object.freeze({
   TRUTH_DIAGNOSTIC: 'truth-diagnostic',
 });
 
-const FORBIDDEN_TOP_LEVEL_KEYS = new Set([
-  'simulator', 'sim', 'combat', 'world', 'targets', 'missiles', 'scorer',
+export const FORBIDDEN_TOP_LEVEL_KEYS = new Set([
+  'simulator', 'sim', 'combat', 'world', 'foliage', 'buildingData', 'targets', 'missiles', 'scorer',
   'groundTruth', 'truth', 'rawTarget', 'futurePath', 'propellant',
 ]);
 

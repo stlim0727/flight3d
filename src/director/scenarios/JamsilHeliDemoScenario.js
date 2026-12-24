@@ -1,4 +1,5 @@
 import { HelicopterPilot } from '../../pilot/HelicopterPilot.js';
+import { buildHelicopterObservation, validateHelicopterCommand } from '../../pilot/HelicopterObservation.js';
 
 /**
  * Seoul Jamsil acrobatic helicopter demo (MD 500).
@@ -27,18 +28,18 @@ export const JAMSIL_HELI_ORIGIN = Object.freeze({
 export function buildJamsilHeliWaypoints(x0 = 0, z0 = 0, gY0 = 0) {
   return [
     // Phase 1: vertical liftoff to clear ground effect into stable hover
-    { id: 'liftoff', stage: 'LIFTOFF', x: x0, z: z0, altM: gY0 + 32, speedMps: 0, maxTiltDeg: 10, maxClimbMps: 6.5, acceptDistM: 12, acceptAltM: 5 },
+    { id: 'liftoff', stage: 'LIFTOFF', x: x0, z: z0, altM: gY0 + 24, speedMps: 0, maxTiltDeg: 10, maxClimbMps: 6.5, acceptDistM: 12, acceptAltM: 5 },
     // Phase 2: nose-down ETL acceleration dash westbound toward Lotte corridor
-    { id: 'dash-1', stage: 'DEPARTURE', x: x0 - 240, z: z0 - 120, altM: gY0 + 48, speedMps: 30, maxTiltDeg: 34, acceptDistM: 32 },
-    // Phase 3: acrobatic S-curve slalom weaving between high-rise blocks
-    { id: 'weave-1', stage: 'WEAVE', x: x0 - 500, z: z0 - 20, altM: gY0 + 78, speedMps: 34, maxTiltDeg: 40, acceptDistM: 34 },
-    { id: 'weave-2', stage: 'WEAVE', x: x0 - 760, z: z0 - 210, altM: gY0 + 42, speedMps: 36, maxTiltDeg: 42, acceptDistM: 34 },
-    { id: 'weave-3', stage: 'WEAVE', x: x0 - 1020, z: z0 - 40, altM: gY0 + 88, speedMps: 34, maxTiltDeg: 40, acceptDistM: 34 },
+    { id: 'dash-1', stage: 'DEPARTURE', x: x0 - 240, z: z0 - 110, altM: gY0 + 30, speedMps: 30, maxTiltDeg: 38, acceptDistM: 34 },
+    // Phase 3: ultra-low acrobatic S-curve slalom carving between high-rise towers
+    { id: 'weave-1', stage: 'WEAVE', x: x0 - 480, z: z0 - 15, altM: gY0 + 44, speedMps: 34, maxTiltDeg: 46, acceptDistM: 36 },
+    { id: 'weave-2', stage: 'WEAVE', x: x0 - 740, z: z0 - 190, altM: gY0 + 24, speedMps: 36, maxTiltDeg: 48, acceptDistM: 36 },
+    { id: 'weave-3', stage: 'WEAVE', x: x0 - 980, z: z0 - 30, altM: gY0 + 48, speedMps: 34, maxTiltDeg: 46, acceptDistM: 36 },
     // Phase 4: steep high-bank 180° return turn
-    { id: 'return-turn', stage: 'CLIMB_TURN', x: x0 - 780, z: z0 + 180, altM: gY0 + 72, speedMps: 28, maxTiltDeg: 38, acceptDistM: 36 },
-    { id: 'return-run', stage: 'APPROACH', x: x0 - 260, z: z0 + 70, altM: gY0 + 42, speedMps: 24, maxTiltDeg: 28, acceptDistM: 32 },
+    { id: 'return-turn', stage: 'CLIMB_TURN', x: x0 - 760, z: z0 + 165, altM: gY0 + 42, speedMps: 28, maxTiltDeg: 42, acceptDistM: 36 },
+    { id: 'return-run', stage: 'APPROACH', x: x0 - 260, z: z0 + 65, altM: gY0 + 28, speedMps: 24, maxTiltDeg: 30, acceptDistM: 32 },
     // Phase 5: flare into low hover directly over the flat takeoff/landing pad
-    { id: 'hover-pad', stage: 'APPROACH', x: x0, z: z0, altM: gY0 + 16, speedMps: 12, maxTiltDeg: 18, maxSinkMps: 3.5, acceptDistM: 8, acceptAltM: 4 },
+    { id: 'hover-pad', stage: 'APPROACH', x: x0, z: z0, altM: gY0 + 14, speedMps: 12, maxTiltDeg: 18, maxSinkMps: 3.5, acceptDistM: 8, acceptAltM: 4 },
     // Phase 6: vertical touchdown onto the flat pad and idle collective
     { id: 'touchdown', stage: 'LANDING', x: x0, z: z0, altM: gY0 + 1.0, speedMps: 0, maxTiltDeg: 8, maxSinkMps: 1.6, acceptDistM: 10, requireGround: true },
   ];
@@ -82,11 +83,42 @@ export class JamsilHeliDemoScenario {
 
   start(x0 = 0, z0 = 0, gY0 = 0) {
     const sim = this.director?.sim;
-    if (sim?.position && arguments.length === 0) {
-      x0 = sim.position.x ?? 0;
-      z0 = sim.position.z ?? 0;
-      gY0 = (sim.position.y ?? 0) - (sim.telemetry?.agl ?? 0);
+    const isDirectorStart = arguments.length === 0;
+    if (isDirectorStart && sim) {
+      // Stream actual Seoul Jamsil terrain/buildings centered at (0, 0) instead of Incheon Airport
+      if (sim.world?.setCustomOrigin) {
+        sim.world.setCustomOrigin(
+          { latitude: JAMSIL_HELI_ORIGIN.latitude, longitude: JAMSIL_HELI_ORIGIN.longitude },
+          sim.scene ?? null,
+        );
+        x0 = 0;
+        z0 = 0;
+      } else if (sim.position) {
+        x0 = sim.position.x ?? 0;
+        z0 = sim.position.z ?? 0;
+      }
+      gY0 = sim.currentTerrain?.getHeight?.(x0, z0)
+        ?? sim.terrainProviderOverride?.getHeight?.(x0, z0)
+        ?? 0;
     }
+    if (sim?.helicopterPhysics) {
+      const skidY = sim.helicopterPhysics.specs?.skidBottomY ?? -1.378;
+      // Always start squarely on the flat ground (never inherit an airborne altitude)
+      const startY = gY0 - skidY + 0.05;
+      sim.helicopterPhysics.reset({ x: x0, y: startY, z: z0, headingRad: 0, engineOn: true });
+      sim.position?.set?.(x0, startY, z0);
+      sim.linearVelocity?.set?.(0, 0, 0);
+      sim.quaternion?.set?.(0, 0, 0, 1);
+      sim.angularVelocity?.set?.(0, 0, 0);
+      sim.isCrashed = false;
+      sim.aircraft?.resetCrashVisuals?.();
+      if (sim.telemetry) {
+        sim.telemetry.onGround = true;
+        sim.telemetry.agl = 0.05;
+        sim.telemetry.radioAltFt = 0.16;
+      }
+    }
+    this._obsTick = 0;
     this.pilot.reset();
     this.waypoints = buildJamsilHeliWaypoints(x0, z0, gY0);
     this.index = 0;
@@ -96,9 +128,20 @@ export class JamsilHeliDemoScenario {
   }
 
   stop() {
+    const sim = this.director?.sim;
+    if (sim?.controls) {
+      sim.controls.virtualElevator = null;
+      sim.controls.virtualAileron = null;
+      sim.controls.virtualRudder = null;
+    }
+    this._obsTick = 0;
+    this.pilot.reset();
+    this.waypoints = [];
+    this.index = 0;
+    this.stage = 'IDLE';
     this.result = this.completed
       ? { status: 'completed', airborne: false }
-      : { status: 'cancelled', airborne: Boolean(this.director?.sim?.telemetry?.agl > 1) };
+      : { status: 'cancelled', airborne: Boolean(sim?.telemetry?.agl > 1) };
   }
 
   recordFailure(crashResult) {
@@ -147,9 +190,22 @@ export class JamsilHeliDemoScenario {
       }
     }
 
-    const ctrl = this.completed
-      ? this.pilot.computeControls(telemetry, { ...wp, idleOnGround: true }, dt)
-      : this.pilot.computeControls(telemetry, this.currentWaypoint, dt);
+    // Outer harness boundary: build a frozen, FOV/range-limited observation packet.
+    // The pilot NEVER receives sim, foliage, or the unfiltered buildingData array.
+    const rawBuildings = sim?.foliage?.buildingData ?? telemetry.obstacles ?? null;
+    this._obsTick = (this._obsTick ?? 0) + 1;
+    const observation = buildHelicopterObservation(telemetry, rawBuildings, {
+      tick: this._obsTick,
+      noiseEnabled: true,
+    });
+    const activeTarget = this.completed
+      ? { ...wp, idleOnGround: true }
+      : { ...this.currentWaypoint };
+    const rawCtrl = this.pilot.computeControls(observation, activeTarget, dt);
+    const checked = validateHelicopterCommand(rawCtrl);
+    const ctrl = checked.ok
+      ? checked.command
+      : { collective: observation.hoverCollectiveEst ?? 0.52, elevator: 0, aileron: 0, rudder: 0 };
 
     if (isDirectorCall && sim?.controls) {
       sim.controls.throttle = ctrl.collective;
