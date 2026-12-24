@@ -494,6 +494,8 @@ export default {
   "lobby.regional.pick": "Choose a region",
   "lobby.briefing.scenario.regional": "Start in the air over the selected region.",
   "lobby.briefing.scenario.jamsil": "Start east of Jamsil and cruise toward Lotte World Tower and central Seoul.",
+  "demo.md500.jamsil.name": "Jamsil Acrobatic Heli Demo",
+  "demo.md500.jamsil.briefing": "Take off from flat ground near Jamsil, weave aggressively between buildings on pure pilot skill, and land back on the pad.",
   "lobby.briefing.scenario.cruise": "Cruising high above the terrain.",
   "lobby.briefing.scenario.bridge": "Automatic C172 · 3 bridges · calm\nStart 10 m above the canal that cuts north through the city, at 89 kt. Fly freely: there is no set route or pass judging. Touching a bridge, a building, a canal wall or the water is a crash.",
   "lobby.briefing.scenario.cliff": "Downhill takeoff run from the cliff-top end (Rwy 24).",

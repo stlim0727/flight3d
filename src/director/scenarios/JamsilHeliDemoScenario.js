@@ -1,0 +1,149 @@
+import { HelicopterPilot } from '../../pilot/HelicopterPilot.js';
+
+/**
+ * Seoul Jamsil acrobatic helicopter demo (MD 500).
+ *
+ * Flown exclusively via HelicopterPilot closed-loop control inputs
+ * ({ collective, elevator, aileron, rudder }) — zero scripted keyframes:
+ *   1. Vertical liftoff from flat ground near Jamsil (Olympic Park / Lotte corridor)
+ *   2. Fast transition through ETL into an acrobatic S-curve building weave
+ *   3. High-bank 180° return turn
+ *   4. Deceleration flare into hover over the original flat landing zone
+ *   5. Controlled vertical touchdown and collective idle
+ */
+
+export const JAMSIL_HELI_ORIGIN = Object.freeze({
+  airport: 'incheon',
+  latitude: 37.5054,
+  longitude: 127.1370,
+  labelKo: '서울 잠실 평지',
+  labelEn: 'Seoul · Jamsil Flat Pad',
+});
+
+/**
+ * Build the Jamsil acrobatic waypoint sequence relative to the spawn pad (x0, z0)
+ * and local ground elevation gY0.
+ */
+export function buildJamsilHeliWaypoints(x0 = 0, z0 = 0, gY0 = 0) {
+  return [
+    // Phase 1: vertical liftoff to clear ground effect into stable hover
+    { id: 'liftoff', stage: 'LIFTOFF', x: x0, z: z0, altM: gY0 + 32, speedMps: 0, maxTiltDeg: 10, maxClimbMps: 6.5, acceptDistM: 12, acceptAltM: 5 },
+    // Phase 2: nose-down ETL acceleration dash westbound toward Lotte corridor
+    { id: 'dash-1', stage: 'DEPARTURE', x: x0 - 240, z: z0 - 120, altM: gY0 + 48, speedMps: 30, maxTiltDeg: 34, acceptDistM: 32 },
+    // Phase 3: acrobatic S-curve slalom weaving between high-rise blocks
+    { id: 'weave-1', stage: 'WEAVE', x: x0 - 500, z: z0 - 20, altM: gY0 + 78, speedMps: 34, maxTiltDeg: 40, acceptDistM: 34 },
+    { id: 'weave-2', stage: 'WEAVE', x: x0 - 760, z: z0 - 210, altM: gY0 + 42, speedMps: 36, maxTiltDeg: 42, acceptDistM: 34 },
+    { id: 'weave-3', stage: 'WEAVE', x: x0 - 1020, z: z0 - 40, altM: gY0 + 88, speedMps: 34, maxTiltDeg: 40, acceptDistM: 34 },
+    // Phase 4: steep high-bank 180° return turn
+    { id: 'return-turn', stage: 'CLIMB_TURN', x: x0 - 780, z: z0 + 180, altM: gY0 + 72, speedMps: 28, maxTiltDeg: 38, acceptDistM: 36 },
+    { id: 'return-run', stage: 'APPROACH', x: x0 - 260, z: z0 + 70, altM: gY0 + 42, speedMps: 24, maxTiltDeg: 28, acceptDistM: 32 },
+    // Phase 5: flare into low hover directly over the flat takeoff/landing pad
+    { id: 'hover-pad', stage: 'APPROACH', x: x0, z: z0, altM: gY0 + 16, speedMps: 12, maxTiltDeg: 18, maxSinkMps: 3.5, acceptDistM: 8, acceptAltM: 4 },
+    // Phase 6: vertical touchdown onto the flat pad and idle collective
+    { id: 'touchdown', stage: 'LANDING', x: x0, z: z0, altM: gY0 + 1.0, speedMps: 0, maxTiltDeg: 8, maxSinkMps: 1.6, acceptDistM: 10, requireGround: true },
+  ];
+}
+
+export class JamsilHeliDemoScenario {
+  static STAGES = Object.freeze({
+    IDLE: 0,
+    LIFTOFF: 1,
+    DEPARTURE: 2,
+    WEAVE: 3,
+    CLIMB_TURN: 4,
+    APPROACH: 5,
+    LANDING: 6,
+    COMPLETED: 7,
+  });
+
+  constructor(director = null) {
+    this.director = director;
+    this.pilot = new HelicopterPilot();
+    this.waypoints = [];
+    this.index = 0;
+    this.stage = 'IDLE';
+    this.completed = false;
+    this.result = { status: 'pending', airborne: false };
+  }
+
+  start(x0 = 0, z0 = 0, gY0 = 0) {
+    const sim = this.director?.sim;
+    if (sim?.position && arguments.length === 0) {
+      x0 = sim.position.x ?? 0;
+      z0 = sim.position.z ?? 0;
+      gY0 = (sim.position.y ?? 0) - (sim.telemetry?.agl ?? 0);
+    }
+    this.pilot.reset();
+    this.waypoints = buildJamsilHeliWaypoints(x0, z0, gY0);
+    this.index = 0;
+    this.stage = this.waypoints[0].stage;
+    this.completed = false;
+    this.result = { status: 'pending', airborne: false };
+  }
+
+  stop() {
+    this.result = this.completed
+      ? { status: 'completed', airborne: false }
+      : { status: 'cancelled', airborne: Boolean(this.director?.sim?.telemetry?.agl > 1) };
+  }
+
+  recordFailure(crashResult) {
+    this.result = { status: 'failed', reason: crashResult?.reason ?? 'crash', airborne: false };
+  }
+
+  get currentWaypoint() {
+    return this.waypoints[Math.min(this.index, this.waypoints.length - 1)] ?? null;
+  }
+
+  /**
+   * Advance waypoint logic purely from achieved helicopter physics state and
+   * return 4-axis pilot control inputs.
+   * Accepts either (telemetry, dt) for pure unit/simulation testing OR (dt)
+   * when invoked directly by DemoFlightDirector.
+   */
+  update(telemetryOrDt, maybeDt = 1 / 60) {
+    const isDirectorCall = typeof telemetryOrDt === 'number';
+    const dt = isDirectorCall ? telemetryOrDt : maybeDt;
+    const sim = this.director?.sim;
+    const telemetry = isDirectorCall
+      ? sim?.helicopterPhysics?.getTelemetry?.()
+      : telemetryOrDt;
+    if (!telemetry) return null;
+
+    if (!this.waypoints.length) {
+      this.start(telemetry.position[0], telemetry.position[2], telemetry.position[1] - telemetry.agl);
+    }
+    const wp = this.currentWaypoint;
+    const [px, py, pz] = telemetry.position;
+    const dist = Math.hypot(wp.x - px, wp.z - pz);
+    const altErr = Math.abs(wp.altM - py);
+
+    const reached = wp.requireGround
+      ? Boolean(telemetry.onGround)
+      : dist <= (wp.acceptDistM ?? 25) && (wp.acceptAltM === undefined || altErr <= wp.acceptAltM);
+
+    if (reached) {
+      if (this.index < this.waypoints.length - 1) {
+        this.index += 1;
+        this.stage = this.waypoints[this.index].stage;
+      } else {
+        this.completed = true;
+        this.stage = 'COMPLETED';
+        this.result = { status: 'completed', airborne: false };
+      }
+    }
+
+    const ctrl = this.completed
+      ? this.pilot.computeControls(telemetry, { ...wp, idleOnGround: true }, dt)
+      : this.pilot.computeControls(telemetry, this.currentWaypoint, dt);
+
+    if (isDirectorCall && sim?.controls) {
+      sim.controls.throttle = ctrl.collective;
+      sim.controls.virtualElevator = ctrl.elevator;
+      sim.controls.virtualAileron = ctrl.aileron;
+      sim.controls.virtualRudder = ctrl.rudder;
+      if (telemetry.agl > 1.5) this.result.airborne = true;
+    }
+    return ctrl;
+  }
+}
