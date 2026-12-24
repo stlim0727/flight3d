@@ -66,6 +66,20 @@ export class JamsilHeliDemoScenario {
     this.result = { status: 'pending', airborne: false };
   }
 
+  enterStage(newStage) {
+    const { STAGES } = JamsilHeliDemoScenario;
+    if (newStage === STAGES.LIFTOFF) {
+      this.start();
+      this.director?.updateBanner?.(
+        'MD 500 · 잠실 아크로바틱 데모',
+        '파일럿 AI가 평지에서 수직 이륙해 빌딩 사이를 아크로바틱으로 비행 후 착륙합니다.',
+      );
+      return;
+    }
+    const name = Object.entries(STAGES).find(([, v]) => v === newStage)?.[0];
+    if (name) this.stage = name;
+  }
+
   start(x0 = 0, z0 = 0, gY0 = 0) {
     const sim = this.director?.sim;
     if (sim?.position && arguments.length === 0) {

@@ -101,7 +101,7 @@ export function bundledDemoAirport(airport) {
 export function canStartBundledDemo(aircraft, airport, requestedProfile) {
   if (airport === 'incheon') {
     const { id } = resolveDemoProfile(aircraft, airport, requestedProfile);
-    return id === 'sihwa-tour' || id === 'gimpo-sortie' || ['B738', 'C172'].includes(aircraft);
+    return id === 'sihwa-tour' || id === 'gimpo-sortie' || id === 'jamsil-acrobatic' || ['B738', 'C172', 'MD500'].includes(aircraft);
   }
   return aircraft !== 'F16' || airport === 'lukla';
 }
