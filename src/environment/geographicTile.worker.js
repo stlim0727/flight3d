@@ -14,6 +14,7 @@ self.addEventListener('message', event => {
           tier.normal.buffer,
           tier.uv.buffer,
           tier.cityFacadeMetric.buffer,
+          ...(tier.cityBuildingTint ? [tier.cityBuildingTint.buffer] : []),
           tier.color.buffer,
         );
       }
