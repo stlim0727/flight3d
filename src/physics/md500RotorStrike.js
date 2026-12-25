@@ -100,13 +100,13 @@ export function detectRotorStrike(heliState, groundHeightAt = () => 0, specs = M
     };
   }
 
-  // 4. Tail rotor strike
+  // 4. Tail rotor strike (require real ground penetration beyond skid bounce)
   const tailOffset = quatRotate(q, [-0.32, 0.1485, specs.tailRotorArmM]);
   const tailX = pos[0] + tailOffset[0];
   const tailY = pos[1] + tailOffset[1] - specs.tailRotorRadiusM;
   const tailZ = pos[2] + tailOffset[2];
   const tailGround = groundHeightAt(tailX, tailZ);
-  if (tailY <= tailGround + 0.05) {
+  if (tailY <= tailGround - 0.12) {
     return {
       reason: 'tail-rotor-strike',
       type: 'terrain',
