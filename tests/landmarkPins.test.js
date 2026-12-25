@@ -6,6 +6,7 @@ import { LandmarkPins } from '../src/ui/LandmarkPins.js';
 import { landmarkPinIcon } from '../src/ui/landmarkPinIcons.js';
 import {
   COCKPIT_CUBE_FACES,
+  CockpitOcclusionMask,
   isOpaqueOccluderMaterial,
   isTerrainOccluded,
   sampleCockpitCubemapMask,
@@ -369,4 +370,74 @@ test('2D photo cockpit overlay occludes opaque panel and live display cutouts bu
 
   overlay.enabled = false;
   assert.equal(overlay.isScreenPointOccluded(pfdNdcX, pfdNdcY), false, 'disabled photo overlay never occludes');
+});
+
+test('CockpitOcclusionMask ignores small head sway, rebakes after >=15 cm shift, and reuses face buffers', () => {
+  const prevPerf = globalThis.performance;
+  let nowMs = 1000;
+  globalThis.performance = { now: () => nowMs };
+  try {
+    let bakeReads = 0;
+    const aircraftGroup = new THREE.Group();
+    const panel = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.MeshBasicMaterial({ color: 0x333333 }),
+    );
+    aircraftGroup.add(panel);
+    aircraftGroup.updateMatrixWorld(true);
+
+    const camera = new PerspectiveCamera(75, 1, 0.1, 1000);
+    camera.position.set(0, 1.5, 0);
+    const renderer = {
+      autoClear: true,
+      shadowMap: { autoUpdate: false, needsUpdate: false },
+      getRenderTarget: () => null,
+      setRenderTarget() {},
+      getClearAlpha: () => 1,
+      getClearColor(out) { return out; },
+      setClearColor() {},
+      clear() {},
+      render() {},
+      readRenderTargetPixels(_t, _x, _y, _w, _h, buf) {
+        bakeReads++;
+        buf.fill(0);
+      },
+    };
+    const sim = {
+      renderer,
+      scene: new THREE.Scene(),
+      camera,
+      aircraft: { group: aircraftGroup, isCockpit: true },
+    };
+    const mask = new CockpitOcclusionMask(8);
+    const target = new THREE.Vector3(0, 1.5, -100);
+
+    // Initial bake reads 6 cubemap faces.
+    mask.isTargetOccluded(sim, target);
+    assert.equal(bakeReads, 6);
+    const firstFacesRef = mask._mask.faces;
+
+    // Large 25 cm seat/POV shift within 500 ms cooldown must defer rebake.
+    nowMs += 200;
+    camera.position.set(0.25, 1.5, 0);
+    mask.isTargetOccluded(sim, target);
+    assert.equal(bakeReads, 6, 'rebake must wait for cooldown');
+
+    // Return near origin and apply small 5 cm G-force head sway after cooldown: must NOT rebake.
+    nowMs += 600;
+    camera.position.set(0.05, 1.52, 0);
+    mask.isTargetOccluded(sim, target);
+    assert.equal(bakeReads, 6, 'small eye sway must reuse cached cubemap mask');
+
+    // Meaningful 25 cm eye shift after cooldown elapses triggers a rebake reusing face buffers.
+    nowMs += 600;
+    camera.position.set(0.25, 1.5, 0);
+    mask.isTargetOccluded(sim, target);
+    assert.equal(bakeReads, 12, 'meaningful eye shift after cooldown triggers rebake');
+    assert.equal(mask._mask.faces[0], firstFacesRef[0], 'face Uint8Array buffers are reused');
+
+    mask.dispose();
+  } finally {
+    globalThis.performance = prevPerf;
+  }
 });

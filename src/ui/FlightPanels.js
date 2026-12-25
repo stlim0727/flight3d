@@ -595,6 +595,12 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   positionEdgeButtons();
 }
 
+function setAttrIfChanged(element, name, value) {
+  if (!element) return;
+  if (typeof element.getAttribute === 'function' && element.getAttribute(name) === value) return;
+  element.setAttribute(name, value);
+}
+
 /** Called from telemetry refresh, including keyboard, demo, reset and resize paths. */
 export function updateControlState(telemetry, camera, options = {}) {
   const isDemo = Boolean(options.demoActive ?? telemetry?.demoActive);
@@ -603,20 +609,21 @@ export function updateControlState(telemetry, camera, options = {}) {
     if (!button) return;
     const text = t(key, values);
     if (button.textContent !== text) button.textContent = text;
-    if (pressed !== undefined) button.setAttribute('aria-pressed', String(pressed));
+    if (pressed !== undefined) setAttrIfChanged(button, 'aria-pressed', String(pressed));
     // Keep the full localized state accessible while the strip uses short labels.
-    button.setAttribute('aria-label', text);
-    button.setAttribute('title', text);
-    if (shortLabel !== undefined) button.setAttribute('data-short-label', shortLabel);
+    setAttrIfChanged(button, 'aria-label', text);
+    setAttrIfChanged(button, 'title', text);
+    if (shortLabel !== undefined) setAttrIfChanged(button, 'data-short-label', shortLabel);
   };
   const disabled = isDemo || Boolean(options.controlsDisabled);
   for (const id of ['flight-trim-less', 'flight-trim-more', 'flight-park-brake']) {
     const button = document.getElementById(id);
-    if (button) button.disabled = disabled;
+    if (button && button.disabled !== disabled) button.disabled = disabled;
   }
   const trimValue = document.getElementById('flight-trim-value');
-  if (trimValue) trimValue.textContent = `${(options.pitchTrim || 0).toFixed(1)}°`;
-  document.getElementById('flight-park-brake')?.setAttribute('aria-pressed', String(Boolean(options.parkingBrake)));
+  const nextTrimText = `${(options.pitchTrim || 0).toFixed(1)}°`;
+  if (trimValue && trimValue.textContent !== nextTrimText) trimValue.textContent = nextTrimText;
+  setAttrIfChanged(document.getElementById('flight-park-brake'), 'aria-pressed', String(Boolean(options.parkingBrake)));
   const gear = telemetry.gearState;
   const damage = Object.values(telemetry.gearDamage || {});
   const state = damage.includes('collapsed') ? 'fail' : damage.includes('damaged') ? 'damaged' : gear > .95 ? 'down' : gear < .05 ? 'up' : 'transit';
@@ -632,7 +639,7 @@ export function updateControlState(telemetry, camera, options = {}) {
     const button = document.getElementById(id);
     if (!button) continue;
     setToolbarIcon(button, 'flaps');
-    button.setAttribute('data-icon-value', `${sign}${flapAngle}°`);
+    setAttrIfChanged(button, 'data-icon-value', `${sign}${flapAngle}°`);
   }
   const flapsRetBtn = document.getElementById('btn-flaps-ret');
   if (flapsRetBtn) flapsRetBtn.disabled = disabled || telemetry.flapIndex <= 0;
@@ -660,7 +667,8 @@ export function updateControlState(telemetry, camera, options = {}) {
   }
   const mode = camera.autoSwitch ? 7 : camera.mode;
   const cameraSelect = document.getElementById('camera-select');
-  if (cameraSelect) cameraSelect.value = String(mode);
+  const nextCameraValue = String(mode);
+  if (cameraSelect && cameraSelect.value !== nextCameraValue) cameraSelect.value = nextCameraValue;
   // Optical zoom only exists in the fixed eye-point views, so chase and drone
   // framing changes stay unlabelled.
   const zoomed = camera.opticalZoom > 1.01;
@@ -669,22 +677,22 @@ export function updateControlState(telemetry, camera, options = {}) {
     const camButton = document.getElementById(`btn-cam-${name}`);
     if (!camButton) continue;
     const active = camMode === mode;
-    camButton.setAttribute('aria-pressed', String(active));
+    setAttrIfChanged(camButton, 'aria-pressed', String(active));
     const fullLabel = touchLabel(t(`ui.camera.${name}`));
     const viewName = t(`ui.camera.${name}`).replace(/ · [0-9]$/, '');
     const titleText = active
       ? t('ui.camera.current', { name: zoomed ? `${viewName} · ${zoomValue}` : viewName })
       : fullLabel;
-    camButton.setAttribute('title', titleText);
+    setAttrIfChanged(camButton, 'title', titleText);
     if (active && document.body.classList.contains('flight-strip-v2')) {
       // The icon carries no text, so the current view stays in its name and tooltip.
       const trigger = document.getElementById('btn-camera-toggle');
-      trigger?.setAttribute('aria-label', titleText);
-      trigger?.setAttribute('title', titleText);
+      setAttrIfChanged(trigger, 'aria-label', titleText);
+      setAttrIfChanged(trigger, 'title', titleText);
     }
   }
   const toggle = document.getElementById('btn-touch-toggle');
-  toggle?.setAttribute('aria-pressed', String(document.body.classList.contains('touch-mode')));
+  setAttrIfChanged(toggle, 'aria-pressed', String(document.body.classList.contains('touch-mode')));
   syncCameraBackButton(camera, activeFlightUi);
   const isCockpit = Boolean(camera && camera.mode === 0);
   let layoutDirty = false;

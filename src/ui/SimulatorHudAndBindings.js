@@ -269,8 +269,9 @@ class SimulatorHudAndBindingsMethods {
     const elKillsItem = elKills?.closest('[data-hud="kills"]');
     const hudConfig = this.activeHudConfig?.() ?? { preset: 'default' };
     const reflector = hudFlightOverlay(hudConfig) === 'reflector';
-    if (typeof document !== 'undefined' && document.body) {
-      document.body.dataset.hudPreset = hudConfig.preset ?? 'default';
+    const nextHudPreset = hudConfig.preset ?? 'default';
+    if (typeof document !== 'undefined' && document.body && document.body.dataset.hudPreset !== nextHudPreset) {
+      document.body.dataset.hudPreset = nextHudPreset;
     }
 
     if (elIas) elIas.textContent = `${Math.round(this.telemetry.iasKnots)} KT`;

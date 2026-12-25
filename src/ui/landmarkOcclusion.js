@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { CameraSystem } from '../cameras/CameraSystem.js';
 
 const COCKPIT_OCCLUSION_LAYER = 5;
-const CUBEMAP_FACE_SIZE = 192;
+const CUBEMAP_FACE_SIZE = 128;
 const COCKPIT_RAY_NEAR_M = 0.05;
 const COCKPIT_RAY_FAR_M = 40;
-const EYE_QUANTIZE_INV_M = 50; // 2 cm grid
-const EYE_MOVE_REBAKE_MS = 120;
+// Re-bake only after a meaningful seat/POV shift (>15 cm) rather than small G-force head sway.
+const EYE_MOVE_REBAKE_DIST_M = 0.15;
+const EYE_MOVE_REBAKE_DIST_SQ = EYE_MOVE_REBAKE_DIST_M * EYE_MOVE_REBAKE_DIST_M;
+const EYE_MOVE_REBAKE_MS = 500;
 
 // Orthonormal right-handed cube face bases in aircraft-local space:
 // forward × up = right, so camera local axes are (+X = right, +Y = up, +Z = -forward).
@@ -164,8 +166,8 @@ export class CockpitOcclusionMask {
     this._bakeCamera = new THREE.PerspectiveCamera(90, 1, COCKPIT_RAY_NEAR_M, COCKPIT_RAY_FAR_M);
     this._bakeCamera.layers.set(COCKPIT_OCCLUSION_LAYER);
     this._mask = null;
+    this._faces = null;
     this._structuralKey = '';
-    this._eyeKey = '';
     this._aircraftRef = null;
     this._lastBakeMs = -Infinity;
 
@@ -173,6 +175,7 @@ export class CockpitOcclusionMask {
     this._aircraftWorldQuat = new THREE.Quaternion();
     this._invAircraftWorldQuat = new THREE.Quaternion();
     this._eyeLocal = new THREE.Vector3();
+    this._bakedEyeLocal = new THREE.Vector3(Infinity, Infinity, Infinity);
     this._worldDir = new THREE.Vector3();
     this._localDir = new THREE.Vector3();
     this._clearColor = new THREE.Color();
@@ -217,9 +220,13 @@ export class CockpitOcclusionMask {
       this._rgba = new Uint8Array(size * size * 4);
     }
 
+    if (!this._faces) {
+      this._faces = Array.from({ length: 6 }, () => new Uint8Array(size * size));
+    }
+    const faces = this._faces;
     const meshes = collectVisibleOpaqueMeshes(aircraft.group);
-    const faces = Array.from({ length: 6 }, () => new Uint8Array(size * size));
     if (meshes.length === 0) {
+      for (const face of faces) face.fill(0);
       this._mask = { size, faces };
       return;
     }
@@ -352,20 +359,15 @@ export class CockpitOcclusionMask {
       aircraft.breakupVersion ?? 0,
       Boolean(aircraft.isCockpit),
     ].join('|');
-    const eyeKey = [
-      Math.round(this._eyeLocal.x * EYE_QUANTIZE_INV_M),
-      Math.round(this._eyeLocal.y * EYE_QUANTIZE_INV_M),
-      Math.round(this._eyeLocal.z * EYE_QUANTIZE_INV_M),
-    ].join(',');
-
     const structuralChanged = this._aircraftRef !== aircraft || this._structuralKey !== structuralKey;
-    const eyeChanged = this._eyeKey !== eyeKey;
+    const eyeChanged = !Number.isFinite(this._bakedEyeLocal.x)
+      || this._bakedEyeLocal.distanceToSquared(this._eyeLocal) >= EYE_MOVE_REBAKE_DIST_SQ;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     if (!this._mask || structuralChanged || (eyeChanged && now - this._lastBakeMs >= EYE_MOVE_REBAKE_MS)) {
       this._aircraftRef = aircraft;
       this._structuralKey = structuralKey;
-      this._eyeKey = eyeKey;
+      this._bakedEyeLocal.copy(this._eyeLocal);
       this._lastBakeMs = now;
       this._bakeFromWebGL(sim);
     }
@@ -381,7 +383,9 @@ export class CockpitOcclusionMask {
     this._target?.dispose();
     this._target = null;
     this._rgba = null;
+    this._faces = null;
     this._mask = null;
+    this._bakedEyeLocal.set(Infinity, Infinity, Infinity);
     for (const mat of this._whiteMaterials.values()) mat.dispose();
     this._whiteMaterials.clear();
     this._invisibleMaterial?.dispose();
