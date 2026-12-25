@@ -3,6 +3,68 @@ import { buildGeographicPitchedRoof } from './geographicPitchedRoof.js';
 
 const white = new THREE.Color(0xffffff);
 
+// Per-building facade/roof palettes applied via cityBuildingTint (keeps vertex
+// `color` attribute untouched at [1,1,1] for walls and exact for explicit roofs).
+const WALL_TINTS_OFFICE = [
+  [0.86, 0.94, 1.04], // cool silver-blue glass
+  [0.78, 0.88, 0.98], // deep sky curtain wall
+  [0.92, 0.96, 1.00], // crisp architectural glass
+  [0.82, 0.92, 0.94], // teal-tinted glass
+  [0.94, 0.92, 0.88], // bronze-neutral glass
+];
+const WALL_TINTS_RESIDENTIAL = [
+  [1.04, 1.00, 0.94], // warm ivory concrete
+  [0.96, 0.90, 0.82], // light sandstone / beige
+  [0.92, 0.84, 0.76], // muted warm taupe
+  [0.98, 0.97, 0.95], // crisp off-white apartment
+  [0.88, 0.88, 0.86], // cool neutral precast
+  [0.94, 0.82, 0.74], // soft terracotta-cream
+];
+const WALL_TINTS_COMMERCIAL = [
+  [0.96, 0.96, 0.96], // light aluminum cladding
+  [0.84, 0.87, 0.90], // slate metal panels
+  [0.94, 0.90, 0.84], // warm architectural gray
+  [0.76, 0.80, 0.84], // charcoal-blue cladding
+  [0.90, 0.92, 0.88], // sage-gray composite
+];
+const ROOF_TINTS_DEFAULT = [
+  [1.18, 1.18, 1.16], // weathered light concrete
+  [1.02, 1.03, 1.05], // medium slate membrane
+  [0.78, 0.80, 0.84], // dark tar / gravel
+  [0.90, 1.06, 0.94], // Korean urethane green-gray coating
+  [1.08, 1.02, 0.94], // warm aged concrete
+  [0.86, 0.92, 0.98], // cool zinc-gray
+  [0.96, 0.96, 0.94], // standard neutral membrane
+];
+
+function hashBuildingCenter(cx, cz) {
+  let h = Math.imul(Math.round(cx), 374761393) ^ Math.imul(Math.round(cz), 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function chooseFacadeTile(hash, heightM) {
+  const roll = (hash % 1000) / 1000;
+  if (heightM >= 35) {
+    // Taller urban skyline: richer mix of glazed towers and modern cladding.
+    if (roll < 0.48) return 0;
+    if (roll < 0.78) return 2;
+    return 1;
+  }
+  if (roll < 0.24) return 0;
+  if (roll < 0.64) return 1;
+  return 2;
+}
+
+function chooseWallTint(tile, hash) {
+  const palette = tile === 0 ? WALL_TINTS_OFFICE : tile === 1 ? WALL_TINTS_RESIDENTIAL : WALL_TINTS_COMMERCIAL;
+  return palette[(hash >>> 8) % palette.length];
+}
+
+function chooseRoofTint(hash) {
+  return ROOF_TINTS_DEFAULT[(hash >>> 16) % ROOF_TINTS_DEFAULT.length];
+}
+
 // Material and map albedo multiply vertex colors in linear space. Preserve
 // atlas detail while giving the plain roof membrane the selected map color.
 export function roofTint(roofColor, albedo) {
@@ -32,7 +94,7 @@ function ringStarts(ring) {
 }
 
 function createGeometryBucket() {
-  return { positions: [], facadeUvs: [], facadeMetric: [], tint: [], count: 0 };
+  return { positions: [], facadeUvs: [], facadeMetric: [], buildingTint: [], tint: [], count: 0 };
 }
 
 function computeFlatNormals(positions) {
@@ -83,6 +145,9 @@ function finalizeBucketBuffers(bucket) {
   const normal = computeFlatNormals(position);
   const uv = new Float32Array(bucket.facadeUvs);
   const cityFacadeMetric = new Float32Array(bucket.facadeMetric);
+  const cityBuildingTint = bucket.buildingTint.length === position.length
+    ? new Float32Array(bucket.buildingTint)
+    : new Float32Array(position.length).fill(1);
   const color = bucket.tint.length === position.length
     ? new Float32Array(bucket.tint)
     : new Float32Array(position.length).fill(1);
@@ -91,6 +156,7 @@ function finalizeBucketBuffers(bucket) {
     normal,
     uv,
     cityFacadeMetric,
+    cityBuildingTint,
     color,
     bounds: [minX, minY, minZ, maxX, maxY, maxZ],
     count: bucket.count,
@@ -223,11 +289,14 @@ export function buildBuildingGeometryBuffers({
     const eave = pitchedRoof?.eave ?? roof;
     const bucket = splitByTier ? buckets[tier] : buckets[0];
     bucket.count++;
-    const { positions, facadeUvs, facadeMetric, tint } = bucket;
+    const { positions, facadeUvs, facadeMetric, buildingTint, tint } = bucket;
     const overrideColor = overrideBaseColor ? new THREE.Color(overrideBaseColor) : null;
     const wallColor = overrideColor ?? white;
     const roofColor = overrideColor ?? (style.roofColor ? roofTint(style.roofColor, roofAtlasColor) : white);
-    const facadeTile = Math.floor(Math.abs(center[0]) / 83 + Math.abs(center[1]) / 47) % 3;
+    const centerHash = hashBuildingCenter(center[0], center[1]);
+    const facadeTile = chooseFacadeTile(centerHash, style.heightM);
+    const wallTintRgb = overrideColor ? [1, 1, 1] : chooseWallTint(facadeTile, centerHash);
+    const roofTintRgb = overrideColor || style.roofColor ? [1, 1, 1] : chooseRoofTint(centerHash);
     const facadeUvX = (facadeTile % 2 + 0.5) / 2;
     const facadeUvY = (Math.floor(facadeTile / 2) + 0.5) / 2;
     const { bayM } = style.facade;
@@ -248,6 +317,7 @@ export function buildBuildingGeometryBuffers({
       for (const faces of [pitchedRoof.slopes, pitchedRoof.ends]) {
         const isRoof = faces === pitchedRoof.slopes;
         const color = isRoof ? roofColor : wallColor;
+        const bTint = isRoof ? roofTintRgb : wallTintRgb;
         for (let f = 0; f < faces.length; f++) {
           const { a, b, c } = faces[f];
           for (const pt of [a, b, c]) {
@@ -261,6 +331,7 @@ export function buildBuildingGeometryBuffers({
               const fm = facadeUnits(0, pitchedRoof.endEdges[f], pt.x, pt.y, pt.z);
               facadeMetric.push(fm[0], fm[1]);
             }
+            buildingTint.push(bTint[0], bTint[1], bTint[2]);
             tint.push(color.r, color.g, color.b);
           }
         }
@@ -279,6 +350,7 @@ export function buildBuildingGeometryBuffers({
           const ruv = roofAtlasUv(point[0], point[1]);
           facadeUvs.push(ruv[0], ruv[1]);
           facadeMetric.push(0, 0);
+          buildingTint.push(roofTintRgb[0], roofTintRgb[1], roofTintRgb[2]);
           tint.push(roofColor.r, roofColor.g, roofColor.b);
         }
       }
@@ -322,7 +394,10 @@ export function buildBuildingGeometryBuffers({
           fmA0[0], fmA0[1], fmB0[0], fmB0[1], fmA1[0], fmA1[1],
           fmB0[0], fmB0[1], fmB1[0], fmB1[1], fmA1[0], fmA1[1],
         );
-        for (let v = 0; v < 6; v++) tint.push(wallColor.r, wallColor.g, wallColor.b);
+        for (let v = 0; v < 6; v++) {
+          buildingTint.push(wallTintRgb[0], wallTintRgb[1], wallTintRgb[2]);
+          tint.push(wallColor.r, wallColor.g, wallColor.b);
+        }
       }
     }
   }

@@ -421,6 +421,9 @@ function geometryFromBuffers(buffers) {
   geometry.setAttribute('normal', new THREE.BufferAttribute(buffers.normal, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(buffers.uv, 2));
   geometry.setAttribute('cityFacadeMetric', new THREE.BufferAttribute(buffers.cityFacadeMetric, 2));
+  if (buffers.cityBuildingTint) {
+    geometry.setAttribute('cityBuildingTint', new THREE.BufferAttribute(buffers.cityBuildingTint, 3));
+  }
   geometry.setAttribute('color', new THREE.BufferAttribute(buffers.color, 3));
   if (buffers.bounds) {
     const b = buffers.bounds;
