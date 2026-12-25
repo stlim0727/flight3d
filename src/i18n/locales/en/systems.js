@@ -100,6 +100,8 @@ export default {
   "notice.autopilot": "Autopilot: {state}",
   "notice.parkingBrakeSet": "Parking brake: SET (.)",
   "notice.parkingBrakeReleased": "Parking brake: RELEASED (.)",
+  "notice.reheatOn": "Reheat / afterburner: ON (Shift+R)",
+  "notice.reheatOff": "Reheat / afterburner: OFF (Shift+R)",
   "notice.ap.modes": "Autopilot: {modes}",
   "aircraft.b738": "✈️ Boeing 737",
   "aircraft.f16": "F-16 Fighting Falcon",

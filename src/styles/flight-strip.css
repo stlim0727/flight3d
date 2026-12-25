@@ -206,14 +206,14 @@ body.flight-strip-v2.demo-active .flight-toolbar > #btn-skip-demo {
 @media (max-width: 374px) {
   .flight-strip-v2 .flight-toolbar #btn-gear,
   .flight-strip-v2 .flight-toolbar #btn-spoilers { --strip-button-limit: 40px; }
-  .flight-strip-v2 .flight-toolbar #btn-reverser { --strip-button-limit: 38px; }
+  .flight-strip-v2 .flight-toolbar :is(#btn-reverser, #btn-reheat) { --strip-button-limit: 38px; }
   .flight-strip-v2 .flight-toolbar #open-flight-more { --strip-button-limit: 42px; }
   .flight-strip-v2 .flight-toolbar :is(#btn-flaps-ret, #btn-flaps-ext) { --strip-button-limit: 32px; }
 }
 @media (min-width: 667px) and (max-width: 1023px) and (orientation: landscape) {
   .flight-strip-v2 .flight-toolbar :is(#btn-flaps-ret, #btn-flaps-ext) { --strip-button-width: 30px; }
   .flight-strip-v2 .flight-toolbar #btn-spoilers { --strip-button-width: 42px; }
-  .flight-strip-v2 .flight-toolbar #btn-reverser { --strip-button-width: 38px; }
+  .flight-strip-v2 .flight-toolbar :is(#btn-reverser, #btn-reheat) { --strip-button-width: 38px; }
   .flight-strip-v2 .flight-strip-panel:not([hidden]) {
     top: var(--flight-panels-top);
     width: 260px;

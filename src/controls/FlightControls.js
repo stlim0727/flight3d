@@ -140,7 +140,11 @@ export class FlightControls extends FlightControlLaws {
         if (this.onCycleFlaps) this.onCycleFlaps(-1); // Retract
         break;
       case 'KeyR':
-        if (this.onToggleReverser) this.onToggleReverser();
+        if (e.shiftKey) {
+          if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) this.onToggleReheat?.();
+        } else if (this.onToggleReverser) {
+          this.onToggleReverser();
+        }
         break;
       case 'KeyT':
         if (e.altKey) this.onClearForceTrim?.();
