@@ -47,7 +47,7 @@ import { Cessna172 } from './aircraft/Cessna172.js';
 import { F16 } from './aircraft/F16.js';
 import { MD500 } from './aircraft/MD500.js';
 import { HelicopterPhysics } from './physics/HelicopterPhysics.js';
-import { RENDER_QUALITY, RENDER_QUALITY_KEY, initialRenderQuality, effectiveLogarithmicDepthBuffer, effectiveShadowMapSizes, renderPixelRatio, applyFlatShading } from './config/renderQuality.js';
+import { RENDER_QUALITY, RENDER_QUALITY_KEY, initialRenderQuality, effectiveShadowMapSizes, renderPixelRatio, applyFlatShading } from './config/renderQuality.js';
 import { WaterOcean } from './environment/WaterOcean.js';
 import { SkyAtmosphere } from './environment/SkyAtmosphere.js';
 import { GroundContactShadow, contactShadowSurfaceHeight } from './environment/GroundContactShadow.js';
@@ -329,24 +329,10 @@ class FlightSimulator {
       deviceMemory: navigator.deviceMemory,
     });
     const initialPreset = RENDER_QUALITY[this.renderQuality];
-    let unmaskedRenderer = null;
-    if ((initialPreset.logarithmicDepthBuffer ?? true)
-      && window.matchMedia('(pointer: coarse)').matches
-      && /Android/i.test(navigator.userAgent || '')) {
-      try {
-        const probe = document.createElement('canvas');
-        const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-        const debug = gl?.getExtension?.('WEBGL_debug_renderer_info');
-        if (debug) unmaskedRenderer = String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) || '') || null;
-        gl?.getExtension?.('WEBGL_lose_context')?.loseContext?.();
-      } catch { /* Fall back to preset default. */ }
-    }
-    const useLogDepth = effectiveLogarithmicDepthBuffer(initialPreset, { unmaskedRenderer });
-    if (!useLogDepth) this.camera.near = 0.20;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: initialPreset.antialias ?? true,
-      logarithmicDepthBuffer: useLogDepth,
+      logarithmicDepthBuffer: initialPreset.logarithmicDepthBuffer ?? true,
       powerPreference: 'high-performance'
     });
     (startupTrace ?? localLoadDump)?.noteRenderer(this.renderer);

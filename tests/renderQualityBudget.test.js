@@ -1,13 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  effectiveLogarithmicDepthBuffer,
-  effectiveShadowMapSizes,
-  initialRenderQuality,
-  isXclipseVulkanRenderer,
-  renderPixelRatio,
-  RENDER_QUALITY,
-} from '../src/config/renderQuality.js';
+import { effectiveShadowMapSizes, initialRenderQuality, renderPixelRatio, RENDER_QUALITY } from '../src/config/renderQuality.js';
 
 test('capability defaults preserve every explicit preset', () => {
   for (const quality of Object.keys(RENDER_QUALITY)) {
@@ -112,19 +105,4 @@ test('effectiveShadowMapSizes caps high-tier shadow buffers on touch and low-mem
     farShadowMapSize: 0,
     farShadowRange: 0,
   });
-});
-
-test('effectiveLogarithmicDepthBuffer disables log depth on Samsung Xclipse Vulkan', () => {
-  const xclipse = 'ANGLE (Samsung Electronics Co. Ltd., ANGLE ((Samsung Xclipse 940) on Vulkan 1.3.304), OpenGL ES 3.2)';
-  const adreno = 'ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)';
-  const nvidia = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0)';
-  assert.equal(isXclipseVulkanRenderer(xclipse), true);
-  assert.equal(isXclipseVulkanRenderer(adreno), false);
-  assert.equal(isXclipseVulkanRenderer(nvidia), false);
-  assert.equal(isXclipseVulkanRenderer(null), false);
-  assert.equal(effectiveLogarithmicDepthBuffer(RENDER_QUALITY.balanced, { unmaskedRenderer: xclipse }), false);
-  assert.equal(effectiveLogarithmicDepthBuffer(RENDER_QUALITY.high, { unmaskedRenderer: xclipse }), false);
-  assert.equal(effectiveLogarithmicDepthBuffer(RENDER_QUALITY.balanced, { unmaskedRenderer: adreno }), true);
-  assert.equal(effectiveLogarithmicDepthBuffer(RENDER_QUALITY.balanced, { unmaskedRenderer: nvidia }), true);
-  assert.equal(effectiveLogarithmicDepthBuffer(RENDER_QUALITY.performance, { unmaskedRenderer: nvidia }), false);
 });
