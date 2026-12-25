@@ -27,6 +27,7 @@ function fitsRanges(value, ranges) {
 
 export function isFormationPilotProfile(profile) {
   return fitsRanges(profile, PROFILE_RANGES)
+    && (profile.visualTactic === undefined || ['visual-only', 'visual-engage', 'thach-weave'].includes(profile.visualTactic))
     && profile.reactionSec.startleMaximum >= profile.reactionSec.nominal
     && (profile.gunnery?.firstPassRangeM === undefined
       || fitsRanges(profile.gunnery, { firstPassRangeM: [100, 650] }))

@@ -446,7 +446,9 @@ export class SquadronSpectator {
   }
 
   _formatFollow() {
-    return this._snapshot.callsign ? t('spectator.following', { callsign: this._snapshot.callsign }) : '';
+    const label = this._snapshot.callsign ? t('spectator.following', { callsign: this._snapshot.callsign }) : '';
+    const status = this.followed?.dogfight?.status;
+    return status ? [label, status].join(' · ') : label;
   }
 
   setActions(actions = []) {
