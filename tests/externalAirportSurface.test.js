@@ -268,17 +268,21 @@ test('mesh ribbons sit 15 mm above contact height and only displaced ends get ba
   const terrain = surface();
   const group = createExternalAirportMesh(terrain.runways);
   const ribbons = group.children.filter(child =>
-    child.isMesh && child.geometry?.attributes?.position?.count === 4);
+    child.isMesh && child.name.startsWith('runway-') && !child.name.startsWith('runway-markings-'));
   assert.equal(ribbons.length, 2);
   for (const ribbon of ribbons) {
     assert.equal(ribbon.material.type, 'MeshStandardMaterial');
     assert.equal(ribbon.material.map, null);
+    assert.equal(ribbon.material.side, 0, 'runway ribbon uses FrontSide (upward winding)');
     const position = ribbon.geometry.attributes.position;
+    const normal = ribbon.geometry.attributes.normal;
+    assert.ok(position.count > 4, 'long runway ribbon is subdivided along its length');
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i);
       const y = position.getY(i);
       const z = position.getZ(i);
       near(y, terrain.getHeight(x, z) + EXTERNAL_MESH_LIFT_M, 1e-5);
+      assert.ok(normal.getY(i) > 0, 'runway ribbon faces up');
     }
   }
   const bars = group.children.filter(child => child.name.startsWith('threshold-'));

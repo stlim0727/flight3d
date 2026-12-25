@@ -521,14 +521,26 @@ function ribbonGeometry(descriptor) {
   const pz = dx / length * halfWidth;
   const yA = a.elevationM + EXTERNAL_MESH_LIFT_M;
   const yB = b.elevationM + EXTERNAL_MESH_LIFT_M;
+  const segments = Math.max(1, Math.min(64, Math.ceil(length / 100)));
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const x = a.x + dx * t;
+    const y = yA + (yB - yA) * t;
+    const z = a.z + dz * t;
+    positions.push(
+      x + px, y, z + pz,
+      x - px, y, z - pz,
+    );
+    if (i < segments) {
+      const base = i * 2;
+      indices.push(base, base + 2, base + 1, base + 2, base + 3, base + 1);
+    }
+  }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
-    a.x + px, yA, a.z + pz,
-    a.x - px, yA, a.z - pz,
-    b.x + px, yB, b.z + pz,
-    b.x - px, yB, b.z - pz,
-  ]), 3));
-  geometry.setIndex([0, 2, 1, 2, 3, 1]);
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -708,7 +720,7 @@ export function createExternalAirportMesh(descriptors) {
       color: surfaceColor(descriptor.surface),
       roughness: 0.95,
       metalness: 0,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
     applyLogDepthOffset(material, 1);
     const ribbon = new THREE.Mesh(geometry, material);
@@ -722,7 +734,7 @@ export function createExternalAirportMesh(descriptors) {
         color: 0xf0f0e8,
         roughness: 0.85,
         metalness: 0,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
       });
       applyLogDepthOffset(markingMaterial, 2);
       const markings = new THREE.Mesh(markingGeometry, markingMaterial);
@@ -807,7 +819,7 @@ export function createExternalTaxiwayMesh(descriptors) {
         color: surfaceColor(twy.surface),
         roughness: 0.92,
         metalness: 0.05,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
       });
       applyLogDepthOffset(mat, 1);
       const mesh = new THREE.Mesh(geo, mat);

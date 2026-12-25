@@ -25,6 +25,22 @@ export function initialRenderQuality(saved, { coarsePointer = false, deviceMemor
 }
 
 /**
+ * Samsung Xclipse (Exynos RDNA) on Android ANGLE/Vulkan exhibits 2x2-pixel
+ * depth/gl_FragDepth stipple flicker on coplanar runway surfaces when
+ * logarithmicDepthBuffer is enabled.
+ */
+export function isXclipseVulkanRenderer(unmaskedRenderer) {
+  if (typeof unmaskedRenderer !== 'string') return false;
+  return /xclipse/i.test(unmaskedRenderer) && /vulkan/i.test(unmaskedRenderer);
+}
+
+export function effectiveLogarithmicDepthBuffer(preset, { unmaskedRenderer } = {}) {
+  const requested = preset?.logarithmicDepthBuffer ?? true;
+  if (!requested) return false;
+  return !isXclipseVulkanRenderer(unmaskedRenderer);
+}
+
+/**
  * Bound shadow-map render targets on touch / low-memory devices so choosing
  * `high` quality does not allocate multi-hundred-MB 4096px shadow buffers and
  * trigger a mobile browser OOM kill.

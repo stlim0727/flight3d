@@ -32,7 +32,7 @@ function ribbonSpan(mesh) {
   const position = mesh.geometry.getAttribute('position');
   const point = index => new THREE.Vector3().fromBufferAttribute(position, index);
   const start = point(0).add(point(1)).multiplyScalar(0.5);
-  const end = point(2).add(point(3)).multiplyScalar(0.5);
+  const end = point(position.count - 2).add(point(position.count - 1)).multiplyScalar(0.5);
   return {
     width: point(0).distanceTo(point(1)),
     length: Math.hypot(end.x - start.x, end.z - start.z),
