@@ -267,6 +267,25 @@ export class PhysicsIntegratorMethods {
         hoverCollectiveEst: t.hoverCollectiveEst,
         engineOn: t.engineOn,
         throttle: this.controls.throttle,
+        elevator: this.controls.elevator,
+        aileron: this.controls.aileron,
+        rudder: this.controls.rudder,
+        // Reset fixed-wing fields so stale values from a prior aircraft never leak into MD500 replays.
+        pitchTrim: 0,
+        flapDegree: 0,
+        flapIndex: 0,
+        spoilers: 0,
+        gearState: 1,
+        mach: 0,
+        parkBrake: false,
+        reverserActive: false,
+        apEngaged: false,
+        isStalled: false,
+        isPreStall: false,
+        isStallWarning: false,
+        compressions: { nose: 0, mainLeft: 0, mainRight: 0 },
+        engine1: { n1: t.rotorRpmPct ?? 0, n2: t.rotorRpmPct ?? 0, egt: 0, ff: 0, failed: !t.engineOn },
+        engine2: { n1: 0, n2: 0, egt: 0, ff: 0, failed: false },
       });
       this.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
 
