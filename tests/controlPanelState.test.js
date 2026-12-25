@@ -115,3 +115,35 @@ test('shared controls track deployment, damage, keyboard changes and input mode 
     assert.equal(nodes['btn-reverser'].disabled, false, 'reverser enabled upon taking manual control');
   } finally { globalThis.document = previous; }
 });
+
+test('updateControlState skips redundant setAttribute writes when value is unchanged', () => {
+  const previous = globalThis.document;
+  const cameraIds = CAMERA_MODES.map(([, name]) => `btn-cam-${name}`);
+  const ids = ['btn-gear', 'btn-flaps-ret', 'btn-flaps-ext', 'btn-spoilers', 'btn-reverser', 'btn-touch-toggle', 'camera-select', 'flight-trim-less', 'flight-trim-more', 'flight-park-brake', 'flight-trim-value', ...cameraIds];
+  let attrWrites = 0;
+  const nodes = Object.fromEntries(ids.map(id => {
+    const attrs = new Map();
+    return [id, {
+      textContent: '',
+      dataset: {},
+      style: { setProperty(key, value) { this[key] = value; } },
+      getAttribute: key => attrs.get(key),
+      setAttribute(key, value) { attrWrites++; attrs.set(key, value); },
+    }];
+  }));
+  globalThis.document = {
+    getElementById: id => nodes[id],
+    body: { classList: { contains: () => false } },
+    documentElement: {},
+  };
+  try {
+    setLanguage('en', { setItem() {} });
+    const camera = { mode: 0 };
+    const telemetry = { gearState: 1, flapDegree: 5, flapIndex: 2, spoilers: 0 };
+    updateControlState(telemetry, camera);
+    const writesAfterFirst = attrWrites;
+    assert.ok(writesAfterFirst > 0);
+    updateControlState(telemetry, camera);
+    assert.equal(attrWrites, writesAfterFirst, 'second identical update must not rewrite attributes');
+  } finally { globalThis.document = previous; }
+});
