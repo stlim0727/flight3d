@@ -61,16 +61,24 @@ describe('detectRotorStrike (MD 500)', () => {
   });
 
   it('uses rotated tail-rotor disc drop instead of subtracting full radius in world Y', () => {
-    // When rolled 90 deg, tail rotor lies flat in world XZ so its vertical radius drop is 0.
-    // Position high enough to avoid main-rotor strike and rollover (agl >= 2.0) while
-    // tail center sits between (ground - 0.12) and (ground - 0.12 + tailRotorRadiusM).
+    // When rolled 90 deg, local [x, y, z] maps to [y, -x, z], so tail rotor hub sits at
+    // y = pos.y + 0.32 and lies flat in world XZ (vertical radius drop = 0).
+    // With the old world-Y subtraction, tailY would drop by tailRotorRadiusM (0.7) to -0.13
+    // and falsely strike ground at y = 0.50; with the rotated drop, tailY = 0.57 clears it.
+    const testSpecs = {
+      rotorMastHeightM: 1.15,
+      rotorRadiusM: 0.1,
+      rotorBlades: 5,
+      tailRotorArmM: 5.0,
+      tailRotorRadiusM: 0.7,
+    };
     const hit = detectRotorStrike({
       position: [0, 0.25, 0],
       quaternion: rolled90,
       mainRotorAngle: 0,
       rotorRpmPct: 100,
       agl: 2.5,
-    }, (x, z) => (z > 2 ? 0.50 : -10));
+    }, (_x, z) => (z > 4.0 ? 0.50 : -10), testSpecs);
     assert.equal(hit, null);
   });
 });
