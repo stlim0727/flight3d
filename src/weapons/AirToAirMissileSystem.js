@@ -1,3 +1,5 @@
+import { VisualFighterPilot } from '../persona/VisualFighterPilot.js';
+import { radioChannel } from '../persona/visualTactics.js';
 import { BombFlight } from './BombFlight.js';
 import { advanceWingLoss, applyLocalizedHit, classifyLocalizedHit, createLocalizedDamage, damageRoll, localizedFireDamage } from '../physics/localizedCombatDamage.js';
 import { decideBandit } from '../pilot/BanditPilot.js';
@@ -337,6 +339,7 @@ export class AirToAirMissileSystem {
 
     this._events = [];
     this.dogfightTick = 0;
+    this.visualRadio = null;
     this.dogfightSightings = new Set();
     this.dogfightDiagnostics = new Map();
     this._forward = new THREE.Vector3();
@@ -379,6 +382,7 @@ export class AirToAirMissileSystem {
     this.playerTrafficId = 'player';
     this.touchingAircraft.clear();
     this.dogfightTick = 0;
+    this.visualRadio = null;
     this.dogfightSightings = new Set();
     this.dogfightDiagnostics = new Map();
     this.rwr.reset();
@@ -777,7 +781,9 @@ export class AirToAirMissileSystem {
           };
         };
       const target = new BanditTarget({
-        callsign: `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slotOffset + slot.index + 1}`,
+        callsign: pilotProfile?.visualTactic && formation.count === 1 && /-\d+$/.test(formation.id)
+          ? formation.id.toUpperCase().replace(/-(\d+)$/, ' $1')
+          : `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slotOffset + slot.index + 1}`,
         position: pos,
         velocity: vel,
         aircraftId: targetAircraftId,
@@ -817,8 +823,11 @@ export class AirToAirMissileSystem {
         this.nextPilotKey = key;
         target.dogfightKey = key;
         const noiseSeed = pilotNoiseSeed(this.pilotSeed, key);
-        target.dogfight = new SquadronDogfightPilot(pilotProfile, slotOffset + slot.index, noiseSeed, course,
-          pos.y, speedMps, pos.clone().sub(slots[0].position));
+        const args = [pilotProfile, slotOffset + slot.index, noiseSeed, course,
+          pos.y, speedMps, pos.clone().sub(slots[0].position)];
+        target.dogfight = pilotProfile.visualTactic
+          ? new VisualFighterPilot(this.visualRadio ??= radioChannel(), ...args)
+          : new SquadronDogfightPilot(...args);
         target.dogfight.intercept = formation.role === 'intercept';
         target.dogfight.escort = formation.role === 'escort';
         // Single-aircraft formations have no second slot to distribute assignments.
@@ -1130,10 +1139,10 @@ export class AirToAirMissileSystem {
         && other.key === self.key - 1 && pilot.slot % 2 === 1) ?? groupLeader;
       if (pilot.fresh) {
         this.dogfightSightings.add(self.faction);
-        if (time - (pilot.lastCallAt ?? -Infinity) >= 2) {
+        if (!pilot.profile.visualTactic && time - (pilot.lastCallAt ?? -Infinity) >= 2) {
           pilot.lastCallAt = time;
           for (const wingman of pilots) {
-            if (wingman === target || wingman.groupId !== self.groupId || wingman.faction !== self.faction) continue;
+            if (wingman.dogfight.profile?.visualTactic || wingman === target || wingman.groupId !== self.groupId || wingman.faction !== self.faction) continue;
             const ready = time + 0.8 + wingman.dogfight.profile.reactionSec.nominal;
             wingman.dogfight.receiveCall(self.key, {
               key: pilot.contact.key, ready, expires: ready + 3, observedAt: pilot.contact.seen,
