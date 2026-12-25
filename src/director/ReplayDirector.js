@@ -207,10 +207,13 @@ export class ReplayDirector {
     // Instrument panels read fields a track never recorded, so replay fills a real telemetry
     // object instead of inventing one. It is replaced wholesale every physics step anyway.
     this._telemetry = { ...sim.telemetry };
-    // Rotor angles are not recorded in pose tracks; dropping stale live values lets
-    // rotorcraft models advance their visual rotors from playback dt instead of freezing.
+    // Rotor angles and rotorcraft engine state are not recorded in pose tracks; dropping
+    // stale live values prevents frozen rotors and silent audio after a rotor-strike crash.
     delete this._telemetry.mainRotorAngle;
     delete this._telemetry.tailRotorAngle;
+    delete this._telemetry.rotorRpmPct;
+    delete this._telemetry.torquePct;
+    delete this._telemetry.engineOn;
     this._telemetry.pilot = {
       gZ: 1.0, consciousness: 1.0, responsiveness: 1.0, isGLOC: false,
       blackout: 0, redout: 0, tunnelVision: 0, grayout: 0, blur: 0, glocIncidents: 0, gFatigueSeconds: 0
