@@ -860,6 +860,17 @@ class PresetSpawnerMethods {
   /** Mount/unmount visuals with separate approach and retreat distances. */
   /** Restore legacy runway meshes whenever their common region unmounts. */
   syncLegacyRunwayHandoff() {
+    const rksiMounted = Boolean(this.airportStreamer?.regionFor?.('RKSI'));
+    if (this.incheonAirport) {
+      if (this.incheonAirport.legacyRunwayDetails) {
+        this.incheonAirport.legacyRunwayDetails.visible = !rksiMounted;
+      }
+      for (const child of this.incheonAirport.pavement?.children ?? []) {
+        if ((child.name ?? '').startsWith('incheon-runway')) {
+          child.visible = !rksiMounted;
+        }
+      }
+    }
     for (const [code, objects] of Object.entries(this._handedOffRunways ?? {})) {
       const mounted = Boolean(this.airportStreamer?.regionFor?.(code));
       for (const object of objects) {
@@ -1056,6 +1067,7 @@ class PresetSpawnerMethods {
         });
         this.incheonSurface = surface;
         this.incheonAirport = airport;
+        this.syncLegacyRunwayHandoff();
         airport.group.visible = false;
         this.scene?.add(airport.group, surface.mesh);
         return airport;
@@ -1295,7 +1307,10 @@ class PresetSpawnerMethods {
     if (this.luklaTerrain?.mesh) this.luklaTerrain.mesh.visible = isLukla;
     if (this.patagoniaSurface?.mesh) this.patagoniaSurface.mesh.visible = isPatagonia;
 
-    if (this.incheonAirport) this.incheonAirport.group.visible = isIncheon;
+    if (this.incheonAirport) {
+      this.incheonAirport.group.visible = isIncheon;
+      if (isIncheon) this.syncLegacyRunwayHandoff();
+    }
     if (this.neonCity?.group) {
       this.neonCity.group.visible = isNeon;
       this.neonCity.setSkyVisible?.(isNeon);
