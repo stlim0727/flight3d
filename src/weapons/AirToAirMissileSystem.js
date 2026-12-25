@@ -781,7 +781,9 @@ export class AirToAirMissileSystem {
           };
         };
       const target = new BanditTarget({
-        callsign: `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slotOffset + slot.index + 1}`,
+        callsign: pilotProfile?.visualTactic && formation.count === 1 && /-\d+$/.test(formation.id)
+          ? formation.id.toUpperCase().replace(/-(\d+)$/, ' $1')
+          : `${(formation.id ?? 'FLIGHT').toUpperCase()} ${slotOffset + slot.index + 1}`,
         position: pos,
         velocity: vel,
         aircraftId: targetAircraftId,

@@ -9,7 +9,8 @@ function formationLabel(formations, faction, fallbackKey) {
   const match = (formations ?? []).find(formation => formation?.faction === faction);
   const raw = match?.id ?? match?.aircraftId;
   if (typeof raw !== 'string' || !raw.trim()) return t(fallbackKey);
-  return raw.trim().replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
+  const label = match.pilotProfile?.visualTactic ? raw.replace(/-\d+$/, '') : raw;
+  return label.trim().replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
 }
 
 /** Coordinates camera tracking and shared-dock controls for spectator scenarios. */
