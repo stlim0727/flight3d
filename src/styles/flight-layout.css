@@ -230,7 +230,7 @@ body.demo-active .flight-toolbar #btn-skip-demo {
   color: #f0f9ff;
   background: rgba(21, 117, 152, .22);
 }
-body:is(.demo-active, .aircraft-controls-disabled) .flight-toolbar :is(#btn-gear, #btn-flaps-ret, #btn-flaps-ext, #btn-spoilers, #btn-reverser) { display: none; }
+body:is(.demo-active, .aircraft-controls-disabled) .flight-toolbar :is(#btn-gear, #btn-flaps-ret, #btn-flaps-ext, #btn-spoilers, #btn-reverser, #btn-reheat) { display: none; }
 /* Notifications follow BOTH rows; the expandable guide is informational. */
 .demo-banner, .compact-ui .demo-banner, .demo-pill-btn, .compact-ui .demo-pill-btn {
   top: calc(var(--demo-row-top, calc(var(--edge-top) + (100px * var(--ui-scale, 1)))) + var(--flight-alert-space, 0px));

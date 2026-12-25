@@ -347,7 +347,7 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
     const node = document.querySelector(selector);
     if (node) settings.append(node);
   }
-  const aircraft = ['btn-gear', 'btn-flaps-ret', 'btn-flaps-ext', 'btn-spoilers', 'btn-reverser']
+  const aircraft = ['btn-gear', 'btn-flaps-ret', 'btn-flaps-ext', 'btn-spoilers', 'btn-reverser', 'btn-reheat']
     .map(id => document.getElementById(id));
   const mapButton = document.createElement('button');
   mapButton.id = 'btn-pilotage-map';
@@ -368,7 +368,7 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   bar.append(moreButton, skipDemoButton, cameraStrip, fullscreen);
   updateCameraToggleState();
   showToolbarItems(toolbarHidden);
-  for (const [id, key] of Object.entries({ 'btn-gear': 'G', 'btn-flaps-ret': 'V', 'btn-flaps-ext': 'F', 'btn-spoilers': 'B', 'btn-reverser': 'R', 'flight-trim-less': 'T', 'flight-trim-more': 'Y', 'flight-park-brake': '.' })) {
+  for (const [id, key] of Object.entries({ 'btn-gear': 'G', 'btn-flaps-ret': 'V', 'btn-flaps-ext': 'F', 'btn-spoilers': 'B', 'btn-reverser': 'R', 'btn-reheat': 'Shift+R', 'flight-trim-less': 'T', 'flight-trim-more': 'Y', 'flight-park-brake': '.' })) {
     document.getElementById(id)?.setAttribute('data-key-hint', key);
   }
 
@@ -650,6 +650,13 @@ export function updateControlState(telemetry, camera, options = {}) {
   if (reverserBtn) {
     reverserBtn.disabled = disabled;
     reverserBtn.hidden = options.reverserSupported === false;
+  }
+  const reheatActive = Boolean(options.reheatActive ?? telemetry.reheatActive);
+  set('btn-reheat', reheatActive ? 'ui.reheat.on' : 'ui.reheat.off', {}, reheatActive, t('ui.strip.reheat'));
+  const reheatBtn = document.getElementById('btn-reheat');
+  if (reheatBtn) {
+    reheatBtn.disabled = disabled;
+    reheatBtn.hidden = options.reheatSupported !== true;
   }
   const mode = camera.autoSwitch ? 7 : camera.mode;
   const cameraSelect = document.getElementById('camera-select');

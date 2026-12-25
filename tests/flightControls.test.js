@@ -441,6 +441,27 @@ it('M toggles the pilotage map and Shift+M toggles sound, once per press', () =>
   }
 });
 
+it('R toggles reverse thrust and Shift+R toggles reheat once per press', () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { addEventListener() {} };
+  try {
+    const controls = new FlightControls({ addEventListener() {} });
+    let reverser = 0, reheat = 0;
+    controls.onToggleReverser = () => reverser++;
+    controls.onToggleReheat = () => reheat++;
+    controls.handleKeyDown({ code: 'KeyR' });
+    assert.deepStrictEqual([reverser, reheat], [1, 0]);
+    controls.handleKeyDown({ code: 'KeyR', shiftKey: true });
+    assert.deepStrictEqual([reverser, reheat], [1, 1]);
+    controls.handleKeyDown({ code: 'KeyR', shiftKey: true, repeat: true });
+    controls.handleKeyDown({ code: 'KeyR', shiftKey: true, ctrlKey: true });
+    assert.deepStrictEqual([reverser, reheat], [1, 1], 'held Shift+R and Ctrl+Shift+R do not toggle reheat');
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 
 describe('Touch release response', () => {
   function controls() {

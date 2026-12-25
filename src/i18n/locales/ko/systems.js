@@ -100,6 +100,8 @@ export default {
   "notice.autopilot": "자동조종: {state}",
   "notice.parkingBrakeSet": "주차 브레이크 설정 [.]",
   "notice.parkingBrakeReleased": "주차 브레이크 해제 [.]",
+  "notice.reheatOn": "애프터버너 켜짐 [Shift+R]",
+  "notice.reheatOff": "애프터버너 꺼짐 [Shift+R]",
   "notice.ap.modes": "자동조종: {modes}",
   "aircraft.b738": "✈️ 보잉 737",
   "aircraft.f16": "F-16 Fighting Falcon",

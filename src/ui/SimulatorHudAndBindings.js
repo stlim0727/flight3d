@@ -89,6 +89,15 @@ class SimulatorHudAndBindingsMethods {
       this.engines.toggleReverser(this.telemetry.onGround);
     };
 
+    this.controls.onToggleReheat = () => {
+      if (this.devRunner?.active) return;
+      if (this.controls.aircraftControlsDisabled || this.controls.inputBlocked || this.isCrashed) return;
+      const reheatSupported = Boolean(this.engines.reheatConfig && this.engines.reheatConfig.available !== false);
+      if (!reheatSupported || typeof this.engines.setReheat !== 'function') return;
+      const active = this.engines.setReheat();
+      this.showToast(() => active ? t('notice.reheatOn') : t('notice.reheatOff'));
+    };
+
     this.controls.onToggleParkingBrake = () => {
       if (this.controls.aircraftControlsDisabled || this.controls.inputBlocked || this.isCrashed) return;
       this.controls.setParkingBrake(!this.controls.parkingBrake);
@@ -445,6 +454,8 @@ class SimulatorHudAndBindingsMethods {
       parkingBrake: this.controls.parkingBrake,
       spoilersSupported: this.aero.spoilerDrag > 0,
       reverserSupported: this.engines.reverseThrustEfficiency > 0,
+      reheatSupported: Boolean(this.engines.reheatConfig && this.engines.reheatConfig.available !== false),
+      reheatActive: Boolean(this.engines.reheatActive),
     });
     this.hudView.update();
     const showTouchCombat = Boolean(bomb) || (this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'));
@@ -727,6 +738,10 @@ class SimulatorHudAndBindingsMethods {
     document.getElementById('btn-reverser')?.addEventListener('click', () => {
       if (this.demoDirector?.isActive) return;
       this.controls.onToggleReverser();
+    });
+    document.getElementById('btn-reheat')?.addEventListener('click', () => {
+      if (this.demoDirector?.isActive) return;
+      this.controls.onToggleReheat?.();
     });
     document.getElementById('btn-cam-reset')?.addEventListener('click', () => {
       this.cameraSystem.resetLook();

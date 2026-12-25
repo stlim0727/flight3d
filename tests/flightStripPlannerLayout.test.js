@@ -344,6 +344,6 @@ test('CSS rules style standalone flight-toolbar, preserve disabled button surfac
   assert.match(stripCss, /\.flight-strip-v2 \.hud-top-bar > \.flight-toolbar[^{]*\{[^}]*position:\s*static;[^}]*max-width:\s*none !important;/);
   assert.match(stripCss, /body\.flight-strip-v2 \.flight-toolbar > \.btn:disabled[^{]*\{[^}]*background:\s*var\(--flight-button-surface\) !important;/);
   assert.match(stripCss, /body\.flight-strip-v2 \.flight-toolbar > \.btn \{[^}]*flex-basis:\s*min\(var\(--strip-button-width,\s*44px\),\s*var\(--strip-button-limit,\s*44px\)\);/);
-  assert.match(layoutCss, /body:is\(\.demo-active,\s*\.aircraft-controls-disabled\) \.flight-toolbar :is\(#btn-gear,\s*#btn-flaps-ret,\s*#btn-flaps-ext,\s*#btn-spoilers,\s*#btn-reverser\)/);
+  assert.match(layoutCss, /body:is\(\.demo-active,\s*\.aircraft-controls-disabled\) \.flight-toolbar :is\(#btn-gear,\s*#btn-flaps-ret,\s*#btn-flaps-ext,\s*#btn-spoilers,\s*#btn-reverser,\s*#btn-reheat\)/);
   assert.match(layoutCss, /\.compact-ui \.demo-pill-btn \{[^}]*width:\s*auto;/);
 });
