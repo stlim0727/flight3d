@@ -35,6 +35,7 @@ import {
   saveSavedScenario,
 } from '../config/flightSelection.js';
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
+import { applyMD500SpawnState } from '../physics/md500Spawn.js';
 
 export const REGION_STREAM_DISTANCE_M = 65000;
 const REGION_STREAM_INTERVAL_MS = 500;
@@ -586,6 +587,14 @@ class PresetSpawnerMethods {
       }
     }
 
+    if (this.currentAircraftId === 'MD500' && this.helicopterPhysics) {
+      const groundHeightAt = (x, z) =>
+        this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
+        ?? this.currentTerrain?.getHeight?.(x, z)
+        ?? 0;
+      applyMD500SpawnState(this, groundHeightAt, { isGroundHint: isGroundSpawn });
+    }
+
     this.multiplayer?.respawn();
     this.renderPose.reset(this.position, this.quaternion);
     this.aircraft.group.position.copy(this.position);
@@ -659,6 +668,13 @@ class PresetSpawnerMethods {
     this.applyComputedTrim();
     if (state !== 'runway') this.engines.settleSpool();
     this.refreshTakeoffPerformance();
+    if (this.currentAircraftId === 'MD500' && this.helicopterPhysics) {
+      const groundHeightAt = (x, z) =>
+        this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
+        ?? this.currentTerrain?.getHeight?.(x, z)
+        ?? 0;
+      applyMD500SpawnState(this, groundHeightAt, { isGroundHint: state === 'runway' });
+    }
     this.aircraft.group.position.copy(this.position);
     this.aircraft.group.quaternion.copy(this.quaternion);
     this.aircraft.group.updateMatrixWorld(true);

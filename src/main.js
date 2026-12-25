@@ -47,6 +47,7 @@ import { Cessna172 } from './aircraft/Cessna172.js';
 import { F16 } from './aircraft/F16.js';
 import { MD500 } from './aircraft/MD500.js';
 import { HelicopterPhysics } from './physics/HelicopterPhysics.js';
+import { applyMD500SpawnState } from './physics/md500Spawn.js';
 import { RENDER_QUALITY, RENDER_QUALITY_KEY, initialRenderQuality, effectiveShadowMapSizes, renderPixelRatio, applyFlatShading } from './config/renderQuality.js';
 import { WaterOcean } from './environment/WaterOcean.js';
 import { SkyAtmosphere } from './environment/SkyAtmosphere.js';
@@ -1728,13 +1729,16 @@ class FlightSimulator {
     const isHelicopter = aircraftId === 'MD500';
     if (isHelicopter) {
       this.helicopterPhysics ??= new HelicopterPhysics();
-      this.helicopterPhysics.reset({
-        x: this.position?.x ?? 0,
-        y: Math.max(this.position?.y ?? 1.378, 1.378),
-        z: this.position?.z ?? 0,
-        engineOn: true,
-      });
+      const groundHeightAt = (x, z) =>
+        this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
+        ?? this.currentTerrain?.getHeight?.(x, z)
+        ?? 0;
+      applyMD500SpawnState(this, groundHeightAt);
       this.helicopterPhysics.yawAssist = true;
+      if (this.aircraft?.group && this.position) {
+        this.aircraft.group.position.copy(this.position);
+      }
+      this.renderPose?.reset?.(this.position, this.quaternion);
     }
     this.touchControls?.setHelicopterMode?.(isHelicopter, {
       onCaptureTrim: () => this.helicopterPhysics?.captureForceTrim(this.controls.elevator, this.controls.aileron),
