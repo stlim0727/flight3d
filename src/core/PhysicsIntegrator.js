@@ -239,6 +239,8 @@ export class PhysicsIntegratorMethods {
       const gForce = Math.max(0, t.thrustN / (heli.specs.massKg * 9.80665));
 
       Object.assign(this.telemetry, {
+        x: t.position[0],
+        z: t.position[2],
         ias: t.ias,
         iasKnots: t.ias * 1.94384,
         tas: t.ias,

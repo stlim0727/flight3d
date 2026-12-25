@@ -60,6 +60,15 @@ test('replay host preparation preserves the pre-demo snapshot and staged pack ho
   assert.equal(sim.pendingPackTimeOfDay, 0.5);
 });
 
+test('replay clears stale live rotor angles so rotorcraft animate during playback', async () => {
+  const sim = fakeSim();
+  sim.telemetry = { ...sim.telemetry, mainRotorAngle: 1.23, tailRotorAngle: 4.56 };
+  const director = new ReplayDirector(sim);
+  assert.equal(await director.load(track()), true);
+  assert.equal(sim.telemetry.mainRotorAngle, undefined);
+  assert.equal(sim.telemetry.tailRotorAngle, undefined);
+});
+
 function track(sampleCount = 25, intervalSec = 0.2) {
   const samples = [];
   for (let index = 0; index < sampleCount; index++) {
