@@ -59,4 +59,18 @@ describe('detectRotorStrike (MD 500)', () => {
     }, () => 0);
     assert.equal(hit, null);
   });
+
+  it('uses rotated tail-rotor disc drop instead of subtracting full radius in world Y', () => {
+    // When rolled 90 deg, tail rotor lies flat in world XZ so its vertical radius drop is 0.
+    // Position high enough to avoid main-rotor strike and rollover (agl >= 2.0) while
+    // tail center sits between (ground - 0.12) and (ground - 0.12 + tailRotorRadiusM).
+    const hit = detectRotorStrike({
+      position: [0, 0.25, 0],
+      quaternion: rolled90,
+      mainRotorAngle: 0,
+      rotorRpmPct: 100,
+      agl: 2.5,
+    }, (x, z) => (z > 2 ? 0.50 : -10));
+    assert.equal(hit, null);
+  });
 });

@@ -241,6 +241,15 @@ export class MD500 {
     for (const piece of this.rotorDebris) {
       this.debrisGroup.remove(piece.mesh);
     }
+    if (this.rotorDebris.length) {
+      const disposed = new Set();
+      for (const piece of this.rotorDebris) {
+        const geo = piece.mesh?.geometry;
+        if (geo && !disposed.has(geo)) { geo.dispose?.(); disposed.add(geo); }
+        const mat = piece.mesh?.material;
+        if (mat && !disposed.has(mat)) { mat.dispose?.(); disposed.add(mat); }
+      }
+    }
     this.rotorDebris = [];
   }
 

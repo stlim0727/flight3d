@@ -132,5 +132,17 @@ export class HelicopterSynthesizer {
         void error;
       }
     }
+    for (const node of [
+      this.rotorPulse, this.rotorFilter, this.rotorGain,
+      this.chopNoise, this.chopFilter, this.chopLfo, this.chopModGain, this.chopGain,
+      this.tailOsc, this.tailFilter, this.tailGain,
+      this.turbineOsc, this.turbineGain,
+    ]) {
+      try {
+        node?.disconnect();
+      } catch (error) {
+        void error;
+      }
+    }
   }
 }
