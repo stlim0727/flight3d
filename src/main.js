@@ -2149,7 +2149,11 @@ class FlightSimulator {
     // 1. Update 3D Aircraft Model & Articulations
     // A parked replay still draws its frozen pose; spinning fans, propellers and
     // strobes over that pose would be motion the recorded clock no longer has.
-    this.aircraft.update(this.replayDirector?.playbackHeld ? 0 : frameDelta, this.telemetry);
+    // Scale by replay speed so rotors and props match slow-motion and fast-forward playback.
+    const visualDt = this.replayDirector?.active
+      ? (this.replayDirector.playbackHeld ? 0 : frameDelta * (this.replayDirector.speed || 1))
+      : frameDelta;
+    this.aircraft.update(visualDt, this.telemetry);
     this.flushAircraftDents();
     this.renderPose.apply(this.aircraft.group, this.position, this.quaternion,
       this.physicsAccumulator / this.physicsDt);
