@@ -180,15 +180,21 @@ export class PhysicsIntegratorMethods {
       const curGroundY = groundHeightAt(this.position.x, this.position.z);
       let terrainTileSnapped = false;
       if (dx * dx + dy * dy + dz * dz > 4.0) {
-        const safeY = Math.max(this.position.y, curGroundY - heli.specs.skidBottomY + 0.05);
+        const minGroundY = curGroundY - heli.specs.skidBottomY + 0.02;
+        const rawAgl = this.position.y - minGroundY;
+        // Fixed-wing runway presets spawn using airliner gear height (~3.5 m above runway)
+        // with throttle=0. Seat the MD 500 directly on its skids instead of dropping it into
+        // a hard negative-thrust slam that triggers a tail-rotor strike on start.
+        const isGroundSpawn = rawAgl < 6.0;
+        const safeY = isGroundSpawn ? minGroundY : this.position.y;
         heli.position = [this.position.x, safeY, this.position.z];
-        heli.velocity = [this.linearVelocity.x, this.linearVelocity.y, this.linearVelocity.z];
+        heli.velocity = isGroundSpawn ? [0, 0, 0] : [this.linearVelocity.x, this.linearVelocity.y, this.linearVelocity.z];
         heli.quaternion = [this.quaternion.x, this.quaternion.y, this.quaternion.z, this.quaternion.w];
         heli.angularVelocity = [0, 0, 0];
         heli.engineOn = true;
         heli.rotorOmega = heli.omegaNominal;
         heli.agl = Math.max(0, safeY + heli.specs.skidBottomY - curGroundY);
-        heli.onGround = heli.agl < 0.25;
+        heli.onGround = isGroundSpawn || heli.agl < 0.25;
         heli.clearForceTrim();
         this._prevHeliGroundY = curGroundY;
         terrainTileSnapped = true;
@@ -196,6 +202,9 @@ export class PhysicsIntegratorMethods {
           this.controls.virtualElevator = null;
           this.controls.virtualAileron = null;
           this.controls.virtualRudder = null;
+          if (isGroundSpawn && this.controls.throttle < 0.05) {
+            this.controls.throttle = 0.10; // Flat-pitch ground idle (no downward slam)
+          }
         }
       } else if (typeof this._prevHeliGroundY === 'number' && curGroundY - this._prevHeliGroundY > 3.0) {
         // Streamed DEM tile just arrived beneath the helicopter (e.g. Jamsil 0 -> 22.5 m).
@@ -255,6 +264,7 @@ export class PhysicsIntegratorMethods {
         groundEffect: t.groundEffect,
         hoverCollectiveEst: t.hoverCollectiveEst,
         engineOn: t.engineOn,
+        throttle: this.controls.throttle,
       });
       this.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
 
