@@ -4,6 +4,11 @@
  * Drives the real HelicopterPhysics strictly through the 4 standard pilot inputs:
  *   { collective [0..1], elevator [-1..1], aileron [-1..1], rudder [-1..1] }
  * No position/quaternion scripting, no teleporting, no artificial forces.
+ *
+ * Human-like limits:
+ *   - No oracle `hoverCollectiveEst` feedforward; learns hover collective adaptively.
+ *   - Finite visual/vestibular reaction latency queue (`latencySec`, default 0.16 s).
+ *   - Physical stick/pedal slew-rate limits (continuous hand/foot motion).
  */
 
 function clamp(v, lo, hi) {
@@ -15,6 +20,12 @@ function wrapAngleRad(a) {
   while (x > Math.PI) x -= Math.PI * 2;
   while (x < -Math.PI) x += Math.PI * 2;
   return x;
+}
+
+function slewToward(current, desired, maxDelta) {
+  if (desired > current + maxDelta) return current + maxDelta;
+  if (desired < current - maxDelta) return current - maxDelta;
+  return desired;
 }
 
 /** Extract pitch (+nose up), yaw (+nose left), roll (+bank left) from quaternion [x,y,z,w]. */
@@ -39,19 +50,60 @@ function worldToBodyHoriz(vx, vz, yaw) {
   return { vFwd, vRight };
 }
 
+export const DEFAULT_HELI_PILOT_LIMITS = Object.freeze({
+  latencySec: 0.16,         // ~160 ms human visual-motor reaction delay
+  maxCollectiveRate: 0.85,  // full collective travel in ~1.2 s
+  maxCyclicRate: 2.8,       // stick travel rate (units/s)
+  maxPedalRate: 2.4,        // pedal travel rate (units/s)
+  hoverPrior: 0.52,         // generic pilot experience prior (NOT oracle physics est)
+});
+
 export class HelicopterPilot {
-  constructor() {
-    this.altIntegral = 0;
+  constructor(opts = {}) {
+    this.latencySec = opts.latencySec ?? DEFAULT_HELI_PILOT_LIMITS.latencySec;
+    this.maxCollectiveRate = opts.maxCollectiveRate ?? DEFAULT_HELI_PILOT_LIMITS.maxCollectiveRate;
+    this.maxCyclicRate = opts.maxCyclicRate ?? DEFAULT_HELI_PILOT_LIMITS.maxCyclicRate;
+    this.maxPedalRate = opts.maxPedalRate ?? DEFAULT_HELI_PILOT_LIMITS.maxPedalRate;
+    this.hoverPrior = opts.hoverPrior ?? DEFAULT_HELI_PILOT_LIMITS.hoverPrior;
+    this.reset();
   }
 
   reset() {
     this.altIntegral = 0;
+    this.hoverEstimate = this.hoverPrior;
+    this._simTime = 0;
+    this._obsQueue = [];
+    this._lastCmd = { collective: 0.1, elevator: 0, aileron: 0, rudder: 0 };
+  }
+
+  _delayObservation(observation, dt) {
+    if (this.latencySec <= 0) return observation;
+    this._simTime += dt;
+    this._obsQueue.push({ t: this._simTime, obs: observation });
+    let chosen = this._obsQueue[0].obs;
+    while (this._obsQueue.length > 1 && this._simTime - this._obsQueue[1].t >= this.latencySec) {
+      this._obsQueue.shift();
+      chosen = this._obsQueue[0].obs;
+    }
+    return chosen;
+  }
+
+  _applySlew(raw, dt) {
+    const d = Math.max(0.001, dt);
+    const next = {
+      collective: clamp(slewToward(this._lastCmd.collective, raw.collective, this.maxCollectiveRate * d), 0, 1),
+      elevator: clamp(slewToward(this._lastCmd.elevator, raw.elevator, this.maxCyclicRate * d), -1, 1),
+      aileron: clamp(slewToward(this._lastCmd.aileron, raw.aileron, this.maxCyclicRate * d), -1, 1),
+      rudder: clamp(slewToward(this._lastCmd.rudder, raw.rudder, this.maxPedalRate * d), -1, 1),
+    };
+    this._lastCmd = next;
+    return next;
   }
 
   /**
    * Compute 4-axis pilot inputs to reach the target state.
    *
-   * @param {object} telemetry - HelicopterPhysics.getTelemetry()
+   * @param {object} observation - Limited observation snapshot from buildHelicopterObservation()
    * @param {object} target
    * @param {number} target.x - World X (m)
    * @param {number} target.z - World Z (m)
@@ -65,16 +117,17 @@ export class HelicopterPilot {
    * @param {number} [dt=1/60]
    * @returns {{ collective: number, elevator: number, aileron: number, rudder: number }}
    */
-  computeControls(telemetry, target, dt = 1 / 60) {
-    const [px, py, pz] = telemetry.position;
-    const [vx, vy, vz] = telemetry.velocity;
-    const [wx, wy, wz] = telemetry.angularVelocity;
-    const { pitch, yaw, roll } = quatToEulerYXZ(telemetry.quaternion);
+  computeControls(observation, target, dt = 1 / 60) {
+    const obs = this._delayObservation(observation, dt);
+    const [px, py, pz] = obs.position;
+    const [vx, vy, vz] = obs.velocity;
+    const [wx, wy, wz] = obs.angularVelocity;
+    const { pitch, yaw, roll } = quatToEulerYXZ(obs.quaternion);
 
     // Landed & ordered to shut down / idle
-    if (target.idleOnGround && telemetry.onGround) {
+    if (target.idleOnGround && obs.onGround) {
       this.altIntegral = 0;
-      return { collective: 0.04, elevator: 0, aileron: 0, rudder: 0 };
+      return this._applySlew({ collective: 0.04, elevator: 0, aileron: 0, rudder: 0 }, dt);
     }
 
     const dx = target.x - px;
@@ -89,7 +142,7 @@ export class HelicopterPilot {
 
     // 1b. Obstacle-aware ultra-low building avoidance & gap threading
     // Consumes ONLY the harness-filtered `visibleObstacles` (never raw buildingData).
-    const obstacles = telemetry.visibleObstacles ?? target.obstacles;
+    const obstacles = obs.visibleObstacles ?? target.obstacles;
     let altClearBoost = 0;
     if (Array.isArray(obstacles) && obstacles.length > 0) {
       const spdNow = Math.hypot(vx, vz);
@@ -166,10 +219,10 @@ export class HelicopterPilot {
 
     // Inner-loop PD attitude control with stronger rate damping to prevent high-g overshoot
     // elevator > 0 -> nose up (+pitch); aileron > 0 -> bank right (-roll)
-    const elevator = clamp((pitchCmd - pitch) * 3.4 - wx * 1.95, -1, 1);
-    const aileron = clamp(-(rollCmd - roll) * 3.2 + wz * 1.90, -1, 1);
+    const elevator = clamp((pitchCmd - pitch) * 3.0 - wx * 2.1, -1, 1);
+    const aileron = clamp(-(rollCmd - roll) * 2.9 + wz * 2.0, -1, 1);
 
-    // 3. Vertical channel -> collective with hover feedforward & tilt compensation
+    // 3. Vertical channel -> collective with adaptive hover estimate (no oracle hoverCollectiveEst)
     const altErr = (target.altM + altClearBoost) - py;
     const maxClimb = target.maxClimbMps ?? 6.5;
     const maxSink = target.maxSinkMps ?? 4.0;
@@ -177,10 +230,12 @@ export class HelicopterPilot {
     const vsiErr = vsiCmd - vy;
 
     this.altIntegral = clamp(this.altIntegral + altErr * dt, -6, 6);
+    if (!obs.onGround && Math.abs(vy) < 1.5 && Math.abs(pitch) < 0.25 && Math.abs(roll) < 0.25) {
+      this.hoverEstimate = clamp(this.hoverEstimate + (altErr * 0.008 + vsiErr * 0.015) * dt, 0.35, 0.82);
+    }
     const cosTilt = Math.max(0.62, Math.cos(pitch) * Math.cos(roll));
-    const hoverEst = telemetry.hoverCollectiveEst ?? 0.52;
     const tiltBoost = ((1 / cosTilt) - 1) * 0.45;
-    const collective = clamp(hoverEst + tiltBoost + vsiErr * 0.085 + this.altIntegral * 0.008, 0.04, 1.0);
+    const collective = clamp(this.hoverEstimate + tiltBoost + vsiErr * 0.085 + this.altIntegral * 0.008, 0.04, 1.0);
 
     // 4. Coordinated heading & anti-torque pedal channel -> rudder
     // Point nose along horizontal travel vector when moving fast, otherwise hold target yaw
@@ -190,10 +245,10 @@ export class HelicopterPilot {
     }
     const yawErr = wrapAngleRad(desYaw - yaw);
     // Counteract CCW main-rotor reaction torque (left pedal = negative rudder)
-    const antiTorqueBias = -clamp((telemetry.torquePct ?? 45) / 100 * 0.65, 0, 0.8);
+    const antiTorqueBias = -clamp((obs.torquePct ?? 45) / 100 * 0.65, 0, 0.8);
     // Positive rudder = right pedal = yaw RIGHT (-Y)
     const rudder = clamp(antiTorqueBias - yawErr * 1.6 + wy * 0.9, -1, 1);
 
-    return { collective, elevator, aileron, rudder };
+    return this._applySlew({ collective, elevator, aileron, rudder }, dt);
   }
 }

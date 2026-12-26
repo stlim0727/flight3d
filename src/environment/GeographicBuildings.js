@@ -1314,6 +1314,87 @@ export class GeographicBuildings {
     return landmarks;
   }
 
+  /**
+   * Return plain AABB building records within `maxRangeM` of `(x, z)` from
+   * streamed vector tiles so outer-harness pilot perception (e.g. MD500 demo)
+   * can observe real Seoul/Jamsil buildings without receiving raw tile internals.
+   */
+  getNearbyObstacles(x, z, maxRangeM = 210) {
+    if (!this.tiles.size || !Number.isFinite(x) || !Number.isFinite(z)) return [];
+    const results = [];
+    const seen = new Set();
+    const minX = x - maxRangeM;
+    const maxX = x + maxRangeM;
+    const minZ = z - maxRangeM;
+    const maxZ = z + maxRangeM;
+    for (const cell of collisionCells(minX, minZ, maxX, maxZ)) {
+      for (const [key, entry] of this.tiles) {
+        if (!entry) continue;
+        const list = entry.collisionCells?.get(cell);
+        if (list) {
+          for (const collider of list) {
+            if (seen.has(collider)) continue;
+            seen.add(collider);
+            const outer = collider.rings?.[0];
+            if (!outer?.length) continue;
+            let bx0 = Infinity;
+            let bx1 = -Infinity;
+            let bz0 = Infinity;
+            let bz1 = -Infinity;
+            for (const pt of outer) {
+              if (pt[0] < bx0) bx0 = pt[0];
+              if (pt[0] > bx1) bx1 = pt[0];
+              if (pt[1] < bz0) bz0 = pt[1];
+              if (pt[1] > bz1) bz1 = pt[1];
+            }
+            const cx = (bx0 + bx1) * 0.5;
+            const cz = (bz0 + bz1) * 0.5;
+            if (Math.hypot(cx - x, cz - z) > maxRangeM + Math.hypot(bx1 - bx0, bz1 - bz0) * 0.5) continue;
+            results.push({
+              x: cx,
+              z: cz,
+              width: Math.max(4, bx1 - bx0),
+              depth: Math.max(4, bz1 - bz0),
+              height: Math.max(2, (collider.roof ?? 0) - (collider.low ?? 0)),
+              baseY: collider.low ?? 0,
+            });
+          }
+        }
+        if (entry.packedLayers) {
+          for (let l = 0; l < entry.packedLayers.length; l++) {
+            const { packed, cells } = entry.packedLayers[l];
+            const packedList = cells?.get(cell);
+            if (!packedList) continue;
+            const { aabbs } = packed;
+            for (let i = 0; i < packedList.length; i++) {
+              const b = packedList[i];
+              const dedupeKey = `${key}:${l}:${b}`;
+              if (seen.has(dedupeKey)) continue;
+              seen.add(dedupeKey);
+              const base = b * 6;
+              const bx0 = aabbs[base];
+              const bz0 = aabbs[base + 1];
+              const bx1 = aabbs[base + 2];
+              const bz1 = aabbs[base + 3];
+              const cx = (bx0 + bx1) * 0.5;
+              const cz = (bz0 + bz1) * 0.5;
+              if (Math.hypot(cx - x, cz - z) > maxRangeM + Math.hypot(bx1 - bx0, bz1 - bz0) * 0.5) continue;
+              results.push({
+                x: cx,
+                z: cz,
+                width: Math.max(4, bx1 - bx0),
+                depth: Math.max(4, bz1 - bz0),
+                height: Math.max(2, aabbs[base + 5] - aabbs[base + 4]),
+                baseY: aabbs[base + 4],
+              });
+            }
+          }
+        }
+      }
+    }
+    return results;
+  }
+
   checkCollision(probes) {
     if (!this.tiles.size) return null;
     for (const probe of probes) {
