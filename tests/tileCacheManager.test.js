@@ -117,3 +117,29 @@ test('TileCacheManager dispose aborts in-flight requests and resolves null', asy
   assert.equal(res, null);
   assert.equal(manager.disposed, true);
 });
+
+test('TileCacheManager prefers createImageBitmap for off-thread decode and falls back gracefully', async () => {
+  const manager = new TileCacheManager();
+  const original = globalThis.createImageBitmap;
+  const mockBitmap = { width: 256, height: 256, isBitmap: true };
+  let calls = 0;
+  try {
+    globalThis.createImageBitmap = async () => {
+      calls++;
+      return mockBitmap;
+    };
+    const decoded = await manager._blobToImage({ size: 12 });
+    assert.equal(calls, 1);
+    assert.equal(decoded, mockBitmap);
+
+    globalThis.createImageBitmap = async () => {
+      calls++;
+      throw new Error('decode failed');
+    };
+    const fallback = await manager._blobToImage({ size: 12 });
+    assert.equal(calls, 2);
+    assert.equal(fallback.isMock, true);
+  } finally {
+    globalThis.createImageBitmap = original;
+  }
+});

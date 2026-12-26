@@ -57,7 +57,8 @@ const roofAtlasUv = (x, z) => [
   (1 + 0.02 + fract(z / 24) * 0.96) / 2,
 ];
 
-const OVERVIEW_UPDATE_INTERVAL_S = 1 / 15;
+const OVERVIEW_UPDATE_INTERVAL_S = 1 / 10;
+const OVERVIEW_FRAME_BUDGET_MS = 2.0;
 const OVERVIEW_NEAR_DIST_SQ = 800 * 800;
 const OVERVIEW_FAR_DIST_SQ = 2200 * 2200;
 
@@ -979,18 +980,31 @@ export class GeographicBuildings {
     if (!wanted.length) return;
 
     this._overviewElapsed += elapsed;
-    const shouldRefreshOverview = this._overviewDirty || this._overviewElapsed >= OVERVIEW_UPDATE_INTERVAL_S;
-    if (shouldRefreshOverview) {
-      const stepDt = Math.max(elapsed, this._overviewElapsed);
+    const hasPendingQueue = Boolean(this._overviewRefreshQueue?.length);
+    const shouldStartRefresh = !hasPendingQueue && (this._overviewDirty || this._overviewElapsed >= OVERVIEW_UPDATE_INTERVAL_S);
+    if (shouldStartRefresh) {
+      this._overviewRefreshStepDt = Math.max(elapsed, this._overviewElapsed);
       this._overviewElapsed = 0;
       this._overviewDirty = false;
+      this._overviewRefreshQueue = [...this.overviewTiles.keys()];
+    }
+    if (this._overviewRefreshQueue?.length) {
+      const stepDt = this._overviewRefreshStepDt ?? Math.max(elapsed, OVERVIEW_UPDATE_INTERVAL_S);
       const camX = cameraPosition.x;
       const camY = cameraPosition.y;
       const camZ = cameraPosition.z;
       const lightsVisible = this.lightMaterial.opacity > 0;
       const silhouettesVisible = this.silhouetteMaterial.opacity > 0;
-      for (const tile of this.overviewTiles.values()) {
+      const budgetStart = performance.now();
+      let processed = 0;
+      // Amortize overview fading across frames (always advancing at least 1 tile)
+      // so refreshing all loaded overview tiles never spikes a single frame.
+      while (this._overviewRefreshQueue.length > 0) {
+        if (processed > 0 && performance.now() - budgetStart >= OVERVIEW_FRAME_BUDGET_MS) break;
+        const key = this._overviewRefreshQueue.shift();
+        const tile = this.overviewTiles.get(key);
         if (!tile) continue;
+        processed++;
         const { points, silhouettes, detailGroups, footprintOffsets, majorProxies } = tile;
         points.visible = lightsVisible;
         if (silhouettes) silhouettes.visible = silhouettesVisible;

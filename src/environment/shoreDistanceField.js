@@ -167,6 +167,7 @@ export class ShoreDistanceAtlas {
     mask.fill(0);
 
     let lastEntry = null;
+    let lastFormat = null;
     for (let row = 0; row < size; row++) {
       const wz = originZ + row * cellMeters;
       const rowOffset = row * size;
@@ -181,22 +182,23 @@ export class ShoreDistanceAtlas {
           || wz > owner.bounds[3]
         ) {
           owner = null;
+          lastFormat = null;
           for (let i = 0; i < entries.length; i++) {
             const candidate = entries[i];
             const b = candidate.bounds;
             if (wx >= b[0] && wx <= b[2] && wz >= b[1] && wz <= b[3]) {
               owner = candidate;
               lastEntry = candidate;
+              lastFormat = waterMaskFormat(candidate.water);
               break;
             }
           }
         }
-        if (!owner) continue;
+        if (!owner || !lastFormat?.size) continue;
         const [w, n, e, s] = owner.bounds;
         const u = Math.max(0, Math.min(1, (wx - w) / Math.max(1e-6, e - w)));
         const v = Math.max(0, Math.min(1, (wz - n) / Math.max(1e-6, s - n)));
-        const { size: wSize, stride: wStride, offset: wOffset } = waterMaskFormat(owner.water);
-        if (!wSize) continue;
+        const { size: wSize, stride: wStride, offset: wOffset } = lastFormat;
         const maxIdx = wSize - 1;
         const sx = Math.min(maxIdx, Math.max(0, Math.round(u * maxIdx)));
         const sy = Math.min(maxIdx, Math.max(0, Math.round(v * maxIdx)));

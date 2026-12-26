@@ -153,15 +153,24 @@ export class TileCacheManager {
     }
   }
 
-  _blobToImage(blob) {
+  async _blobToImage(blob) {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        return await createImageBitmap(blob);
+      } catch {
+        // Fall through to HTMLImageElement decode if ImageBitmap decoding fails
+        // for this format or environment.
+      }
+    }
+
     if (typeof Image === 'undefined') {
       // In Node test environment, return a mock image object
-      return Promise.resolve({
+      return {
         width: 256,
         height: 256,
         isMock: true,
         blob,
-      });
+      };
     }
 
     return new Promise((resolve, reject) => {

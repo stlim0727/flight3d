@@ -6,9 +6,9 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { applyFarSunShadow } from './FarSunShadow.js';
 import { addTerrainAirLight, cloudLightUniforms } from './CloudLight.js';
-import { TerrainDemShadowAtlas, installTerrainDemShadow } from './terrainDemShadow.js';
+import { TerrainDemShadowAtlas, DEM_SHADOW_RECENTER_M, installTerrainDemShadow } from './terrainDemShadow.js';
 import { NearImageryAtlas, NEAR_IMAGERY_EDGE_FADE } from './nearImageryAtlas.js';
-import { ShoreDistanceAtlas } from './shoreDistanceField.js';
+import { ShoreDistanceAtlas, SHORE_RECENTER_M } from './shoreDistanceField.js';
 import { ViirsNightLights, installViirsNightLights } from './viirsNightLights.js';
 import { TileCacheManager } from './TileCacheManager.js';
 import { sharedTileBudget } from './tileMainThreadBudget.js';
@@ -1268,17 +1268,36 @@ export class OpenWorldTerrain {
       this.nearImageryAtlas.update(eyeWgs.latitude, eyeWgs.longitude, Math.max(0, grainEye.y));
     }
     this.updateTileResources();
-    // Stagger heavy atlas rebuilds across frames so DEM shadow and shore distance
-    // transforms never spike the same update() tick.
-    if (this.demShadowAtlas && this.demShadowAtlas.needsRebuild(position.x, position.z)) {
-      this.demShadowAtlas.rebuild(this.tiles, position.x, position.z);
-    } else if (this.shoreAtlas && this.shoreAtlas.needsRebuild(position.x, position.z)) {
-      this.shoreAtlas.rebuild(this.tiles, position.x, position.z);
-    } else if (this.shoreAtlas && this.shoreAtlas.imageryChanged(this.tiles, performance.now())) {
+    const now = performance.now();
+    // Stagger heavy atlas rebuilds across frames and coalesce tile-arrival dirty
+    // flags so streaming tiles never repeatedly clone/rebuild atlases back-to-back.
+    const shouldRebuildDemShadow = this.demShadowAtlas
+      && this.demShadowAtlas.needsRebuild(position.x, position.z)
+      && (
+        !Number.isFinite(this.demShadowAtlas.centerX)
+        || (position.x - this.demShadowAtlas.centerX) ** 2 + (position.z - this.demShadowAtlas.centerZ) ** 2 > DEM_SHADOW_RECENTER_M ** 2
+        || now >= (this._nextDemShadowDirtyRebuildAt ?? 0)
+      );
+    const shouldRebuildShore = !shouldRebuildDemShadow
+      && this.shoreAtlas
+      && this.shoreAtlas.needsRebuild(position.x, position.z)
+      && (
+        !Number.isFinite(this.shoreAtlas.centerX)
+        || (position.x - this.shoreAtlas.centerX) ** 2 + (position.z - this.shoreAtlas.centerZ) ** 2 > SHORE_RECENTER_M ** 2
+        || now >= (this._nextShoreDirtyRebuildAt ?? 0)
+      );
+    if (shouldRebuildDemShadow) {
+      if (this.demShadowAtlas.rebuild(this.tiles, position.x, position.z)) {
+        this._nextDemShadowDirtyRebuildAt = now + 1000;
+      }
+    } else if (shouldRebuildShore) {
+      if (this.shoreAtlas.rebuild(this.tiles, position.x, position.z)) {
+        this._nextShoreDirtyRebuildAt = now + 1000;
+      }
+    } else if (this.shoreAtlas && this.shoreAtlas.imageryChanged(this.tiles, now)) {
       this.shoreAtlas.refreshImagery(this.tiles);
     }
     this.viirsNightLights?.update(position, cloudLightUniforms.uAirSun.value.y);
-    const now = performance.now();
     if (this.pending.size < 3) {
       const next = this.wanted.find(({ key }) =>
         !this.tiles.has(key) && !this.pending.has(key) && now >= (this.retry.get(key) ?? 0));
@@ -1891,7 +1910,7 @@ export class OpenWorldTerrain {
     let sliceStart = performance.now();
     for (let i = 0; i < images.length; i++) {
       context.drawImage(images[i], (i % count) * samples, Math.floor(i / count) * samples);
-      if (i + 1 < images.length && (i + 1) % 8 === 0 && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
+      if (i + 1 < images.length && (i + 1) % 4 === 0 && sharedTileBudget.shouldYield(performance.now() - sliceStart)) {
         await sharedTileBudget.yieldTurn();
         if (this.tiles.get(key) !== entry || this.detailWanted.get(key) !== level) return;
         sliceStart = performance.now();
