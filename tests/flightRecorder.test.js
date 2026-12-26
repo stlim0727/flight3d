@@ -173,7 +173,7 @@ function crashSortie() {
   sim.gameFlow.enterFlight(); sim.flightRecorder.start(metadata); sim.replayRecorder.start(metadata);
   for (let i = 0; i < 120; i++) sim.updateFlightRecording(1 / 120);
   sim.isCrashed = true; sim.telemetry.gForce = 4;
-  sim.crashResult = { type: 'TOWER', name: 'Tower', description: 'Hit the tower.', speedKnots: 140 };
+  sim.crashResult = { type: 'TOWER', reason: 'building', name: 'Tower', description: 'Hit the tower.', speedKnots: 140 };
   sim.updateFlightRecording(1 / 120);
   return sim;
 }
@@ -183,6 +183,7 @@ test('crash scene waits for three rendered seconds with an immutable impact repo
   const report = structuredClone(sim.debriefReport);
   assert.equal(report.peaks.gForce.gForce, 4, 'include impact telemetry');
   assert.equal(report.crash.type, 'TOWER', 'include the collision that ended the sortie');
+  assert.equal(report.crash.reason, 'building', 'preserve the collision reason');
   assert.equal(report.crash.timeSec, report.durationSec);
   assert.equal(report.sufficient, false);
   sim.telemetry.gForce = 100;
@@ -193,7 +194,10 @@ test('crash scene waits for three rendered seconds with an immutable impact repo
   assert.equal(sim.gameFlow.state, FLOW.FLIGHT);
   sim.updateCrashDebrief(1 / 60);
   assert.equal(sim.gameFlow.state, FLOW.DEBRIEF);
-  assert.deepEqual(sim.debriefReport, report, 'wreckage time cannot inflate metrics or enable sharing');
+  const { aftermathSamples, ...coreReport } = sim.debriefReport;
+  assert.deepEqual(coreReport, report, 'wreckage time cannot inflate metrics or enable sharing');
+  assert.ok(Array.isArray(aftermathSamples) && aftermathSamples.length > 0, 'record post-impact aftermath samples');
+  assert.ok(aftermathSamples[0].timeSec >= report.durationSec, 'aftermath timestamps follow impact');
   sim.updateCrashDebrief(10); sim.updateFlightRecording(1);
   assert.equal(sim.shown, 1);
 });

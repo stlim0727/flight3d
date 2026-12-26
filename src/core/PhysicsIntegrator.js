@@ -170,8 +170,52 @@ export class PhysicsIntegratorMethods {
 
     if (this.currentAircraftId === 'MD500') {
       if (this.isCrashed) {
-        // Keep MD 500 crashed state frozen instead of falling through to fixed-wing
-        // FlightPhysicsCore (which overwrites telemetry, altitude, gear, and throttle).
+        // Keep stepping unpowered MD 500 gravity/ground-contact physics after impact
+        // so the airframe falls and settles instead of freezing mid-air, without
+        // falling through to fixed-wing FlightPhysicsCore.
+        const heli = this.helicopterPhysics;
+        if (!heli) return;
+        const groundHeightAt = (x, z) => groundSurface?.getGroundHeight?.(x, z) ?? 0;
+        heli.engineOn = false;
+        heli.rotorOmega = 0;
+        heli.torquePct = 0;
+        const t = heli.step(dt, { collective: 0, elevator: 0, aileron: 0, rudder: 0 }, groundHeightAt);
+        this.position.set(t.position[0], t.position[1], t.position[2]);
+        this.linearVelocity.set(t.velocity[0], t.velocity[1], t.velocity[2]);
+        this.quaternion.set(t.quaternion[0], t.quaternion[1], t.quaternion[2], t.quaternion[3]);
+        this.angularVelocity.set(t.angularVelocity[0], t.angularVelocity[1], t.angularVelocity[2]);
+        this.aircraft.group.position.copy(this.position);
+        this.aircraft.group.quaternion.copy(this.quaternion);
+        const euler = this._heliEuler ??= new THREE.Euler(0, 0, 0, 'YXZ');
+        euler.setFromQuaternion(this.quaternion, 'YXZ');
+        const rad2deg = 180 / Math.PI;
+        const headingDeg = ((-euler.y * rad2deg) % 360 + 360) % 360;
+        const groundSpeed = Math.hypot(t.velocity[0], t.velocity[2]);
+        const vsiFpm = t.vsi * 196.8504;
+        Object.assign(this.telemetry, {
+          x: t.position[0],
+          z: t.position[2],
+          ias: t.ias,
+          iasKnots: t.ias * 1.94384,
+          tas: t.ias,
+          tasKnots: t.ias * 1.94384,
+          groundSpeedKnots: groundSpeed * 1.94384,
+          vsi: t.vsi,
+          vsiFpm,
+          verticalSpeedFpm: vsiFpm,
+          altitude: t.position[1],
+          altitudeFt: t.position[1] * 3.28084,
+          agl: t.agl,
+          radioAltFt: t.agl * 3.28084,
+          pitchDeg: euler.x * rad2deg,
+          rollDeg: -euler.z * rad2deg,
+          headingDeg,
+          gForce: t.onGround ? 1.0 : 0,
+          onGround: t.onGround,
+          rotorRpmPct: 0,
+          torquePct: 0,
+          engineOn: false,
+        });
         return;
       }
       if (!this.helicopterPhysics) {
@@ -321,9 +365,15 @@ export class PhysicsIntegratorMethods {
                 ? 'Dynamic rollover'
                 : 'Main rotor ground strike')
             : 'Building collision',
+          speedKnots: this.linearVelocity.length() * 1.94384,
           point: hitPoint,
           normal: hitNormal,
         }, this.linearVelocity);
+        // Sync HelicopterPhysics velocity to the damped post-impact velocity so
+        // subsequent unpowered settling starts smoothly from the impact response.
+        heli.velocity[0] = this.linearVelocity.x;
+        heli.velocity[1] = this.linearVelocity.y;
+        heli.velocity[2] = this.linearVelocity.z;
       }
       return;
     }

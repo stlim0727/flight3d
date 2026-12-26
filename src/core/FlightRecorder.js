@@ -29,6 +29,9 @@ export class FlightRecorder {
     this.touchdownAnalyzer = new TouchdownGAnalyzer();
     this.glocIncidents = 0;
     this.wasGLOC = false;
+    this.aftermathElapsed = 0;
+    this.aftermathNextSample = 0;
+    this.aftermathSamples = [];
   }
 
   update(dt, telemetry, pitchControl) {
@@ -104,6 +107,27 @@ export class FlightRecorder {
     this.samples.push(sample);
   }
 
+  /**
+   * Record post-impact wreckage motion without mutating flight metrics, peaks,
+   * durationSec, or share sufficiency (which remain frozen at first impact).
+   */
+  recordAftermath(dt, telemetry) {
+    if (this.active || !this.report || this.report.reason !== 'crash') return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    if (this.aftermathElapsed >= 5) return;
+    this.aftermathElapsed += dt;
+    if (!FIELDS.every(key => Number.isFinite(telemetry[key]))) return;
+    if (this.aftermathElapsed + 1e-9 < this.aftermathNextSample) return;
+    const sample = { timeSec: this.elapsed + this.aftermathElapsed };
+    for (const key of FIELDS) sample[key] = telemetry[key];
+    this.aftermathSamples.push(sample);
+    this.aftermathNextSample = this.aftermathElapsed + 0.2;
+  }
+
+  getAftermathSamples() {
+    return structuredClone(this.aftermathSamples);
+  }
+
   /** `crash` is the collision result that ended the sortie; its localized text is captured once. */
   finish(reason = 'manual', crash = null) {
     if (!this.active) return this.report;
@@ -124,7 +148,9 @@ export class FlightRecorder {
       durationSec: this.elapsed, peaks: this.peaks, touchdowns: this.touchdowns, samples: this.samples,
       glocIncidents: this.glocIncidents,
       recentPitchSamples: this.recentPitchSamples(),
-      crash: crash ? { type: crash.type ?? null, name: crash.name ?? null, description: crash.description ?? null,
+      crash: crash ? { type: crash.type ?? null,
+        ...(crash.reason != null ? { reason: crash.reason } : {}),
+        name: crash.name ?? null, description: crash.description ?? null,
         speedKnots: Number.isFinite(crash.speedKnots) ? crash.speedKnots : null, timeSec: this.elapsed } : null,
       sufficient: this.validDuration + 1e-9 >= 5 && this.samples.length >= 2,
       units: { time: 's', x: 'm', z: 'm', altitude: 'ft MSL', airspeed: 'kt IAS', attitude: 'deg',

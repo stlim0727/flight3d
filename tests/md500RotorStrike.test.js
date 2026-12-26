@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { HelicopterPhysics } from '../src/physics/HelicopterPhysics.js';
 import { detectRotorStrike } from '../src/physics/md500RotorStrike.js';
+import { PhysicsIntegratorMethods } from '../src/core/PhysicsIntegrator.js';
 
 const upright = [0, 0, 0, 1];
 // 45° right roll (around Z axis)
@@ -80,5 +83,36 @@ describe('detectRotorStrike (MD 500)', () => {
       agl: 2.5,
     }, (_x, z) => (z > 4.0 ? 0.50 : -10), testSpecs);
     assert.equal(hit, null);
+  });
+
+  it('continues unpowered gravity and skid-contact settling after MD 500 crash instead of freezing mid-air', () => {
+    const heli = new HelicopterPhysics();
+    heli.position = [0, 9.0, 0];
+    heli.velocity = [0, 0, 0];
+    heli.engineOn = false;
+    heli.rotorOmega = 0;
+
+    const sim = Object.assign(Object.create(PhysicsIntegratorMethods.prototype), {
+      currentAircraftId: 'MD500',
+      isCrashed: true,
+      helicopterPhysics: heli,
+      position: new THREE.Vector3(0, 9.0, 0),
+      linearVelocity: new THREE.Vector3(0, 0, 0),
+      quaternion: new THREE.Quaternion(),
+      angularVelocity: new THREE.Vector3(),
+      aircraft: { group: new THREE.Group() },
+      gear: {},
+      telemetry: {},
+      activePoseDriver: () => null,
+      ensurePhysicsCore: () => ({}),
+      ensureGroundSurfaceQueries: () => ({ getGroundHeight: () => 7.0, getGroundNormal: () => new THREE.Vector3(0, 1, 0) }),
+      createPhysicsEnvironment: () => ({}),
+    });
+    const startY = sim.position.y;
+    for (let i = 0; i < 60; i++) sim.integratePhysics(1 / 60);
+    assert.ok(sim.position.y < startY - 0.5, `expected MD500 to fall under gravity after crash, got y=${sim.position.y}`);
+    assert.equal(sim.telemetry.engineOn, false);
+    assert.equal(sim.telemetry.rotorRpmPct, 0);
+    assert.equal(sim.telemetry.onGround, true);
   });
 });
