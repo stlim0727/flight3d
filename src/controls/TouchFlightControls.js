@@ -828,6 +828,14 @@ export class TouchFlightControls {
       this.overlay.appendChild(bar);
       this.heliActionBar = bar;
     }
+    if (this.helicopterMode && this.heliActionBar) {
+      const state = this.heliCallbacks.getState?.() ?? this.heliCallbacks.initialState;
+      if (state) {
+        this.heliActionBar.querySelector('[data-heli-action="sas"]')?.classList.toggle('active', Boolean(state.sasEnabled));
+        this.heliActionBar.querySelector('[data-heli-action="yaw"]')?.classList.toggle('active', Boolean(state.yawAssist));
+        this.heliActionBar.querySelector('[data-heli-action="rot"]')?.classList.toggle('active', Boolean(state.engineOn));
+      }
+    }
     this.heliActionBar.style.display = this.helicopterMode ? 'flex' : 'none';
   }
 

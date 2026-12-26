@@ -115,6 +115,11 @@ export function applyMD500SpawnState(sim, groundHeightAt = () => 0, { isGroundHi
     sim.controls.virtualElevator = null;
     sim.controls.virtualAileron = null;
     sim.controls.virtualRudder = null;
+    if (state.isGroundSpawn) {
+      sim.controls.elevator = 0;
+      sim.controls.aileron = 0;
+      sim.controls.rudder = 0;
+    }
     sim.controls.throttle = state.throttle;
   }
 
