@@ -55,6 +55,9 @@ describe('md500Spawn contract', () => {
       angularVelocity: { x: 0.2, y: -0.1, z: 0.05 },
       controls: {
         throttle: 0,
+        elevator: 0.35,
+        aileron: -0.25,
+        rudder: 0.5,
         virtualElevator: 0.4,
         virtualAileron: -0.2,
         virtualRudder: 0.1,
@@ -83,6 +86,9 @@ describe('md500Spawn contract', () => {
     assert.equal(sim.helicopterPhysics.rotorOmega, 50);
     assert.equal(sim.helicopterPhysics.trimCleared, true);
     assert.equal(sim.controls.throttle, MD500_GROUND_IDLE_COLLECTIVE);
+    assert.equal(sim.controls.elevator, 0);
+    assert.equal(sim.controls.aileron, 0);
+    assert.equal(sim.controls.rudder, 0);
     assert.equal(sim.controls.virtualElevator, null);
     assert.equal(sim.controls.virtualAileron, null);
     assert.equal(sim.controls.virtualRudder, null);

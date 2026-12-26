@@ -174,7 +174,11 @@ export class PhysicsIntegratorMethods {
         // FlightPhysicsCore (which overwrites telemetry, altitude, gear, and throttle).
         return;
       }
-      const heli = this.helicopterPhysics ??= new HelicopterPhysics();
+      if (!this.helicopterPhysics) {
+        this.helicopterPhysics = new HelicopterPhysics();
+        this.helicopterPhysics.yawAssist = true;
+      }
+      const heli = this.helicopterPhysics;
       const groundHeightAt = (x, z) => groundSurface?.getGroundHeight?.(x, z) ?? 0;
 
       // Keep HelicopterPhysics synchronized whenever a scenario spawn, resetPosition,
@@ -218,7 +222,7 @@ export class PhysicsIntegratorMethods {
       const headingDeg = ((-euler.y * rad2deg) % 360 + 360) % 360;
       const groundSpeed = Math.hypot(t.velocity[0], t.velocity[2]);
       const vsiFpm = t.vsi * 196.8504;
-      const gForce = Math.max(0, t.thrustN / (heli.specs.massKg * 9.80665));
+      const gForce = Math.max(t.onGround ? 1.0 : 0, t.thrustN / (heli.specs.massKg * 9.80665));
 
       Object.assign(this.telemetry, {
         x: t.position[0],

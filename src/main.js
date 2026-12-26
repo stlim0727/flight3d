@@ -1751,6 +1751,11 @@ class FlightSimulator {
       this.renderPose?.reset?.(this.position, this.quaternion);
     }
     this.touchControls?.setHelicopterMode?.(isHelicopter, {
+      getState: () => ({
+        sasEnabled: Boolean(this.helicopterPhysics?.sasEnabled),
+        yawAssist: Boolean(this.helicopterPhysics?.yawAssist),
+        engineOn: Boolean(this.helicopterPhysics?.engineOn),
+      }),
       onCaptureTrim: () => this.helicopterPhysics?.captureForceTrim(this.controls.elevator, this.controls.aileron),
       onClearTrim: () => this.helicopterPhysics?.clearForceTrim(),
       onToggleSas: () => {
