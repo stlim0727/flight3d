@@ -800,6 +800,14 @@ export class TouchFlightControls {
     if (headerLabel) {
       headerLabel.textContent = this.helicopterMode ? 'COLL + YAW' : 'THROTTLE';
     }
+    const stickLabel = this.overlay.querySelector('.touch-stick-card .touch-label');
+    if (stickLabel) {
+      stickLabel.textContent = this.helicopterMode ? 'CYCLIC' : 'FLIGHT YOKE';
+    }
+    if (this.brakeBtn) {
+      this.brakeBtn.hidden = this.helicopterMode;
+      this.brakeBtn.style.display = this.helicopterMode ? 'none' : '';
+    }
     const presetLabels = this.helicopterMode
       ? [['1.0', 'MAX'], ['0.85', 'CLB'], ['0.55', 'HVR'], ['0.0', 'FLAT']]
       : [['1.0', 'TOGA'], ['0.85', 'CLB'], ['0.55', 'APP'], ['0.0', 'IDLE']];

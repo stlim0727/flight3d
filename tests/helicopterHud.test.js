@@ -4,6 +4,7 @@ import {
   isHelicopterAircraft,
   computeBodyHorizontalVelocityKt,
   computeVrsCaution,
+  computeHelicopterHudLayout,
   computeHelicopterHudState,
 } from '../src/ui/helicopterHud.js';
 
@@ -123,4 +124,41 @@ test('computeHelicopterHudState computes torque, dual tach, hover fade, and rada
   assert.equal(cruiseState.hover.alpha, 0);
   assert.equal(cruiseState.radalt.showNumeric, false);
   assert.equal(cruiseState.radalt.level, 'normal');
+});
+
+test('computeHelicopterHudLayout moves gauges above side tapes in portrait mode', () => {
+  const portrait = computeHelicopterHudLayout({
+    speedX: 36,
+    altX: 354,
+    tapeY: 388,
+    tapeHalfH: 145,
+    tapeHalfW: 24,
+    scale: 0.35,
+    small: 9.5,
+    font: 10.5,
+    hug: true,
+    height: 844,
+  });
+  const tapeTop = 388 - 145;
+  assert.ok(portrait.barBottom < tapeTop);
+  assert.ok(portrait.barTop >= 844 * 0.175);
+  assert.ok(portrait.radY < tapeTop);
+  assert.equal(portrait.radStackDir, -1);
+
+  const landscape = computeHelicopterHudLayout({
+    speedX: 339,
+    altX: 941,
+    tapeY: 331,
+    tapeHalfH: 145,
+    tapeHalfW: 34,
+    scale: 1,
+    small: 11,
+    font: 14,
+    hug: false,
+    height: 720,
+  });
+  assert.ok(landscape.trqCenterX < 339 - 34);
+  assert.ok(landscape.tachCenterX < landscape.trqCenterX);
+  assert.ok(landscape.radY > 331 + 145);
+  assert.equal(landscape.radStackDir, 1);
 });

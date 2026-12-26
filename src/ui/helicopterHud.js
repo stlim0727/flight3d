@@ -90,6 +90,71 @@ export function computeVrsCaution({
 }
 
 /**
+ * Compute pixel positions for the helicopter torque, dual-tachometer, and
+ * radar-altimeter HUD clusters.
+ *
+ * In portrait (`hug === true`), both clusters move above the side tapes so
+ * they never collide with the bottom touch controls (`COLL + YAW` slider on
+ * the left and `TRIM / SAS / YAW-A / ROT` pills on the right).
+ */
+export function computeHelicopterHudLayout({
+  speedX,
+  altX,
+  tapeY,
+  tapeHalfH,
+  tapeHalfW,
+  scale,
+  small,
+  font,
+  hug = false,
+  height = 844,
+}) {
+  const barW = Math.max(8, 10 * scale);
+  const barH = hug
+    ? Math.max(44, Math.min(62, tapeHalfH * 0.44))
+    : Math.max(66, Math.min(118, tapeHalfH * 0.92));
+
+  if (hug) {
+    const tapeTop = tapeY - tapeHalfH;
+    // Leave room for the value + COL lines directly under the bars.
+    const barBottom = tapeTop - small * 3.1;
+    const minTop = height * 0.175;
+    const barTop = Math.max(minTop, barBottom - barH);
+    const effectiveBarH = Math.max(28, barBottom - barTop);
+    const tachCenterX = Math.max(barW * 2, speedX - barW * 1.9);
+    const trqCenterX = speedX + barW * 2.1;
+    const radY = tapeTop - small * 1.35;
+    return Object.freeze({
+      barW,
+      barH: effectiveBarH,
+      barTop,
+      barBottom,
+      trqCenterX,
+      tachCenterX,
+      radY,
+      radStackDir: -1,
+    });
+  }
+
+  const trqCenterX = Math.max(barW * 3, speedX - tapeHalfW - 22 * scale);
+  const tachCenterX = Math.max(barW * 2, trqCenterX - barW * 3.1);
+  const barBottom = tapeY + barH * 0.5;
+  const barTop = barBottom - barH;
+  const radY = tapeY + tapeHalfH + 20 + font * 1.35;
+  return Object.freeze({
+    barW,
+    barH,
+    barTop,
+    barBottom,
+    trqCenterX,
+    tachCenterX,
+    radY,
+    radStackDir: 1,
+    altX,
+  });
+}
+
+/**
  * Compute normalized state for the four MD500 helicopter HUD indicators:
  * 1. Torque gauge (`torque`)
  * 2. Dual tachometer (`rotor`: NR / N2)
