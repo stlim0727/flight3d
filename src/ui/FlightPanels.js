@@ -4,6 +4,14 @@ import { toolbarOptionalItems, normalizeToolbarHidden, applyToolbarVisibility } 
 import { gearIconName, setToolbarIcon } from './toolbarIcons.js';
 import { bindPilotageMapFold } from './pilotageMapFold.js';
 import { syncCameraBackButton } from './cameraBackButton.js';
+import {
+  createHudElementCache,
+  setAttrIfChanged,
+  setDisabledIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged,
+  setValueIfChanged,
+} from './hudDomWrite.js';
 
 export const CAMERA_MODES = [
   [1, 'chase'],
@@ -595,20 +603,17 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   positionEdgeButtons();
 }
 
-function setAttrIfChanged(element, name, value) {
-  if (!element) return;
-  if (typeof element.getAttribute === 'function' && element.getAttribute(name) === value) return;
-  element.setAttribute(name, value);
-}
+const controlDomCache = createHudElementCache();
 
 /** Called from telemetry refresh, including keyboard, demo, reset and resize paths. */
 export function updateControlState(telemetry, camera, options = {}) {
   const isDemo = Boolean(options.demoActive ?? telemetry?.demoActive);
+  const byId = id => controlDomCache.get(id);
   const set = (id, key, values, pressed, shortLabel) => {
-    const button = document.getElementById(id);
+    const button = byId(id);
     if (!button) return;
     const text = t(key, values);
-    if (button.textContent !== text) button.textContent = text;
+    setTextIfChanged(button, text);
     if (pressed !== undefined) setAttrIfChanged(button, 'aria-pressed', String(pressed));
     // Keep the full localized state accessible while the strip uses short labels.
     setAttrIfChanged(button, 'aria-label', text);
@@ -617,64 +622,59 @@ export function updateControlState(telemetry, camera, options = {}) {
   };
   const disabled = isDemo || Boolean(options.controlsDisabled);
   for (const id of ['flight-trim-less', 'flight-trim-more', 'flight-park-brake']) {
-    const button = document.getElementById(id);
-    if (button && button.disabled !== disabled) button.disabled = disabled;
+    setDisabledIfChanged(byId(id), disabled);
   }
-  const trimValue = document.getElementById('flight-trim-value');
-  const nextTrimText = `${(options.pitchTrim || 0).toFixed(1)}°`;
-  if (trimValue && trimValue.textContent !== nextTrimText) trimValue.textContent = nextTrimText;
-  setAttrIfChanged(document.getElementById('flight-park-brake'), 'aria-pressed', String(Boolean(options.parkingBrake)));
+  setTextIfChanged(byId('flight-trim-value'), `${(options.pitchTrim || 0).toFixed(1)}°`);
+  setAttrIfChanged(byId('flight-park-brake'), 'aria-pressed', String(Boolean(options.parkingBrake)));
   const gear = telemetry.gearState;
   const damage = Object.values(telemetry.gearDamage || {});
   const state = damage.includes('collapsed') ? 'fail' : damage.includes('damaged') ? 'damaged' : gear > .95 ? 'down' : gear < .05 ? 'up' : 'transit';
-  set('btn-gear', `ui.gear.${state}`, {}, gear > .95, `${t('ui.strip.gear')}${({down: '↓', up: '↑', transit: '↕', fail: '!', damaged: '!'})[state]}`);
-  set('btn-flaps-ret', 'ui.flaps.less', { angle: Math.round(telemetry.flapDegree || 0) }, undefined, `${t('ui.strip.flaps')}−${Math.round(telemetry.flapDegree || 0)}°`);
-  set('btn-flaps-ext', 'ui.flaps.more', { angle: Math.round(telemetry.flapDegree || 0) }, undefined, `${t('ui.strip.flaps')}+${Math.round(telemetry.flapDegree || 0)}°`);
-  const gearBtn = document.getElementById('btn-gear');
-  setToolbarIcon(gearBtn, gearIconName(state));
-  if (gearBtn) gearBtn.disabled = disabled;
-  // Flaps keep their angle as text under the icon (`data-icon-value`).
   const flapAngle = Math.round(telemetry.flapDegree || 0);
+  set('btn-gear', `ui.gear.${state}`, {}, gear > .95, `${t('ui.strip.gear')}${({down: '↓', up: '↑', transit: '↕', fail: '!', damaged: '!'})[state]}`);
+  set('btn-flaps-ret', 'ui.flaps.less', { angle: flapAngle }, undefined, `${t('ui.strip.flaps')}−${flapAngle}°`);
+  set('btn-flaps-ext', 'ui.flaps.more', { angle: flapAngle }, undefined, `${t('ui.strip.flaps')}+${flapAngle}°`);
+  const gearBtn = byId('btn-gear');
+  setToolbarIcon(gearBtn, gearIconName(state));
+  setDisabledIfChanged(gearBtn, disabled);
+  // Flaps keep their angle as text under the icon (`data-icon-value`).
   for (const [id, sign] of [['btn-flaps-ret', '−'], ['btn-flaps-ext', '+']]) {
-    const button = document.getElementById(id);
+    const button = byId(id);
     if (!button) continue;
     setToolbarIcon(button, 'flaps');
     setAttrIfChanged(button, 'data-icon-value', `${sign}${flapAngle}°`);
   }
-  const flapsRetBtn = document.getElementById('btn-flaps-ret');
-  if (flapsRetBtn) flapsRetBtn.disabled = disabled || telemetry.flapIndex <= 0;
-  const flapsExtBtn = document.getElementById('btn-flaps-ext');
-  if (flapsExtBtn) flapsExtBtn.disabled = disabled || telemetry.flapIndex >= 6;
+  setDisabledIfChanged(byId('btn-flaps-ret'), disabled || telemetry.flapIndex <= 0);
+  setDisabledIfChanged(byId('btn-flaps-ext'), disabled || telemetry.flapIndex >= 6);
   set('btn-spoilers', telemetry.spoilers > .1 ? 'ui.spoilers.on' : 'ui.spoilers.off', {}, telemetry.spoilers > .1, t('ui.strip.spoilers'));
   set('btn-reverser', telemetry.reverserActive ? 'ui.reverse.on' : 'ui.reverse.off', {}, !!telemetry.reverserActive, t('ui.strip.reverse'));
-  const spoilersBtn = document.getElementById('btn-spoilers');
+  const spoilersBtn = byId('btn-spoilers');
   setToolbarIcon(spoilersBtn, 'spoilers');
   if (spoilersBtn) {
-    spoilersBtn.disabled = disabled;
-    spoilersBtn.hidden = options.spoilersSupported === false;
+    setDisabledIfChanged(spoilersBtn, disabled);
+    setHiddenIfChanged(spoilersBtn, options.spoilersSupported === false);
   }
-  const reverserBtn = document.getElementById('btn-reverser');
+  const reverserBtn = byId('btn-reverser');
   if (reverserBtn) {
-    reverserBtn.disabled = disabled;
-    reverserBtn.hidden = options.reverserSupported === false;
+    setDisabledIfChanged(reverserBtn, disabled);
+    setHiddenIfChanged(reverserBtn, options.reverserSupported === false);
   }
   const reheatActive = Boolean(options.reheatActive ?? telemetry.reheatActive);
   set('btn-reheat', reheatActive ? 'ui.reheat.on' : 'ui.reheat.off', {}, reheatActive, t('ui.strip.reheat'));
-  const reheatBtn = document.getElementById('btn-reheat');
+  const reheatBtn = byId('btn-reheat');
   if (reheatBtn) {
-    reheatBtn.disabled = disabled;
-    reheatBtn.hidden = options.reheatSupported !== true;
+    setDisabledIfChanged(reheatBtn, disabled);
+    setHiddenIfChanged(reheatBtn, options.reheatSupported !== true);
   }
   const mode = camera.autoSwitch ? 7 : camera.mode;
-  const cameraSelect = document.getElementById('camera-select');
-  const nextCameraValue = String(mode);
-  if (cameraSelect && cameraSelect.value !== nextCameraValue) cameraSelect.value = nextCameraValue;
+  setValueIfChanged(byId('camera-select'), mode);
   // Optical zoom only exists in the fixed eye-point views, so chase and drone
   // framing changes stay unlabelled.
   const zoomed = camera.opticalZoom > 1.01;
   const zoomValue = zoomed ? `${camera.opticalZoom.toFixed(1)}×` : '';
+  const flightStripV2 = Boolean(document.body?.classList?.contains?.('flight-strip-v2'));
+  const trigger = flightStripV2 ? byId('btn-camera-toggle') : null;
   for (const [camMode, name] of CAMERA_MODES) {
-    const camButton = document.getElementById(`btn-cam-${name}`);
+    const camButton = byId(`btn-cam-${name}`);
     if (!camButton) continue;
     const active = camMode === mode;
     setAttrIfChanged(camButton, 'aria-pressed', String(active));
@@ -684,31 +684,28 @@ export function updateControlState(telemetry, camera, options = {}) {
       ? t('ui.camera.current', { name: zoomed ? `${viewName} · ${zoomValue}` : viewName })
       : fullLabel;
     setAttrIfChanged(camButton, 'title', titleText);
-    if (active && document.body.classList.contains('flight-strip-v2')) {
+    if (active && trigger) {
       // The icon carries no text, so the current view stays in its name and tooltip.
-      const trigger = document.getElementById('btn-camera-toggle');
       setAttrIfChanged(trigger, 'aria-label', titleText);
       setAttrIfChanged(trigger, 'title', titleText);
     }
   }
-  const toggle = document.getElementById('btn-touch-toggle');
-  setAttrIfChanged(toggle, 'aria-pressed', String(document.body.classList.contains('touch-mode')));
+  setAttrIfChanged(byId('btn-touch-toggle'), 'aria-pressed', String(document.body.classList.contains('touch-mode')));
   syncCameraBackButton(camera, activeFlightUi);
   const isCockpit = Boolean(camera && camera.mode === 0);
   let layoutDirty = false;
-  const povAdjustBtn = document.getElementById('btn-open-cockpit-pov');
-  if (povAdjustBtn) povAdjustBtn.hidden = !isCockpit;
-  const povPillBtn = document.getElementById('btn-cockpit-pov');
-  if (povPillBtn && povPillBtn.hidden !== !isCockpit) {
-    povPillBtn.hidden = !isCockpit;
+  const povAdjustBtn = byId('btn-open-cockpit-pov');
+  setHiddenIfChanged(povAdjustBtn, !isCockpit);
+  const povPillBtn = byId('btn-cockpit-pov');
+  if (setHiddenIfChanged(povPillBtn, !isCockpit)) {
     layoutDirty = true;
   }
   if (!isCockpit) {
-    const povPanel = document.getElementById('cockpit-pov-panel');
+    const povPanel = byId('cockpit-pov-panel');
     if (povPanel && !povPanel.hidden) {
       povPanel.hidden = true;
-      povAdjustBtn?.setAttribute('aria-expanded', 'false');
-      povPillBtn?.setAttribute('aria-expanded', 'false');
+      setAttrIfChanged(povAdjustBtn, 'aria-expanded', 'false');
+      setAttrIfChanged(povPillBtn, 'aria-expanded', 'false');
       layoutDirty = true;
     }
   }
