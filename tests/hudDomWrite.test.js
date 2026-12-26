@@ -14,6 +14,7 @@ import {
   toggleClassIfChanged,
 } from '../src/ui/hudDomWrite.js';
 import { TouchFlightControls } from '../src/controls/TouchFlightControls.js';
+import { touchLabel } from '../src/ui/FlightPanels.js';
 
 function createCountingElement(initial = {}) {
   const attrs = new Map(Object.entries(initial.attrs ?? {}));
@@ -233,4 +234,34 @@ test('TouchFlightControls.updateUI skips redundant throttle style and text write
   assert.equal(throttleFill.style.height, '75%');
   assert.equal(throttleThumb.style.top, '25%');
   assert.equal(throttleReadout.textContent, '75%');
+});
+
+test('touchLabel caches matchMedia queries instead of re-evaluating on every frame', () => {
+  const prevWin = globalThis.window;
+  let queries = 0;
+  let listener = null;
+  let matches = false;
+  globalThis.window = {
+    matchMedia(query) {
+      queries++;
+      assert.equal(query, '(pointer: coarse)');
+      return {
+        get matches() { return matches; },
+        addEventListener(type, fn) { if (type === 'change') listener = fn; },
+      };
+    },
+  };
+  try {
+    assert.equal(touchLabel('Cockpit [1]'), 'Cockpit [1]');
+    assert.equal(touchLabel('Chase [2]'), 'Chase [2]');
+    assert.equal(touchLabel('Drone [7]'), 'Drone [7]');
+    assert.equal(queries, 1, 'repeated touchLabel calls should reuse cached MediaQueryList');
+
+    matches = true;
+    listener?.({ matches: true });
+    assert.equal(touchLabel('Cockpit [1]'), 'Cockpit');
+    assert.equal(queries, 1);
+  } finally {
+    globalThis.window = prevWin;
+  }
 });

@@ -441,3 +441,42 @@ test('CockpitOcclusionMask ignores small head sway, rebakes after >=15 cm shift,
     globalThis.performance = prevPerf;
   }
 });
+
+test('LandmarkPins caches terrain occlusion within the 150 ms candidate window', () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      className: '', hidden: true, style: {}, textContent: '', innerHTML: '', children: [],
+      append(...nodes) { this.children.push(...nodes); },
+    }),
+  };
+  try {
+    let heightCalls = 0;
+    const origin = { latitude: 37.448, longitude: 126.455 };
+    const places = [
+      { id: 'peak', names: { ko: '산', en: 'Peak' },
+        latitude: origin.latitude + 0.02, longitude: origin.longitude,
+        kinds: ['peak'], importance: 5 },
+    ];
+    const camera = new PerspectiveCamera(75, 1200 / 800, 1, 100000);
+    camera.position.set(0, 200, 0);
+    camera.lookAt(0, 200, -2000);
+    const sim = {
+      camera, activeAirport: 'incheon',
+      currentTerrain: { getHeight: () => { heightCalls++; return 0; } },
+      currentAirport: {},
+    };
+    const pins = new LandmarkPins(fakeContainer(), places);
+    inLanguage('en', () => {
+      pins.update(sim, true);
+      const afterFirst = heightCalls;
+      assert.ok(afterFirst > 5, 'initial frame should evaluate terrain occlusion');
+      pins.update(sim, true);
+      pins.update(sim, true);
+      assert.equal(heightCalls, afterFirst, 'subsequent frames inside 150 ms should reuse cached terrain occlusion');
+    });
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});

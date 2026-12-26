@@ -7,10 +7,12 @@ import { syncCameraBackButton } from './cameraBackButton.js';
 import {
   createHudElementCache,
   setAttrIfChanged,
+  setCssVarIfChanged,
   setDisabledIfChanged,
   setHiddenIfChanged,
   setTextIfChanged,
   setValueIfChanged,
+  toggleClassIfChanged,
 } from './hudDomWrite.js';
 
 export const CAMERA_MODES = [
@@ -27,9 +29,27 @@ export const CAMERA_MODES = [
   [11, 'cad'],
 ];
 
+let cachedMatchMediaFn = null;
+let cachedCoarseMql = null;
+let cachedCoarseMatches = false;
+
+function isCoarsePointer() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (window.matchMedia !== cachedMatchMediaFn) {
+    cachedMatchMediaFn = window.matchMedia;
+    cachedCoarseMql = window.matchMedia('(pointer: coarse)');
+    cachedCoarseMatches = Boolean(cachedCoarseMql?.matches);
+    cachedCoarseMql?.addEventListener?.('change', event => {
+      cachedCoarseMatches = Boolean(event?.matches ?? cachedCoarseMql?.matches);
+    });
+  } else if (cachedCoarseMql && typeof cachedCoarseMql.addEventListener !== 'function') {
+    cachedCoarseMatches = Boolean(cachedCoarseMql.matches);
+  }
+  return cachedCoarseMatches;
+}
+
 export function touchLabel(text) {
-  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches
-    ? text.replace(/\s*\[[^\]]*\]/g, '') : text;
+  return isCoarsePointer() ? text.replace(/\s*\[[^\]]*\]/g, '') : text;
 }
 
 /**
@@ -417,6 +437,7 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
   // Keep the top header bar, control dock, AP panel, and notice slot aligned.
   function positionEdgeButtons() {
     if (!strip.getClientRects().length || !bar.getClientRects().length) return;
+    const rootVarCache = positionEdgeButtons._rootVarCache ??= new Map();
     // Stack the camera strip onto a second row only when the first row cannot
     // fit the visible camera buttons (at most three are required) alongside the
     // fixed flight/utility controls. With every camera hidden there is one row.
@@ -432,28 +453,35 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
     const visibleCameras = isCollapsed ? 1 : cameraButtons.filter(button => !button.hidden).length;
     const stackCameraStrip = !flightStrip?.active() && !isCollapsed && visibleCameras > 0
       && (maxToolbarWidth - fixedWidth) < buttonWidth * Math.min(3, visibleCameras);
-    bar.classList.toggle('camera-strip-stacked', stackCameraStrip);
+    let layoutChanged = !positionEdgeButtons._positionedOnce;
+    positionEdgeButtons._positionedOnce = true;
+    if (toggleClassIfChanged(bar, 'camera-strip-stacked', stackCameraStrip)) layoutChanged = true;
     // 320px-class rows cannot hold the five aircraft controls, overflow and
     // fullscreen (7 x 44px) either. Fullscreen then closes the second row instead
     // of wrapping onto a third one or pushing the gear out of a scrolled row.
     const fullscreenShown = getComputedStyle(fullscreen).display !== 'none';
-    bar.classList.toggle('fullscreen-wrapped', !flightStrip?.active() && fullscreenShown && fixedWidth > maxToolbarWidth + 0.5);
+    const nextWrapped = !flightStrip?.active() && fullscreenShown && fixedWidth > maxToolbarWidth + 0.5;
+    if (toggleClassIfChanged(bar, 'fullscreen-wrapped', nextWrapped)) layoutChanged = true;
     // The folded compact notice narrows this row. Keep takeover visible there;
     // elsewhere pin the camera/fullscreen/overflow end to the right edge.
     const foldedCompactDemo = document.body.classList.contains('demo-active')
       && compact.matches
       && document.getElementById('btn-demo-open')?.style.display === 'inline-flex';
-    if (!flightStrip?.active()) bar.scrollLeft = foldedCompactDemo ? 0 : bar.scrollWidth;
+    if (!flightStrip?.active() && bar.scrollWidth > bar.clientWidth) {
+      const nextScroll = foldedCompactDemo ? 0 : bar.scrollWidth;
+      if (bar.scrollLeft !== nextScroll) bar.scrollLeft = nextScroll;
+    }
     const topBarRect = topBar.getBoundingClientRect();
     if (topBarRect.height > 0) {
       const controlsBottom = bar.getBoundingClientRect().bottom;
       const noticeTop = Math.max(topBarRect.bottom, controlsBottom) + 6;
-      document.documentElement.style.setProperty('--menu-row-top', `${topBarRect.top}px`);
-      document.documentElement.style.setProperty('--ap-row-top', `${topBarRect.top}px`);
+      const rootEl = document.documentElement;
+      if (setCssVarIfChanged(rootEl, '--menu-row-top', `${topBarRect.top}px`, rootVarCache)) layoutChanged = true;
+      if (setCssVarIfChanged(rootEl, '--ap-row-top', `${topBarRect.top}px`, rootVarCache)) layoutChanged = true;
       const demoPillTop = flightStrip?.active() ? noticeTop : topBarRect.bottom + 4;
-      document.documentElement.style.setProperty('--demo-pill-top', `${demoPillTop}px`);
-      document.documentElement.style.setProperty('--demo-row-top', `${noticeTop}px`);
-      if (!flightUi) document.documentElement.style.setProperty('--flight-panels-top', `${noticeTop}px`);
+      if (setCssVarIfChanged(rootEl, '--demo-pill-top', `${demoPillTop}px`, rootVarCache)) layoutChanged = true;
+      if (setCssVarIfChanged(rootEl, '--demo-row-top', `${noticeTop}px`, rootVarCache)) layoutChanged = true;
+      if (!flightUi && setCssVarIfChanged(rootEl, '--flight-panels-top', `${noticeTop}px`, rootVarCache)) layoutChanged = true;
       // The demo guide owns the notice row under the controls: the expanded banner
       // always, the folded pill only on wide layouts (compact ones dock it beside the
       // first strip). The POV pills then take the row beneath it. Height alone is
@@ -464,9 +492,9 @@ export function initFlightPanels({ onSelectCamera, onAdjustTrim, onToggleParking
         ? guide.getBoundingClientRect().height + 6 : 0;
       const plannerBannerSpace = demoBanner?.closest('.flight-ui')
         ? demoBanner.getBoundingClientRect().height + 6 : 0;
-      document.documentElement.style.setProperty('--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`);
+      if (setCssVarIfChanged(rootEl, '--demo-guide-space', `${Math.max(guideSpace, plannerBannerSpace)}px`, rootVarCache)) layoutChanged = true;
     }
-    flightUi?.requestLayout?.();
+    if (layoutChanged) flightUi?.requestLayout?.();
   }
   const observer = new ResizeObserver(positionEdgeButtons);
   for (const node of [topBar, strip, bar, menu, ap, demoBanner, demoPill, document.documentElement]) {
