@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { screenTilt } from '../src/controls/gyroOrientation.js';
-import { TouchFlightControls, shapeTouchStick } from '../src/controls/TouchFlightControls.js';
+import {
+  TouchFlightControls,
+  computeHeliCollectiveYaw,
+  shapeTouchStick,
+} from '../src/controls/TouchFlightControls.js';
 
 function overlayControls() {
   const controls = Object.create(TouchFlightControls.prototype);
@@ -203,5 +207,46 @@ describe('Combat weapon controls', () => {
     assert.equal(controls.fireBtn.hidden, false);
     assert.equal(controls.gunBtn.hidden, false);
     assert.equal(controls.targetBtn.hidden, false);
+  });
+});
+
+describe('Helicopter collective/yaw decoupling and layout', () => {
+  it('applies a smooth horizontal deadzone to collective-track yaw pedals', () => {
+    assert.equal(computeHeliCollectiveYaw(0), 0);
+    assert.equal(computeHeliCollectiveYaw(6), 0);
+    assert.equal(computeHeliCollectiveYaw(-6), 0);
+    const justOutside = computeHeliCollectiveYaw(8);
+    assert.ok(justOutside > 0 && justOutside < 0.05, `expected smooth ramp, got ${justOutside}`);
+    assert.equal(computeHeliCollectiveYaw(48), 1);
+    assert.equal(computeHeliCollectiveYaw(-48), -1);
+  });
+
+  it('mounts helicopter action bar inside .touch-right flex flow instead of fixed overlap', () => {
+    const rightChildren = [];
+    const bar = {
+      className: '',
+      innerHTML: '',
+      style: {},
+      querySelector: () => ({ addEventListener() {}, classList: { toggle() {} } }),
+    };
+    const originalDocument = globalThis.document;
+    globalThis.document = { createElement: () => bar };
+    try {
+      const rightQuad = {
+        firstChild: null,
+        insertBefore(node) { rightChildren.unshift(node); },
+      };
+      const c = overlayControls();
+      c.overlay = {
+        querySelector: (sel) => (sel === '.touch-quadrant.touch-right' ? rightQuad : null),
+        appendChild() { throw new Error('must not append heli bar as fixed overlay child'); },
+      };
+      c.setHelicopterMode(true, {});
+      assert.equal(rightChildren[0], bar);
+      assert.equal(bar.style.display, 'flex');
+      assert.equal(bar.style.position ?? '', '');
+    } finally {
+      globalThis.document = originalDocument;
+    }
   });
 });

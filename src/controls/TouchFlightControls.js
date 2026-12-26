@@ -15,6 +15,20 @@ export function shapeTouchStick(pitch, roll) {
 }
 
 /**
+ * Map horizontal thumb drift on the helicopter collective track to anti-torque
+ * yaw pedal input with a smooth deadzone so vertical collective drags do not
+ * accidentally twist heading.
+ */
+export function computeHeliCollectiveYaw(dx, { maxDeflection = 48, deadzone = 0.14 } = {}) {
+  if (!Number.isFinite(dx) || maxDeflection <= 0) return 0;
+  const raw = Math.max(-1, Math.min(1, dx / maxDeflection));
+  const abs = Math.abs(raw);
+  if (abs <= deadzone) return 0;
+  const rescaled = (abs - deadzone) / (1 - deadzone);
+  return Math.sign(raw) * rescaled;
+}
+
+/**
  * Detect whether the device is a mobile or tablet form factor with gyroscope capabilities.
  */
 export function isGyroSupportedDevice(win = globalThis.window, nav = globalThis.navigator) {
@@ -68,6 +82,7 @@ export class TouchFlightControls {
     this.onGyroScreenChange = () => this.recenterGyro();
     this.gyroNormPitch = 0;
     this.gyroNormRoll = 0;
+    this.collectiveYawNorm = 0;
 
     // Virtual Stick State
     this.stickActive = false;
@@ -506,6 +521,7 @@ export class TouchFlightControls {
     this.gyroCalibration = null;
     this.gyroNormPitch = 0;
     this.gyroNormRoll = 0;
+    this.collectiveYawNorm = 0;
     this.gyroScreen = readGyroScreen(window);
     this.gyroReadyAt = performance.now() + 600;
     this.updateControlOutput();
@@ -703,7 +719,10 @@ export class TouchFlightControls {
     this.throttlePointerId = null;
     if (this.helicopterMode) {
       // Anti-torque pedal springs back to neutral when thumb lifts; collective stays put
+      this.collectiveYawNorm = 0;
+      this.syncCollectiveYawVisual(0);
       this.controls?.setTouchRudder?.(0);
+      this.setThrottleValue(this.controls?.throttle ?? 0);
     }
   }
 
@@ -713,13 +732,22 @@ export class TouchFlightControls {
     // Top of track = 1.0 (TOGA / MAX COLL), bottom = 0.0 (IDLE / FLAT)
     const clampedY = Math.max(0, Math.min(rect.height, relativeY));
     const normalized = 1.0 - (clampedY / rect.height);
-    this.setThrottleValue(normalized);
     if (this.helicopterMode) {
       // Horizontal slide on left collective track controls anti-torque yaw pedals
-      const dx = clientX - this.throttleOriginX;
-      const yawNorm = Math.max(-1, Math.min(1, dx / 48));
-      this.controls?.setTouchRudder?.(Math.abs(yawNorm) < 0.08 ? 0 : yawNorm);
+      const yawNorm = computeHeliCollectiveYaw(clientX - this.throttleOriginX);
+      this.collectiveYawNorm = yawNorm;
+      this.syncCollectiveYawVisual(yawNorm);
+      this.controls?.setTouchRudder?.(yawNorm);
     }
+    this.setThrottleValue(normalized);
+  }
+
+  syncCollectiveYawVisual(yawNorm) {
+    if (!this.throttleThumb?.style) return;
+    const offsetPx = Math.round((Number.isFinite(yawNorm) ? yawNorm : 0) * 6);
+    this.throttleThumb.style.transform = offsetPx
+      ? `translate(calc(-50% + ${offsetPx}px), -50%)`
+      : 'translate(-50%, -50%)';
   }
 
   setThrottleValue(val) {
@@ -734,6 +762,10 @@ export class TouchFlightControls {
         if (pct >= 98) label = 'MAX 100%';
         else if (Math.abs(clamped - this.hoverRefNorm) <= 0.04) label = `HVR ${pct}%`;
         else if (pct <= 2) label = 'FLAT';
+        if (Math.abs(this.collectiveYawNorm) > 0) {
+          const yawPct = Math.round(Math.abs(this.collectiveYawNorm) * 100);
+          label = `${label} · ${this.collectiveYawNorm < 0 ? 'L' : 'R'}${yawPct}%`;
+        }
       } else {
         if (pct >= 98) label = 'TOGA 100%';
         else if (pct >= 82 && pct <= 88) label = 'CLB 85%';
@@ -790,7 +822,6 @@ export class TouchFlightControls {
     if (!this.heliActionBar) {
       const bar = document.createElement('div');
       bar.className = 'touch-heli-actions';
-      bar.style.cssText = 'position:fixed;right:18px;bottom:188px;display:flex;gap:8px;z-index:40;pointer-events:auto;';
       bar.innerHTML = `
         <button type="button" class="btn-touch-heli" data-heli-action="trim" title="Tap: set force trim, Hold: clear">TRIM</button>
         <button type="button" class="btn-touch-heli active" data-heli-action="sas">SAS</button>
@@ -825,7 +856,11 @@ export class TouchFlightControls {
         const on = this.heliCallbacks.onToggleEngine?.();
         e.currentTarget.classList.toggle('active', Boolean(on));
       });
-      this.overlay.appendChild(bar);
+      // Mount inside the right quadrant flex stack so helicopter toggles never
+      // overlap the virtual stick, gyro, recenter, or weapon buttons.
+      const rightQuad = this.overlay.querySelector?.('.touch-quadrant.touch-right');
+      if (rightQuad) rightQuad.insertBefore(bar, rightQuad.firstChild);
+      else this.overlay.appendChild(bar);
       this.heliActionBar = bar;
     }
     if (this.helicopterMode && this.heliActionBar) {
@@ -1062,6 +1097,7 @@ export class TouchFlightControls {
     this.gyroCalibration = null;
     this.gyroNormPitch = 0;
     this.gyroNormRoll = 0;
+    this.collectiveYawNorm = 0;
     this.label = 'gyro.off';
     this.syncGyroUI();
     this.updateControlOutput();
