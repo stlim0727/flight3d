@@ -33,9 +33,11 @@ export function applyLogDepthOffset(material, units = -(material?.polygonOffsetF
   };
   material.userData.logDepthOffsetUniforms = uniforms;
   const previousCompile = material.onBeforeCompile;
-  const previousKey = typeof material.customProgramCacheKey === 'function'
-    ? material.customProgramCacheKey.bind(material)
-    : null;
+  const previousKey = typeof material.customProgramCacheKey !== 'function'
+    ? null
+    : material.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey
+      ? (previousCompile === THREE.Material.prototype.onBeforeCompile ? null : () => String(previousCompile))
+      : material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = function (shader, renderer) {
     if (typeof previousCompile === 'function') {
       previousCompile.call(this, shader, renderer);
