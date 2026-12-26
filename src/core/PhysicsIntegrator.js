@@ -276,7 +276,22 @@ export class PhysicsIntegratorMethods {
       this.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
 
       const rotorStrike = terrainTileSnapped ? null : detectRotorStrike(t, groundHeightAt, heli.specs);
-      if (rotorStrike) {
+      let buildingHit = null;
+      if (!rotorStrike && !terrainTileSnapped && this.collisionDetector) {
+        const rotorR = heli.specs?.rotorRadiusM ?? 4.025;
+        const mastY = heli.specs?.rotorMastHeightM ?? 1.15;
+        const tailZ = heli.specs?.tailRotorArmM ?? 4.73;
+        const heliProbes = [
+          { pos: this.position.clone(), radius: 1.6, desc: 'MD500 fuselage' },
+          { pos: new THREE.Vector3(0, mastY, 0).applyQuaternion(this.quaternion).add(this.position), radius: rotorR * 0.9, desc: 'MD500 main rotor' },
+          { pos: new THREE.Vector3(0, 0.35, tailZ).applyQuaternion(this.quaternion).add(this.position), radius: 0.9, desc: 'MD500 tail rotor' },
+        ];
+        buildingHit = this.collisionDetector.terrain?.geographicBuildingLayer?.checkCollision(heliProbes)
+          ?? this.collisionDetector.checkAirportBuildings?.(this.position, heliProbes)
+          ?? this.collisionDetector.checkCityBuildings?.(this.position, heliProbes, this.linearVelocity)
+          ?? null;
+      }
+      if (rotorStrike || buildingHit) {
         // Immediate mechanical disintegration: rotor stops driving on impact
         heli.engineOn = false;
         heli.rotorOmega = 0;
@@ -285,21 +300,29 @@ export class PhysicsIntegratorMethods {
         this.telemetry.torquePct = 0;
         this.telemetry.engineOn = false;
         this.telemetry.mainRotorAngle = t.mainRotorAngle;
+        const hitPoint = rotorStrike
+          ? new THREE.Vector3(rotorStrike.point.x, rotorStrike.point.y, rotorStrike.point.z)
+          : (buildingHit.point?.clone?.() ?? this.position.clone());
+        const hitNormal = rotorStrike
+          ? new THREE.Vector3(rotorStrike.normal.x, rotorStrike.normal.y, rotorStrike.normal.z)
+          : (buildingHit.normal?.clone?.() ?? new THREE.Vector3(0, 1, 0));
         this.aircraft.triggerCrashVisuals?.({
           mainRotorAngle: t.mainRotorAngle,
           rotorRpmPct: t.rotorRpmPct,
-          groundY: rotorStrike.point.y,
+          groundY: hitPoint.y,
         });
         this.triggerCrash({
-          reason: rotorStrike.reason,
-          type: rotorStrike.type,
-          message: rotorStrike.reason === 'tail-rotor-strike'
-            ? 'Tail rotor ground strike'
-            : rotorStrike.reason === 'rollover'
-              ? 'Dynamic rollover'
-              : 'Main rotor ground strike',
-          point: new THREE.Vector3(rotorStrike.point.x, rotorStrike.point.y, rotorStrike.point.z),
-          normal: new THREE.Vector3(rotorStrike.normal.x, rotorStrike.normal.y, rotorStrike.normal.z),
+          reason: rotorStrike ? rotorStrike.reason : 'building',
+          type: rotorStrike ? rotorStrike.type : 'BUILDING',
+          message: rotorStrike
+            ? (rotorStrike.reason === 'tail-rotor-strike'
+              ? 'Tail rotor ground strike'
+              : rotorStrike.reason === 'rollover'
+                ? 'Dynamic rollover'
+                : 'Main rotor ground strike')
+            : 'Building collision',
+          point: hitPoint,
+          normal: hitNormal,
         }, this.linearVelocity);
       }
       return;

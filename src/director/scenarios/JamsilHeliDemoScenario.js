@@ -202,7 +202,18 @@ export class JamsilHeliDemoScenario {
 
     // Outer harness boundary: build a frozen, FOV/range-limited observation packet.
     // The pilot NEVER receives sim, foliage, or the unfiltered buildingData array.
-    const rawBuildings = sim?.foliage?.buildingData ?? telemetry.obstacles ?? null;
+    // Combine streamed Seoul/Jamsil vector-tile buildings with procedural foliage buildings.
+    const foliageBuildings = sim?.foliage?.buildingData;
+    const geoBuildings = sim?.currentTerrain?.geographicBuildingLayer?.getNearbyObstacles?.(px, pz, 230)
+      ?? sim?.collisionDetector?.terrain?.geographicBuildingLayer?.getNearbyObstacles?.(px, pz, 230);
+    let rawBuildings = null;
+    if (Array.isArray(geoBuildings) && geoBuildings.length > 0) {
+      rawBuildings = Array.isArray(foliageBuildings) && foliageBuildings.length > 0
+        ? [...foliageBuildings, ...geoBuildings]
+        : geoBuildings;
+    } else {
+      rawBuildings = foliageBuildings ?? telemetry.obstacles ?? null;
+    }
     this._obsTick = (this._obsTick ?? 0) + 1;
     const observation = buildHelicopterObservation(telemetry, rawBuildings, {
       tick: this._obsTick,

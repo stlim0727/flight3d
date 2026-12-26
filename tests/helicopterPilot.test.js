@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { HelicopterPhysics, MD500_SPECS } from '../src/physics/HelicopterPhysics.js';
 import { JamsilHeliDemoScenario } from '../src/director/scenarios/JamsilHeliDemoScenario.js';
+import { HelicopterPilot, DEFAULT_HELI_PILOT_LIMITS } from '../src/pilot/HelicopterPilot.js';
 
 describe('JamsilHeliDemoScenario flown purely by HelicopterPilot', () => {
   it('takes off from flat ground, weaves acrobatics, and lands using only 4-axis controls', () => {
@@ -88,5 +89,38 @@ describe('JamsilHeliDemoScenario flown purely by HelicopterPilot', () => {
     scenario.enterStage(JamsilHeliDemoScenario.STAGES.LIFTOFF);
     assert.equal(scenario.stage, 'LIFTOFF');
     assert.ok(scenario.waypoints.length > 0);
+  });
+
+  it('enforces human reaction latency and stick slew-rate limits without hoverCollectiveEst', () => {
+    const pilot = new HelicopterPilot();
+    const obsA = {
+      position: [0, 20, 0],
+      velocity: [0, 0, 0],
+      quaternion: [0, 0, 0, 1],
+      angularVelocity: [0, 0, 0],
+      agl: 20,
+      onGround: false,
+      torquePct: 50,
+      visibleObstacles: [],
+    };
+    const obsB = { ...obsA, position: [0, 20, 120] };
+    const target = { x: 0, z: 0, altM: 20, speedMps: 20, maxTiltDeg: 30 };
+    const dt = 0.02;
+
+    // First step: output is slew-limited from initial neutral/idle state
+    const c0 = pilot.computeControls(obsA, target, dt);
+    assert.ok(Math.abs(c0.elevator) <= DEFAULT_HELI_PILOT_LIMITS.maxCyclicRate * dt + 1e-9);
+    assert.ok(Math.abs(c0.collective - 0.1) <= DEFAULT_HELI_PILOT_LIMITS.maxCollectiveRate * dt + 1e-9);
+
+    // Feed obsB while inside latency window; pilot must still react to obsA
+    const cDelayed = pilot.computeControls(obsB, target, dt);
+    assert.ok(Math.abs(cDelayed.elevator) <= DEFAULT_HELI_PILOT_LIMITS.maxCyclicRate * dt * 2 + 1e-9);
+
+    // Advance past latencySec so obsB takes effect
+    let cLate = cDelayed;
+    for (let i = 0; i < 12; i++) {
+      cLate = pilot.computeControls(obsB, target, dt);
+    }
+    assert.ok(cLate.elevator < -0.05, `expected delayed forward cyclic after latency, got ${cLate.elevator}`);
   });
 });
