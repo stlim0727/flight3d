@@ -8,7 +8,12 @@ export class RetryablePMTiles extends PMTiles {
     try {
       return await super.getZxy(zoom, x, y, signal);
     } catch (error) {
-      if (this.cache === cache && error !== signal?.reason && error?.name !== 'AbortError') {
+      if (
+        this.cache === cache
+        && error !== signal?.reason
+        && error?.name !== 'AbortError'
+        && error?.name !== 'TimeoutError'
+      ) {
         this.cache = new SharedPromiseCache();
       }
       throw error;

@@ -1643,11 +1643,20 @@ export class OpenWorldTerrain {
     entry.water = water;
     entry.waterRetryAt = performance.now() + 8000;
     // Apply newly fetched mask in-place so land/sea transitions update without rebuilding the mesh.
-    if (water && entry.mesh?.geometry) {
-      applyWaterMaskToGeometry(entry.mesh.geometry, water, samples);
+    if (water && (entry.fullGeometry || entry.mesh?.geometry)) {
+      const maskSize = waterMaskSize(water) || samples;
+      const target = entry.fullGeometry || entry.mesh.geometry;
+      applyWaterMaskToGeometry(target, water, maskSize);
+      if (entry.reducedGeometry && entry.reducedGeometry !== target) {
+        applyWaterMaskToGeometry(entry.reducedGeometry, water, maskSize);
+      }
+      this.shoreAtlas?.markDirty();
     }
-    // The tile was built without its lakes; rebuild it so their beds are levelled.
+    // The tile was built without its lakes; yield out of the worker message
+    // microtask before registering lakes and scheduling a levelled rebuild.
     if (water?.lakes?.length && entry.raster) {
+      await sharedTileBudget.yieldTurn(controller.signal);
+      if (this.tiles.get(tile.key) !== entry || controller.signal.aborted) return;
       this.registerLakes(tile.key, tile.x, tile.y, water, entry.raster);
       void this.load(tile);
     }
@@ -2008,9 +2017,9 @@ export class OpenWorldTerrain {
     this.pending.set(key, controller);
     let entry = null;
     try {
-      const waterData = this.fetchWater(tile, controller.signal);
-      const [raster, east, south, southeast, water] = await Promise.all([
-        this.raster(x, y), this.raster(wrapX(x + 1), y), this.raster(x, y + 1), this.raster(wrapX(x + 1), y + 1), waterData,
+      const water = this.tiles.get(key)?.water;
+      const [raster, east, south, southeast] = await Promise.all([
+        this.raster(x, y), this.raster(wrapX(x + 1), y), this.raster(x, y + 1), this.raster(wrapX(x + 1), y + 1),
       ]);
       if (controller.signal.aborted || this.pending.get(key) !== controller) return;
       this.registerLakes(key, x, y, water, raster);
@@ -2127,7 +2136,7 @@ export class OpenWorldTerrain {
       if (local) applyFarSunShadow(material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = this.renderQuality !== 'ultraLow';
-      entry = { x, y, mesh, fullGeometry: geometry, cellOffsets, runwayCutouts: cutouts, runwayVisibilityKey: this.runwayVisibilityKey(), detail, water, raster, waterRetryAt: performance.now() + 8000, baseMap: null, detailLevel: zoom, bounds };
+      entry = { x, y, mesh, fullGeometry: geometry, cellOffsets, runwayCutouts: cutouts, runwayVisibilityKey: this.runwayVisibilityKey(), detail, water, raster, waterRetryAt: water === undefined ? 0 : performance.now() + 8000, baseMap: null, detailLevel: zoom, bounds };
       entry.lakeGrade = (px, pz, height, native = false) =>
         this.lakeGrade(px, pz, height, native ? coarseCell / 2 : coarseCell);
       entry.inLake = (px, pz) => this.lakes.levelAt(px, pz) !== undefined;

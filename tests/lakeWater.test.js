@@ -109,6 +109,10 @@ test('streamed terrain shows the lake surface over a bed just below it', async (
   world.raster = () => Promise.resolve(sloped());
   world.fetchWater = () => Promise.resolve(mask);
   await world.load({ x, y, key: `${x}/${y}` });
+  // Water masks stream independently of elevation; apply the mask and let the
+  // levelled lake rebuild finish.
+  await world.retryWater({ x, y, key: `${x}/${y}` }, world.tiles.get(`${x}/${y}`));
+  await new Promise(resolve => setTimeout(resolve, 20));
   const level = world.lakes.lakes.get('w1').level;
   const [mesh] = world.lakeWater.group.children;
   assert.equal(world.lakeWater.group.parent, world.group);
