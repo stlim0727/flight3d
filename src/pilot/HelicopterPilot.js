@@ -143,14 +143,23 @@ export class HelicopterPilot {
     // 1b. Obstacle-aware ultra-low building avoidance & gap threading
     // Consumes ONLY the harness-filtered `visibleObstacles` (never raw buildingData).
     const obstacles = obs.visibleObstacles ?? target.obstacles;
-    let altClearBoost = 0;
+    const spdNow = Math.hypot(vx, vz);
+    const estGroundY = Number.isFinite(obs.agl) ? py - obs.agl : -Infinity;
+    // Keep a speed-proportional terrain clearance floor during cruise/weave so
+    // rising ground never forces the helicopter into low-rise rooftops chasing an MSL waypoint.
+    let minSafeAltM = -Infinity;
+    if (!target.requireGround && !target.idleOnGround && Number.isFinite(estGroundY)) {
+      const minAgl = Math.min(20, 10 + spdNow * 0.45);
+      minSafeAltM = estGroundY + minAgl;
+    }
     if (Array.isArray(obstacles) && obstacles.length > 0) {
-      const spdNow = Math.hypot(vx, vz);
       const look1 = 1.1;
       const look2 = 2.0;
       const rotorClear = 4.025 + 48.0 + Math.min(28, spdNow * 0.65); // Turn-radius aware clearance
+      const roofLookAhead = Math.max(36, spdNow * 2.6);
       let repX = 0;
       let repZ = 0;
+      let closestClearanceM = Infinity;
       const speed = Math.hypot(desVx, desVz) || 1;
       const dirX = desVx / speed;
       const dirZ = desVz / speed;
@@ -160,7 +169,7 @@ export class HelicopterPilot {
         const bd = b.depth ?? b.d ?? 20;
         const bh = b.height ?? b.h ?? 60;
         const roofY = (b.baseY ?? 0) + bh;
-        if (py > roofY + 10) continue; // Safely above this roof
+        if (py > roofY + 14) continue; // Safely above this roof
 
         const bRad = Math.hypot(bw * 0.5, bd * 0.5);
         const radius = bRad + rotorClear;
@@ -172,7 +181,12 @@ export class HelicopterPilot {
           const rx = qx - b.x;
           const rz = qz - b.z;
           const d = Math.hypot(rx, rz);
+          const roofAgl = Number.isFinite(estGroundY) ? roofY - estGroundY : roofY;
+          if (d < bRad + roofLookAhead && roofAgl < 45 && !target.requireGround && !target.idleOnGround) {
+            minSafeAltM = Math.max(minSafeAltM, roofY + 18);
+          }
           if (d >= radius) continue;
+          closestClearanceM = Math.min(closestClearanceM, d - bRad);
           const pen = (radius - d) / radius;
           const strength = (pen ** 1.15) * 95.0 * weight;
           let nx = d > 0.01 ? rx / d : -dirZ;
@@ -186,15 +200,24 @@ export class HelicopterPilot {
           }
           repX += nx * strength;
           repZ += nz * strength;
-          if (d < bRad + 18 && roofY < 130) {
-            altClearBoost = Math.max(altClearBoost, (roofY + 14 - py) * 0.5);
-          }
         }
       }
       desVx += repX;
       desVz += repZ;
       const newSpd = Math.hypot(desVx, desVz);
-      const maxSpd = Math.max(cruiseSpeed * 1.1, 18);
+      let maxSpd = Math.max(cruiseSpeed * 1.1, 18);
+      // Ease forward speed when boxed in laterally by buildings so slew-limited
+      // pitch/roll and climb inputs can clear rooftops and narrow gaps safely.
+      if (closestClearanceM < 28 && !target.requireGround) {
+        const scale = clamp(0.45 + (closestClearanceM / 28) * 0.55, 0.45, 1.0);
+        maxSpd = Math.min(maxSpd, Math.max(11, cruiseSpeed * scale));
+      }
+      // If currently below a visible roofline or terrain clearance floor, bleed speed while climbing.
+      const altDeficit = minSafeAltM - py;
+      if (altDeficit > 2 && !target.requireGround) {
+        const climbScale = clamp(1 - altDeficit / 22, 0.35, 1.0);
+        maxSpd = Math.min(maxSpd, Math.max(8, cruiseSpeed * climbScale));
+      }
       if (newSpd > maxSpd) {
         desVx = (desVx / newSpd) * maxSpd;
         desVz = (desVz / newSpd) * maxSpd;
@@ -223,8 +246,11 @@ export class HelicopterPilot {
     const aileron = clamp(-(rollCmd - roll) * 2.9 + wz * 2.0, -1, 1);
 
     // 3. Vertical channel -> collective with adaptive hover estimate (no oracle hoverCollectiveEst)
-    const altErr = (target.altM + altClearBoost) - py;
-    const maxClimb = target.maxClimbMps ?? 6.5;
+    const desiredAltM = Math.max(target.altM, minSafeAltM);
+    const altErr = desiredAltM - py;
+    const maxClimb = minSafeAltM > target.altM && altErr > 2
+      ? Math.max(target.maxClimbMps ?? 6.5, 9.0)
+      : (target.maxClimbMps ?? 6.5);
     const maxSink = target.maxSinkMps ?? 4.0;
     const vsiCmd = clamp(altErr * 0.85, -maxSink, maxClimb);
     const vsiErr = vsiCmd - vy;

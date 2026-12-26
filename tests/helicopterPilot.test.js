@@ -123,4 +123,32 @@ describe('JamsilHeliDemoScenario flown purely by HelicopterPilot', () => {
     }
     assert.ok(cLate.elevator < -0.05, `expected delayed forward cyclic after latency, got ${cLate.elevator}`);
   });
+
+  it('climbs over low-rise rooftops when rising terrain sits below a fixed-MSL waypoint', () => {
+    const pilot = new HelicopterPilot({ latencySec: 0 });
+    // Mirror the real Jamsil crash geometry: ground rose to 44 m MSL, low-rise roofs sit at 53 m,
+    // helicopter is at 54.4 m (10.4 m AGL) chasing a fixed 49 m MSL waypoint.
+    const obs = {
+      position: [-569.9, 54.4, -21.3],
+      velocity: [-14.7, 0.2, 9.2],
+      quaternion: [0, 0, 0, 1],
+      angularVelocity: [0, 0, 0],
+      agl: 10.4,
+      onGround: false,
+      torquePct: 55,
+      visibleObstacles: [
+        { x: -577, z: -14, width: 4, depth: 5, baseY: 44, height: 9 },
+        { x: -587, z: -23, width: 16, depth: 17, baseY: 44, height: 9 },
+      ],
+    };
+    const target = { x: -740, z: -190, altM: 49, speedMps: 28, maxTiltDeg: 38 };
+    let cmd = null;
+    for (let i = 0; i < 30; i++) {
+      cmd = pilot.computeControls(obs, target, 0.02);
+    }
+    assert.ok(
+      cmd.collective > pilot.hoverPrior + 0.08,
+      `expected strong climb collective above low-rise roofs, got ${cmd.collective.toFixed(3)}`,
+    );
+  });
 });
