@@ -1118,7 +1118,8 @@ export class OpenWorldTerrain {
     const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
       ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
     if (height === undefined) return undefined;
-    return { height, water: tile.water ? sampleWaterMask(tile.water, fx, fy) : false };
+    const water = tile.water ? sampleWaterMask(tile.water, fx, fy) : height <= 0;
+    return { height: Math.max(0, height), water };
   }
 
   sampleCoarseHeight(tile, x, z, fx, fy, unblended) {

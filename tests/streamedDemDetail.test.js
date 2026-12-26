@@ -147,3 +147,18 @@ test('runtime camera follows block crossings with hysteresis and restores geomet
     assert.deepEqual(tile.fullGeometry.index.array, base);
   } finally { world.dispose(); }
 });
+
+test('sampleContact clamps negative bathymetry to sea level and matches sample() water fallback', async () => {
+  const origin = tileToWgs84(x + 0.5, y + 0.5, 11);
+  const world = new OpenWorldTerrain({ origin });
+  world.raster = async () => new Float32Array(256 ** 2).fill(-20);
+  world.fetchWater = async () => null;
+  await world.load(address);
+  try {
+    const [px, pz] = point(world, 128, 128);
+    assert.deepEqual(world.sampleContact(px, pz), { height: 0, water: true });
+    assert.deepEqual(world.sampleContact(px, pz), world.sample(px, pz));
+    assert.equal(world.sampleHeight(px, pz), 0);
+    assert.equal(world.sampleRaw(px, pz), 0);
+  } finally { world.dispose(); }
+});
