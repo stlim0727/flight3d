@@ -1590,7 +1590,9 @@ class FlightSimulator {
         await new Promise(resolve => setTimeout(resolve, 25));
       }
     }
-    if (this.aircraft.cockpit?.shaderWarmup) {
+    const needsCockpitAtStartup = this.gameFlow?.state === FLOW.FLIGHT
+      && (this.cameraSystem?.mode === CameraSystem.MODES.COCKPIT || this.cameraSystem?.pendingCockpitEntry);
+    if (needsCockpitAtStartup && this.aircraft.cockpit?.shaderWarmup) {
       let timeout;
       try {
         await Promise.race([

@@ -246,3 +246,99 @@ describe('warmCockpitShaders lands deferred cockpit entries across aircraft type
     assert.equal(cameraSystem.mode, MODES.COCKPIT);
   });
 });
+
+describe('finishStartup defers background cockpit shaderWarmup outside direct cockpit flight', () => {
+  it('does not block lobby startup completion on a background cockpit shaderWarmup', async (t) => {
+    const prevDocument = globalThis.document;
+    const prevWindow = globalThis.window;
+    t.mock.method(globalThis, 'setTimeout', () => 0);
+    t.mock.method(globalThis, 'clearTimeout', () => {});
+    const overlay = { hidden: false };
+    const canvasContainer = { inert: true };
+    const hudOverlay = { inert: true };
+    const bodyClasses = new Set(['booting']);
+    const elements = {
+      'startup-overlay': overlay,
+      'canvas-container': canvasContainer,
+      'hud-overlay': hudOverlay,
+    };
+    globalThis.document = {
+      body: { classList: { remove: (c) => bodyClasses.delete(c) } },
+      getElementById: (id) => elements[id] ?? null,
+    };
+    globalThis.window = { location: { search: '' } };
+    try {
+      let resolveWarmup;
+      const neverSettlingWarmup = new Promise((resolve) => { resolveWarmup = resolve; });
+      const sim = Object.create(SimulatorClass.prototype);
+      sim.gameFlow = { state: 'lobby' };
+      sim.cameraSystem = { mode: CameraSystem.MODES.CHASE, pendingCockpitEntry: false };
+      sim.aircraft = { loadingGltf: false, cockpit: { shaderWarmup: neverSettlingWarmup } };
+      sim.clock = { getDelta: () => 0 };
+      sim.activeAirport = 'incheon';
+      sim.currentAircraftId = 'B738';
+      sim.sky = {};
+      sim.lobbyScreen = {};
+      sim.startupReady = false;
+
+      await SimulatorClass.prototype.finishStartup.call(sim);
+      assert.equal(sim.startupReady, true);
+      assert.equal(overlay.hidden, true);
+      assert.equal(bodyClasses.has('booting'), false);
+      resolveWarmup();
+    } finally {
+      if (prevDocument === undefined) delete globalThis.document;
+      else globalThis.document = prevDocument;
+      if (prevWindow === undefined) delete globalThis.window;
+      else globalThis.window = prevWindow;
+    }
+  });
+
+  it('still awaits cockpit shaderWarmup when booting directly into cockpit flight', async (t) => {
+    const prevDocument = globalThis.document;
+    const prevWindow = globalThis.window;
+    t.mock.method(globalThis, 'setTimeout', () => 0);
+    t.mock.method(globalThis, 'clearTimeout', () => {});
+    const overlay = { hidden: false };
+    const canvasContainer = { inert: true };
+    const hudOverlay = { inert: true };
+    const bodyClasses = new Set(['booting']);
+    const elements = {
+      'startup-overlay': overlay,
+      'canvas-container': canvasContainer,
+      'hud-overlay': hudOverlay,
+    };
+    globalThis.document = {
+      body: { classList: { remove: (c) => bodyClasses.delete(c) } },
+      getElementById: (id) => elements[id] ?? null,
+    };
+    globalThis.window = { location: { search: '' } };
+    try {
+      let resolveWarmup;
+      const warmup = new Promise((resolve) => { resolveWarmup = resolve; });
+      const sim = Object.create(SimulatorClass.prototype);
+      sim.gameFlow = { state: 'flight' };
+      sim.cameraSystem = { mode: CameraSystem.MODES.CHASE, pendingCockpitEntry: true };
+      sim.aircraft = { loadingGltf: false, cockpit: { shaderWarmup: warmup } };
+      sim.clock = { getDelta: () => 0 };
+      sim.activeAirport = 'incheon';
+      sim.currentAircraftId = 'B738';
+      sim.sky = {};
+      sim.lobbyScreen = {};
+      sim.startupReady = false;
+
+      const done = SimulatorClass.prototype.finishStartup.call(sim);
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      assert.equal(sim.startupReady, false, 'direct cockpit launch waits for cockpit shaderWarmup');
+      resolveWarmup();
+      await done;
+      assert.equal(sim.startupReady, true);
+      assert.equal(overlay.hidden, true);
+    } finally {
+      if (prevDocument === undefined) delete globalThis.document;
+      else globalThis.document = prevDocument;
+      if (prevWindow === undefined) delete globalThis.window;
+      else globalThis.window = prevWindow;
+    }
+  });
+});

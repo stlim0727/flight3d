@@ -4,6 +4,7 @@ import { CameraSystem } from '../cameras/CameraSystem.js';
 import { resolveDemoProfile } from './demoProfiles.js';
 import { AutopilotControlSession } from '../controls/AutopilotControlSession.js';
 import { ScenarioSession } from '../core/ScenarioSession.js';
+import { FLOW } from '../ui/GameFlowController.js';
 
 import {
   BUNDLED_DEMO_STAGES, bundledDemoAirport, bundledDemoDefinition, canStartBundledDemo, createBundledDemoScenarios,
@@ -359,7 +360,8 @@ export class DemoFlightDirector {
       this.audioInitiated = true;
     }
 
-    if (this.sim?.cameraSystem && !this.sim.cameraSystem.userModeSelected
+    const inLobby = this.sim?.gameFlow?.state === FLOW.LOBBY;
+    if (!inLobby && this.sim?.cameraSystem && !this.sim.cameraSystem.userModeSelected
         && typeof this.sim.cameraSystem.hasCustomPreferredStartMode === 'function'
         && this.sim.cameraSystem.hasCustomPreferredStartMode()
         && typeof this.sim.cameraSystem.getPreferredStartMode === 'function'
@@ -427,7 +429,8 @@ export class DemoFlightDirector {
     if (typeof this.sim?.updateHUD === 'function') {
       this.sim.updateHUD();
     }
-    if (this.sim?.cameraSystem && !this.sim.cameraSystem.userModeSelected && !this.userCameraOverridden && typeof this.sim.cameraSystem.setMode === 'function') {
+    const inLobby = this.sim?.gameFlow?.state === FLOW.LOBBY;
+    if (!inLobby && this.sim?.cameraSystem && !this.sim.cameraSystem.userModeSelected && !this.userCameraOverridden && typeof this.sim.cameraSystem.setMode === 'function') {
       const startMode = typeof this.sim.cameraSystem.getPreferredStartMode === 'function'
         ? this.sim.cameraSystem.getPreferredStartMode()
         : CameraSystem.MODES.CHASE;
