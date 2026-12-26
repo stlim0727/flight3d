@@ -236,7 +236,7 @@ export default {
   "select.cockpit.chase.wing.tower.flyby.landing": "1–7: 조종석 / 외부 추적 / 날개 / 관제탑 / 플라이바이 / 랜딩 기어 / 드론 · 8: 자동 카메라 · 9: HUD",
   "auto.camera.switch.every.10.seconds.select": "Auto: 컨트롤 스트립에서 자동을 선택하세요. 이착륙·저공·선회 상황에 맞게 뷰를 바꾸고, 같은 상황에서는 뷰를 유지합니다. 터치로 둘러본 후 손을 떼면 자동 재개하며, 특정 뷰를 선택하면 수동으로 유지됩니다.",
   "mouse.move.drag": "마우스 / 터치 드래그",
-  "free.camera.look.continuous.edge.pan.cockpit": "풍경을 잡아 끌어 화면 이동, 놓으면 정지. 더블 클릭 / 더블 탭으로 시선 초기화(줌도 함께 해제). 휠 / 두 손가락 줌: 조종석·관제탑은 배율, 추적·드론은 거리. 조종석 줌은 머리를 움직이지 않고 시선만 앞유리 쪽으로 올립니다.",
+  "free.camera.look.continuous.edge.pan.cockpit": "풍경을 잡아 끌어 화면 이동, 놓으면 정지. 더블 클릭 / 더블 탭으로 시선 초기화(줌도 함께 해제). 마우스 휠은 광학 줌. 두 손가락 드래그/핀치는 조종석에서 시점 위치(X/Y/Z) 조정, 외부·관제탑 뷰에서는 줌입니다.",
   "double.click": "더블클릭",
   "center.camera.view": "카메라 시선 정면 초기화 (Center View)",
   "middle.mouse.button": "마우스 휠 클릭",

@@ -101,6 +101,9 @@ export function initCameraState(cs) {
   cs.activeTouchId = null;
   cs.isPinching = false;
   cs.pinchDistance = 0;
+  cs.pinchMidX = 0;
+  cs.pinchMidY = 0;
+  cs._cockpitPinchDirty = false;
   cs.lastTapTime = 0;
   cs.lastTapPos = { x: 0, y: 0 };
   cs.touchStartX = 0;

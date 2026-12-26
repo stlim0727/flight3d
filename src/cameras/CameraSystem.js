@@ -30,6 +30,13 @@ export class CameraSystem {
   static WING_LOOK_PITCH_LIMIT = Math.PI * 0.42;
   static GEAR_LOOK_YAW_LIMIT = 1.2;
   static GEAR_LOOK_PITCH_LIMIT = 0.9;
+  static COCKPIT_USER_OFFSET_BOUNDS = {
+    x: [-0.25, 0.25],
+    y: [-0.20, 0.30],
+    z: [-0.40, 0.40],
+  };
+  static COCKPIT_TWO_FINGER_XY_SCALE = 0.0015;
+  static COCKPIT_TWO_FINGER_Z_SCALE = 0.002;
   static MODES = { COCKPIT: 0, CHASE: 1, WING: 2, TOWER: 3, FLYBY: 4, GEAR: 5, DRONE: 6, AUTO: 7, HUD: 8, DIRECTOR: 9, BANDIT_POV: 10, CAD: 11 };
   static QUICK_CYCLE = [1, 6, 4, 2, 0, 8];
   static CRASH_MODES = [1, 6, 4, 3];
@@ -61,6 +68,30 @@ export class CameraSystem {
   applyPinchZoom(deltaDist) {
     if (Math.abs(deltaDist) > 0) this.holdForManualLook(true);
     if (this.usesOpticalZoom()) this.zoomOpticalBy(Math.exp(deltaDist * 0.0035), true);
+  }
+  applyCockpitTwoFingerAdjust(midDx, midDy, deltaDist) {
+    const safeDx = Number.isFinite(midDx) ? midDx : 0;
+    const safeDy = Number.isFinite(midDy) ? midDy : 0;
+    const safeDist = Number.isFinite(deltaDist) ? deltaDist : 0;
+    if (safeDx === 0 && safeDy === 0 && safeDist === 0) return false;
+
+    const bounds = CameraSystem.COCKPIT_USER_OFFSET_BOUNDS;
+    const xyScale = CameraSystem.COCKPIT_TWO_FINGER_XY_SCALE;
+    const zScale = CameraSystem.COCKPIT_TWO_FINGER_Z_SCALE;
+    // Right drag -> +X (right), up drag -> +Y (up), spread -> -Z (forward closer to windscreen)
+    const nextX = THREE.MathUtils.clamp(this.cockpitUserOffset.x + safeDx * xyScale, bounds.x[0], bounds.x[1]);
+    const nextY = THREE.MathUtils.clamp(this.cockpitUserOffset.y - safeDy * xyScale, bounds.y[0], bounds.y[1]);
+    const nextZ = THREE.MathUtils.clamp(this.cockpitUserOffset.z - safeDist * zScale, bounds.z[0], bounds.z[1]);
+    if (nextX === this.cockpitUserOffset.x && nextY === this.cockpitUserOffset.y && nextZ === this.cockpitUserOffset.z) {
+      return false;
+    }
+    this.cockpitUserOffset.set(nextX, nextY, nextZ);
+    this._cockpitPinchDirty = true;
+    this.holdForManualLook(true);
+    if (typeof this.onCockpitUserOffsetChange === 'function') {
+      this.onCockpitUserOffsetChange(this.getCockpitUserOffset());
+    }
+    return true;
   }
   get lookMode() {
     return this.fixedSpectatorViewActive ? CameraSystem.MODES.TOWER : this.mode;

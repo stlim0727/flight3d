@@ -107,6 +107,10 @@ export function initMouseLook(cs) {
     window.addEventListener('touchcancel', (e) => cs.handleTouchEnd(e), { passive: false });
 
     window.addEventListener('blur', () => {
+      if (cs._cockpitPinchDirty && typeof cs.saveCockpitUserOffset === 'function') {
+        cs.saveCockpitUserOffset();
+        cs._cockpitPinchDirty = false;
+      }
       cs.isDragging = false;
       cs.activeTouchId = null;
       cs.isPinching = false;
@@ -147,6 +151,8 @@ export function handleTouchStart(cs, e) {
     const t0 = cameraTouches[0];
     const t1 = cameraTouches[1];
     cs.pinchDistance = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    cs.pinchMidX = (t0.clientX + t1.clientX) * 0.5;
+    cs.pinchMidY = (t0.clientY + t1.clientY) * 0.5;
     cs.isPinching = true;
     cs.touchMoved = true;
     cs.activeTouchId = null;
@@ -206,9 +212,19 @@ export function handleTouchMove(cs, e) {
       const t0 = cameraTouches[0];
       const t1 = cameraTouches[1];
       const currentDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+      const midX = (t0.clientX + t1.clientX) * 0.5;
+      const midY = (t0.clientY + t1.clientY) * 0.5;
       const deltaDist = currentDist - cs.pinchDistance;
+      const midDx = midX - (cs.pinchMidX ?? midX);
+      const midDy = midY - (cs.pinchMidY ?? midY);
       cs.pinchDistance = currentDist;
-      cs.applyPinchZoom(deltaDist);
+      cs.pinchMidX = midX;
+      cs.pinchMidY = midY;
+      if (cs.mode === cs.constructor?.MODES?.COCKPIT && typeof cs.applyCockpitTwoFingerAdjust === 'function') {
+        cs.applyCockpitTwoFingerAdjust(midDx, midDy, deltaDist);
+      } else {
+        cs.applyPinchZoom(deltaDist);
+      }
       if (typeof e.preventDefault === 'function' && e.cancelable) {
         e.preventDefault();
       }
@@ -251,6 +267,10 @@ export function handleTouchEnd(cs, e) {
 
   if (cs.isPinching) {
     if (cameraTouches.length < 2) {
+      if (cs._cockpitPinchDirty && typeof cs.saveCockpitUserOffset === 'function') {
+        cs.saveCockpitUserOffset();
+        cs._cockpitPinchDirty = false;
+      }
       cs.isPinching = false;
       cs.pinchDistance = 0;
       if (cameraTouches.length === 1) {
