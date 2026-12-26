@@ -22,6 +22,7 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: calc(8 * var(--tc));
   /* One design pixel for every touch panel: the bottom row fits the narrower of
      the viewport width and a third of its height, up to the desktop UI scale. */
   --tc: clamp(0.5px, min((100vw - 16px) / 580, 100dvh / 600), 1px * var(--ui-scale, 1));
@@ -50,6 +51,7 @@
   display: flex;
   align-items: flex-end;
   gap: calc(10 * var(--tc));
+  min-width: 0;
 }
 
 /* Left Quadrant: Throttle & Engine Controls */
@@ -362,7 +364,40 @@
 
 .touch-weapon-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: calc(6 * var(--tc));
+  max-width: 100%;
+}
+
+.touch-heli-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(4 * var(--tc));
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+.btn-touch-heli {
+  min-width: 0;
+  height: max(26px, calc(30 * var(--tc)));
+  padding: 0 max(6px, calc(8 * var(--tc)));
+  border-radius: max(13px, calc(15 * var(--tc)));
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #cbd5e1;
+  font-size: max(8px, calc(10 * var(--tc)));
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: none;
+  white-space: nowrap;
+}
+
+.btn-touch-heli.active {
+  background: rgba(14, 165, 233, 0.32);
+  border-color: #38bdf8;
+  color: #e0f2fe;
 }
 
 .touch-btn-weapon {
