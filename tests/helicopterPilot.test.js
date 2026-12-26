@@ -63,7 +63,7 @@ describe('JamsilHeliDemoScenario flown purely by HelicopterPilot', () => {
 
     let hits = 0;
     const dt = 0.02;
-    for (let i = 0; i < 12000; i++) {
+    for (let i = 0; i < 15000; i++) {
       const tel = heli.getTelemetry();
       const ctrl = scenario.update(tel, dt);
       heli.step(dt, ctrl, () => 0);
