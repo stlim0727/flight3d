@@ -69,8 +69,15 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
     state.capability.lcp = true;
   }
 
+  const syncReady = () => {
+    if (state.ready === null && state.readySource !== 'failed' && !body.classList.contains('booting')) {
+      noteReady(state, now(), 'booting-class');
+      arm();
+    }
+  };
   const emit = ({ forced = false, reason = 'settle' } = {}) => {
     if (state.emitted) return false;
+    syncReady();
     // The one-shot and deadline policy lives in the tested core; a forced send (tab hidden,
     // page hidden, startup failure) overrides only the settle wait, never the already-emitted guard.
     let partial = false;
@@ -202,6 +209,7 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
       emit({ forced: true, reason: 'failed' });
     },
     report: () => {
+      syncReady();
       const core = inputLatency?.state;
       return buildStartupTraceReport(state, {
         marks: core?.marks || {},
@@ -213,7 +221,10 @@ export function installStartupLoadMonitor(inputLatency = null, g = globalThis) {
      * Full local load report for a user-triggered download. Works before `ready` (stalled boot),
      * ignores the PostHog opt-out/one-shot guards, and never consumes the analytics emit.
      */
-    dump: () => buildLoadDump(g, state, inputLatency, renderer),
+    dump: () => {
+      syncReady();
+      return buildLoadDump(g, state, inputLatency, renderer);
+    },
     emit,
     dispose() {
       if (settleTimer.id !== null) clearTimeout(settleTimer.id);

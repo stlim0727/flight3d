@@ -97,3 +97,22 @@ test('snapshot returns active window summary and retains last flushed report aft
   monitor.begin(200, { ...context, aircraft: 'F16' });
   assert.equal(monitor.snapshot(), null);
 });
+
+test('updateBreakdown aggregates all subsystem timing buckets and skips invalid values', () => {
+  const reports = [];
+  const monitor = new FlightPerformanceMonitor({ emit: r => reports.push(r), intervalMs: 5000 });
+  monitor.begin(0, context);
+  monitor.addBreakdown({ physics: 1.5, terrain: 0.9, hud: 5.2, bad: -1, nan: NaN });
+  monitor.end({ updateMs: 10, renderMs: 4, calls: 40, triangles: 1000 });
+  monitor.begin(20, context);
+  monitor.addBreakdown({ physics: 2.5, terrain: 1.1, hud: 6.8, audio: 0.4 });
+  monitor.end({ updateMs: 12, renderMs: 5, calls: 42, triangles: 1100 });
+  const report = monitor.buildReport('snapshot');
+  assert.equal(report.updateBreakdown.physics.mean, 2);
+  assert.equal(report.updateBreakdown.terrain.mean, 1);
+  assert.equal(report.updateBreakdown.hud.mean, 6);
+  assert.equal(report.updateBreakdown.audio.samples, 1);
+  assert.equal(report.updateBreakdown.audio.mean, 0.4);
+  assert.equal(report.updateBreakdown.bad, undefined);
+  assert.equal(report.updateBreakdown.nan, undefined);
+});
