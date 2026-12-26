@@ -1129,7 +1129,13 @@ class FlightSimulator {
   }
 
   updateFlightRecording(dt, { missionOwned = false } = {}) {
-    if (this.gameFlow.state !== FLOW.FLIGHT || !this.flightRecorder.active || this.devRunner?.active) return;
+    if (this.gameFlow.state !== FLOW.FLIGHT || this.devRunner?.active) return;
+    if (!this.flightRecorder.active) {
+      if (this.isCrashed && this.crashDebriefRemaining != null && this.debriefReport?.reason === 'crash') {
+        this.flightRecorder.recordAftermath?.(dt, this.telemetry);
+      }
+      return;
+    }
     this.flightRecorder.update(dt, this.telemetry, this.pitchControlFrame);
     this.replayRecorder.update(dt, this.telemetry, this.quaternion, this.missileCombat);
     // Playback stages the impact from this marker; the pose track itself ends there (#648).
@@ -1174,6 +1180,10 @@ class FlightSimulator {
     this.crashDebriefRemaining = null;
     this.debriefReport = this.isCrashed ? this.flightRecorder.finish('crash', this.crashResult)
       : this.flightRecorder.finish(reason);
+    const aftermathSamples = this.isCrashed ? (this.flightRecorder.getAftermathSamples?.() ?? []) : [];
+    if (this.debriefReport && aftermathSamples.length) {
+      this.debriefReport = { ...this.debriefReport, aftermathSamples };
+    }
     this.debriefReplay = this.replayRecorder.finish();
     // Keep the latest sortie in the library even when the debrief's manual save is skipped;
     // the fixed auto_save slot is overwritten on the next flight (#645).
