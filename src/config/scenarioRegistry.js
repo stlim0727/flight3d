@@ -1,4 +1,6 @@
 import { REGIONAL_CRUISES } from './regionalCruises.js';
+import { DEV_SCENARIOS } from '../dev/scenarios/index.js';
+import { buildUnifiedScenarioList, isScenarioCompatible } from '../core/unifiedScenarios.js';
 
 /**
  * Single source of truth for lobby spawn scenarios. Each scenario declares
@@ -7,7 +9,7 @@ import { REGIONAL_CRUISES } from './regionalCruises.js';
  * Simulator.setPreset/setAirport) derive availability from this table instead
  * of duplicating airport conditionals.
  */
-export { DEV_SCENARIOS } from '../dev/scenarios/index.js';
+export { DEV_SCENARIOS };
 
 export const SPAWN_SCENARIOS = {
   runway: {
@@ -93,3 +95,13 @@ export function scenarioLabelKey(airportKey, scenarioType) {
   const scenario = Object.hasOwn(SPAWN_SCENARIOS, scenarioType) ? SPAWN_SCENARIOS[scenarioType] : undefined;
   return scenario ? scenario.labelKeys[airportKey] : undefined;
 }
+
+export function getUnifiedScenarios({ addonScenarios = [] } = {}) {
+  return buildUnifiedScenarioList({
+    spawnScenarios: SPAWN_SCENARIOS,
+    devScenarios: DEV_SCENARIOS,
+    addonScenarios,
+  });
+}
+
+export { isScenarioCompatible };

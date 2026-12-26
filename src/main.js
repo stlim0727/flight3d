@@ -26,7 +26,8 @@ import { CockpitShadowDemo } from './director/CockpitShadowDemo.js';
 import { ReplayDirector } from './director/ReplayDirector.js';
 import { CockpitOcclusion } from './aircraft/CockpitOcclusion.js';
 import { BOEING_737_800, registerAddonAircraft, resolveAircraftConfig, unregisterAddonAircraft } from './config/aircraftConfigs.js';
-import { createAircraftFactoryRegistry } from './core/aircraftFactoryRegistry.js';
+import { createSimulatorKernel } from './core/createSimulatorKernel.js';
+import { SPAWN_SCENARIOS, DEV_SCENARIOS } from './config/scenarioRegistry.js';
 import { BODY_SUPPORT_POINTS, resolveBodySupportPoints } from './physics/groundContacts.js';
 import { Aerodynamics, createAeroResult } from './physics/Aerodynamics.js';
 import { PilotPhysiology } from './physics/PilotPhysiology.js';
@@ -1501,10 +1502,10 @@ class FlightSimulator {
    * shared: a model only draws into them while it is the active aircraft, so building a
    * second one ahead of the user's pick costs memory but cannot disturb the current view.
    */
-  ensureAircraftFactoryRegistry() {
-    if (!this.aircraftFactoryRegistry) {
-      this.aircraftFactoryRegistry = createAircraftFactoryRegistry({
-        factories: {
+  ensureKernel() {
+    if (!this.kernel) {
+      this.kernel = createSimulatorKernel({
+        aircraftFactories: {
           F16: () => new F16(),
           MD500: () => new MD500(),
           C172: ctx => new Cessna172(ctx.pfdCanvas, ctx.ndCanvas),
@@ -1518,9 +1519,39 @@ class FlightSimulator {
             ctx.addon?.livery ? { customLivery: ctx.addon.livery } : {}
           ),
         },
+        spawnScenarios: SPAWN_SCENARIOS,
+        devScenarios: DEV_SCENARIOS,
+        onCommandError: (id, error) => console.warn(`Command "${id}" failed:`, error),
+      });
+      this.extensions = this.kernel.extensions;
+      this.commands = this.kernel.commands;
+      this.uiSlots = this.kernel.uiSlots;
+      this.aircraftFactoryRegistry = this.kernel.aircraft;
+      this.kernel.registerCoreCommands({
+        'sim.switchAircraft': id => this.switchAircraft?.(id),
+        'sim.setPreset': preset => this.setPreset?.(preset),
+        'sim.reset': () => this.resetFlight?.(),
+        'camera.cycle': () => this.cameraSystem?.cycleMode?.(),
+        'aircraft.gear.toggle': () => this.toggleGear?.(),
       });
     }
-    return this.aircraftFactoryRegistry;
+    return this.kernel;
+  }
+
+  ensureAircraftFactoryRegistry() {
+    return this.ensureKernel().aircraft;
+  }
+
+  getWorldProvider() {
+    return this.ensureKernel().adaptActiveWorld({
+      id: this.currentAirportId ?? this.currentAirport?.id ?? 'default',
+      terrain: this.currentTerrain ?? null,
+      airport: this.currentAirport ?? null,
+    });
+  }
+
+  getWorldHash() {
+    return this.ensureKernel().getWorldHash();
   }
 
   hasAircraftCapability(aircraftId, capability) {
