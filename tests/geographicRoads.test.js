@@ -361,16 +361,16 @@ test('GeographicRoads cache key tracks quality changes and groundNoise only shor
   const origin = { latitude: 37.46, longitude: 126.44 };
   const surface = { ...terrain, isLoaded: true, openWorld: { readyForTile: () => true } };
   const roads = new GeographicRoads({ origin, project, terrain: surface, quality: 'balanced' });
-  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-standard:log-depth-offset:0.1');
+  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-standard:log-depth-offset-v2');
 
   roads.setQuality('performance');
-  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-performance:log-depth-offset:0.1');
+  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-performance:log-depth-offset-v2');
 
   roads.setQuality('ultraLow');
-  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-ultralow:log-depth-offset:0.1');
+  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-ultralow:log-depth-offset-v2');
 
   roads.setQuality('balanced');
-  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-standard:log-depth-offset:0.1');
+  assert.equal(roads.material.customProgramCacheKey(), 'geographic-road-surface-standard:log-depth-offset-v2');
 
   const shader = {
     vertexShader: THREE.ShaderLib.lambert.vertexShader,

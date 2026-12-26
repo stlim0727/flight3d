@@ -499,6 +499,7 @@ function parentImageryTexture(image, x, y, anisotropy) {
 }
 
 function installFarTerrainShader(material, opacity) {
+  material.customProgramCacheKey = () => 'far-terrain-curvature-v1';
   material.onBeforeCompile = shader => {
     shader.uniforms.farTerrainOpacity = opacity;
     shader.vertexShader = `

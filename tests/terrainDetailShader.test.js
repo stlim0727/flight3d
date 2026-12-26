@@ -340,7 +340,9 @@ test('the local anchor surface yields to the streamed localMesh and stays plain'
     uniforms: UniformsUtils.clone(ShaderLib.standard.uniforms),
   };
   material.onBeforeCompile(shader, {});
-  assert.match(shader.fragmentShader, /vFragDepth \* 1\.001 \+ 0\.05/);
+  assert.match(shader.fragmentShader, /vFragDepth \* uLogDepthScale - uLogDepthOffset\)/);
+  assert.equal(shader.uniforms.uLogDepthScale.value, 1.001);
+  assert.equal(shader.uniforms.uLogDepthOffset.value, -0.05);
   // Shaded even where the streamed surface hides it (log depth writes gl_FragDepth).
   assert.equal(shader.uniforms.terrainGroundLayers, undefined, 'no ground layers on the anchor');
   assert.doesNotMatch(shader.fragmentShader, /surfaceNoise|terrainLayerWeights/);

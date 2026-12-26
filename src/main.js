@@ -818,6 +818,12 @@ class FlightSimulator {
 
     // Link visible scene programs before the first draw. compileAsync polls
     // KHR_parallel_shader_compile instead of blocking getUniforms in render().
+    // Match the first frame's local light visibility before gathering lights so
+    // frame 1 does not recompile every lit shader for a changed light count.
+    this.currentAirport?.updateRenderLights?.(
+      this.camera.position.y,
+      this.currentAircraftId === 'F16' && Boolean(RENDER_QUALITY[this.renderQuality]?.limitF16AirportLights),
+    );
     await startupDetail('startup.detail.shaders');
     inputLatency?.mark('startup-shaders-start');
     let shaderTimeout;

@@ -140,6 +140,8 @@ export function createF16CanopyMaterial(isCockpit = false) {
     );
   };
 
+  material.customProgramCacheKey = () => 'f16-canopy-v1';
+
   return material;
 }
 

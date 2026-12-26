@@ -160,30 +160,55 @@ test('coastal pavement coverage follows the actual eight slabs without changing 
 
 test('coplanar surface materials bias logarithmic fragment depth in ordered tiers and strip cleanly under projection depth', async () => {
   const compileFragment = (material) => {
-    const shader = { fragmentShader: 'void main() {\n#include <logdepthbuf_fragment>\n}' };
+    const shader = { fragmentShader: 'void main() {\n#include <logdepthbuf_fragment>\n}', uniforms: {} };
     material.onBeforeCompile(shader, {});
-    return shader.fragmentShader;
+    return shader;
   };
 
   // Tier 1: runway repair slab (2.5 cm + 500 ppm relative)
   const repairsGroup = createRunwayRepairs(45, 3000);
   const repairPatch = repairsGroup.children[0];
-  assert.match(compileFragment(repairPatch.material), /vFragDepth \* 0\.9995 - 0\.025\)/);
+  const repairShader = compileFragment(repairPatch.material);
+  assert.match(repairShader.fragmentShader, /vFragDepth \* uLogDepthScale - uLogDepthOffset\)/);
+  assert.equal(repairShader.uniforms.uLogDepthScale.value, 0.9995);
+  assert.equal(repairShader.uniforms.uLogDepthOffset.value, 0.025);
 
   // Tier 2: runway markings (5 cm + 1000 ppm relative)
   const markingMat = createRunwayMarkingMaterial();
-  assert.match(compileFragment(markingMat), /gl_FragDepth\s*=\s*log2\(max\(1\.0,\s*vFragDepth\s*\*\s*0\.999\s*-\s*0\.05\)\)/);
+  const markingShader = compileFragment(markingMat);
+  assert.match(markingShader.fragmentShader, /gl_FragDepth\s*=\s*log2\(max\(1\.0,\s*vFragDepth\s*\*\s*uLogDepthScale\s*-\s*uLogDepthOffset\)\)/);
+  assert.equal(markingShader.uniforms.uLogDepthScale.value, 0.999);
+  assert.equal(markingShader.uniforms.uLogDepthOffset.value, 0.05);
 
   // Negative units push water/river behind coplanar banks (+10 cm + 2000 ppm away from camera)
   const riverMat = applyLogDepthOffset(new THREE.MeshStandardMaterial(), -4);
   assert.equal(riverMat.polygonOffset, true);
   assert.equal(riverMat.polygonOffsetFactor, 4);
-  assert.match(compileFragment(riverMat), /vFragDepth \* 1\.002 \+ 0\.1\)/);
+  const riverShader = compileFragment(riverMat);
+  assert.match(riverShader.fragmentShader, /vFragDepth \* uLogDepthScale - uLogDepthOffset\)/);
+  assert.equal(riverShader.uniforms.uLogDepthScale.value, 1.002);
+  assert.equal(riverShader.uniforms.uLogDepthOffset.value, -0.1);
+
+  // Different bias tiers share the exact same program cache key and fragment source
+  const tier1Mat = applyLogDepthOffset(new THREE.MeshStandardMaterial(), 1);
+  const tier8Mat = applyLogDepthOffset(new THREE.MeshStandardMaterial(), 8);
+  assert.equal(tier1Mat.customProgramCacheKey(), 'log-depth-offset-v2');
+  assert.equal(tier8Mat.customProgramCacheKey(), tier1Mat.customProgramCacheKey());
+  assert.equal(riverMat.customProgramCacheKey(), tier1Mat.customProgramCacheKey());
+  assert.equal(compileFragment(tier1Mat).fragmentShader, compileFragment(tier8Mat).fragmentShader);
+
+  // Re-applying updates the uniforms in place without double-wrapping onBeforeCompile
+  const firstHook = tier1Mat.onBeforeCompile;
+  applyLogDepthOffset(tier1Mat, 4);
+  assert.equal(tier1Mat.onBeforeCompile, firstHook);
+  assert.equal(tier1Mat.userData.logDepthOffsetUnits, 4);
+  assert.equal(tier1Mat.userData.logDepthOffsetUniforms.uLogDepthScale.value, 0.998);
+  assert.equal(tier1Mat.userData.logDepthOffsetUniforms.uLogDepthOffset.value, 0.1);
 
   // Projection depth strips both logdepthbuf_fragment and the injected bias block
   const projMat = applyLogDepthOffset(new THREE.MeshStandardMaterial(), 2);
   useProjectionDepth(projMat);
-  const stripped = compileFragment(projMat);
+  const stripped = compileFragment(projMat).fragmentShader;
   assert.ok(!stripped.includes('logdepthbuf_fragment'));
   assert.ok(!stripped.includes('gl_FragDepth'));
 
@@ -195,14 +220,20 @@ test('coplanar surface materials bias logarithmic fragment depth in ordered tier
   globalThis.window = globalThis;
   try {
     const wearMesh = createRunwaySurfaceWear(45, 3000);
-    assert.match(compileFragment(wearMesh.material), /vFragDepth \* 0\.999 - 0\.05\)/);
+    const wearShader = compileFragment(wearMesh.material);
+    assert.equal(wearShader.uniforms.uLogDepthScale.value, 0.999);
+    assert.equal(wearShader.uniforms.uLogDepthOffset.value, 0.05);
 
     const rubberMat = createRunwayWearMaterial();
-    assert.match(compileFragment(rubberMat), /vFragDepth \* 0\.9985 - 0\.075\)/);
+    const rubberShader = compileFragment(rubberMat);
+    assert.equal(rubberShader.uniforms.uLogDepthScale.value, 0.9985);
+    assert.equal(rubberShader.uniforms.uLogDepthOffset.value, 0.075);
 
     const repairs = createRunwayRepairs(45, 3000);
     const crackMesh = repairs.children.find(c => c.name === 'runway-cracks');
-    assert.match(compileFragment(crackMesh.material), /vFragDepth \* 0\.998 - 0\.1\)/);
+    const crackShader = compileFragment(crackMesh.material);
+    assert.equal(crackShader.uniforms.uLogDepthScale.value, 0.998);
+    assert.equal(crackShader.uniforms.uLogDepthOffset.value, 0.1);
   } finally {
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
@@ -221,9 +252,11 @@ test('FoliageAndCities rebuilds draped road geometries when terrain quality swit
   const initialNorthGeo = scenery.northRoadsMesh.geometry;
   assert.equal(scenery.roadTerrainSegments, 64);
 
-  const shader = { fragmentShader: 'void main() {\n#include <logdepthbuf_fragment>\n}' };
+  const shader = { fragmentShader: 'void main() {\n#include <logdepthbuf_fragment>\n}', uniforms: {} };
   scenery.districtRoadsMesh.material.onBeforeCompile(shader, {});
-  assert.match(shader.fragmentShader, /vFragDepth \* 0\.999 - 0\.05\)/);
+  assert.match(shader.fragmentShader, /vFragDepth \* uLogDepthScale - uLogDepthOffset\)/);
+  assert.equal(shader.uniforms.uLogDepthScale.value, 0.999);
+  assert.equal(shader.uniforms.uLogDepthOffset.value, 0.05);
 
   // Switch terrain to high quality (256 segments) and notify scenery
   terrain.setQuality('high');

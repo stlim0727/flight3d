@@ -248,6 +248,7 @@ export class ExplosionSystem {
         diffuseColor.a *= smoothstep(0.82, 0.9, radius) * (1.0 - smoothstep(0.92, 1.0, radius));
       `);
     };
+    mat.customProgramCacheKey = () => 'explosion-shockwave-v1';
     return mat;
   }
 
