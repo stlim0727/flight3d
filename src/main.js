@@ -49,6 +49,7 @@ import { MD500 } from './aircraft/MD500.js';
 import { HelicopterPhysics } from './physics/HelicopterPhysics.js';
 import { applyMD500SpawnState } from './physics/md500Spawn.js';
 import { RENDER_QUALITY, RENDER_QUALITY_KEY, initialRenderQuality, effectiveShadowMapSizes, renderPixelRatio, applyFlatShading } from './config/renderQuality.js';
+import { AdaptivePixelRatioScaler } from './config/adaptivePixelRatio.js';
 import { WaterOcean } from './environment/WaterOcean.js';
 import { SkyAtmosphere } from './environment/SkyAtmosphere.js';
 import { GroundContactShadow, contactShadowSurfaceHeight } from './environment/GroundContactShadow.js';
@@ -339,6 +340,7 @@ class FlightSimulator {
     (startupTrace ?? localLoadDump)?.noteRenderer(this.renderer);
     this.renderer.setPixelRatio(renderPixelRatio(this.renderQuality, window.innerWidth, window.innerHeight,
       window.devicePixelRatio, savedSelection.aircraft));
+    this.adaptivePixelRatio = new AdaptivePixelRatioScaler();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -1812,6 +1814,7 @@ class FlightSimulator {
     this.aircraft = instance;
     const ratio = renderPixelRatio(this.renderQuality, window.innerWidth, window.innerHeight,
       window.devicePixelRatio, aircraftId);
+    this.adaptivePixelRatio?.reset();
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     if (this.missileCombat) {
       instance.setMissileLoadout?.(this.missileCombat.loaded);
@@ -2080,6 +2083,20 @@ class FlightSimulator {
     const elapsed = this.clock.getDelta();
     if (this.browserBackgrounded) return;
     this.lastFrameDelta = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : null;
+    if (this.adaptivePixelRatio && this.startupReady && this.gameFlow.state === FLOW.FLIGHT && !this.startingFlight
+      && !this.gameFlow.isPhysicsFrozen() && !this.multiplayer?.modalOpen && !this.devRunner?.active
+      && !this.renderDiagnostics?.active && !this.demoDirector?.isRestartConfirmOpen && this.lastFrameDelta !== null) {
+      const prevScale = this.adaptivePixelRatio.scale;
+      const nextScale = this.adaptivePixelRatio.recordFrame(this.lastFrameDelta * 1000);
+      if (nextScale !== prevScale) {
+        const baseRatio = renderPixelRatio(this.renderQuality, window.innerWidth, window.innerHeight,
+          window.devicePixelRatio, this.currentAircraftId);
+        const targetRatio = this.adaptivePixelRatio.effectiveRatio(baseRatio, window.innerWidth, window.innerHeight);
+        if (Math.abs(this.renderer.getPixelRatio() - targetRatio) >= this.adaptivePixelRatio.config.minChange) {
+          this.renderer.setPixelRatio(targetRatio);
+        }
+      }
+    }
     const measureFlight = this.flightPerformance.begin(frameStart,
       this.performanceTelemetryEnabled && this.startupReady && this.gameFlow.state === FLOW.FLIGHT && !this.startingFlight
         && !this.multiplayer?.modalOpen && !this.devRunner?.active && !this.renderDiagnostics?.active && !this.demoDirector?.isRestartConfirmOpen
