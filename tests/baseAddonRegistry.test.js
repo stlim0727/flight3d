@@ -393,6 +393,32 @@ test('loadDefaultBaseAddonCatalog fails open and ?addonPr resolves multi-aircraf
   });
   assert.deepEqual(okDefault, validCatalog);
 
+  let catalogFetches = 0;
+  const sharedFetch = async url => {
+    catalogFetches++;
+    await Promise.resolve();
+    return url === BASE_ADDON_CATALOG_URL ? { ok: true, json: async () => validCatalog } : { ok: false, status: 404 };
+  };
+  const [firstCatalog, secondCatalog] = await Promise.all([
+    loadDefaultBaseAddonCatalog({ catalogUrl: BASE_ADDON_CATALOG_URL, fetchImpl: sharedFetch }),
+    loadDefaultBaseAddonCatalog({ catalogUrl: BASE_ADDON_CATALOG_URL, fetchImpl: sharedFetch }),
+  ]);
+  const thirdCatalog = await loadDefaultBaseAddonCatalog({ catalogUrl: BASE_ADDON_CATALOG_URL, fetchImpl: sharedFetch });
+  assert.equal(catalogFetches, 1, 'concurrent and repeated default catalog loads share one fetch');
+  assert.deepEqual(firstCatalog, validCatalog);
+  assert.deepEqual(secondCatalog, validCatalog);
+  assert.deepEqual(thirdCatalog, validCatalog);
+
+  let flakyAttempts = 0;
+  const flakyFetch = async () => {
+    flakyAttempts++;
+    if (flakyAttempts === 1) return { ok: false, status: 503 };
+    return { ok: true, json: async () => validCatalog };
+  };
+  assert.equal(await loadDefaultBaseAddonCatalog({ catalogUrl: BASE_ADDON_CATALOG_URL, fetchImpl: flakyFetch }), null);
+  assert.deepEqual(await loadDefaultBaseAddonCatalog({ catalogUrl: BASE_ADDON_CATALOG_URL, fetchImpl: flakyFetch }), validCatalog);
+  assert.equal(flakyAttempts, 2, 'failed catalog fetches are not permanently cached');
+
   assert.equal(hasExplicitAddonParams('?addonPr=42'), true);
 
   const regionManifest = buildAddonStarter({

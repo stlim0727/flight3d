@@ -266,6 +266,8 @@ export async function loadBaseAddonPrCatalog(prInput, {
   });
 }
 
+const defaultBaseCatalogCache = new WeakMap();
+
 /** Fetch the official base addon catalog fail-open (returns null if unavailable or invalid). */
 export async function loadDefaultBaseAddonCatalog({
   catalogUrl = BASE_ADDON_CATALOG_URL,
@@ -273,15 +275,34 @@ export async function loadDefaultBaseAddonCatalog({
   validate = validateCatalog,
 } = {}) {
   if (!catalogUrl || typeof fetchImpl !== 'function') return null;
-  try {
-    const response = await fetchImpl(catalogUrl);
-    if (!response?.ok) return null;
-    const document = await response.json();
-    const check = validate(document);
-    return check?.ok ? normalizeCatalogUrls(document, catalogUrl) : null;
-  } catch {
-    return null;
+  const useCache = validate === validateCatalog;
+  let byUrl = null;
+  if (useCache) {
+    byUrl = defaultBaseCatalogCache.get(fetchImpl);
+    if (!byUrl) {
+      byUrl = new Map();
+      defaultBaseCatalogCache.set(fetchImpl, byUrl);
+    }
+    if (byUrl.has(catalogUrl)) return byUrl.get(catalogUrl);
   }
+  const request = (async () => {
+    try {
+      const response = await fetchImpl(catalogUrl);
+      if (!response?.ok) return null;
+      const document = await response.json();
+      const check = validate(document);
+      return check?.ok ? normalizeCatalogUrls(document, catalogUrl) : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (byUrl) {
+    byUrl.set(catalogUrl, request);
+    request.then(result => {
+      if (result === null && byUrl.get(catalogUrl) === request) byUrl.delete(catalogUrl);
+    });
+  }
+  return request;
 }
 
 /** Build the frozen runtime addon pack structure from a resolved profile. */

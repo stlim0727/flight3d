@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadCachedGltfAsync } from '../aircraft/cachedGltf.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { applyLogDepthOffset } from './RunwayMarkings.js';
@@ -113,7 +113,7 @@ function gearGeometry() {
 
 /** Load only the shared exterior once. No cockpit, avionics or aircraft physics. */
 export async function loadParkedAirlinerAssets(baseUrl='/') {
-  const gltf=await new GLTFLoader().loadAsync(`${baseUrl}models/b737-800.glb`);
+  const gltf=await loadCachedGltfAsync(`${baseUrl}models/b737-800.glb`);
   gltf.scene.rotation.y=Math.PI/2;gltf.scene.updateMatrixWorld(true);
   const parts=[],textures=new Set();let base;
   gltf.scene.traverse(mesh=>{

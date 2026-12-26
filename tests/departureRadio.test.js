@@ -140,3 +140,15 @@ test('lobby silence drops the current call and refuses new ones until lifted', a
   radio.setSilenced(false);
   assert.equal(await radio.play('pushback'),true);assert.equal(radio.status,'playing');
 });
+
+test('preload skips fetching while silenced or muted and still loads on demand later', async () => {
+  let fetches = 0;
+  const { radio } = fixture(async () => { fetches++; return { ok: true, arrayBuffer: async () => new ArrayBuffer(2) }; });
+  radio.setSilenced(true);
+  const silencedResults = await radio.preload();
+  assert.deepEqual(silencedResults, []);
+  assert.equal(fetches, 0, 'silenced lobby cinematic must not eagerly fetch departure wavs');
+  radio.setSilenced(false);
+  assert.equal(await radio.play('gate'), true);
+  assert.equal(fetches, 1, 'un-silenced playback lazy-loads only the requested stage');
+});
