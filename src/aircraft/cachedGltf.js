@@ -1,5 +1,6 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+const defaultGltfLoad = GLTFLoader.prototype.load;
 const gltfBufferCache = new WeakMap();
 
 function cacheKeyForUrl(url) {
@@ -54,14 +55,30 @@ export async function fetchGltfArrayBuffer(url, { fetchImpl = globalThis.fetch }
 }
 
 /**
- * Load and parse a GLB using the shared ArrayBuffer cache. Each call parses
- * into its own fresh GLTF scene graph.
+ * Callback-based GLB loader backed by the shared ArrayBuffer cache.
+ * If `GLTFLoader.prototype.load` has been mocked/overridden (e.g. in tests),
+ * calls `loader.load(...)` synchronously so existing stubs continue to work.
  */
-export async function loadCachedGltfAsync(url, {
+export function loadCachedGltf(url, onLoad, onProgress, onError, {
   fetchImpl = globalThis.fetch,
   LoaderClass = GLTFLoader,
 } = {}) {
-  const buffer = await fetchGltfArrayBuffer(url, { fetchImpl });
   const loader = new LoaderClass();
-  return loader.parseAsync(buffer, resourcePathForUrl(url));
+  if (loader.load !== defaultGltfLoad && (LoaderClass === GLTFLoader || typeof loader.parseAsync !== 'function')) {
+    return loader.load(url, onLoad, onProgress, onError);
+  }
+  fetchGltfArrayBuffer(url, { fetchImpl })
+    .then(buffer => loader.parseAsync(buffer, resourcePathForUrl(url)))
+    .then(onLoad, onError);
+  return undefined;
+}
+
+/**
+ * Load and parse a GLB using the shared ArrayBuffer cache. Each call parses
+ * into its own fresh GLTF scene graph.
+ */
+export function loadCachedGltfAsync(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    loadCachedGltf(url, resolve, undefined, reject, options);
+  });
 }

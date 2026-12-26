@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cutGearBays } from './gearGeometry.js';
 import { Cockpit } from './Cockpit.js';
 import { excludeFromDeckShadow } from './CockpitLighting.js';
-import { loadCachedGltfAsync } from './cachedGltf.js';
+import { loadCachedGltf } from './cachedGltf.js';
 import { bindGltfControlSurfaces, updateGltfControlSurfaces } from './GltfControlSurfaces.js';
 import { applyKoreanAirLivery } from './KoreanAirLivery.js';
 import { applyJejuAirLivery } from './JejuAirLivery.js';
@@ -616,7 +616,8 @@ export class Boeing737 {
 
 
     try {
-      loadCachedGltfAsync(url).then(
+      loadCachedGltf(
+        url,
         (gltf) => {
           this.loadingGltf = false;
           this.gltfModel = gltf.scene;
@@ -688,6 +689,7 @@ export class Boeing737 {
 
           settle();
         },
+        undefined,
         (err) => {
           console.error('B737 GLB model failed to load:', err);
           this.loadingGltf = false;

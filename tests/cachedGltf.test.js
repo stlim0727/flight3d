@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchGltfArrayBuffer, loadCachedGltfAsync } from '../src/aircraft/cachedGltf.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { fetchGltfArrayBuffer, loadCachedGltf, loadCachedGltfAsync } from '../src/aircraft/cachedGltf.js';
 
 test('fetchGltfArrayBuffer deduplicates concurrent and repeated fetches with isolated copies', async () => {
   let fetches = 0;
@@ -60,4 +61,20 @@ test('loadCachedGltfAsync parses each consumer into a fresh scene graph', async 
   assert.notEqual(first.scene, second.scene);
   assert.equal(first.resourcePath, '/models/');
   assert.equal(second.byteLength, 2);
+});
+
+test('loadCachedGltf delegates synchronously when GLTFLoader.prototype.load is mocked', (t) => {
+  let completeLoad;
+  let fetched = false;
+  t.mock.method(GLTFLoader.prototype, 'load', (_url, onLoad) => { completeLoad = onLoad; });
+
+  let loaded = null;
+  loadCachedGltf('/stub.glb', (gltf) => { loaded = gltf; }, undefined, undefined, {
+    fetchImpl: async () => { fetched = true; throw new Error('should not fetch'); },
+  });
+
+  assert.equal(typeof completeLoad, 'function');
+  assert.equal(fetched, false);
+  completeLoad({ scene: { stub: true } });
+  assert.deepEqual(loaded, { scene: { stub: true } });
 });
