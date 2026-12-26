@@ -36,6 +36,7 @@ import {
 } from '../config/flightSelection.js';
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { applyMD500SpawnState } from '../physics/md500Spawn.js';
+import { FLOW } from '../ui/GameFlowController.js';
 
 export const REGION_STREAM_DISTANCE_M = 65000;
 const REGION_STREAM_INTERVAL_MS = 500;
@@ -121,7 +122,8 @@ class PresetSpawnerMethods {
         this.cameraSystem.temporaryViewTimer = 0;
         this.cameraSystem.savedMode = null;
       }
-      if (!this.cameraSystem.userModeSelected && typeof this.cameraSystem.setMode === 'function') {
+      const inLobby = this.gameFlow?.state === FLOW.LOBBY;
+      if (!inLobby && !this.cameraSystem.userModeSelected && typeof this.cameraSystem.setMode === 'function') {
         const startMode = typeof this.cameraSystem.getPreferredStartMode === 'function'
           ? this.cameraSystem.getPreferredStartMode()
           : CameraSystem.MODES.CHASE;
@@ -129,6 +131,8 @@ class PresetSpawnerMethods {
           ? this.cameraSystem.hasCustomPreferredStartMode()
           : false;
         this.cameraSystem.setMode(startMode, isCustom || startMode !== CameraSystem.MODES.CHASE);
+      } else if (inLobby && !this.cameraSystem.userModeSelected && typeof this.cameraSystem.setMode === 'function') {
+        this.cameraSystem.setMode(CameraSystem.MODES.CHASE, false);
       }
       if (typeof this.cameraSystem.resetLook === 'function') {
         this.cameraSystem.resetLook();

@@ -9,6 +9,9 @@ import { scenarioEncounterSnapshot } from '../../src/addons/scenarioEncounter.js
 import { addonScenarioBookmarks, declaredScenarioTimeOfDay, publishedScenarioById } from '../../src/addons/scenarioPackBinding.js';
 import { isScenarioAvailable } from '../../src/config/scenarioRegistry.js';
 import { FLOW } from '../../src/ui/GameFlowController.js';
+import { CameraSystem } from '../../src/cameras/CameraSystem.js';
+import { LOBBY_AIRCRAFT_IDS } from '../../src/ui/LobbyScreen.js';
+import { parsePoseUrlParams } from '../../src/config/flightUrls.js';
 import { clearVesselDeckSurface, installVesselDeckSurface } from '../../src/arena/missionAdapterApi.js';
 import { collapseMapAttribution } from '../../src/ui/mapAttribution.js';
 import { registerAddonAircraft, unregisterAddonAircraft } from '../../src/config/aircraftConfigs.js';
@@ -26,6 +29,13 @@ export const SimulatorClass = new Function(
   'clearVesselDeckSurface',
   'installVesselDeckSurface',
   'startupStage',
+  'startupDetail',
+  'startupProgress',
+  'inputLatency',
+  'requestProceduralAsset',
+  'CameraSystem',
+  'LOBBY_AIRCRAFT_IDS',
+  'parsePoseUrlParams',
   'FLOW',
   'saveSimulatorPreferences',
   'applyDeclaredTimeOfDay',
@@ -58,6 +68,13 @@ export const SimulatorClass = new Function(
   clearVesselDeckSurface,
   installVesselDeckSurface,
   () => {},
+  () => {},
+  { finish: () => {} },
+  { mark: () => {} },
+  () => Promise.resolve(null),
+  CameraSystem,
+  LOBBY_AIRCRAFT_IDS,
+  parsePoseUrlParams,
   FLOW,
   saveSimulatorPreferences,
   applyDeclaredTimeOfDay,

@@ -760,3 +760,27 @@ it('applies custom preferred start camera mode when starting a demo', () => {
   assert.strictEqual(sim.cameraSystem.userModeSelected, true);
   director.stop();
 });
+
+it('does not apply preferred cockpit camera mode while running the lobby backdrop demo', () => {
+  const sim = createMockSimulator('incheon');
+  sim.currentAircraftId = 'B738';
+  sim.gameFlow = { state: 'lobby' };
+  const cam = new CameraSystem(new THREE.PerspectiveCamera(), null);
+  let cockpitGateCalls = 0;
+  cam.setCockpitInteriorGate(() => {
+    cockpitGateCalls += 1;
+    return 'loading';
+  });
+  cam.hasCustomPreferredStartMode = () => true;
+  cam.getPreferredStartMode = () => CameraSystem.MODES.COCKPIT;
+  sim.cameraSystem = cam;
+  const director = new DemoFlightDirector(sim);
+  director.setStage = () => {};
+
+  director.start('incheon', 'incheon-departure');
+  assert.strictEqual(cockpitGateCalls, 0, 'lobby demo start must not trigger cockpit interior download');
+  assert.strictEqual(cam.userModeSelected, false);
+
+  director.stop();
+  assert.strictEqual(cockpitGateCalls, 0, 'lobby demo stop must not trigger cockpit interior download');
+});

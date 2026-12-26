@@ -290,6 +290,48 @@ test('preset spawn applies custom preferred start mode and sets userModeSelected
   }
 });
 
+test('lobby preset spawn keeps exterior camera and skips cockpit interior download', async () => {
+  const previousLocalStorage = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, val) => store.set(key, String(val)),
+    removeItem: (key) => store.delete(key),
+  };
+
+  try {
+    const { createPilotMissionSimulation } = await import('./helpers/pilotMissionFlight.js');
+    const { FLOW } = await import('../src/ui/GameFlowController.js');
+    const sim = createPilotMissionSimulation({ aircraftId: 'B738' });
+    const cam = new CameraSystem(new THREE.PerspectiveCamera(), { addEventListener: () => {}, style: {} });
+    cam.loadAircraftConfig(sim.currentAircraftConfig);
+    let cockpitGateCalls = 0;
+    cam.setCockpitInteriorGate(() => {
+      cockpitGateCalls += 1;
+      return 'loading';
+    });
+    cam.setPreferredStartMode(CameraSystem.MODES.COCKPIT);
+    cam.userModeSelected = false;
+    sim.cameraSystem = cam;
+    sim.gameFlow = { state: FLOW.LOBBY };
+
+    sim.setPreset('runway');
+    assert.equal(cam.mode, CameraSystem.MODES.CHASE, 'lobby boot must stay in exterior CHASE view');
+    assert.equal(cam.userModeSelected, false, 'lobby preset must not lock userModeSelected');
+    assert.equal(cockpitGateCalls, 0, 'lobby preset must not request streamed cockpit interior');
+
+    // Entering flight applies the saved COCKPIT preference.
+    sim.gameFlow.state = FLOW.FLIGHT;
+    sim.setPreset('runway');
+    assert.equal(cockpitGateCalls, 1, 'entering flight requests cockpit interior when preferred');
+    assert.equal(cam.pendingCockpitEntry, true);
+    assert.equal(cam.userModeSelected, true);
+  } finally {
+    if (previousLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousLocalStorage;
+  }
+});
+
 test('resumeFlight from lobby applies updated preferred camera mode and updates pauseView', async () => {
   const previousLocalStorage = globalThis.localStorage;
   const store = new Map();
