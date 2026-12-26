@@ -7,7 +7,7 @@ import { FLOW } from './GameFlowController.js';
 import { hudFlightOverlay } from './tacticalHud.js';
 import { hudDirection, projectHudDirection } from './HudProjection.js';
 import { toggleClassIfChanged } from './hudDomWrite.js';
-import { computeHelicopterHudState, isHelicopterAircraft } from './helicopterHud.js';
+import { computeHelicopterHudLayout, computeHelicopterHudState, isHelicopterAircraft } from './helicopterHud.js';
 
 export const MAX_BANDIT_LOCATOR_RANGE_M = 15000;
 
@@ -594,11 +594,19 @@ export class HudView {
     }
 
     // 2. Torque gauge (TRQ % + collective/hover reference tick) & 3. Dual Tachometer (NR / N2)
-    const barW = Math.max(8, 10 * scale);
-    const barH = Math.max(66, Math.min(118, tapeHalfH * 0.92));
-    const leftGroupX = hug ? speedX - barW * 0.6 : Math.max(barW * 3, speedX - tapeWidth(scale) / 2 - 22 * scale);
-    const barBottom = hug ? tapeY + tapeHalfH + barH + 26 : tapeY + barH * 0.5;
-    const barTop = barBottom - barH;
+    const layout = computeHelicopterHudLayout({
+      speedX,
+      altX,
+      tapeY,
+      tapeHalfH,
+      tapeHalfW: tapeWidth(scale) / 2,
+      scale,
+      small,
+      font,
+      hug,
+      height,
+    });
+    const { barW, barH, barTop, barBottom, trqCenterX: leftGroupX, tachCenterX, radY, radStackDir } = layout;
 
     // Torque bar
     const trqColor = levelColor(state.torque.level);
@@ -644,7 +652,6 @@ export class HudView {
     ctx.restore();
 
     // Dual Tachometer (NR / N2) placed adjacent to torque bar
-    const tachCenterX = hug ? speedX + barW * 2.1 : Math.max(barW * 2, leftGroupX - barW * 3.1);
     const tachBarW = Math.max(6, 7.5 * scale);
     const gap = Math.max(3, 4 * scale);
     const nrX = tachCenterX - tachBarW / 2 - gap / 2;
@@ -686,8 +693,7 @@ export class HudView {
     }
     ctx.restore();
 
-    // 4. Radar Altimeter (RADALT / AGL) + IGE / VRS callouts beneath altitude tape VSI
-    const radY = tapeY + tapeHalfH + 20 + font * 1.35;
+    // 4. Radar Altimeter (RADALT / AGL) + IGE / VRS callouts
     if (state.radalt.showNumeric) {
       const raColor = levelColor(state.radalt.level);
       const raText = state.radalt.onGround
@@ -701,7 +707,7 @@ export class HudView {
       if (state.radalt.inGroundEffect) {
         ctx.fillStyle = amber;
         ctx.font = `500 ${small}px monospace`;
-        ctx.fillText('IGE', altX, radY + small * 1.25);
+        ctx.fillText('IGE', altX, radY + radStackDir * small * 1.25);
       }
       ctx.restore();
     }
@@ -710,7 +716,7 @@ export class HudView {
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = red;
       ctx.font = `700 ${Math.max(11, 13 * scale)}px monospace`;
-      ctx.fillText('VRS', altX, radY + small * (state.radalt.inGroundEffect ? 2.5 : 1.35));
+      ctx.fillText('VRS', altX, radY + radStackDir * small * (state.radalt.inGroundEffect ? 2.5 : 1.35));
       ctx.restore();
     }
 
