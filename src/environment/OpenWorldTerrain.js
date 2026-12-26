@@ -43,6 +43,7 @@ export const OPEN_WORLD_RENDER_MIN_Y = 1.05;
 const zoom = 11;
 const farZoom = 8;
 const farSegments = 32;
+const COARSE_CELL_OFFSETS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 const nearClipM = 45000;
 const highAltitudeClipM = 180000;
 const tilesAcross = 2 ** zoom;
@@ -1075,12 +1076,30 @@ export class OpenWorldTerrain {
   }
 
   sample(x, z, { unblended = false } = {}) {
-    const sample = this.sampleSurface(x, z, unblended);
-    if (!sample) return undefined;
-    if (sample.lake) return { height: sample.height, water: true };
-    const { x: tx, y: ty } = this.coordinate(x, z);
-    const hasWater = Boolean(this.tiles.get(keyOf(wrapX(tx), ty))?.water);
-    return { height: Math.max(0, sample.height), water: hasWater ? sample.water : sample.height <= 0 };
+    if (this.protects(x, z)) return undefined;
+    const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
+    const tile = this.tiles.get(keyOf(wrapX(tx), ty));
+    if (!tile) return undefined;
+    const lakeLevel = this.lakes.levelAt(x, z);
+    if (lakeLevel !== undefined) return { height: lakeLevel, water: true };
+    const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
+      ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
+    if (height === undefined) return undefined;
+    const hasWater = Boolean(tile.water);
+    const water = hasWater ? sampleWaterMask(tile.water, fx, fy) : height <= 0;
+    return { height: Math.max(0, height), water };
+  }
+
+  sampleHeight(x, z, unblended = false) {
+    if (this.protects(x, z)) return undefined;
+    const { x: tx, y: ty, fx, fy } = this.coordinate(x, z);
+    const tile = this.tiles.get(keyOf(wrapX(tx), ty));
+    if (!tile) return undefined;
+    const lakeLevel = this.lakes.levelAt(x, z);
+    if (lakeLevel !== undefined) return lakeLevel;
+    const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
+      ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
+    return height === undefined ? undefined : Math.max(0, height);
   }
 
   sampleContact(x, z) {
@@ -1109,21 +1128,21 @@ export class OpenWorldTerrain {
     const positions = geometry.attributes.position;
     const heights = unblended ? (geometry.attributes.rawHeight ?? null) : null;
     let height;
-    for (let dz = -1; dz <= 1 && height === undefined; dz++) {
-      for (let dx = -1; dx <= 1 && height === undefined; dx++) {
-        if (row + dz < 0 || row + dz >= segments || col + dx < 0 || col + dx >= segments) continue;
-        if (tile.cellOffsets) {
-          const cell = (row + dz) * segments + col + dx;
-          const indices = geometry.index.array;
-          for (let i = tile.cellOffsets[cell]; i < tile.cellOffsets[cell + 1] && height === undefined; i += 3) {
-            height = heightOnTriangle(positions, x, z, indices[i], indices[i + 1], indices[i + 2], heights);
-          }
-          continue;
+    for (let k = 0; k < 9 && height === undefined; k++) {
+      const r = row + COARSE_CELL_OFFSETS[k][1];
+      const c = col + COARSE_CELL_OFFSETS[k][0];
+      if (r < 0 || r >= segments || c < 0 || c >= segments) continue;
+      if (tile.cellOffsets) {
+        const cell = r * segments + c;
+        const indices = geometry.index.array;
+        for (let i = tile.cellOffsets[cell]; i < tile.cellOffsets[cell + 1] && height === undefined; i += 3) {
+          height = heightOnTriangle(positions, x, z, indices[i], indices[i + 1], indices[i + 2], heights);
         }
-        const nw = (row + dz) * stride + col + dx;
-        height = heightOnTriangle(positions, x, z, nw, nw + stride, nw + 1, heights)
-          ?? heightOnTriangle(positions, x, z, nw + stride + 1, nw + 1, nw + stride, heights);
+        continue;
       }
+      const nw = r * stride + c;
+      height = heightOnTriangle(positions, x, z, nw, nw + stride, nw + 1, heights)
+        ?? heightOnTriangle(positions, x, z, nw + stride + 1, nw + 1, nw + stride, heights);
     }
     return height;
   }

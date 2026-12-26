@@ -159,12 +159,18 @@ export class CockpitHudCanvas {
     this.defineCombinerPath(ctx, w, h, 6);
     ctx.clip();
 
-    // Subtle optical combiner glass tint and edge coating
-    const glassGrad = ctx.createRadialGradient(cx, cy, w * 0.08, cx, cy, w * 0.52);
-    glassGrad.addColorStop(0, 'rgba(10, 42, 22, 0.10)');
-    glassGrad.addColorStop(0.8, 'rgba(8, 36, 18, 0.15)');
-    glassGrad.addColorStop(1, 'rgba(20, 90, 45, 0.22)');
-    ctx.fillStyle = glassGrad;
+    // Subtle optical combiner glass tint and edge coating (cached per size/variant/ctx)
+    const gradKey = `${w}x${h}:${this.variant}`;
+    if (!this._glassGrad || this._glassGradKey !== gradKey || this._glassGradCtx !== ctx) {
+      const glassGrad = ctx.createRadialGradient(cx, cy, w * 0.08, cx, cy, w * 0.52);
+      glassGrad.addColorStop(0, 'rgba(10, 42, 22, 0.10)');
+      glassGrad.addColorStop(0.8, 'rgba(8, 36, 18, 0.15)');
+      glassGrad.addColorStop(1, 'rgba(20, 90, 45, 0.22)');
+      this._glassGrad = glassGrad;
+      this._glassGradKey = gradKey;
+      this._glassGradCtx = ctx;
+    }
+    ctx.fillStyle = this._glassGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Combiner edge bevel highlight
@@ -181,8 +187,8 @@ export class CockpitHudCanvas {
     ctx.fillStyle = hudGreen;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.shadowColor = 'rgba(0, 255, 108, 0.38)';
-    ctx.shadowBlur = 1.8;
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
 
     // 1. Conformal Pitch Ladder & Horizon Line (clipped to central combiner FOV)
     this.drawAttitudeAndPitchLadder(ctx, cx, cy, w, h, hudGreen, hudBright);

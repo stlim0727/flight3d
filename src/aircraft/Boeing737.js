@@ -34,6 +34,7 @@ export class Boeing737 {
     this.hudCombiner = null;
     if (!this.exteriorOnly) {
       this.cockpit = new Cockpit(pfdCanvas, ndCanvas, eicasCanvas, mcpCanvas, isfdCanvas, cduCanvas);
+      this.cockpit.usesDeckSun = true;
       this.hudCanvas = options.hudCanvas || new CockpitHudCanvas(512, 512, { variant: 'b738' });
       this.hudCombiner = createB737HudCombiner(this.hudCanvas);
       this.cockpit.hudCombiner = this.hudCombiner;

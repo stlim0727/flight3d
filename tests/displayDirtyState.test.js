@@ -65,3 +65,35 @@ test('updateFlightDisplays throttles redraws outside cockpit to preserve bandwid
   mockSim.updateFlightDisplays();
   assert.equal(pfdRenders, 3, 'switching to COCKPIT must immediately trigger flight displays update');
 });
+
+test('updateFlightDisplays skips unused B737 instrument canvases on HUD-only fighter aircraft', async () => {
+  const { PhysicsIntegratorMethods } = await import('../src/core/PhysicsIntegrator.js');
+  let pfdRenders = 0;
+  let ndRenders = 0;
+  let eicasRenders = 0;
+  let hudRenders = 0;
+  const mockSim = Object.create(PhysicsIntegratorMethods.prototype);
+  mockSim.pfdCanvas = { updateData() {}, render() { pfdRenders++; } };
+  mockSim.isfdCanvas = { updateData() {}, render() {} };
+  mockSim.ndCanvas = { updateData() {}, render() { ndRenders++; } };
+  mockSim.eicasCanvas = { updateData() {}, render() { eicasRenders++; } };
+  mockSim.mcpCanvas = { updateData() {}, render() {} };
+  mockSim.cduCanvas = { updateData() {}, render() {} };
+  mockSim.aircraft = {
+    cockpit: { gltfCockpitGroup: {} },
+    hudCanvas: { updateData() {}, render() { hudRenders++; } },
+  };
+  mockSim.telemetry = {};
+  mockSim.cameraSystem = {
+    mode: 0, // COCKPIT
+    constructor: { MODES: { COCKPIT: 0, CHASE: 1 } },
+  };
+
+  for (let i = 0; i < 4; i++) {
+    mockSim.updateFlightDisplays();
+  }
+  assert.equal(pfdRenders, 0, 'F-16 must not render unused PFD canvas');
+  assert.equal(ndRenders, 0, 'F-16 must not render unused ND canvas');
+  assert.equal(eicasRenders, 0, 'F-16 must not render unused EICAS canvas');
+  assert.equal(hudRenders, 4, 'F-16 must render its own CockpitHudCanvas every cockpit frame');
+});

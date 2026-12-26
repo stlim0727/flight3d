@@ -852,7 +852,7 @@ export class PhysicsIntegratorMethods {
     this.sky.updateCockpitSun({
       position: this.aircraft.group.position,
       quaternion: this.aircraft.group.quaternion,
-      cockpitActive: isCockpit && !isPhotoCockpit,
+      cockpitActive: isCockpit && !isPhotoCockpit && Boolean(this.aircraft?.cockpit?.usesDeckSun),
       dt: simSeconds,
       casterState: cockpitCasterState(this.aircraft.cockpit),
     });
@@ -877,17 +877,35 @@ export class PhysicsIntegratorMethods {
     if (!force && !modeChanged && !isCockpit && frame % 8 !== 0) {
       return;
     }
-    this.pfdCanvas.updateData(this.telemetry);
-    this.pfdCanvas.render();
-    this.isfdCanvas.updateData(this.telemetry);
-    // Initialize both screens; then spread their uploads over alternate frames.
-    for (const display of (force || modeChanged || frame === 0 ? [this.ndCanvas, this.eicasCanvas]
-      : [frame % 2 === 0 ? this.ndCanvas : this.eicasCanvas])) {
-      display.updateData(this.telemetry);
-      display.render();
+    const hasAircraft = Boolean(this.aircraft);
+    const photoOverlay = Boolean(this.cockpitPhotoOverlay?.enabled);
+    const usesPfd = !hasAircraft || photoOverlay || Boolean(this.aircraft.cockpit?.pfdCanvas || this.aircraft.pfdCanvas);
+    const usesNd = !hasAircraft || photoOverlay || Boolean(this.aircraft.cockpit?.ndCanvas || this.aircraft.ndCanvas);
+    const usesEicas = !hasAircraft || photoOverlay || Boolean(this.aircraft.cockpit?.eicasCanvas);
+    const usesIsfd = !hasAircraft || photoOverlay || Boolean(this.aircraft.cockpit?.isfdCanvas);
+    const usesMcp = !hasAircraft || Boolean(this.aircraft.cockpit?.mcpCanvas);
+    const usesCdu = !hasAircraft || Boolean(this.aircraft.cockpit?.cduCanvas);
+    if (usesPfd && this.pfdCanvas) {
+      this.pfdCanvas.updateData(this.telemetry);
+      this.pfdCanvas.render();
     }
-    this.mcpCanvas.updateData(this.telemetry);
-    this.cduCanvas.updateData(this.telemetry);
+    if (usesIsfd && this.isfdCanvas) {
+      this.isfdCanvas.updateData(this.telemetry);
+    }
+    // Initialize both screens; then spread their uploads over alternate frames.
+    if (usesNd || usesEicas) {
+      const both = force || modeChanged || frame === 0;
+      if (usesNd && this.ndCanvas && (both || !usesEicas || frame % 2 === 0)) {
+        this.ndCanvas.updateData(this.telemetry);
+        this.ndCanvas.render();
+      }
+      if (usesEicas && this.eicasCanvas && (both || !usesNd || frame % 2 === 1)) {
+        this.eicasCanvas.updateData(this.telemetry);
+        this.eicasCanvas.render();
+      }
+    }
+    if (usesMcp && this.mcpCanvas) this.mcpCanvas.updateData(this.telemetry);
+    if (usesCdu && this.cduCanvas) this.cduCanvas.updateData(this.telemetry);
     if (this.aircraft?.hudCanvas) {
       this.aircraft.hudCanvas.updateData(this.telemetry);
       this.aircraft.hudCanvas.render();

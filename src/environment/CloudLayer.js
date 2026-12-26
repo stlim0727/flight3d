@@ -42,6 +42,8 @@ export class CloudLayer extends THREE.Group {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         densityTexture: { value: densityTexture },
         densitySize: { value: CLOUD_DENSITY_SIZE },
+        uCloudSteps: { value: 24 },
+        uCloudShadowTaps: { value: 2 },
         sunDirection: { value: new THREE.Vector3() },
         sunColor: { value: new THREE.Color() },
         rimColor: { value: new THREE.Color() },
@@ -75,6 +77,8 @@ export class CloudLayer extends THREE.Group {
         precision highp sampler3D;
         uniform sampler3D densityTexture;
         uniform float densitySize;
+        uniform int uCloudSteps;
+        uniform int uCloudShadowTaps;
         uniform vec3 sunColor;
         uniform vec3 rimColor;
         uniform vec3 sunDirection;
@@ -87,12 +91,12 @@ export class CloudLayer extends THREE.Group {
         varying vec3 worldScale;
         #include <fog_pars_fragment>
 
-        float density(vec3 p) {
+        float density(vec3 p, float scaleXY, float zBase, vec3 invAtlas) {
           if (any(greaterThan(abs(p), vec3(0.5)))) return 0.;
-          vec3 uv = (p + 0.5) * (densitySize - 1.) + 0.5;
-          uv.z += variant * (densitySize + 2.) + 1.;
-          uv /= vec3(densitySize, densitySize, (densitySize + 2.) * 4.);
-          return texture(densityTexture, uv).r;
+          vec3 uv = (p + 0.5) * scaleXY;
+          uv.xy += 0.5;
+          uv.z += zBase;
+          return texture(densityTexture, uv * invAtlas).r;
         }
 
         void main() {
@@ -105,8 +109,15 @@ export class CloudLayer extends THREE.Group {
           float start = max(0., max(max(nearSlab.x, nearSlab.y), nearSlab.z));
           float end = min(min(farSlab.x, farSlab.y), farSlab.z);
           if (end <= start) discard;
-          float stepLength = (end - start) / 24.;
+          int baseSteps = max(4, min(24, uCloudSteps));
+          int steps = (uCloudShadowTaps <= 1 && dot(worldRay, worldRay) > 144000000.0)
+            ? max(5, baseSteps / 2)
+            : baseSteps;
+          float stepLength = (end - start) / float(steps);
           float worldStep = length(ray * worldScale) * stepLength;
+          float scaleXY = densitySize - 1.;
+          float zBase = variant * (densitySize + 2.) + 1.5;
+          vec3 invAtlas = 1.0 / vec3(densitySize, densitySize, (densitySize + 2.) * 4.);
           // Jitter hides slice bands; density itself is fixed in world space.
           float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453);
           vec3 p = localCamera + ray * (start + stepLength * jitter);
@@ -114,10 +125,13 @@ export class CloudLayer extends THREE.Group {
           float transmittance = 1.;
           float lowSun = 1.0 - smoothstep(-0.035, 0.18, sunDirection.y);
           for (int i = 0; i < 24; i++) {
-            float d = density(p);
+            if (i >= steps) break;
+            float d = density(p, scaleXY, zBase, invAtlas);
             if (d > 0.005) {
-              float shadow = density(p + localSun * 0.09)
-                + density(p + localSun * 0.24) * 0.8;
+              float shadow = uCloudShadowTaps > 1
+                ? density(p + localSun * 0.09, scaleXY, zBase, invAtlas)
+                  + density(p + localSun * 0.24, scaleXY, zBase, invAtlas) * 0.8
+                : density(p + localSun * 0.14, scaleXY, zBase, invAtlas) * 1.72;
               // Multi-rate solar extinction approximates multiple scattering (tailfin parity).
               float tau = shadow * 1.25;
               float sunlight = exp(-tau * 1.38) * 0.62
@@ -128,7 +142,8 @@ export class CloudLayer extends THREE.Group {
               float alpha = 1. - exp(-d * worldStep * 0.012);
               vec3 sunsetTint = mix(vec3(0.58, 0.32, 0.16), vec3(1.28, 1.18, 0.96), hNorm);
               vec3 sunTint = mix(vec3(1.0), sunsetTint, lowSun);
-              vec3 groundBounce = ambientColor * pow(clamp(1.0 - hNorm, 0.0, 1.0), 2.0) * 0.205;
+              float invH = 1.0 - hNorm;
+              vec3 groundBounce = ambientColor * (invH * invH) * 0.205;
               vec3 lighting = ambientColor * (0.64 + 0.42 * hNorm)
                 + sunColor * (0.14 + 0.86 * sunlight) * (core * 0.30 + 0.91) * sunTint
                 + groundBounce;
@@ -204,6 +219,14 @@ export class CloudLayer extends THREE.Group {
     } else {
       this.densityReady = Promise.resolve(true);
     }
+  }
+
+  setQuality(quality = 'balanced') {
+    const steps = quality === 'high' ? 24 : quality === 'performance' ? 8 : 12;
+    const shadowTaps = quality === 'high' ? 2 : 1;
+    const { uCloudSteps, uCloudShadowTaps } = this.material.uniforms;
+    if (uCloudSteps.value !== steps) uCloudSteps.value = steps;
+    if (uCloudShadowTaps.value !== shadowTaps) uCloudShadowTaps.value = shadowTaps;
   }
 
   syncLighting(sun, ambient) {

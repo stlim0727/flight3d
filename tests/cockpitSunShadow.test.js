@@ -428,6 +428,30 @@ describe('Cockpit deck sun rig (issue #90)', () => {
     assert.ok(before.distanceTo(after) < 1e-6, 'Same deck point retains its shadow UV/depth');
     assert.equal(rig.light.shadow.needsUpdate, false);
   });
+
+  it('skips cookie repaint and shadow refresh while inactive at zero intensity', () => {
+    const rig = new CockpitSunShadow(new THREE.Scene());
+    let repaints = 0;
+    const origRepaint = rig.repaintCookie.bind(rig);
+    rig.repaintCookie = () => { repaints++; origRepaint(); };
+    rig.light.shadow.needsUpdate = false;
+
+    const base = {
+      position: origin, quaternion: identity,
+      sunColor: new THREE.Color(1, 1, 1), sunIntensity: 3.5,
+      cockpitActive: false, dt: 1 / 60,
+    };
+    rig.update({ ...base, sunDir: sunDirectionAt(25, 180) });
+    rig.update({ ...base, sunDir: sunDirectionAt(35, 120) });
+    assert.equal(repaints, 0, 'Inactive deck sun must not repaint cookie on sun movement');
+    assert.equal(rig.light.shadow.needsUpdate, false, 'Inactive deck sun must not trigger shadow pass');
+    assert.equal(rig.light.intensity, 0);
+
+    // Activating the deck sun immediately repaints and refreshes the shadow map.
+    rig.update({ ...base, cockpitActive: true, sunDir: sunDirectionAt(35, 120) });
+    assert.equal(repaints, 1);
+    assert.equal(rig.light.shadow.needsUpdate, true);
+  });
 });
 
 describe('Atmospheric weather gate (issue #90)', () => {

@@ -306,6 +306,7 @@ export class AddonVesselLayer {
   wrapTerrainHeight(baseGetHeight) {
     return (x, z) => {
       const base = typeof baseGetHeight === 'function' ? baseGetHeight(x, z) : 0;
+      if (this.vessels.length === 0) return base;
       const deck = this.deckSurfaceAt(x, z);
       return deck ? Math.max(base, deck.heightM) : base;
     };

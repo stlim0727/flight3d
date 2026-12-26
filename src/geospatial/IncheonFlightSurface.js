@@ -117,9 +117,10 @@ export class IncheonFlightSurface {
   }
 
   getHeight(x,z) {
-    if (![x,z].every(Number.isFinite)) throw new Error('Invalid flight terrain coordinate');
+    if (!Number.isFinite(x) || !Number.isFinite(z)) throw new Error('Invalid flight terrain coordinate');
     if (Math.max(Math.abs(x),Math.abs(z))>6000) {
-      return this.openWorld?.sample(x,z)?.height ?? this.region?.getHeight(x,z) ?? 0;
+      const streamed = this.openWorld?.sampleHeight ? this.openWorld.sampleHeight(x, z) : this.openWorld?.sample?.(x, z)?.height;
+      return streamed ?? this.region?.getHeight(x,z) ?? 0;
     }
     const col=(x+6000)/25,row=(z+6000)/25;
     const ix=Math.min(Math.floor(col),480-1),iz=Math.min(Math.floor(row),480-1);
