@@ -7,6 +7,7 @@ import { FLOW } from './GameFlowController.js';
 import { hudFlightOverlay } from './tacticalHud.js';
 import { hudDirection, projectHudDirection } from './HudProjection.js';
 import { toggleClassIfChanged } from './hudDomWrite.js';
+import { computeHelicopterHudState, isHelicopterAircraft } from './helicopterHud.js';
 
 export const MAX_BANDIT_LOCATOR_RANGE_M = 15000;
 
@@ -532,7 +533,188 @@ export class HudView {
       ctx.fillStyle = '#b8ff9b';
     }
     ctx.restore();
+    if (isHelicopterAircraft(this.sim.currentAircraftId, this.sim.currentAircraftConfig)) {
+      this.drawHelicopterIndicators(width, height, scale, data, speedX, altX, tapeY, font, hug);
+    }
     if (combat) this.drawCombat(width, height, scale, combat);
+  }
+
+  /** Helicopter-only HUD overlays: torque, dual tach (NR/N2), hover drift vector, and RADALT/VRS. */
+  drawHelicopterIndicators(width, height, scale, data, speedX, altX, tapeY, font, hug) {
+    const ctx = this.ctx;
+    const state = computeHelicopterHudState(data, {
+      linearVelocity: this.sim.linearVelocity,
+      quaternion: this.sim.quaternion,
+    });
+    const green = '#b8ff9b';
+    const amber = '#ffcc66';
+    const red = '#ff6b57';
+    const levelColor = (level) => (level === 'warning' ? red : level === 'caution' ? amber : green);
+    const small = Math.max(9.5, 11 * scale);
+    const tapeHalfH = Math.min(145, height * 0.21);
+    const cx = width / 2;
+    const cy = height / 2;
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `500 ${small}px monospace`;
+
+    // 1. Hover drift velocity vector (centered on boresight; fades out above 25–40 kt)
+    if (state.hover.visible) {
+      const ringR = Math.max(38, Math.min(width, height) * 0.11);
+      const vx = cx + state.hover.normX * ringR;
+      const vy = cy + state.hover.normY * ringR;
+      ctx.save();
+      ctx.globalAlpha = HUD_VISUAL_STYLE.pitchAlpha * 0.72 * state.hover.alpha;
+      ctx.strokeStyle = green;
+      ctx.fillStyle = green;
+      ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = HUD_VISUAL_STYLE.boresightAlpha * state.hover.alpha;
+      ctx.lineWidth = HUD_VISUAL_STYLE.targetLineWidth;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(vx, vy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(vx, vy, Math.max(3, 3.8 * scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = `500 ${small}px monospace`;
+      ctx.fillText(`HVR ${Math.round(state.hover.speedKt)}KT`, cx, cy + ringR + small * 1.15);
+      ctx.restore();
+    }
+
+    // 2. Torque gauge (TRQ % + collective/hover reference tick) & 3. Dual Tachometer (NR / N2)
+    const barW = Math.max(8, 10 * scale);
+    const barH = Math.max(66, Math.min(118, tapeHalfH * 0.92));
+    const leftGroupX = hug ? speedX - barW * 0.6 : Math.max(barW * 3, speedX - tapeWidth(scale) / 2 - 22 * scale);
+    const barBottom = hug ? tapeY + tapeHalfH + barH + 26 : tapeY + barH * 0.5;
+    const barTop = barBottom - barH;
+
+    // Torque bar
+    const trqColor = levelColor(state.torque.level);
+    ctx.save();
+    ctx.globalAlpha = HUD_VISUAL_STYLE.tapeAlpha;
+    ctx.strokeStyle = green;
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
+    ctx.strokeRect(leftGroupX - barW / 2, barTop, barW, barH);
+    // Caution/warning tick marks at 85% and 95%
+    ctx.strokeStyle = amber;
+    const y85 = barBottom - barH * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(leftGroupX - barW / 2 - 3, y85);
+    ctx.lineTo(leftGroupX + barW / 2 + 3, y85);
+    ctx.stroke();
+    ctx.strokeStyle = red;
+    const y95 = barBottom - barH * 0.95;
+    ctx.beginPath();
+    ctx.moveTo(leftGroupX - barW / 2 - 3, y95);
+    ctx.lineTo(leftGroupX + barW / 2 + 3, y95);
+    ctx.stroke();
+    // Fill
+    const trqFillH = barH * state.torque.barFrac;
+    ctx.fillStyle = trqColor;
+    ctx.fillRect(leftGroupX - barW / 2 + 1, barBottom - trqFillH, barW - 2, trqFillH);
+    // Estimated hover collective mark
+    if (state.torque.hoverEstPct !== null) {
+      const yHvr = barBottom - barH * (state.torque.hoverEstPct / 100);
+      ctx.strokeStyle = amber;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(leftGroupX - barW / 2 - 5, yHvr);
+      ctx.lineTo(leftGroupX + barW / 2 + 5, yHvr);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = HUD_VISUAL_STYLE.tapeReadoutAlpha;
+    ctx.fillStyle = trqColor;
+    ctx.fillText('TRQ', leftGroupX, barTop - small * 0.95);
+    ctx.fillText(`${Math.round(state.torque.pct)}%`, leftGroupX, barBottom + small * 1.05);
+    ctx.fillStyle = green;
+    ctx.globalAlpha = HUD_VISUAL_STYLE.flightAlpha;
+    ctx.fillText(`COL ${Math.round(state.torque.collectivePct)}`, leftGroupX, barBottom + small * 2.15);
+    ctx.restore();
+
+    // Dual Tachometer (NR / N2) placed adjacent to torque bar
+    const tachCenterX = hug ? speedX + barW * 2.1 : Math.max(barW * 2, leftGroupX - barW * 3.1);
+    const tachBarW = Math.max(6, 7.5 * scale);
+    const gap = Math.max(3, 4 * scale);
+    const nrX = tachCenterX - tachBarW / 2 - gap / 2;
+    const n2X = tachCenterX + tachBarW / 2 + gap / 2;
+    const nrColor = levelColor(state.rotor.level);
+    const n2Color = state.rotor.engineOn ? (state.rotor.split ? amber : green) : red;
+    ctx.save();
+    ctx.globalAlpha = HUD_VISUAL_STYLE.tapeAlpha;
+    ctx.strokeStyle = green;
+    ctx.lineWidth = HUD_VISUAL_STYLE.thinLineWidth;
+    ctx.strokeRect(nrX - tachBarW / 2, barTop, tachBarW, barH);
+    ctx.strokeRect(n2X - tachBarW / 2, barTop, tachBarW, barH);
+    // Nominal 95–103% green band ticks across both bars
+    const yNominalLo = barBottom - barH * (95 / 110);
+    const yNominalHi = barBottom - barH * (103 / 110);
+    ctx.beginPath();
+    ctx.moveTo(nrX - tachBarW / 2 - 3, yNominalLo);
+    ctx.lineTo(n2X + tachBarW / 2 + 3, yNominalLo);
+    ctx.moveTo(nrX - tachBarW / 2 - 3, yNominalHi);
+    ctx.lineTo(n2X + tachBarW / 2 + 3, yNominalHi);
+    ctx.stroke();
+    // Fills
+    ctx.fillStyle = nrColor;
+    const nrFillH = barH * state.rotor.nrFrac;
+    ctx.fillRect(nrX - tachBarW / 2 + 1, barBottom - nrFillH, tachBarW - 2, nrFillH);
+    ctx.fillStyle = n2Color;
+    const n2FillH = barH * state.rotor.n2Frac;
+    ctx.fillRect(n2X - tachBarW / 2 + 1, barBottom - n2FillH, tachBarW - 2, n2FillH);
+    ctx.globalAlpha = HUD_VISUAL_STYLE.tapeReadoutAlpha;
+    ctx.fillStyle = nrColor;
+    ctx.fillText('NR/N2', tachCenterX, barTop - small * 0.95);
+    ctx.fillText(`${Math.round(state.rotor.nrPct)}/${Math.round(state.rotor.n2Pct)}`, tachCenterX, barBottom + small * 1.05);
+    if (state.rotor.split) {
+      ctx.fillStyle = amber;
+      ctx.fillText('SPLIT', tachCenterX, barBottom + small * 2.15);
+    } else if (!state.rotor.engineOn) {
+      ctx.fillStyle = red;
+      ctx.fillText('ENG OFF', tachCenterX, barBottom + small * 2.15);
+    }
+    ctx.restore();
+
+    // 4. Radar Altimeter (RADALT / AGL) + IGE / VRS callouts beneath altitude tape VSI
+    const radY = tapeY + tapeHalfH + 20 + font * 1.35;
+    if (state.radalt.showNumeric) {
+      const raColor = levelColor(state.radalt.level);
+      const raText = state.radalt.onGround
+        ? 'RA GND'
+        : `RA ${Math.round(state.radalt.aglFt)} FT`;
+      ctx.save();
+      ctx.globalAlpha = HUD_VISUAL_STYLE.tapeReadoutAlpha;
+      ctx.fillStyle = raColor;
+      ctx.font = `600 ${Math.max(10, 12.5 * scale)}px monospace`;
+      ctx.fillText(raText, altX, radY);
+      if (state.radalt.inGroundEffect) {
+        ctx.fillStyle = amber;
+        ctx.font = `500 ${small}px monospace`;
+        ctx.fillText('IGE', altX, radY + small * 1.25);
+      }
+      ctx.restore();
+    }
+    if (state.radalt.vrsCaution) {
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = red;
+      ctx.font = `700 ${Math.max(11, 13 * scale)}px monospace`;
+      ctx.fillText('VRS', altX, radY + small * (state.radalt.inGroundEffect ? 2.5 : 1.35));
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
   /** Project a world point into HUD pixels; behind-eye points clamp to the frame. */
