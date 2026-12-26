@@ -388,21 +388,39 @@ export class TouchFlightControls {
     const show = Boolean(visible);
     const hasMissiles = capabilities.hasMissiles !== false;
     const hasGuns = capabilities.hasGuns !== false;
+    let layoutChanged = false;
     if (this.fireBtn) {
       const useBomb = !hasMissiles && capabilities.hasBomb === true;
       const key = useBomb ? 'weapons.bomb.drop' : 'weapons.fire';
-      this.fireBtn.hidden = !show || (!hasMissiles && !useBomb);
+      const nextHidden = !show || (!hasMissiles && !useBomb);
+      if (this.fireBtn.hidden !== nextHidden) {
+        this.fireBtn.hidden = nextHidden;
+        layoutChanged = true;
+      }
       if (this.fireBtn.dataset.i18n !== key) {
         this.fireBtn.dataset.i18n = key;
         this.fireBtn.dataset.i18nTitle = `${key}.tip`;
         this.fireBtn.textContent = t(key);
         this.fireBtn.title = t(`${key}.tip`);
+        layoutChanged = true;
       }
     }
-    if (this.gunBtn) this.gunBtn.hidden = !show || !hasGuns;
-    if (this.targetBtn) this.targetBtn.hidden = !show || !hasMissiles;
+    if (this.gunBtn) {
+      const nextHidden = !show || !hasGuns;
+      if (this.gunBtn.hidden !== nextHidden) {
+        this.gunBtn.hidden = nextHidden;
+        layoutChanged = true;
+      }
+    }
+    if (this.targetBtn) {
+      const nextHidden = !show || !hasMissiles;
+      if (this.targetBtn.hidden !== nextHidden) {
+        this.targetBtn.hidden = nextHidden;
+        layoutChanged = true;
+      }
+    }
     if (!show || !hasGuns) this.controls?.setGunTrigger?.(false);
-    this.flightUi?.requestLayout?.();
+    if (layoutChanged) this.flightUi?.requestLayout?.();
   }
 
   quickRecenterGyro() {
@@ -1085,8 +1103,12 @@ export class TouchFlightControls {
     if (this.throttleActive) return;
     const currentThr = this.controls.throttle;
     const pct = Math.round(currentThr * 100);
+    const topPct = Math.round((1.0 - currentThr) * 1000) / 10;
+    if (this._lastThrottlePct === pct && this._lastThrottleTopPct === topPct) return;
+    this._lastThrottlePct = pct;
+    this._lastThrottleTopPct = topPct;
     if (this.throttleFill) this.throttleFill.style.height = `${pct}%`;
-    if (this.throttleThumb) this.throttleThumb.style.top = `${(1.0 - currentThr) * 100}%`;
+    if (this.throttleThumb) this.throttleThumb.style.top = `${topPct}%`;
     if (this.throttleReadout) this.throttleReadout.textContent = `${pct}%`;
   }
 

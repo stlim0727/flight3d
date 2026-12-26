@@ -6,6 +6,7 @@ import { MISSILE_TYPES } from '../weapons/missileSpecs.js';
 import { FLOW } from './GameFlowController.js';
 import { hudFlightOverlay } from './tacticalHud.js';
 import { hudDirection, projectHudDirection } from './HudProjection.js';
+import { toggleClassIfChanged } from './hudDomWrite.js';
 
 export const MAX_BANDIT_LOCATOR_RANGE_M = 15000;
 
@@ -124,8 +125,6 @@ export class HudView {
         this.arrowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         if (!resized) this.arrowCtx.clearRect(0, 0, width, height);
         this._arrowCanvasDirty = false;
-      } else if (this.arrowCtx) {
-        this.arrowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
     }
   }
@@ -137,7 +136,7 @@ export class HudView {
     if (sim.cadView?.active && (flow === FLOW.FLIGHT || flow === FLOW.PAUSED)) {
       this.root.hidden = true;
       if (this.arrowCanvas) this.arrowCanvas.hidden = true;
-      globalThis.document?.body?.classList.toggle('hud-camera-mode', false);
+      toggleClassIfChanged(globalThis.document?.body, 'hud-camera-mode', false);
       return;
     }
     const hudFolded = typeof document !== 'undefined' && document.body?.classList.contains('hud-folded');
@@ -156,7 +155,7 @@ export class HudView {
     const visible = hudActive || combatOnly || markerOnly || Boolean(contactStyles);
     if (this.root.hidden === visible) this.root.hidden = !visible;
     if (this.arrowCanvas && this.arrowCanvas.hidden === visible) this.arrowCanvas.hidden = !visible;
-    if (typeof document !== 'undefined') document.body.classList.toggle('hud-camera-mode', hudActive);
+    if (typeof document !== 'undefined') toggleClassIfChanged(document.body, 'hud-camera-mode', hudActive);
     if (!visible) return;
     if (!hudActive) {
       this.drawCombatOnly(combat);

@@ -33,6 +33,17 @@ import { SoutheastAtlas } from './SoutheastAtlas.js';
 import { RegionalChart } from './RegionalChart.js';
 import { insideSoutheastAtlas } from '../geospatial/busanChart.js';
 import { chartCenterWaterTiles, chartSceneFrame, chartSceneOrigin } from '../geospatial/regionalChart.js';
+import {
+  createHudElementCache,
+  setAttrIfChanged,
+  setClassNameIfChanged,
+  setDisabledIfChanged,
+  setHiddenIfChanged,
+  setStylePropIfChanged,
+  setTextIfChanged,
+  setTitleIfChanged,
+  toggleClassIfChanged,
+} from './hudDomWrite.js';
 
 export function hasActiveModal() {
   if (typeof document === 'undefined') return false;
@@ -243,30 +254,32 @@ class SimulatorHudAndBindingsMethods {
   }
 
   updateHUD() {
-    const elIas = document.getElementById('hud-ias');
-    const elAlt = document.getElementById('hud-alt');
-    const elHdg = document.getElementById('hud-hdg');
-    const elVsi = document.getElementById('hud-vsi');
-    const elN1 = document.getElementById('hud-n1');
-    const elFlaps = document.getElementById('hud-flaps');
-    const elGear = document.getElementById('hud-gear');
-    const elSpoilers = document.getElementById('hud-spoilers');
-    const elGForce = document.getElementById('hud-g');
-    const elStall = document.getElementById('hud-stall');
-    const elCam = document.getElementById('hud-cam');
-    const elRegion = document.getElementById('hud-region');
-    const elPapi = document.getElementById('hud-papi');
-    const elPapiItem = elPapi?.closest('[data-hud="papi"]');
+    const hudDom = this._hudDomCache ??= createHudElementCache();
+    const byId = id => hudDom.get(id);
+    const elIas = byId('hud-ias');
+    const elAlt = byId('hud-alt');
+    const elHdg = byId('hud-hdg');
+    const elVsi = byId('hud-vsi');
+    const elN1 = byId('hud-n1');
+    const elFlaps = byId('hud-flaps');
+    const elGear = byId('hud-gear');
+    const elSpoilers = byId('hud-spoilers');
+    const elGForce = byId('hud-g');
+    const elStall = byId('hud-stall');
+    const elCam = byId('hud-cam');
+    const elRegion = byId('hud-region');
+    const elPapi = byId('hud-papi');
+    const elPapiItem = elPapi?.closest?.('[data-hud="papi"]');
     const bomb = this.aircraftBomb?.();
-    const elBomb = document.getElementById('hud-bomb');
+    const elBomb = byId('hud-bomb');
     if (elBomb) {
-      elBomb.closest('[data-hud="bomb"]').hidden = !bomb;
-      if (bomb) elBomb.textContent = this.missileCombat?.playerBombReleased ? '0' : '1';
+      setHiddenIfChanged(elBomb.closest?.('[data-hud="bomb"]'), !bomb);
+      if (bomb) setTextIfChanged(elBomb, this.missileCombat?.playerBombReleased ? '0' : '1');
     }
-    const elAmmo = document.getElementById('hud-ammo');
-    const elAmmoItem = elAmmo?.closest('[data-hud="ammo"]');
-    const elKills = document.getElementById('hud-kills');
-    const elKillsItem = elKills?.closest('[data-hud="kills"]');
+    const elAmmo = byId('hud-ammo');
+    const elAmmoItem = elAmmo?.closest?.('[data-hud="ammo"]');
+    const elKills = byId('hud-kills');
+    const elKillsItem = elKills?.closest?.('[data-hud="kills"]');
     const hudConfig = this.activeHudConfig?.() ?? { preset: 'default' };
     const reflector = hudFlightOverlay(hudConfig) === 'reflector';
     const nextHudPreset = hudConfig.preset ?? 'default';
@@ -274,56 +287,54 @@ class SimulatorHudAndBindingsMethods {
       document.body.dataset.hudPreset = nextHudPreset;
     }
 
-    if (elIas) elIas.textContent = `${Math.round(this.telemetry.iasKnots)} KT`;
-    if (elAlt) elAlt.textContent = `${Math.round(this.telemetry.altitudeFt)} FT`;
-    if (elHdg) elHdg.textContent = `${Math.round(this.telemetry.headingDeg).toString().padStart(3, '0')}°`;
-    if (elVsi) elVsi.textContent = `${Math.round(this.telemetry.vsiFpm)} FPM`;
+    setTextIfChanged(elIas, `${Math.round(this.telemetry.iasKnots)} KT`);
+    setTextIfChanged(elAlt, `${Math.round(this.telemetry.altitudeFt)} FT`);
+    setTextIfChanged(elHdg, `${Math.round(this.telemetry.headingDeg).toString().padStart(3, '0')}°`);
+    setTextIfChanged(elVsi, `${Math.round(this.telemetry.vsiFpm)} FPM`);
     if (elN1) {
-      const n1Label = elN1.closest('[data-hud="n1"]')?.querySelector('.hud-label');
+      const n1Label = elN1.closest?.('[data-hud="n1"]')?.querySelector?.('.hud-label');
       if (hudEngineReadout(hudConfig) === 'propeller') {
         const rpm = resolvePropellerRpm(this.telemetry);
         const thrPct = Math.round(Math.max(0, Math.min(100, (this.telemetry.throttle ?? 0) * 100)));
-        if (n1Label) n1Label.textContent = rpm !== null ? 'THR / RPM' : 'THR';
-        elN1.textContent = rpm !== null ? `${thrPct}% · ${rpm}` : `${thrPct}%`;
+        setTextIfChanged(n1Label, rpm !== null ? 'THR / RPM' : 'THR');
+        setTextIfChanged(elN1, rpm !== null ? `${thrPct}% · ${rpm}` : `${thrPct}%`);
       } else {
-        if (n1Label) n1Label.textContent = 'ENG 1 N1';
-        elN1.textContent = `${Math.round(this.telemetry.engine1 ? this.telemetry.engine1.n1 : 22)}%`;
+        setTextIfChanged(n1Label, 'ENG 1 N1');
+        setTextIfChanged(elN1, `${Math.round(this.telemetry.engine1 ? this.telemetry.engine1.n1 : 22)}%`);
       }
     }
     const showCombatStrip = reflector || Boolean(this.combatActive?.());
-    if (elAmmoItem) elAmmoItem.hidden = !showCombatStrip;
+    setHiddenIfChanged(elAmmoItem, !showCombatStrip);
     if (elAmmo && showCombatStrip && this.missileCombat?.cannon) {
-      elAmmo.textContent = `${this.missileCombat.cannon.rounds}/${this.missileCombat.cannon.capacity}`;
-      elAmmo.className = this.missileCombat.cannon.rounds > 0 ? 'hud-val' : 'hud-val status-danger';
+      setTextIfChanged(elAmmo, `${this.missileCombat.cannon.rounds}/${this.missileCombat.cannon.capacity}`);
+      setClassNameIfChanged(elAmmo, this.missileCombat.cannon.rounds > 0 ? 'hud-val' : 'hud-val status-danger');
     }
-    if (elKillsItem) elKillsItem.hidden = !showCombatStrip;
+    setHiddenIfChanged(elKillsItem, !showCombatStrip);
     if (elKills && showCombatStrip && this.missileCombat) {
-      elKills.textContent = `${this.missileCombat.splashCount ?? 0}`;
+      setTextIfChanged(elKills, `${this.missileCombat.splashCount ?? 0}`);
     }
-    const apBar = document.getElementById('ap-bar');
-    if (apBar) apBar.hidden = reflector || hudConfig.showAutopilot === false;
-    if (elFlaps) elFlaps.textContent = `${Math.round(this.telemetry.flapDegree)}°`;
+    setHiddenIfChanged(byId('ap-bar'), reflector || hudConfig.showAutopilot === false);
+    setTextIfChanged(elFlaps, `${Math.round(this.telemetry.flapDegree)}°`);
     if (elGear) {
       const states = Object.values(this.telemetry.gearDamage || {});
       const failed = states.includes('collapsed');
       const damaged = states.includes('damaged');
-      elGear.textContent = failed ? 'FAIL' : damaged ? 'DMG' : this.telemetry.gearState > 0.95 ? 'DOWN' : (this.telemetry.gearState < 0.05 ? 'UP' : 'TRANS');
-      elGear.className = failed ? 'status-danger' : damaged ? 'status-amber' : this.telemetry.gearState > 0.95 ? 'status-green' : (this.telemetry.gearState < 0.05 ? 'status-dim' : 'status-amber');
+      setTextIfChanged(elGear, failed ? 'FAIL' : damaged ? 'DMG' : this.telemetry.gearState > 0.95 ? 'DOWN' : (this.telemetry.gearState < 0.05 ? 'UP' : 'TRANS'));
+      setClassNameIfChanged(elGear, failed ? 'status-danger' : damaged ? 'status-amber' : this.telemetry.gearState > 0.95 ? 'status-green' : (this.telemetry.gearState < 0.05 ? 'status-dim' : 'status-amber'));
     }
     if (elSpoilers) {
-      elSpoilers.textContent = this.telemetry.spoilers > 0.1 ? 'EXT' : 'ARM';
-      elSpoilers.className = this.telemetry.spoilers > 0.1 ? 'status-amber' : 'status-green';
+      setTextIfChanged(elSpoilers, this.telemetry.spoilers > 0.1 ? 'EXT' : 'ARM');
+      setClassNameIfChanged(elSpoilers, this.telemetry.spoilers > 0.1 ? 'status-amber' : 'status-green');
     }
     if (elGForce) {
       const gZ = this.telemetry.gForce ?? 1.0;
       const isGLOC = Boolean(this.telemetry.pilot?.isGLOC);
-      elGForce.textContent = isGLOC ? 'G-LOC' : `${gZ.toFixed(2)} G`;
-      elGForce.className = isGLOC ? 'hud-val status-danger' : (Math.abs(gZ) > 3.5 ? 'hud-val status-amber' : 'hud-val');
+      setTextIfChanged(elGForce, isGLOC ? 'G-LOC' : `${gZ.toFixed(2)} G`);
+      setClassNameIfChanged(elGForce, isGLOC ? 'hud-val status-danger' : (Math.abs(gZ) > 3.5 ? 'hud-val status-amber' : 'hud-val'));
     }
     if (elStall) {
       const nextDisplay = this.telemetry.isStalled ? 'block' : 'none';
-      if (elStall.style.display !== nextDisplay) {
-        elStall.style.display = nextDisplay;
+      if (setStylePropIfChanged(elStall, 'display', nextDisplay)) {
         this.flightUi?.requestLayout?.();
       }
     }
@@ -344,11 +355,10 @@ class SimulatorHudAndBindingsMethods {
       });
       const kind = carrier?.kind ?? 'papi';
       const visibilityChanged = elPapiItem.hidden !== (!carrier && !papi);
-      elPapiItem.hidden = !carrier && !papi;
-      const label = document.getElementById('hud-approach-label');
+      if (visibilityChanged) elPapiItem.hidden = !carrier && !papi;
+      const label = byId('hud-approach-label');
       if (label) {
-        const text = t(kind === 'papi' ? 'ui.hud.papi' : `ui.hud.carrier.${kind}`);
-        if (label.textContent !== text) label.textContent = text;
+        setTextIfChanged(label, t(kind === 'papi' ? 'ui.hud.papi' : `ui.hud.carrier.${kind}`));
       }
       if (elPapi.dataset.kind !== kind) {
         elPapi.replaceChildren();
@@ -364,32 +374,32 @@ class SimulatorHudAndBindingsMethods {
           elPapi.append(canvas, document.createElement('span'));
         }
         const text = t(`ui.hud.carrier.${carrier.state}`);
-        if (elPapi.lastElementChild.textContent !== text) elPapi.lastElementChild.textContent = text;
-        elPapi.setAttribute('aria-label', text);
+        setTextIfChanged(elPapi.lastElementChild, text);
+        setAttrIfChanged(elPapi, 'aria-label', text);
         drawCarrierApproachCue(elPapi.firstElementChild, carrier, this.totalSimTime ?? 0);
       } else if (papi) {
         if (elPapi.childElementCount !== papi.lights.length) {
           elPapi.replaceChildren(...papi.lights.map(() => document.createElement('span')));
         }
-        [...elPapi.children].forEach((light, index) => {
-          light.className = `papi-light ${papi.lights[index]}`;
-        });
-        elPapi.setAttribute('aria-label', `PAPI: ${papi.whiteCount} white, ${papi.lights.length - papi.whiteCount} red`);
+        const children = elPapi.children;
+        for (let index = 0; index < children.length; index++) {
+          setClassNameIfChanged(children[index], `papi-light ${papi.lights[index]}`);
+        }
+        setAttrIfChanged(elPapi, 'aria-label', `PAPI: ${papi.whiteCount} white, ${papi.lights.length - papi.whiteCount} red`);
       }
       if (visibilityChanged) this.flightUi?.requestLayout?.();
     }
-    const warning = document.getElementById('hud-warning');
+    const warning = byId('hud-warning');
     if (warning) {
       const alert = this.isCrashed ? null : this.telemetry.warnings?.[0];
       const nextHidden = !alert;
       const nextText = alert?.text || '';
-      const changed = warning.hidden !== nextHidden || (alert && warning.textContent !== nextText);
-      warning.textContent = nextText;
-      warning.hidden = nextHidden;
-      warning.style.color = alert?.priority >= 85 ? '#ff5555' : '#ffbe55';
-      if (changed) this.flightUi?.requestLayout?.();
+      const textChanged = setTextIfChanged(warning, nextText);
+      const hiddenChanged = setHiddenIfChanged(warning, nextHidden);
+      setStylePropIfChanged(warning, 'color', alert?.priority >= 85 ? '#ff5555' : '#ffbe55');
+      if (hiddenChanged || (alert && textChanged)) this.flightUi?.requestLayout?.();
     }
-    if (elCam) elCam.textContent = this.cameraSystem.getModeName();
+    setTextIfChanged(elCam, this.cameraSystem.getModeName());
     if (elRegion) {
       const missionValley = this.activeAirport === 'generated-valley';
       const x = this.position.x, z = this.position.z;
@@ -397,12 +407,11 @@ class SimulatorHudAndBindingsMethods {
         ? 'VAL'
         : (this.world?.regionCode?.(x, z) ?? this.activeMapPlace?.code ?? (this.activeMapPlace?.label ? 'MAP' : null));
       const key = missionValley ? 'valley.region' : this.world?.regionNameKey?.(x, z);
-      elRegion.textContent = code ?? '';
-      elRegion.title = key ? t(key) : (this.activeMapPlace?.label ?? '');
+      setTextIfChanged(elRegion, code ?? '');
+      setTitleIfChanged(elRegion, key ? t(key) : (this.activeMapPlace?.label ?? ''));
     }
-    const fuel = document.getElementById('hud-fuel');
-    if (fuel) fuel.textContent = `${Math.round(Math.max(0, Math.min(100, 100 * (this.telemetry.fuelKg || 0) / this.engines.fuelCapacityKg)))}%`;
-    const map = document.getElementById('pilotage-map');
+    setTextIfChanged(byId('hud-fuel'), `${Math.round(Math.max(0, Math.min(100, 100 * (this.telemetry.fuelKg || 0) / this.engines.fuelCapacityKg)))}%`);
+    const map = byId('pilotage-map');
     if (map) {
       const busanCruise = this.lastPresetType === 'busan'
         || (this.lastPresetType === 'cruise' && this.activeMapPlace?.pointId === 'busan');
@@ -410,10 +419,8 @@ class SimulatorHudAndBindingsMethods {
       const chartOrigin = chartSceneOrigin(this);
       const available = Boolean(chartOrigin)
         && !this.multiplayer?.active && !this.demoDirector?.isActive && !this.isCrashed;
-      if (map.hidden === available) {
-        map.hidden = !available;
-        const mapButton = document.getElementById('btn-pilotage-map');
-        if (mapButton) mapButton.hidden = !available;
+      if (setHiddenIfChanged(map, !available)) {
+        setHiddenIfChanged(byId('btn-pilotage-map'), !available);
       }
       if (!available && map.open) map.open = false;
       // The Busan cruise stays a chart-reading flight without landmark pins.
@@ -444,10 +451,7 @@ class SimulatorHudAndBindingsMethods {
     }
     this.updateAutopilotUI();
     const aircraftControlsDisabled = Boolean(this.controls?.aircraftControlsDisabled);
-    const bodyClassList = document.body?.classList;
-    if (bodyClassList && bodyClassList.contains?.('aircraft-controls-disabled') !== aircraftControlsDisabled) {
-      bodyClassList.toggle?.('aircraft-controls-disabled', aircraftControlsDisabled);
-    }
+    toggleClassIfChanged(document.body, 'aircraft-controls-disabled', aircraftControlsDisabled);
     updateControlState(this.telemetry, this.cameraSystem, {
       demoActive: Boolean(this.demoDirector?.isActive),
       controlsDisabled: this.controls.aircraftControlsDisabled || this.controls.inputBlocked || this.isCrashed,
@@ -478,41 +482,41 @@ class SimulatorHudAndBindingsMethods {
   }
 
   updateAutopilotUI() {
+    const hudDom = this._hudDomCache ??= createHudElementCache();
+    const byId = id => hudDom.get(id);
     const isReplaying = Boolean(this.replayDirector?.active);
     const apDisabled = Boolean(this.demoDirector?.isActive) || isReplaying;
-    const btnToggle = document.getElementById('btn-ap-toggle');
+    const btnToggle = byId('btn-ap-toggle');
     const appActive = this.autopilot.lateralMode === 'APP';
     const appArmed = this.autopilot.appArmed && !appActive;
     const approachLabel = appActive ? t('ap.app.active') : appArmed ? t('ap.app.armed') : '';
     if (btnToggle) {
-      btnToggle.disabled = apDisabled;
-      btnToggle.setAttribute('data-ap-state', this.autopilot.master ? 'ON' : 'OFF');
-      btnToggle.classList.toggle('ap-active', this.autopilot.master);
-      btnToggle.classList.toggle('ap-armed', appArmed);
+      setDisabledIfChanged(btnToggle, apDisabled);
+      setAttrIfChanged(btnToggle, 'data-ap-state', this.autopilot.master ? 'ON' : 'OFF');
+      toggleClassIfChanged(btnToggle, 'ap-active', this.autopilot.master);
+      toggleClassIfChanged(btnToggle, 'ap-armed', appArmed);
       const status = approachLabel || (this.autopilot.master
         ? ['ON', this.autopilot.annunciation()].filter(Boolean).join(' · ') : 'OFF');
       if (btnToggle.dataset.apStatus !== status) btnToggle.dataset.apStatus = status;
       if (document.body.classList.contains('flight-strip-v2')) {
         const label = btnToggle.getAttribute('aria-expanded') === 'true' ? 'ap.collapse' : 'ap.expand';
-        btnToggle.setAttribute('aria-label', `${t(label)} · ${status}`);
+        setAttrIfChanged(btnToggle, 'aria-label', `${t(label)} · ${status}`);
       }
     }
     if (isReplaying) {
-      const apPanel = document.getElementById('ap-panel');
+      const apPanel = byId('ap-panel');
       if (apPanel && !apPanel.hidden) {
-        document.getElementById('ap-bar')?.classList.add('ap-collapsed');
+        byId('ap-bar')?.classList.add('ap-collapsed');
         this.updateApToggleUI();
       }
     }
-    const elPhase = document.getElementById('hud-phase');
+    const elPhase = byId('hud-phase');
     if (elPhase) {
-      const text = t(`phase.${this.flightPhase().toLowerCase()}`);
-      if (elPhase.textContent !== text) elPhase.textContent = text;
+      setTextIfChanged(elPhase, t(`phase.${this.flightPhase().toLowerCase()}`));
     }
-    const elModes = document.getElementById('hud-ap-modes');
+    const elModes = byId('hud-ap-modes');
     if (elModes) {
-      const modes = this.autopilot.annunciation();
-      if (elModes.textContent !== modes) elModes.textContent = modes;
+      setTextIfChanged(elModes, this.autopilot.annunciation());
     }
     const pressed = {
       'btn-ap': this.autopilot.master,
@@ -522,16 +526,15 @@ class SimulatorHudAndBindingsMethods {
       'btn-ap-app': this.autopilot.lateralMode === 'APP' || this.autopilot.appArmed,
     };
     for (const [id, on] of Object.entries(pressed)) {
-      const btn = document.getElementById(id);
+      const btn = byId(id);
       if (!btn) continue;
-      btn.disabled = apDisabled || (id === 'btn-ap-app' && !APPROACH_DATA[this.telemetry.airportKey] && !on);
-      btn.classList.toggle('ap-active', on);
-      btn.classList.toggle('ap-armed', id === 'btn-ap-app' && appArmed);
+      setDisabledIfChanged(btn, apDisabled || (id === 'btn-ap-app' && !APPROACH_DATA[this.telemetry.airportKey] && !on));
+      toggleClassIfChanged(btn, 'ap-active', on);
+      toggleClassIfChanged(btn, 'ap-armed', id === 'btn-ap-app' && appArmed);
       if (id === 'btn-ap-app') {
-        const label = approachLabel || t('ap.app');
-        if (btn.textContent !== label) btn.textContent = label;
+        setTextIfChanged(btn, approachLabel || t('ap.app'));
       }
-      btn.setAttribute('aria-pressed', String(on));
+      setAttrIfChanged(btn, 'aria-pressed', String(on));
     }
   }
 

@@ -8,6 +8,7 @@
  */
 
 import { CameraSystem } from '../cameras/CameraSystem.js';
+import { setCssVarIfChanged, toggleClassIfChanged } from '../ui/hudDomWrite.js';
 
 export class PilotPhysiologyFx {
   constructor(domElement = null) {
@@ -16,6 +17,7 @@ export class PilotPhysiologyFx {
     this.grayoutLayer = null;
     this.tunnelLayer = null;
     this.redoutLayer = null;
+    this._cssVarCache = new Map();
 
     this.tunnelRatio = 0.0;
     this.grayoutAlpha = 0.0;
@@ -59,7 +61,8 @@ export class PilotPhysiologyFx {
     this.blurPx = 0.0;
 
     if (this.element) {
-      this.element.classList.remove('active');
+      this._cssVarCache.clear();
+      toggleClassIfChanged(this.element, 'active', false);
       this.element.style.removeProperty('--tunnel-inner');
       this.element.style.removeProperty('--tunnel-outer');
       this.element.style.removeProperty('--blackout-edge');
@@ -116,23 +119,24 @@ export class PilotPhysiologyFx {
     if (!this.element) return;
 
     if (hasEffect) {
-      this.element.classList.add('active');
+      toggleClassIfChanged(this.element, 'active', true);
       const edgeAlpha = Math.min(1.0, 0.85 * (effectiveTunnel + this.blackoutAlpha));
       const outerAlpha = Math.min(1.0, effectiveTunnel * 1.3 + this.blackoutAlpha);
+      const cache = this._cssVarCache;
 
-      this.element.style.setProperty('--tunnel-inner', `${innerRadius.toFixed(1)}%`);
-      this.element.style.setProperty('--tunnel-outer', `${outerRadius.toFixed(1)}%`);
-      this.element.style.setProperty('--blackout-edge', edgeAlpha.toFixed(3));
-      this.element.style.setProperty('--blackout-outer', outerAlpha.toFixed(3));
-      this.element.style.setProperty('--blackout-fill', this.blackoutAlpha.toFixed(3));
-      this.element.style.setProperty('--g-grayout', this.grayoutAlpha.toFixed(3));
-      this.element.style.setProperty('--g-blur', `${this.blurPx.toFixed(1)}px`);
-      this.element.style.setProperty('--redout-opacity', this.redoutAlpha.toFixed(3));
-      this.element.style.setProperty('--redout-center', (0.35 * this.redoutAlpha).toFixed(3));
-      this.element.style.setProperty('--redout-edge', (0.85 * this.redoutAlpha).toFixed(3));
-      this.element.style.setProperty('--redout-outer', (0.95 * this.redoutAlpha).toFixed(3));
+      setCssVarIfChanged(this.element, '--tunnel-inner', `${innerRadius.toFixed(1)}%`, cache);
+      setCssVarIfChanged(this.element, '--tunnel-outer', `${outerRadius.toFixed(1)}%`, cache);
+      setCssVarIfChanged(this.element, '--blackout-edge', edgeAlpha.toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--blackout-outer', outerAlpha.toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--blackout-fill', this.blackoutAlpha.toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--g-grayout', this.grayoutAlpha.toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--g-blur', `${this.blurPx.toFixed(1)}px`, cache);
+      setCssVarIfChanged(this.element, '--redout-opacity', this.redoutAlpha.toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--redout-center', (0.35 * this.redoutAlpha).toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--redout-edge', (0.85 * this.redoutAlpha).toFixed(3), cache);
+      setCssVarIfChanged(this.element, '--redout-outer', (0.95 * this.redoutAlpha).toFixed(3), cache);
     } else {
-      this.element.classList.remove('active');
+      toggleClassIfChanged(this.element, 'active', false);
     }
   }
 
