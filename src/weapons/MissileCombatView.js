@@ -370,6 +370,7 @@ export class SmokeTrail {
           ].join('\n'),
         );
     };
+    this.material.customProgramCacheKey = () => 'missile-smoke-plume-v1';
     this.points = new THREE.Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.name = 'SmokeTrail';
@@ -592,6 +593,7 @@ export class MissileSmokeTrail {
       );
     };
 
+    this.material.customProgramCacheKey = () => 'missile-smoke-trail-v1';
     this.points = new THREE.Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.name = 'MissileSmokeTrail';

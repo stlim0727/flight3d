@@ -650,6 +650,7 @@ export class Terrain {
       );
     };
 
+    terrainMat.customProgramCacheKey = () => `valley-terrain-${this.quality}-v1`;
     applyFarSunShadow(terrainMat);
     this.material = terrainMat;
     this.mesh = castFarSunShadow(new THREE.Mesh(this.geometry, terrainMat));
