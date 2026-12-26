@@ -507,3 +507,31 @@ test('trackStartupTrace stays a silent no-op once analytics is torn down', () =>
   _resetAnalyticsForTesting(null);
   trackStartupTrace({ readyMs: 1 });
 });
+
+test('dump and report reconcile ready when booting class was removed before MutationObserver fired', () => {
+  _resetAnalyticsForTesting(null);
+  const g = fixture();
+  const latency = { state: { marks: { 'stage:3': 28541, initialized: 28709 } }, mark(name) { this.state.marks[name] = g.currentTime; } };
+  const monitor = withWindow(g, () => {
+    const m = install(latency, g);
+    // While .booting is still present, initialized mark alone must not fake ready.
+    g.currentTime = 33980;
+    const midBootDump = m.dump();
+    assert.equal(midBootDump.readyMs, null);
+    assert.equal(midBootDump.report.outcome, 'never-ready');
+    assert.equal(midBootDump.report.readySource, 'never');
+    assert.equal(midBootDump.report.boot.marks.ready, undefined);
+    assert.equal(midBootDump.report.boot.marks.initialized, 28709);
+
+    // Removing .booting without firing MutationObserver still reconciles synchronously.
+    g.currentTime = 36200;
+    g.document.body.classList.remove('booting');
+    const postReadyDump = m.dump();
+    assert.equal(postReadyDump.readyMs, 36200);
+    assert.equal(postReadyDump.report.outcome, 'ready');
+    assert.equal(postReadyDump.report.readySource, 'booting-class');
+    assert.equal(m.report().outcome, 'ready');
+    return m;
+  });
+  monitor.dispose();
+});

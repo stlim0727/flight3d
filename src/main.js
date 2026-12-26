@@ -2097,6 +2097,8 @@ class FlightSimulator {
     if (this.devPanelTimer >= .2) { this.developerPanel?.refresh(); this.devPanelTimer = 0; }
 
     // High-rate substepping for rock-solid flight physics
+    const bd = measureFlight ? {} : null;
+    let bdT = bd ? performance.now() : 0;
     const poseDriver = this.activePoseDriver();
     if (poseDriver) {
       this.physicsAccumulator = 0;
@@ -2124,6 +2126,7 @@ class FlightSimulator {
         return;
       }
     }
+    if (bd) { const n = performance.now(); bd.physics = n - bdT; bdT = n; }
 
     this.airportStreamer?.update({
       x: this.position.x,
@@ -2138,6 +2141,7 @@ class FlightSimulator {
     }
 
     this.updateRegionMounting?.();
+    if (bd) { const n = performance.now(); bd.streaming = n - bdT; bdT = n; }
 
     // Keep the lobby backdrop alive: re-arm the demo after it ends.
     this.gameFlow.update(frameDelta);
@@ -2154,6 +2158,7 @@ class FlightSimulator {
     // A parked replay still draws its frozen pose; spinning fans, propellers and
     // strobes over that pose would be motion the recorded clock no longer has.
     // Scale by replay speed so rotors and props match slow-motion and fast-forward playback.
+    if (bd) bdT = performance.now();
     const visualDt = this.replayDirector?.active
       ? (this.replayDirector.playbackHeld ? 0 : frameDelta * (this.replayDirector.speed || 1))
       : frameDelta;
@@ -2161,6 +2166,7 @@ class FlightSimulator {
     this.flushAircraftDents();
     this.renderPose.apply(this.aircraft.group, this.position, this.quaternion,
       this.physicsAccumulator / this.physicsDt);
+    if (bd) { const n = performance.now(); bd.aircraft = n - bdT; bdT = n; }
 
     // 1b. Air-to-air combat advances on its own fixed 120 Hz clock so a slow
     // render frame cannot tunnel a missile through the proximity fuse.
@@ -2187,6 +2193,7 @@ class FlightSimulator {
     const cameraAnchor = spectating?.refresh(this.missileCombat) ?? this.aircraft.group;
     this.addonScenarioDriver?.syncUi?.();
     const fixedSpectatorView = spectating?.followed?.fixedView;
+    if (bd) { const n = performance.now(); bd.combat = n - bdT; bdT = n; }
 
     // 4. Update Cockpit Visibility & Audio
     let isCockpit = this.cameraSystem.mode === CameraSystem.MODES.COCKPIT;
@@ -2208,9 +2215,11 @@ class FlightSimulator {
 
     // 2. Update Flight Instrument Canvas Displays
     // In ultraLow mode while outside cockpit, skip 2D canvas redraws to save CPU and texture uploads.
+    if (bd) bdT = performance.now();
     if (isCockpit || this.renderQuality !== 'ultraLow') {
       this.updateFlightDisplays();
     }
+    if (bd) { const n = performance.now(); bd.displays = n - bdT; bdT = n; }
 
     // 3. Update Environment Animations & Explosion Particles
     if (!['lukla', 'patagonia'].includes(this.activeAirport)) {
@@ -2229,8 +2238,9 @@ class FlightSimulator {
       });
     }
     this.sky.updateSun(this.position, this.camera.position);
+    if (bd) { const n = performance.now(); bd.environment = n - bdT; bdT = n; }
     if (this._geoLayers) {
-      if (measureFlight) {
+      if (bd) {
         const t0 = performance.now();
         this._geoLayers.updateOpenWorldTerrain(this);
         const t1 = performance.now();
@@ -2243,13 +2253,12 @@ class FlightSimulator {
         const t4 = performance.now();
         this._geoLayers.updateGeographicLandmarks(this);
         const t5 = performance.now();
-        this._frameUpdateBreakdown = {
-          terrain: t1 - t0,
-          buildings: t2 - t1,
-          roads: t3 - t2,
-          green: t4 - t3,
-          landmarks: t5 - t4,
-        };
+        bd.terrain = t1 - t0;
+        bd.buildings = t2 - t1;
+        bd.roads = t3 - t2;
+        bd.green = t4 - t3;
+        bd.landmarks = t5 - t4;
+        bdT = t5;
       } else {
         this._geoLayers.updateOpenWorldTerrain(this);
         this._geoLayers.updateParisShowcase(this);
@@ -2264,6 +2273,7 @@ class FlightSimulator {
       if (!this.replayDirector.roomEffects) this.explosionSystem.update(frameDelta);
       this.tireSmokeSystem.update(frameDelta);
     }
+    if (bd) { const n = performance.now(); bd.effects = n - bdT; bdT = n; }
 
     const isLookingAway = isCockpit && this.cameraSystem.isLookingAwayFromCenter();
     const isPhotoCockpit = isCockpit && this.cameraSystem.photoCockpit && this.cameraSystem.supportsPhotoCockpit && !isLookingAway;
@@ -2307,6 +2317,7 @@ class FlightSimulator {
         this.cockpitPhotoOverlay.update(this.telemetry);
       }
     }
+    if (bd) { const n = performance.now(); bd.cockpit = n - bdT; bdT = n; }
     // 6. Update Camera System & Dynamic FOV (60° in cockpit eliminates fisheye speed distortion)
     let targetFov = isCockpit ? 60 : 54;
     const aspect = this.camera.aspect || (window.innerWidth / (window.innerHeight || 1));
@@ -2322,6 +2333,7 @@ class FlightSimulator {
     this.mobileHeadTracking?.update(performance.now());
     this.cameraSystem.update(frameDelta, cameraAnchor, spectating ? {} : this.telemetry,
       (x, z) => this.currentTerrain.getHeight(x, z), fixedSpectatorView);
+    if (bd) { const n = performance.now(); bd.camera = n - bdT; bdT = n; }
     // Audio samples the camera after its motion for this frame, so the
     // listener displacement and frameDelta share one time base.
     const cameraToAircraftMeters = this.camera.position.distanceTo(this.aircraft.group.position);
@@ -2332,26 +2344,26 @@ class FlightSimulator {
         camera: this.camera,
         timeScale: this.replayDirector?.active ? this.replayDirector.speed : 1,
       });
+    if (bd) { const n = performance.now(); bd.audio = n - bdT; bdT = n; }
     this.foliage?.updateCityLod(this.world?.coastalLocalCamera(this.camera.position) ?? this.camera.position);
+    if (bd) { const n = performance.now(); bd.foliage = n - bdT; bdT = n; }
 
     // 7. Update HTML HUD & Diagnostics Inspector & Touch Controls
-    const hudT0 = measureFlight ? performance.now() : 0;
     this.updateHUD();
     this.landmarkPins ??= new LandmarkPins(document.getElementById('landmark-pins'));
     this.landmarkPins.update(this, this.gameFlow.state === FLOW.FLIGHT && !this.startingFlight && !this.isCrashed && !this.pilotageFlight);
-    if (measureFlight && this._frameUpdateBreakdown) {
-      this._frameUpdateBreakdown.hud = performance.now() - hudT0;
-      this.flightPerformance.addBreakdown(this._frameUpdateBreakdown);
-      this._frameUpdateBreakdown = null;
-    }
+    if (bd) { const n = performance.now(); bd.hud = n - bdT; bdT = n; }
     this.touchControls.updateUI();
     this.diagnostics.update(frameDelta, this.telemetry);
     this.pilotPhysiologyFx?.update(this.cameraSystem?.mode, this.telemetry?.pilot, this.playerLocalizedDamage?.cockpitHits === 1);
     this.loadingPanel.update();
+    if (bd) { const n = performance.now(); bd.uiMisc = n - bdT; bdT = n; }
 
     this.foliage?.update(this.world?.coastalLocalCamera(this.camera.position) ?? this.camera.position);
+    if (bd) { const n = performance.now(); bd.foliage += n - bdT; bdT = n; }
 
     this.multiplayer?.update();
+    if (bd) bd.multiplayer = performance.now() - bdT;
 
     // 8. Render 3D Scene
     // After a quality change, hold the draw while its new programs link off the main thread.
@@ -2359,6 +2371,7 @@ class FlightSimulator {
       this.updateCrashDebrief(frameDelta);
       return;
     }
+    if (bd) this.flightPerformance.addBreakdown(bd);
     const measuredRender = measureFlight || !this.hasRenderedFirstFrame || Boolean(this.frameTransitions?.pending);
     const renderStart = measuredRender ? performance.now() : 0;
     if (!this.hasRenderedFirstFrame) inputLatency?.mark('startup-render-start');
@@ -2832,7 +2845,7 @@ async function initFlightSimulator() {
       if (/addon|checksum|manifest/i.test(message)) window.addonStartupError = message;
       showStartupError(error);
     }
-    inputLatency?.mark('ready');
+    inputLatency?.mark('initialized');
   }
 }
 
