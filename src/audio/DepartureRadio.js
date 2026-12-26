@@ -31,6 +31,7 @@ export class DepartureRadio {
   }
 
   preload() {
+    if (this.silenced || this.muted() || !this.context()) return Promise.resolve([]);
     return Promise.allSettled(Object.keys(this.radioConfig).map(stage => this.load(stage)));
   }
 
