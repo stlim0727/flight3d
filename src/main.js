@@ -26,6 +26,7 @@ import { CockpitShadowDemo } from './director/CockpitShadowDemo.js';
 import { ReplayDirector } from './director/ReplayDirector.js';
 import { CockpitOcclusion } from './aircraft/CockpitOcclusion.js';
 import { BOEING_737_800, registerAddonAircraft, resolveAircraftConfig, unregisterAddonAircraft } from './config/aircraftConfigs.js';
+import { createAircraftFactoryRegistry } from './core/aircraftFactoryRegistry.js';
 import { BODY_SUPPORT_POINTS, resolveBodySupportPoints } from './physics/groundContacts.js';
 import { Aerodynamics, createAeroResult } from './physics/Aerodynamics.js';
 import { PilotPhysiology } from './physics/PilotPhysiology.js';
@@ -822,7 +823,8 @@ class FlightSimulator {
     // frame 1 does not recompile every lit shader for a changed light count.
     this.currentAirport?.updateRenderLights?.(
       this.camera.position.y,
-      this.currentAircraftId === 'F16' && Boolean(RENDER_QUALITY[this.renderQuality]?.limitF16AirportLights),
+      this.hasAircraftCapability(this.currentAircraftId, 'light-budget')
+        && Boolean(RENDER_QUALITY[this.renderQuality]?.limitF16AirportLights),
     );
     await startupDetail('startup.detail.shaders');
     inputLatency?.mark('startup-shaders-start');
@@ -1499,6 +1501,32 @@ class FlightSimulator {
    * shared: a model only draws into them while it is the active aircraft, so building a
    * second one ahead of the user's pick costs memory but cannot disturb the current view.
    */
+  ensureAircraftFactoryRegistry() {
+    if (!this.aircraftFactoryRegistry) {
+      this.aircraftFactoryRegistry = createAircraftFactoryRegistry({
+        factories: {
+          F16: () => new F16(),
+          MD500: () => new MD500(),
+          C172: ctx => new Cessna172(ctx.pfdCanvas, ctx.ndCanvas),
+          B738: ctx => new Boeing737(
+            ctx.pfdCanvas,
+            ctx.ndCanvas,
+            ctx.eicasCanvas,
+            ctx.mcpCanvas,
+            ctx.isfdCanvas,
+            ctx.cduCanvas,
+            ctx.addon?.livery ? { customLivery: ctx.addon.livery } : {}
+          ),
+        },
+      });
+    }
+    return this.aircraftFactoryRegistry;
+  }
+
+  hasAircraftCapability(aircraftId, capability) {
+    return this.ensureAircraftFactoryRegistry().hasCapability(aircraftId, capability);
+  }
+
   buildAircraftInstance(aircraftId) {
     const addon = this.addonAircraftDescriptors?.get(aircraftId)
       ?? pinnedAddonAircraftList(this.pinnedAddonPack).find(item => item.id === aircraftId)
@@ -1511,22 +1539,16 @@ class FlightSimulator {
         ndCanvas: this.ndCanvas,
         verifiedGltfLoader: this.verifiedGltfLoader,
       })
-      : visualId === 'F16'
-      ? new F16()
-      : visualId === 'MD500'
-        ? new MD500()
-      : visualId === 'C172'
-        ? new Cessna172(this.pfdCanvas, this.ndCanvas)
-        : new Boeing737(
-          this.pfdCanvas,
-          this.ndCanvas,
-          this.eicasCanvas,
-          this.mcpCanvas,
-          this.isfdCanvas,
-          this.cduCanvas,
-          addon?.livery ? { customLivery: addon.livery } : {}
-        );
-    if (!useAddonVisuals && addon?.livery && visualId !== 'B738' && instance.ready) {
+      : this.ensureAircraftFactoryRegistry().createModel(visualId, {
+        pfdCanvas: this.pfdCanvas,
+        ndCanvas: this.ndCanvas,
+        eicasCanvas: this.eicasCanvas,
+        mcpCanvas: this.mcpCanvas,
+        isfdCanvas: this.isfdCanvas,
+        cduCanvas: this.cduCanvas,
+        addon,
+      }, 'B738');
+    if (!useAddonVisuals && addon?.livery && !this.hasAircraftCapability(visualId, 'custom-livery') && instance.ready) {
       instance.ready.then(() => {
         const model = instance.gltfModel ?? instance.gltfGroup;
         if (model) applyAircraftLivery(model, instance.group, instance.gltfGroup ?? instance.group, addon.livery);
@@ -1746,7 +1768,7 @@ class FlightSimulator {
   }
 
   syncHelicopterMode(aircraftId) {
-    const isHelicopter = aircraftId === 'MD500';
+    const isHelicopter = this.hasAircraftCapability(aircraftId, 'rotorcraft');
     if (isHelicopter) {
       this.helicopterPhysics ??= new HelicopterPhysics();
       const groundHeightAt = (x, z) =>
@@ -1890,7 +1912,7 @@ class FlightSimulator {
   }
 
   aircraftHasGuns() {
-    if (this.currentAircraftId === 'F16') return true;
+    if (this.hasAircraftCapability(this.currentAircraftId, 'guns')) return true;
     const config = resolveAircraftConfig(this.currentAircraftId);
     return Boolean(config?.weapons?.guns?.length);
   }
@@ -1904,7 +1926,7 @@ class FlightSimulator {
   }
 
   aircraftHasMissiles() {
-    if (this.currentAircraftId === 'F16') return true;
+    if (this.hasAircraftCapability(this.currentAircraftId, 'missiles')) return true;
     const config = resolveAircraftConfig(this.currentAircraftId);
     return config?.weapons?.missiles === true;
   }
