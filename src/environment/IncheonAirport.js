@@ -2,6 +2,7 @@ import { loadSihwaRegion } from '../geospatial/SihwaRegion.js';
 import { loadIncheonTerrain } from '../geospatial/IncheonTerrain.js';
 import { createSihwaScenery } from './SihwaScenery.js';
 import { createDepartureJetBridge, createJetBridgeMaterials, findTerminalZ } from './DepartureJetBridge.js';
+import { batchStaticCockpit } from '../aircraft/StaticCockpitBatch.js';
 import * as THREE from 'three';
 import { AirportNightLighting } from './AirportNightLighting.js';
 import { DEPARTURE_GATE } from '../config/incheonDeparture.js';
@@ -145,7 +146,8 @@ export async function loadIncheonAirport(base, options = {}) {
   const terminalPoly = patch.features.find(f=>f.id==='relation/3917466')?.parts[0];
   const nearbyTerminalStands = parkedStands.filter(s => s.area === 'terminal'
     && Math.hypot(s.x - DEPARTURE_GATE.x, s.z - DEPARTURE_GATE.z) < 300);
-  const standBridgeGroups = [];
+  const standBridgesRoot = new THREE.Group();
+  standBridgesRoot.name = 'incheon-stand-jetbridges';
   for (const stand of nearbyTerminalStands) {
     const tz = terminalPoly ? findTerminalZ(stand, terminalPoly) : -48;
     const standBridge = createDepartureJetBridge(INCHEON_AIRFIELD.elevationM, stand, {
@@ -153,10 +155,12 @@ export async function loadIncheonAirport(base, options = {}) {
       terminalZ: tz,
       extension: 1,
       materials: bridgeMaterials,
+      static: true,
     });
-    group.add(standBridge.group);
-    standBridgeGroups.push(standBridge.group);
+    standBridgesRoot.add(standBridge.group);
   }
+  batchStaticCockpit(standBridgesRoot);
+  group.add(standBridgesRoot);
   const parked=new IncheonParkedAirliners(parkedStands,INCHEON_AIRFIELD.elevationM);
   group.add(parked.group);parked.load(import.meta.env?.BASE_URL??'/');
   const gazeTargets = [
@@ -164,7 +168,7 @@ export async function loadIncheonAirport(base, options = {}) {
     { object: t2Buildings, kind: 'building' },
     { object: texturedBuildings, kind: 'building' },
     { object: departureBridge.group, kind: 'building' },
-    ...standBridgeGroups.map(bridgeGroup => ({ object: bridgeGroup, kind: 'building' })),
+    { object: standBridgesRoot, kind: 'building' },
   ];
   const COLLIDER_CELL_M = 256;
   const colliderCellKey = (cx, cz) => (cx + 1048576) * 2097152 + cz + 1048576;

@@ -36,3 +36,16 @@ test('stand jet bridge attaches to arbitrary terminal stands and docks flush wit
   assert.ok(Math.hypot(dock.x - b.door.x, dock.z - b.door.z) < 0.001);
   assert.equal(b.extension, 1);
 });
+
+test('static stand jet bridge merges fixed hierarchy into minimal draw calls', () => {
+  const stand = { id: 'P02', x: 145.56, z: -244.83, yaw: 1.25 };
+  const animated = createDepartureJetBridge(7, stand, { terminalZ: -58, extension: 1 });
+  const baked = createDepartureJetBridge(7, stand, { terminalZ: -58, extension: 1, static: true });
+  const countMeshes = root => {
+    let n = 0;
+    root.traverse(o => { if (o.isMesh && o.geometry?.attributes?.position?.count > 0) n++; });
+    return n;
+  };
+  assert.ok(countMeshes(baked.group) <= 7, `static bridge should batch to <=7 meshes, got ${countMeshes(baked.group)}`);
+  assert.ok(countMeshes(baked.group) < countMeshes(animated.group), 'static bridge should have fewer draw calls than animated bridge');
+});

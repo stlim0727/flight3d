@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { addPilotArms, harnessGeometry } from './pilotFlightGear.js';
+import { batchStaticCockpit } from './StaticCockpitBatch.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // F-16 ACES II seat recline angle (30 degrees from vertical)
@@ -649,6 +650,12 @@ export async function loadPilotModel(variant = 'f16') {
         const gltf = await loader.loadAsync(url);
         const scene = gltf.scene || gltf.scenes?.[0];
         if (scene) {
+          // Batch rigid sub-meshes by material inside each articulated part (67 → ~21 draws)
+          // while keeping Pilot_Seat, Pilot_Body, and Pilot_Head independently controllable.
+          for (const partName of ['Pilot_Seat', 'Pilot_Body', 'Pilot_Head']) {
+            const part = scene.getObjectByName(partName);
+            if (part) batchStaticCockpit(part);
+          }
           pilotTemplates.set(variant, scene);
           return scene;
         }

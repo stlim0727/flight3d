@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticCockpit } from '../aircraft/StaticCockpitBatch.js';
 import { createRoomLightTexture, shadeWindowRooms } from './WindowRoomLighting.js';
 
 const WINDOW_WARM = new THREE.Color(0xfff4e8);
@@ -21,8 +22,11 @@ export class AirportNightLighting {
     this.level = 0;
     this.roomTexture = createRoomLightTexture();
     this.roomLevel = { value: 0 };
+    this.poleMaterial = new THREE.MeshStandardMaterial({ color: 0x596574, roughness: .8 });
+    this.headMaterial = new THREE.MeshStandardMaterial({ color: 0xe4ddc9, emissive: 0xffd69a, emissiveIntensity: 0 });
     for (const runway of runways) this.addRunway(runway);
     for (const lamp of lamps) this.addLamp(lamp);
+    if (this.lamps.length > 1) batchStaticCockpit(this.group);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.sources.flatMap(s => s.position), 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.sources.flatMap(s => s.color), 3));
@@ -100,11 +104,9 @@ export class AirportNightLighting {
   }
 
   addLamp({ x, y, z, height = 10, target = [x, y, z] }) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.12, .22, height, 6),
-      new THREE.MeshStandardMaterial({ color: 0x596574, roughness: .8 }));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.12, .22, height, 6), this.poleMaterial);
     pole.position.set(x, y + height / 2, z);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(1.8, .25, 1),
-      new THREE.MeshStandardMaterial({ color: 0xe4ddc9, emissive: 0xffd69a, emissiveIntensity: 0 }));
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1.8, .25, 1), this.headMaterial);
     head.position.set(x, y + height, z);
     const light = new THREE.SpotLight(0xffdfb0, 0, height * 6, Math.PI / 3, .7, 2);
     light.position.copy(head.position);
@@ -139,9 +141,9 @@ export class AirportNightLighting {
     this.level = nightLightLevel(sunHeight);
     this.material.uniforms.brightness.value = this.level;
     this.roomLevel.value = this.level;
-    for (const { light, head, maximum } of this.lamps) {
+    this.headMaterial.emissiveIntensity = this.level * 2;
+    for (const { light, maximum } of this.lamps) {
       light.intensity = maximum * this.level;
-      head.material.emissiveIntensity = this.level * 2;
     }
     for (const [material, base] of this.windows) {
       material.emissive.copy(base.color).lerp(WINDOW_WARM, this.level);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticCockpit } from '../aircraft/StaticCockpitBatch.js';
 import { DEPARTURE_GATE } from '../config/incheonDeparture.js';
 import { pointInRing } from '../geospatial/incheonDressing.js';
 
@@ -136,5 +137,10 @@ export function createDepartureJetBridge(groundHeight, gate = DEPARTURE_GATE, op
     support.position.z=end-3;
   }};
   bridge.setExtension(options.extension ?? 0);
+  if (options.static) {
+    batchStaticCockpit(group);
+  } else {
+    batchStaticCockpit(group, [middle, inner, cab, support]);
+  }
   return bridge;
 }

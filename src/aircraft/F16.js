@@ -11,6 +11,7 @@ import { applyFlatShading, RENDER_QUALITY } from '../config/renderQuality.js';
 import { CockpitHudCanvas, configureF16HudMesh } from './CockpitHudCanvas.js';
 import { bindGltfControlSurfaces, updateGltfControlSurfaces } from './GltfControlSurfaces.js';
 import { createMissileMesh, createPylonMesh, preloadMissileModels } from '../weapons/missileGeometry.js';
+import { batchStaticCockpit } from './StaticCockpitBatch.js';
 import { F16_MISSILE_STATIONS } from '../weapons/missileSpecs.js';
 import { createPilotMesh, setPilotCockpitMode, updatePilotDynamics, F16_PILOT_OFFSET } from './pilotGeometry.js';
 
@@ -202,6 +203,9 @@ export class F16 {
       this.pylonsGroup.add(pylon);
       return pylon;
     });
+    // Merge all six permanently-attached pylons by material (28 → 5 draw calls)
+    // while keeping each station group intact in this.pylonMeshes.
+    batchStaticCockpit(this.pylonsGroup);
     // Six rail stations keep their missiles resident; launch only toggles the
     // mesh until a preset reset re-arms every station.
     this.missilesGroup = new THREE.Group();

@@ -142,6 +142,9 @@ test('createPylonMesh creates authentic pylons for all 6 F-16 stations', () => {
 test('F-16 transforms into empty pylons after missile launch', () => {
   const f16 = new F16({ exteriorOnly: true });
   assert.equal(f16.pylonMeshes.length, 6, 'F16 must have 6 pylon meshes');
+  let pylonDrawMeshes = 0;
+  f16.pylonsGroup.traverse(o => { if (o.isMesh && o.geometry?.attributes?.position?.count > 0) pylonDrawMeshes++; });
+  assert.ok(pylonDrawMeshes <= 6, `F16 permanent pylons should batch across stations (<=6 draw meshes), got ${pylonDrawMeshes}`);
   assert.equal(f16.missileMeshes.length, 6, 'F16 must have 6 missile meshes');
   assert.ok(f16.pylonsGroup.visible, 'Pylons group must be visible');
 
