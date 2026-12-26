@@ -511,7 +511,10 @@ test('trackStartupTrace stays a silent no-op once analytics is torn down', () =>
 test('dump and report reconcile ready when booting class was removed before MutationObserver fired', () => {
   _resetAnalyticsForTesting(null);
   const g = fixture();
-  const latency = { state: { marks: { 'stage:3': 28541, initialized: 28709 } }, mark(name) { this.state.marks[name] = g.currentTime; } };
+  const latency = {
+    state: { marks: { 'stage:3': 28541, initialized: 28709 }, longTasks: [] },
+    mark(name) { this.state.marks[name] = g.currentTime; },
+  };
   const monitor = withWindow(g, () => {
     const m = install(latency, g);
     // While .booting is still present, initialized mark alone must not fake ready.
