@@ -85,6 +85,10 @@ test('streamed terrain levels the lake bed and reports one water level', async (
   world.raster = () => Promise.resolve(raster);
   world.fetchWater = () => Promise.resolve(mask);
   await world.load({ x, y, key: `${x}/${y}` });
+  // Water masks stream independently of elevation; apply the mask and let the
+  // levelled lake rebuild finish.
+  await world.retryWater({ x, y, key: `${x}/${y}` }, world.tiles.get(`${x}/${y}`));
+  await new Promise(resolve => setTimeout(resolve, 20));
   const level = world.lakes.levelAt(...local(0.5, 0.5));
   assert.ok(Number.isFinite(level));
   for (const [fx, fy] of [[0.42, 0.45], [0.5, 0.5], [0.58, 0.55]]) {

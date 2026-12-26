@@ -1311,3 +1311,92 @@ test('loadImageryDetail flips ImageBitmap rows during decode and sets flipY fals
     globalThis.createImageBitmap = originalCreateImageBitmap;
   }
 });
+
+test('load completes without blocking on fetchWater and schedules immediate retryWater', async () => {
+  let fetchWaterCalls = 0;
+  const world = new OpenWorldTerrain({ origin, protectedAreas: [] });
+  world.raster = async () => flat(10);
+  world.fetchWater = () => {
+    fetchWaterCalls += 1;
+    return new Promise(() => {}); // Never resolves.
+  };
+  const key = `${x}/${y}`;
+  await world.load({ x, y, key });
+  const entry = world.tiles.get(key);
+  assert.ok(entry, 'tile mesh should load without waiting for water fetch');
+  assert.equal(fetchWaterCalls, 0, 'load must not invoke fetchWater');
+  assert.equal(entry.water, undefined);
+  assert.equal(entry.waterRetryAt, 0, 'retryWater should be eligible immediately');
+  assert.equal(world.pending.size, 0);
+
+  // Rebuilding a tile with an already-loaded water mask preserves it.
+  const loadedMask = new Uint8Array(512 * 512);
+  loadedMask.alphaOnly = true;
+  entry.water = loadedMask;
+  await world.load({ x, y, key });
+  const rebuilt = world.tiles.get(key);
+  assert.equal(rebuilt.water, loadedMask);
+  assert.ok(rebuilt.waterRetryAt > 0);
+  world.dispose();
+});
+
+test('retryWater applies 512x512 alpha-only water mask using its actual dimensions', async () => {
+  const world = new OpenWorldTerrain({ origin, protectedAreas: [] });
+  const project = world.project;
+  const { geometry } = buildOpenTerrainTile({
+    x, y, raster: flat(0), east: flat(0), south: flat(0), southeast: flat(0),
+    water: undefined, project, level: 11, subdivisions: 8,
+  });
+  const mask = new Uint8Array(512 * 512);
+  mask.alphaOnly = true;
+  for (let row = 0; row < 512; row++) {
+    for (let col = 256; col < 512; col++) {
+      mask[row * 512 + col] = 255;
+    }
+  }
+  const key = `${x}/${y}`;
+  const entry = {
+    x, y, mesh: new Mesh(geometry), fullGeometry: geometry,
+    water: undefined, waterRetryAt: 0, baseMap: null, detail: { base: { value: null } },
+  };
+  let shoreDirtyCalls = 0;
+  world.shoreAtlas = { markDirty() { shoreDirtyCalls += 1; }, dispose() {} };
+  world.fetchWater = async () => mask;
+  world.tiles.set(key, entry);
+
+  await world.retryWater({ x, y, key }, entry);
+  const wetAttr = geometry.attributes.terrainWet;
+  assert.equal(wetAttr.getX(0), 0, 'west edge stays dry');
+  assert.equal(wetAttr.getX(8), 1, 'east edge flips to wet with 512x512 mask');
+  assert.equal(shoreDirtyCalls, 1, 'shoreAtlas should be marked dirty when late mask arrives');
+  world.dispose();
+});
+
+test('RetryablePMTiles preserves shared cache on TimeoutError and AbortError', async () => {
+  const { RetryablePMTiles } = await import('../src/geospatial/RetryablePMTiles.js');
+  const { PMTiles } = await import('pmtiles');
+  const originalGetZxy = PMTiles.prototype.getZxy;
+  const archive = new RetryablePMTiles('https://example.invalid/test.pmtiles');
+  const initialCache = archive.cache;
+  try {
+    PMTiles.prototype.getZxy = async () => {
+      throw new DOMException('Timed out', 'TimeoutError');
+    };
+    await assert.rejects(() => archive.getZxy(11, 0, 0), { name: 'TimeoutError' });
+    assert.equal(archive.cache, initialCache, 'TimeoutError must not wipe shared cache');
+
+    PMTiles.prototype.getZxy = async () => {
+      throw new DOMException('Aborted', 'AbortError');
+    };
+    await assert.rejects(() => archive.getZxy(11, 0, 0), { name: 'AbortError' });
+    assert.equal(archive.cache, initialCache, 'AbortError must not wipe shared cache');
+
+    PMTiles.prototype.getZxy = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await assert.rejects(() => archive.getZxy(11, 0, 0), TypeError);
+    assert.notEqual(archive.cache, initialCache, 'non-timeout failure should rotate cache');
+  } finally {
+    PMTiles.prototype.getZxy = originalGetZxy;
+  }
+});
