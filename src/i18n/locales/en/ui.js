@@ -236,7 +236,7 @@ export default {
   "select.cockpit.chase.wing.tower.flyby.landing": "1–7: cockpit / chase / wing / tower / flyby / gear / drone · 8: auto · 9: HUD",
   "auto.camera.switch.every.10.seconds.select": "Auto: select AUTO on the control strip. Views adapt to takeoff, approach, low flight and turns, and hold while conditions stay the same. Touch look resumes after release; select a view to stay manual.",
   "mouse.move.drag": "Mouse / touch drag",
-  "free.camera.look.continuous.edge.pan.cockpit": "Drag the scenery to move the view; release to stop. Double-click / double-tap to reset. Wheel or pinch to zoom: magnification in cockpit and tower, distance in chase and drone. Cockpit zoom leaves the head in the seat and raises the gaze toward the windscreen instead.",
+  "free.camera.look.continuous.edge.pan.cockpit": "Drag the scenery to move the view; release to stop. Double-click / double-tap to reset. Wheel zooms optically. Two-finger drag/pinch adjusts cockpit eyepoint (X/Y/Z) in cockpit view, or zooms in exterior and tower views.",
   "double.click": "Double-click",
   "center.camera.view": "Center camera view",
   "middle.mouse.button": "Middle mouse button",

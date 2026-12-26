@@ -6,8 +6,11 @@ export const MD500_CONFIG = Object.freeze({
   ...CORE_MD500_CONFIG,
   description: CORE_MD500_CONFIG.description
     ?? 'Single-turbine light utility helicopter with five-blade main rotor and skid landing gear',
-  cockpit: CORE_MD500_CONFIG.cockpit ?? Object.freeze({
-    captainEyePos: Object.freeze({ x: 0.30, y: 0.36, z: -1.32 }),
-    chaseDistance: 13.5,
+  cockpit: Object.freeze({
+    ...(CORE_MD500_CONFIG.cockpit ?? {}),
+    captainEyePos: Object.freeze({ x: 0.30, y: 0.36, z: -1.42 }),
+    portraitEyeX: 0.30,
+    portraitEyeY: 0.36,
+    chaseDistance: CORE_MD500_CONFIG.cockpit?.chaseDistance ?? 13.5,
   }),
 });

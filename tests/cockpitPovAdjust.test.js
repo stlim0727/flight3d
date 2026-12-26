@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { CameraSystem } from '../src/cameras/CameraSystem.js';
-import { BOEING_737_800, F16_FALCON } from '../src/config/aircraftConfigs.js';
+import { BOEING_737_800, F16_FALCON, MD500_CONFIG } from '../src/config/aircraftConfigs.js';
 import { CockpitPovPanel } from '../src/ui/CockpitPovPanel.js';
 
 test('Boeing 737-800 default cockpit viewpoint raises eye height above dashboard', () => {
@@ -252,6 +252,78 @@ test('updateControlState restricts cockpit POV adjustment controls to cockpit mo
     assert.equal(povPanel.hidden, true, 'cockpit-pov-panel should be closed in exterior mode');
   } finally {
     globalThis.document = prevDoc;
+  }
+});
+
+test('MD500 default cockpit viewpoint improves downward visibility and sets portrait right-seat eye', () => {
+  const cockpit = MD500_CONFIG.cockpit;
+  assert.equal(cockpit.captainEyePos.x, 0.30);
+  assert.equal(cockpit.captainEyePos.y, 0.36);
+  assert.equal(cockpit.captainEyePos.z, -1.42);
+  assert.equal(cockpit.portraitEyeX, 0.30);
+  assert.equal(cockpit.portraitEyeY, 0.36);
+});
+
+test('two-finger touch gesture adjusts cockpit X/Y/Z offset in cockpit mode and zooms in exterior modes', () => {
+  const store = new Map();
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (key) => store.get(key) || null,
+    setItem: (key, val) => store.set(key, String(val)),
+    removeItem: (key) => store.delete(key),
+  };
+
+  try {
+    const camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1000);
+    const domElement = { addEventListener() {}, removeEventListener() {} };
+    const cam = new CameraSystem(camera, domElement);
+    cam.loadAircraftConfig(MD500_CONFIG);
+
+    const makeTouchEvent = (type, points) => ({
+      type,
+      cancelable: true,
+      preventDefault() {},
+      touches: points.map(([x, y], i) => ({ identifier: i + 1, clientX: x, clientY: y, target: domElement })),
+    });
+
+    // Cockpit mode: two-finger pan up/right + spread apart -> +X, +Y, -Z
+    cam.setMode(CameraSystem.MODES.COCKPIT, true);
+    let changeEvents = 0;
+    cam.onCockpitUserOffsetChange = () => { changeEvents++; };
+
+    cam.handleTouchStart(makeTouchEvent('touchstart', [[100, 200], [200, 200]]));
+    cam.handleTouchMove(makeTouchEvent('touchmove', [[110, 160], [250, 160]]));
+    const offset = cam.getCockpitUserOffset();
+    assert.ok(Math.abs(offset.x - 0.045) < 1e-6, `Expected X +0.045, got ${offset.x}`);
+    assert.ok(Math.abs(offset.y - 0.06) < 1e-6, `Expected Y +0.06, got ${offset.y}`);
+    assert.ok(Math.abs(offset.z - (-0.08)) < 1e-6, `Expected Z -0.08, got ${offset.z}`);
+    assert.equal(cam.opticalZoom, 1.0, 'Cockpit two-finger gesture should not alter optical zoom');
+    assert.ok(changeEvents >= 1, 'onCockpitUserOffsetChange should fire during two-finger adjustment');
+    assert.equal(store.has('flight3d.cockpitUserOffset.MD500'), false, 'Should defer localStorage write until touchend');
+
+    cam.handleTouchEnd(makeTouchEvent('touchend', []));
+    assert.ok(store.has('flight3d.cockpitUserOffset.MD500'), 'Should persist offset to localStorage on touchend');
+
+    // Clamp check across extreme gestures
+    cam.handleTouchStart(makeTouchEvent('touchstart', [[200, 200], [300, 200]]));
+    cam.handleTouchMove(makeTouchEvent('touchmove', [[1000, -1000], [2000, -1000]]));
+    const clamped = cam.getCockpitUserOffset();
+    assert.equal(clamped.x, 0.25);
+    assert.equal(clamped.y, 0.30);
+    assert.equal(clamped.z, -0.40);
+    cam.handleTouchEnd(makeTouchEvent('touchend', []));
+
+    // Exterior chase mode: two-finger spread performs optical pinch zoom, not cockpit offset
+    cam.setMode(CameraSystem.MODES.CHASE, true);
+    const savedOffset = cam.getCockpitUserOffset();
+    cam.handleTouchStart(makeTouchEvent('touchstart', [[100, 200], [200, 200]]));
+    cam.handleTouchMove(makeTouchEvent('touchmove', [[50, 150], [350, 150]]));
+    assert.ok(cam.opticalZoom > 1.0, 'Chase mode pinch spread should zoom optically');
+    assert.deepEqual(cam.getCockpitUserOffset(), savedOffset, 'Chase mode pinch should not modify cockpit offset');
+    cam.handleTouchEnd(makeTouchEvent('touchend', []));
+  } finally {
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
   }
 });
 
