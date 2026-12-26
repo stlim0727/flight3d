@@ -23,7 +23,7 @@ export const HUD_VISUAL_STYLE = Object.freeze({
   thinLineWidth: 0.85,
   targetLineWidth: 1.2,
   shadowColor: 'rgba(8, 22, 14, 0.52)',
-  shadowBlur: 1.5,
+  shadowBlur: 0,
 });
 
 const tapeWidth = (scale) => Math.max(48, 68 * scale);
@@ -440,7 +440,8 @@ export class HudView {
     ctx.strokeStyle = '#b8ff9b'; ctx.fillStyle = '#b8ff9b'; ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
     ctx.globalAlpha = HUD_VISUAL_STYLE.flightAlpha;
     ctx.font = `500 ${font}px monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = HUD_VISUAL_STYLE.shadowColor; ctx.shadowBlur = HUD_VISUAL_STYLE.shadowBlur;
+    // Avoid ctx.shadowBlur (expensive per-frame CPU Gaussian blur across full-screen canvas).
+    ctx.shadowBlur = 0;
     const project = (h, e) => projectHudDirection(hudDirection(h, e), this.sim.camera, width, height);
     const segment = (e, start, end) => {
       ctx.beginPath();
@@ -588,8 +589,7 @@ export class HudView {
     ctx.font = `500 ${font}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(12, 16, 20, 0.52)';
-    ctx.shadowBlur = HUD_VISUAL_STYLE.shadowBlur;
+    ctx.shadowBlur = 0;
 
     // Compact heading compass strip with live vessel markers
     const spacing = Math.max(2.2, Math.min(4, width / 340));
@@ -669,8 +669,7 @@ export class HudView {
     ctx.save();
     ctx.strokeStyle = hasAmmo ? amber : dimAmber;
     ctx.fillStyle = hasAmmo ? amber : dimAmber;
-    ctx.shadowColor = 'rgba(255, 140, 20, 0.42)';
-    ctx.shadowBlur = 3;
+    ctx.shadowBlur = 0;
     ctx.globalAlpha = hasAmmo ? 0.68 : 0.35;
     ctx.lineWidth = 1.1;
 
@@ -710,8 +709,7 @@ export class HudView {
     ctx.lineWidth = HUD_VISUAL_STYLE.lineWidth;
     ctx.globalAlpha = HUD_VISUAL_STYLE.combatAlpha;
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = reflector ? 'rgba(12, 16, 20, 0.52)' : HUD_VISUAL_STYLE.shadowColor;
-    ctx.shadowBlur = HUD_VISUAL_STYLE.shadowBlur;
+    ctx.shadowBlur = 0;
     const green = '#b8ff9b';
     const amber = reflector ? '#ffaa44' : '#ffcc66';
     const red = '#ff6b57';

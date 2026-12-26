@@ -8,7 +8,7 @@ import {
 } from '../config/landmarks.js';
 import { dedupeLandmarks } from '../geospatial/overtureLandmarks.js';
 import { landmarkPinIcon } from './landmarkPinIcons.js';
-import { CockpitOcclusionMask, isLandmarkOccluded } from './landmarkOcclusion.js';
+import { CockpitOcclusionMask, isCockpitOccluded, isTerrainOccluded } from './landmarkOcclusion.js';
 import { getLanguage } from '../i18n/index.js';
 
 const minRange = 200;
@@ -43,6 +43,7 @@ export class LandmarkPins {
     this._cachedAt = -Infinity;
     this._cachedPos = new Vector3(Infinity, Infinity, Infinity);
     this._heightCache = new WeakMap();
+    this._terrainOcclusionCache = new WeakMap();
     this._containerHidden = null;
     this._containerWidth = 0;
     this._containerHeight = 0;
@@ -109,6 +110,7 @@ export class LandmarkPins {
       this._cachedRecords = this.records;
       this._cachedAt = now;
       this._cachedPos.copy(camera.position);
+      this._terrainOcclusionCache = new WeakMap();
       this._cachedCandidates = nearestLandmarks(this.records, camera.position, {
         limit: Infinity,
         kinds: this.kinds,
@@ -132,7 +134,13 @@ export class LandmarkPins {
       const x = (this.clip.x + 1) * width / 2;
       const y = (1 - this.clip.y) * height / 2;
       if (placed.some(other => Math.abs(other.x - x) < 146 && Math.abs(other.y - y) < 42)) continue;
-      if (isLandmarkOccluded(sim, this.position, this.clip, this.cockpitOcclusion)) continue;
+      if (isCockpitOccluded(sim, this.position, this.clip, this.cockpitOcclusion)) continue;
+      let terrainOccluded = this._terrainOcclusionCache.get(record);
+      if (terrainOccluded === undefined) {
+        terrainOccluded = isTerrainOccluded(camera.position, this.position, sim.currentTerrain);
+        this._terrainOcclusionCache.set(record, terrainOccluded);
+      }
+      if (terrainOccluded) continue;
       placed.push({ distance, name: landmarkName(record, locale), icon: landmarkPinIcon(record), x, y });
     }
     for (const [i, pin] of this.pins.entries()) {

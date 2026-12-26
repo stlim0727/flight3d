@@ -38,6 +38,7 @@ body {
   padding: calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   display: flex;
   align-items: center;
+  contain: layout style;
   justify-content: flex-start;
   gap: calc(14px * var(--ui-scale, 1));
   transform: none;
@@ -52,7 +53,7 @@ body {
 }
 .hud-top-bar .hud-item { flex: 0 0 auto; min-width: calc(54px * var(--ui-scale, 1)); }
 .hud-top-bar .hud-label { font-size: calc(8px * var(--ui-scale, 1)); }
-.hud-top-bar .hud-val { font-size: calc(13px * var(--ui-scale, 1)); white-space: nowrap; }
+.hud-top-bar .hud-val { font-size: calc(13px * var(--ui-scale, 1)); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hud-top-actions { display: flex; flex: 0 0 auto; align-items: center; gap: calc(4px * var(--ui-scale, 1)); }
 .hud-top-actions .ap-bar {
   position: static;
