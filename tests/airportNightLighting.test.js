@@ -77,6 +77,20 @@ test('night windows are isolated from shared assets, including late model loads;
   assert.equal(a.material.emissiveIntensity, .75);
 });
 
+test('multiple apron lamps share materials and batch static poles and heads into two draw calls', () => {
+  const parent = new THREE.Group();
+  const lamps = Array.from({ length: 8 }, (_, i) => ({ x: i * 20, y: 7, z: 40 }));
+  const lights = new AirportNightLighting(parent, [runway], lamps);
+  let meshCount = 0;
+  lights.group.traverse(node => { if (node.isMesh && node.geometry?.attributes?.position?.count > 0) meshCount++; });
+  assert.equal(meshCount, 2, `Expected 2 batched meshes (poles + heads), got ${meshCount}`);
+  lights.update(-.3);
+  assert.ok(lights.headMaterial.emissiveIntensity > 0);
+  assert.equal(lights.lamps[0].head.material, lights.headMaterial);
+  lights.update(.5);
+  assert.equal(lights.headMaterial.emissiveIntensity, 0);
+});
+
 test('Coastal airborne light budget preserves emitters and restores nearby lighting', () => {
   const light = () => ({ visible: true });
   const airport = {
