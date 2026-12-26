@@ -133,6 +133,14 @@ test('the far pass draws only its own layer and leaves renderer state as it foun
   assert.equal(params.x, 1);
   assert.ok(params.y > 0 && params.y < 1e-3, 'bias is a small fraction of the depth range');
   assert.equal(params.z, 1 / 2048);
+  assert.equal(params.w, 1, '2048px high tier enables 4-tap PCF');
+
+  const balanced = new FarSunShadow();
+  balanced.setQuality(1024, 3000);
+  balanced.update(frame());
+  assert.equal(farSunShadowUniforms.uFarSunShadowParams.value.w, 0, '1024px balanced tier uses 1-tap hardware PCF');
+  shadow.invalidate();
+  shadow.update(f);
 
   // World to map UV: the ground under the camera is the centre texel.
   const uv = new THREE.Vector3(f.camera.position.x, 40, f.camera.position.z)

@@ -41,6 +41,7 @@ export class Cockpit {
     this.cockpitModelLoading = false;
     this.cockpitModelFailed = false;
     this.cockpitModelRequested = false;
+    this.usesDeckSun = true;
     this.gltfDisplays = null;
     this.gltfCockpitFraming = null;
     this.gltfGlassPanels = [];

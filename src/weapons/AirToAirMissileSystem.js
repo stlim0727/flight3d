@@ -154,8 +154,13 @@ export class BanditTarget {
     }
     const steps = Math.max(1, Math.ceil(dt * 120));
     const step = dt / steps;
+    let groundY = (this._cachedGroundFn === terrainHeight
+      && this._cachedGroundX === this.position.x
+      && this._cachedGroundZ === this.position.z)
+      ? this._cachedGroundY
+      : terrainHeight(this.position.x, this.position.z);
     for (let i = 0; i < steps; i++) {
-      const clearance = this.position.y - terrainHeight(this.position.x, this.position.z);
+      const clearance = this.position.y - groundY;
       this.threatResponse.update(step, this, missiles, terrainHeight);
       const incapacitated = this.flight.pilotPhysiology.isGLOC;
       if (incapacitated) {
@@ -176,11 +181,15 @@ export class BanditTarget {
       this.pilotDecisionRemaining -= step;
       this.flight.step(step, this.damage, clearance, this.damageZones, this.localizedDamage);
       sampleEngineInfrared(this.flight.engines, this.infraredAfterburnerLevel, this.infraredSignature);
-      const surfaceY = terrainHeight(this.position.x, this.position.z);
-      if (this.position.y <= surfaceY + 2) {
+      groundY = terrainHeight(this.position.x, this.position.z);
+      this._cachedGroundFn = terrainHeight;
+      this._cachedGroundX = this.position.x;
+      this._cachedGroundZ = this.position.z;
+      this._cachedGroundY = groundY;
+      if (this.position.y <= groundY + 2) {
         this.alive = false;
         this.respawnTimer = BANDIT_RESPAWN_SECONDS;
-        return surfaceY;
+        return groundY;
       }
     }
   }
@@ -237,6 +246,7 @@ export class BanditTarget {
   respawn(position, orbit) {
     this.position.copy(position);
     this.prevPosition.copy(position);
+    this._cachedGroundFn = null;
     this.orbit = orbit;
     this.alive = true;
     this.respawnTimer = 0;

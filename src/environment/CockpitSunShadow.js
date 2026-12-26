@@ -298,21 +298,24 @@ export class CockpitSunShadow {
   update({ position, quaternion, sunDir, sunColor, sunIntensity, cockpitActive, dt, casterState }) {
     computeDeckSunPose({ position, quaternion, sunDir, pose: this.pose });
 
-    const sunDirLocal = this.pose.sunDirLocal;
-    cookieAxes(sunDirLocal, this._previousAxis, this.axes);
-    this._previousAxis.copy(this.axes.x);
-
-    const sunMoved = this.sunMoved(sunDirLocal);
-    if (sunMoved) {
-      this._drawnSunDir.copy(sunDirLocal);
-      this.repaintCookie();
-    }
     if (cockpitActive && !this.cockpitActive) this.mapPending = true;
     this.cockpitActive = cockpitActive;
 
     const target = cockpitActive ? 1 : 0;
     const blend = 1 - Math.exp(-Math.max(0, dt) / MODE_TIME_CONSTANT);
     this.modeFactor += (target - this.modeFactor) * blend;
+    if (!cockpitActive && this.modeFactor < 1e-4) this.modeFactor = 0;
+
+    const sunDirLocal = this.pose.sunDirLocal;
+    cookieAxes(sunDirLocal, this._previousAxis, this.axes);
+    this._previousAxis.copy(this.axes.x);
+
+    const rigLit = cockpitActive || this.modeFactor > 0;
+    const sunMoved = rigLit && this.sunMoved(sunDirLocal);
+    if (sunMoved) {
+      this._drawnSunDir.copy(sunDirLocal);
+      this.repaintCookie();
+    }
 
     this.light.position.copy(this.pose.lightPosition);
     this.light.target.position.copy(this.pose.targetPosition);
@@ -343,8 +346,10 @@ export class CockpitSunShadow {
     // a model finishing its load, or moving controls can all precede one render.
     const castersMoved = casterState !== this._casterState;
     this._casterState = casterState;
-    this.light.shadow.needsUpdate ||= sunMoved || this.mapPending || (cockpitActive && castersMoved);
-    this.mapPending = false;
+    if (rigLit) {
+      this.light.shadow.needsUpdate ||= sunMoved || this.mapPending || (cockpitActive && castersMoved);
+      this.mapPending = false;
+    }
 
     return this.daylight;
   }

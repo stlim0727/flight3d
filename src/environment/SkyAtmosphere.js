@@ -464,6 +464,7 @@ export class SkyAtmosphere {
   }
 
   prepareRender(camera, aircraftPosition = this.sunLight.target.position, groundHeightAt = null, quality = 'balanced') {
+    this.cloudLayer?.setQuality?.(quality);
     this.cloudLight.update(this.cloudLayer, this.sunPosition, quality, this.sky.visible ? this.sunAttenuation : 0);
     // Before the near map's refresh decision: this draws the scene with its own camera and
     // must not consume a refresh that decision is about to request.

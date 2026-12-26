@@ -64,7 +64,7 @@ export const farSunShadowUniforms = {
   uFarSunShadowMatrix: { value: new THREE.Matrix4() },
   // Live focus in map UV, for the distance fade.
   uFarSunShadowFocus: { value: new THREE.Vector2(0.5, 0.5) },
-  // x: strength 0..1, y: depth bias, z: texel size in UV.
+  // x: strength 0..1, y: depth bias, z: texel size in UV, w: 1 for 4-tap PCF (high) or 0 for 1-tap hardware PCF (balanced).
   uFarSunShadowParams: { value: new THREE.Vector4(0, 0, 0, 0) },
 };
 
@@ -162,12 +162,17 @@ float farSunShadowVisibility() {
   vec2 dy = dFdy( c.xy );
   if ( ( dx.x * dy.y - dx.y * dy.x > 0.0 ) != gl_FrontFacing ) return 1.0 - fade * strength;
   float depth = c.z - uFarSunShadowParams.y;
-  vec2 tap = vec2( 0.5 * uFarSunShadowParams.z );
-  float lit = 0.25 * (
-    texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( -1.0, -1.0 ), depth ) ) +
-    texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( 1.0, -1.0 ), depth ) ) +
-    texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( -1.0, 1.0 ), depth ) ) +
-    texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( 1.0, 1.0 ), depth ) ) );
+  float lit;
+  if ( uFarSunShadowParams.w > 0.5 ) {
+    vec2 tap = vec2( 0.5 * uFarSunShadowParams.z );
+    lit = 0.25 * (
+      texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( -1.0, -1.0 ), depth ) ) +
+      texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( 1.0, -1.0 ), depth ) ) +
+      texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( -1.0, 1.0 ), depth ) ) +
+      texture( uFarSunShadowMap, vec3( c.xy + tap * vec2( 1.0, 1.0 ), depth ) ) );
+  } else {
+    lit = texture( uFarSunShadowMap, vec3( c.xy, depth ) );
+  }
   return 1.0 - ( 1.0 - lit ) * fade * strength;
 }`;
 
@@ -372,6 +377,7 @@ export class FarSunShadow {
     const params = farSunShadowUniforms.uFarSunShadowParams.value;
     params.y = BIAS_M / (place.far - place.near);
     params.z = 1 / size;
+    params.w = size >= 2048 ? 1 : 0;
     const drawn = (this.rendered ??= { sun: new THREE.Vector3(), axisU: new THREE.Vector3(), axisV: new THREE.Vector3() });
     drawn.at = now;
     drawn.sun.copy(_z);

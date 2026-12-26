@@ -102,3 +102,23 @@ test('cloud lighting follows day, sunset, night and repeated airport changes', (
   }
   sky.cloudLayer.dispose();
 });
+
+test('cloud raymarch step count and shadow taps scale with quality across all variant materials', () => {
+  const layer = new CloudLayer();
+  layer.setQuality('high');
+  for (const mat of layer.materials) {
+    assert.equal(mat.uniforms.uCloudSteps.value, 24);
+    assert.equal(mat.uniforms.uCloudShadowTaps.value, 2);
+  }
+  layer.setQuality('balanced');
+  for (const mat of layer.materials) {
+    assert.equal(mat.uniforms.uCloudSteps.value, 12);
+    assert.equal(mat.uniforms.uCloudShadowTaps.value, 1);
+  }
+  layer.setQuality('performance');
+  for (const mat of layer.materials) {
+    assert.equal(mat.uniforms.uCloudSteps.value, 8);
+    assert.equal(mat.uniforms.uCloudShadowTaps.value, 1);
+  }
+  layer.dispose();
+});

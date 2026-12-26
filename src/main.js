@@ -2331,7 +2331,7 @@ class FlightSimulator {
     this.sky.updateCockpitSun({
       position: this.aircraft.group.position,
       quaternion: this.aircraft.group.quaternion,
-      cockpitActive: isCockpit && !isPhotoCockpit && this.renderQuality !== 'ultraLow',
+      cockpitActive: isCockpit && !isPhotoCockpit && this.renderQuality !== 'ultraLow' && Boolean(this.aircraft?.cockpit?.usesDeckSun),
       dt: frameDelta,
       casterState: cockpitCasterState(this.aircraft.cockpit),
     });
