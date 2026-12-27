@@ -4,7 +4,7 @@ import { createCommandBus } from './CommandBus.js';
 import { createUiSlotRegistry } from '../ui/UiSlotRegistry.js';
 import { buildUnifiedScenarioList, isScenarioCompatible } from './unifiedScenarios.js';
 import { adaptLegacyWorld } from './WorldProvider.js';
-import { computeWorldHash } from '../multiplayer/compatibility.js';
+import { computeWorldHash, createSessionContract } from '../multiplayer/compatibility.js';
 
 /**
  * Pure, WebGL-free simulator host kernel unifying the extension registry,
@@ -51,6 +51,11 @@ export function createSimulatorKernel({
     return computeWorldHash(extensions.simulationEntries());
   }
 
+  async function getSessionContract() {
+    const worldHash = await getWorldHash();
+    return createSessionContract({ worldHash });
+  }
+
   function adaptActiveWorld({ id, terrain = null, airport = null, ...optional }) {
     return adaptLegacyWorld({
       id: id || 'default',
@@ -69,6 +74,7 @@ export function createSimulatorKernel({
     findCompatibleScenarios,
     registerCoreCommands,
     getWorldHash,
+    getSessionContract,
     adaptActiveWorld,
   });
 }
