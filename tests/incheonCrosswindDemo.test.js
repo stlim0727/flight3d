@@ -163,12 +163,12 @@ test('crosswind demo transitions INTERCEPT -> FINAL -> ROLLOUT -> COMPLETED on r
   assert.equal(director.currentStage, stages.ROLLOUT);
   assert.equal(scenario.result.touchdown, true);
 
-  // Nose gear down deploys spoilers, brakes, and reverser.
+  // Nose gear down triggers spoilers, brakes, and reverser after the human reaction delay.
   sim.gear.contacts[0].isGrounded = true;
   sim.telemetry.onGround = true;
   sim.telemetry.iasKnots = 90;
   sim.linearVelocity.set(fx * 45, 0, fz * 45);
-  scenario.update(0.1);
+  for (let i = 0; i < 8; i++) scenario.update(0.1);
   assert.equal(sim.inputs.brakes, 1);
   assert.equal(sim.aero.spoilers, 1);
   assert.equal(sim.engines.reverser, true);
@@ -183,4 +183,45 @@ test('crosswind demo transitions INTERCEPT -> FINAL -> ROLLOUT -> COMPLETED on r
   assert.equal(scenario.result.status, 'completed');
   assert.equal(sim.controls.parkingBrake, true);
   assert.equal(director.stopped, true);
+});
+
+test('human-like pilot uses noisy perception, discrete cadence, reaction delay, and coarse control steps', () => {
+  const sim = createMockSim('B738');
+  const director = {
+    currentStage: stages.INTERCEPT,
+    stageTimer: 0,
+    totalTimer: 0,
+    userCameraOverridden: false,
+    setTimeOfDay() {},
+    updateBanner() {},
+    setStage(s) { this.currentStage = s; },
+    stop() {},
+  };
+  const scenario = new IncheonCrosswindDemoScenario(director, sim);
+  scenario.enterStage(stages.INTERCEPT);
+
+  const a = INCHEON_AIRFIELD.approach;
+  const h = (a.headingDeg * Math.PI) / 180;
+  sim.position.set(a.threshold.x - Math.sin(h) * 4500, a.elevationM + 320, a.threshold.z + Math.cos(h) * 4500);
+  sim.linearVelocity.set(Math.sin(h) * 85, -2.5, -Math.cos(h) * 85);
+  sim.telemetry.headingDeg = 125;
+  sim.telemetry.rollDeg = 4;
+  sim.telemetry.iasKnots = 175;
+
+  // Running 20 physics ticks at 120 Hz (~0.167 s) should only make 1 human decision.
+  for (let i = 0; i < 20; i++) scenario.update(1 / 120);
+  assert.equal(scenario.pilotDecisionCount, 1, 'scans at discrete human cadence, not 120 Hz');
+  assert.ok(scenario.lastObservation, 'samples PilotPerception observation');
+  assert.equal(scenario.commandQueue.length, 1, 'first command waits in reaction delay queue');
+
+  // After ~0.42 s total, Decision 1 (due ~0.31 s) has been applied while Decision 2
+  // (emitted ~0.28 s, due ~0.58 s) is still queued behind the reaction delay.
+  for (let i = 0; i < 30; i++) scenario.update(1 / 120);
+  assert.equal(scenario.pilotDecisionCount, 2);
+  assert.equal(scenario.commandQueue.length, 1);
+  const isStep = (value, step) => Math.abs(Math.round(value / step) * step - value) < 1e-9;
+  assert.ok(isStep(sim.inputs.aileron, 0.06), `aileron ${sim.inputs.aileron} should snap to 0.06`);
+  assert.ok(isStep(sim.inputs.elevator, 0.06), `elevator ${sim.inputs.elevator} should snap to 0.06`);
+  assert.ok(isStep(sim.inputs.rudder, 0.08), `rudder ${sim.inputs.rudder} should snap to 0.08`);
+  assert.ok(isStep(sim.inputs.throttle, 0.08), `throttle ${sim.inputs.throttle} should snap to 0.08`);
 });

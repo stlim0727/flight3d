@@ -147,7 +147,7 @@ export default {
   "incheon.approach": "Runway 15R · 1.5 km final",
   "incheon.challenge": "⚡ Runway 15R Crosswind Challenge",
   "demo.crosswind.name": "Incheon 15R Strong Crosswind & Gust Landing Demo",
-  "demo.crosswind.briefing": "Automated offset, high-energy approach and landing on Runway 15R in strong gusting crosswinds (19 kt). Press Esc to take manual control.",
+  "demo.crosswind.briefing": "Human-like pilot demo (noisy perception, reaction delay, coarse control inputs) landing on Runway 15R in strong gusting crosswinds (19 kt). Press Esc to take manual control.",
   "demo.crosswind.stage.intercept": "[1/3] Crosswind Offset Intercept",
   "demo.crosswind.desc.intercept": "Bleeding excess energy while intercepting the 15R centerline and glideslope in 19 kt gusting crosswinds.",
   "demo.crosswind.stage.final": "[2/3] Crosswind Final & Flare",

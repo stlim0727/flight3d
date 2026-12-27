@@ -147,7 +147,7 @@ export default {
   "incheon.approach": "15R 최종 접근 · 1.5 km",
   "incheon.challenge": "⚡ 15R 강풍·오프셋 착륙 챌린지",
   "demo.crosswind.name": "인천 15R 강풍·돌풍 착륙 데모",
-  "demo.crosswind.briefing": "강한 해상 측풍(19 kt)과 돌풍, 축 오프셋과 높은 에너지 상태에서 자동 조종으로 활주로 15R에 정렬해 감속 착륙합니다. Esc로 직접 조종.",
+  "demo.crosswind.briefing": "강한 해상 측풍(19 kt)과 돌풍, 축 오프셋과 높은 에너지 상태에서 인간형 파일럿 감각(노이즈·반응 지연·거친 조작)으로 활주로 15R에 정렬해 감속 착륙합니다. Esc로 직접 조종.",
   "demo.crosswind.stage.intercept": "[1/3] 강풍 오프셋 정렬",
   "demo.crosswind.desc.intercept": "19 kt 측풍과 돌풍 속에서 높은 에너지를 줄이며 15R 중심선과 글라이드슬로프에 합류합니다.",
   "demo.crosswind.stage.final": "[2/3] 측풍 최종 접근·플레어",
