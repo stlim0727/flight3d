@@ -2797,6 +2797,7 @@ class FlightSimulator {
       registerAddonAircraft([...this.addonAircraftDescriptors.values()]);
     }
     this.kernel?.syncAddonAircraft?.([...this.addonAircraftDescriptors.values()]);
+    this.kernel?.syncAddonPack?.(this.pinnedAddonPack);
     this.activePackState = prepared.mode === 'exclusive' ? prepared : null;
 
     if (typeof document !== 'undefined' && document.body) {

@@ -86,6 +86,37 @@ export function createSimulatorKernel({
     return count;
   }
 
+  function syncAddonPack(addonPack, { owner = 'addon-pack-content' } = {}) {
+    extensions.unregisterByOwner(owner);
+    if (!addonPack || typeof addonPack !== 'object') return 0;
+    let count = 0;
+    for (const scenario of addonPack.scenarios ?? []) {
+      const id = scenario?.packId ?? scenario?.id;
+      if (!id) continue;
+      extensions.register('scenarios', {
+        id,
+        version: scenario.version ?? '1.0.0',
+        sha256: scenario.sha256 ?? null,
+        source: 'addon',
+        scope: 'simulation',
+        compatibility: scenario.compatibility ?? {},
+      }, { owner, replace: true });
+      count += 1;
+    }
+    for (const region of addonPack.regions ?? []) {
+      const id = region?.packId ?? region?.id;
+      if (!id) continue;
+      extensions.register('worlds', {
+        id,
+        version: region.version ?? '1.0.0',
+        sha256: region.sha256 ?? null,
+        scope: 'simulation',
+      }, { owner, replace: true });
+      count += 1;
+    }
+    return count;
+  }
+
   return Object.freeze({
     extensions,
     commands,
@@ -98,5 +129,6 @@ export function createSimulatorKernel({
     getSessionContract,
     adaptActiveWorld,
     syncAddonAircraft,
+    syncAddonPack,
   });
 }
