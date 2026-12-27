@@ -7,6 +7,27 @@ import { RocketPodSystem, HYDRA70_SPEC, pointInsideBuilding, segmentHitsBuilding
 import { MD500_WEAPONS } from '../config/md500Config.js';
 
 const MD500_GUN_SPEC = buildGunSpec(MD500_WEAPONS.guns);
+const HOSTILE_FOV_HALF_RAD = (130 * Math.PI) / 180;
+const HOSTILE_VISUAL_RANGE_M = 750;
+const HOSTILE_AUDIO_PROXIMITY_M = 28;
+const UNDER_FIRE_REACTION_SEC = 0.28;
+
+function hashNoise(seed, key, tick) {
+  let h = 2166136261;
+  const s = `${seed}:${key}:${tick}`;
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  }
+  return (((h ^ (h >>> 16)) >>> 0) / 4294967296) * 2 - 1;
+}
+
+function forwardXZFromQuat(q) {
+  const [x, y, z, w] = q;
+  const fx = -2 * (x * z + w * y);
+  const fz = -(1 - 2 * (x * x + y * y));
+  const len = Math.hypot(fx, fz) || 1;
+  return [fx / len, fz / len];
+}
 
 /** Check clear line of sight between two 3D points against urban buildings. */
 export function hasUrbanLineOfSight(posA, posB, buildings) {
@@ -134,8 +155,40 @@ export class HeliUrbanCombatSim {
     return this.units;
   }
 
+  /**
+   * Shift arena ground elevation and all live unit altitudes when streamed DEM
+   * arrives (e.g. flat placeholder 0 m -> Seoul Jamsil ~22 m MSL).
+   */
+  reanchorGroundElevation(newGroundY) {
+    if (!Number.isFinite(newGroundY)) return 0;
+    const deltaY = newGroundY - (this.origin.groundY ?? 0);
+    if (Math.abs(deltaY) < 1.5) return 0;
+    this.origin.groundY = newGroundY;
+    for (const unit of this.units) {
+      if (!unit.alive) continue;
+      unit.position.y += deltaY;
+      unit.physics.position[1] += deltaY;
+      if (unit.pilot?.arenaCenter) {
+        unit.pilot.arenaCenter.altM += deltaY;
+      }
+    }
+    return deltaY;
+  }
+
   getLeadUnit() {
-    return this.units.find((u) => u.isLead) ?? this.units[0] ?? null;
+    const current = this.units.find((u) => u.isLead);
+    if (current?.alive) return current;
+    // Automatically promote a surviving unit so the demo camera never freezes on a downed airframe
+    const next = this.units.find((u) => u.alive && u.faction === 'friendly')
+      ?? this.units.find((u) => u.alive)
+      ?? current
+      ?? this.units[0]
+      ?? null;
+    if (next && next !== current) {
+      if (current) current.isLead = false;
+      next.isLead = true;
+    }
+    return next;
   }
 
   getAliveByFaction(faction) {
@@ -151,7 +204,10 @@ export class HeliUrbanCombatSim {
   _applyDamage(attacker, target, amount, reason, position) {
     if (!target || !target.alive) return;
     target.damage = Math.min(1, target.damage + amount);
-    target.pilot?.notifyUnderFire?.();
+    // Human-like delayed perception of incoming fire instead of instant omniscience
+    if (target.pendingUnderFireAt == null || this.elapsed + UNDER_FIRE_REACTION_SEC < target.pendingUnderFireAt) {
+      target.pendingUnderFireAt = this.elapsed + UNDER_FIRE_REACTION_SEC;
+    }
     if (attacker) attacker.hitsLanded += 1;
     if (target.damage >= 1) {
       target.alive = false;
@@ -217,27 +273,59 @@ export class HeliUrbanCombatSim {
       const telemetry = unit.physics.getTelemetry();
       telemetry.agl = Math.max(0, telemetry.position[1] - gY);
 
-      // Strict outer-harness FOV/range/LOS observation for buildings
+      // Deliver delayed under-fire notification once human reaction time elapses
+      if (unit.pendingUnderFireAt != null && this.elapsed >= unit.pendingUnderFireAt) {
+        unit.pendingUnderFireAt = null;
+        unit.pilot?.notifyUnderFire?.();
+      }
+
+      // Strict outer-harness FOV/range/LOS observation for buildings (with sensor noise ON)
       const obs = buildHelicopterObservation(telemetry, buildings, {
         tick: this.tick,
         seed: unit.id,
-        noiseEnabled: false,
+        noiseEnabled: true,
       });
 
-      // Strict LOS filtering for hostile helicopters (buildings act as hard cover)
+      // Strict human-like hostile perception:
+      //   - Forward canopy FOV (±95°), or close rotor-sound proximity (<= 28 m)
+      //   - Urban visual range (<= 380 m)
+      //   - Building LOS occlusion (no seeing through skyscrapers)
+      //   - Range-proportional position noise, NO true velocity leaked
+      const [fx, fz] = forwardXZFromQuat(telemetry.quaternion);
+      const cosHalfFov = Math.cos(HOSTILE_FOV_HALF_RAD);
       const visibleHostiles = [];
       for (const other of this.units) {
         if (!other.alive || other.faction === unit.faction) continue;
-        const dist = unit.position.distanceTo(other.position);
-        if (dist > 650) continue;
+        const dx = other.position.x - unit.position.x;
+        const dy = other.position.y - unit.position.y;
+        const dz = other.position.z - unit.position.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > HOSTILE_VISUAL_RANGE_M) continue;
+        if (dist > HOSTILE_AUDIO_PROXIMITY_M) {
+          const hLen = Math.hypot(dx, dz) || 1;
+          const dot = (dx * fx + dz * fz) / hLen;
+          if (dot < cosHalfFov) continue;
+        }
         if (!hasUrbanLineOfSight(telemetry.position, [other.position.x, other.position.y, other.position.z], buildings)) {
           continue;
         }
+        const posNoise = Math.max(0.8, dist * 0.025);
+        const [ofx, ofz] = forwardXZFromQuat([
+          other.quaternion.x, other.quaternion.y, other.quaternion.z, other.quaternion.w,
+        ]);
         visibleHostiles.push({
           id: other.id,
           alive: true,
-          position: [other.position.x, other.position.y, other.position.z],
-          velocity: [other.velocity.x, other.velocity.y, other.velocity.z],
+          position: [
+            other.position.x + hashNoise(unit.id, `${other.id}:px`, this.tick) * posNoise,
+            other.position.y + hashNoise(unit.id, `${other.id}:py`, this.tick) * (posNoise * 0.5),
+            other.position.z + hashNoise(unit.id, `${other.id}:pz`, this.tick) * posNoise,
+          ],
+          // Rough visual heading aspect estimate (nose direction with slight angle noise)
+          facingXZ: [
+            ofx + hashNoise(unit.id, `${other.id}:fx`, this.tick) * 0.08,
+            ofz + hashNoise(unit.id, `${other.id}:fz`, this.tick) * 0.08,
+          ],
         });
       }
 

@@ -18,8 +18,8 @@ import { validateCommand, validatePlainData } from './PilotProtocol.js';
  */
 
 export const DEFAULT_HELI_SENSOR_LIMITS = Object.freeze({
-  fovHalfDeg: 85,        // MD 500 bubble canopy forward visual sector (±85° from nose)
-  maxRangeM: 210,        // Clear-weather urban visual range (m)
+  fovHalfDeg: 130,       // MD 500 wrap-around bubble canopy panoramic visual sector (±130° from nose)
+  maxRangeM: 520,        // Clear-weather urban visual range (m)
   peripheralBubbleM: 10, // Close rotor-disc proximity awareness only (no 40 m 360° leak)
   occlusionEnabled: true,
   noiseEnabled: false,

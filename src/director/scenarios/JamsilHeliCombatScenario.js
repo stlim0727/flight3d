@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { MD500 } from '../../aircraft/MD500.js';
 import { HeliUrbanCombatSim } from '../../combat/HeliUrbanCombatSim.js';
+import { tracerDotTexture } from '../../weapons/CannonCombatView.js';
 import { JAMSIL_HELI_ORIGIN } from './JamsilHeliDemoScenario.js';
 import { clearFlightCrashState } from '../../core/flightSessionState.js';
 
 const MAX_TRACERS = 512;
 const MAX_ROCKETS = 64;
+const WAVE_RESPAWN_DELAY_SEC = 4.0;
 
 /**
  * Seoul Jamsil MD 500 vs MD 500 urban air combat scenario (2v2 between high-rise towers).
@@ -126,24 +128,26 @@ export class JamsilHeliCombatScenario {
     scene.add(root);
     this._visualRoot = root;
 
-    // Spawn 3D MD500 visuals for all non-lead combatants (lead uses sim.aircraft)
+    // Spawn 3D MD500 visuals for all combatants; hide whichever unit currently owns sim.aircraft
     for (const unit of this.combatSim.units) {
-      if (unit.isLead) continue;
       const model = new MD500();
       model.setWeaponsArmed(true);
       const isHostile = unit.faction === 'hostile';
       const markerColor = isHostile ? 0xff3b30 : 0x2f9cff;
       const marker = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.45, 0),
-        new THREE.MeshBasicMaterial({ color: markerColor }),
+        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.MeshBasicMaterial({ color: markerColor, depthWrite: false }),
       );
-      marker.position.set(0, 2.35, 0);
+      marker.position.set(0, 3.1, 0);
       model.group.add(marker);
       model.group.position.copy(unit.position);
       model.group.quaternion.copy(unit.quaternion);
+      model.group.visible = !unit.isLead;
       root.add(model.group);
       this._unitViews.set(unit.id, model);
     }
+
+    const glowTex = tracerDotTexture();
 
     // Shared tracer cloud for all 4 helicopters' twin M134 miniguns
     this._tracerPositions = new Float32Array(MAX_TRACERS * 3);
@@ -155,10 +159,12 @@ export class JamsilHeliCombatScenario {
     this._tracerPoints = new THREE.Points(
       tGeo,
       new THREE.PointsMaterial({
-        color: 0xffb84d,
-        size: 1.35,
+        map: glowTex,
+        color: 0xffc857,
+        size: 3.4,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.98,
+        alphaTest: 0.02,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         sizeAttenuation: true,
@@ -178,10 +184,12 @@ export class JamsilHeliCombatScenario {
     this._rocketPoints = new THREE.Points(
       rGeo,
       new THREE.PointsMaterial({
+        map: glowTex,
         color: 0xff6e2b,
-        size: 3.2,
+        size: 6.8,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.98,
+        alphaTest: 0.02,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         sizeAttenuation: true,
@@ -242,26 +250,44 @@ export class JamsilHeliCombatScenario {
   update(dt = 1 / 60) {
     if (!this.combatSim) return null;
     const sim = this.director?.sim;
+
+    // Re-anchor combat arena elevation once Seoul Jamsil DEM tile streams in
+    if (sim) {
+      const liveGroundY = sim.currentTerrain?.getHeight?.(this.combatSim.origin.x, this.combatSim.origin.z)
+        ?? sim.terrainProviderOverride?.getHeight?.(this.combatSim.origin.x, this.combatSim.origin.z);
+      if (Number.isFinite(liveGroundY)) {
+        this.combatSim.reanchorGroundElevation(liveGroundY);
+      }
+    }
+
     const buildings = this._collectBuildings(sim);
     const events = this.combatSim.step(dt, buildings);
 
-    // Sync Alpha-1 lead helicopter into simulator pose so camera & HUD follow it
+    // Sync active lead helicopter (auto-promotes a survivor if ALPHA-1 is downed)
     const lead = this.combatSim.getLeadUnit();
     if (sim && lead) {
       sim.position?.copy?.(lead.position);
       sim.linearVelocity?.copy?.(lead.velocity);
       sim.quaternion?.copy?.(lead.quaternion);
+      if (sim.controls && lead.lastControls) {
+        // Keep PhysicsIntegrator aligned with combat AI instead of fighting it with stale controls
+        sim.controls.throttle = lead.lastControls.collective;
+        sim.controls.virtualElevator = lead.lastControls.elevator;
+        sim.controls.virtualAileron = lead.lastControls.aileron;
+        sim.controls.virtualRudder = lead.lastControls.rudder;
+      }
       if (sim.helicopterPhysics) {
         sim.helicopterPhysics.position = [lead.position.x, lead.position.y, lead.position.z];
         sim.helicopterPhysics.velocity = [lead.velocity.x, lead.velocity.y, lead.velocity.z];
         sim.helicopterPhysics.quaternion = [lead.quaternion.x, lead.quaternion.y, lead.quaternion.z, lead.quaternion.w];
+        sim.helicopterPhysics.angularVelocity = [...lead.physics.angularVelocity];
       }
       if (sim.telemetry) {
         const gY = sim.currentTerrain?.getHeight?.(lead.position.x, lead.position.z) ?? this.combatSim.origin.groundY;
         sim.telemetry.onGround = false;
         sim.telemetry.agl = Math.max(0, lead.position.y - gY);
         sim.telemetry.radioAltFt = sim.telemetry.agl / 0.3048;
-        sim.telemetry.minigunFiring = lead.lastFireGun;
+        sim.telemetry.minigunFiring = lead.lastFireGun && lead.alive;
       }
       sim.aircraft?.update?.(dt, {
         ...(sim.telemetry ?? {}),
@@ -271,11 +297,11 @@ export class JamsilHeliCombatScenario {
       });
     }
 
-    // Sync wingman & enemy 3D MD500 models
+    // Sync all 3D MD500 models (hide whichever unit is currently rendered via sim.aircraft)
     for (const unit of this.combatSim.units) {
-      if (unit.isLead) continue;
       const view = this._unitViews.get(unit.id);
       if (!view) continue;
+      view.group.visible = !unit.isLead;
       view.group.position.copy(unit.position);
       view.group.quaternion.copy(unit.quaternion);
       if (!unit.alive && !view.isCrashed) {
@@ -333,7 +359,27 @@ export class JamsilHeliCombatScenario {
         const alphaAlive = this.combatSim.getAliveByFaction('friendly').length;
         this.director?.updateBanner?.(
           alphaAlive > 0 ? '교전 종료 · ALPHA 편대 승리' : '교전 종료 · RED 편대 승리',
-          `격추 현황 — ALPHA ${this.combatSim.alphaKills} : ${this.combatSim.redKills} RED`,
+          `격추 현황 — ALPHA ${this.combatSim.alphaKills} : ${this.combatSim.redKills} RED · 다음 교전 준비 중...`,
+        );
+      }
+      // Auto-respawn a fresh 2v2 wave in demo mode so the camera never hangs frozen after a kill
+      if (sim && this._respawnTimer >= WAVE_RESPAWN_DELAY_SEC) {
+        const { x, z, groundY } = this.combatSim.origin;
+        this._respawnTimer = 0;
+        this.completed = false;
+        this.stage = 'ENGAGE';
+        this.combatSim.spawnDefaultSquadrons(x, z, groundY);
+        for (const unit of this.combatSim.units) {
+          const view = this._unitViews.get(unit.id);
+          if (view) {
+            view.resetCrashVisuals?.();
+            view.setWeaponsArmed(true);
+            view.group.visible = !unit.isLead;
+          }
+        }
+        this.director?.updateBanner?.(
+          'MD 500 · 잠실 시가지 공중전 (새 라운드)',
+          'ALPHA 2기 vs RED 2기 교전을 재개합니다.',
         );
       }
     } else if (this.director?.updateBanner && (this.combatSim.tick % 30 === 0)) {
