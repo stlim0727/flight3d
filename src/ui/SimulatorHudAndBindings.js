@@ -76,7 +76,11 @@ class SimulatorHudAndBindingsMethods {
       }
       return fired;
     };
-    this.controls.onCycleTarget = () => this.cycleCombatTarget();
+    this.controls.onCycleTarget = () => (
+      this.commands?.has?.('combat.target.cycle')
+        ? this.commands.execute('combat.target.cycle').value
+        : this.cycleCombatTarget()
+    );
 
     this.controls.onToggleGear = () => {
       if (this.devRunner?.active) return;
@@ -92,14 +96,16 @@ class SimulatorHudAndBindingsMethods {
 
     this.controls.onCycleFlaps = (inc) => {
       if (this.devRunner?.active) return;
-      this.aero.cycleFlaps(inc);
+      if (this.commands?.has?.('aircraft.flaps.cycle')) this.commands.execute('aircraft.flaps.cycle', inc);
+      else this.aero.cycleFlaps(inc);
       this.telemetry.flapIndex = this.aero.flapsIndex;
       this.telemetry.flapDegree = this.aero.currentFlapAngle;
     };
 
     this.controls.onToggleReverser = () => {
       if (this.devRunner?.active) return;
-      this.engines.toggleReverser(this.telemetry.onGround);
+      if (this.commands?.has?.('aircraft.reverser.toggle')) this.commands.execute('aircraft.reverser.toggle');
+      else this.engines.toggleReverser(this.telemetry.onGround);
     };
 
     this.controls.onToggleReheat = () => {

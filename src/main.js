@@ -1534,6 +1534,9 @@ class FlightSimulator {
         'camera.cycle': () => this.cameraSystem?.cycleMode?.(),
         'aircraft.gear.toggle': () => this.gear?.toggleGear?.(),
         'aircraft.spoilers.toggle': () => this.aero?.toggleSpoilers?.(),
+        'aircraft.flaps.cycle': inc => this.aero?.cycleFlaps?.(inc),
+        'aircraft.reverser.toggle': () => this.engines?.toggleReverser?.(this.telemetry?.onGround),
+        'combat.target.cycle': () => this.cycleCombatTarget?.(),
       });
     }
     return this.kernel;
