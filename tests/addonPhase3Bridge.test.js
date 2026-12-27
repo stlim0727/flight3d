@@ -5,6 +5,7 @@ import { createUiSlotRegistry } from '../src/ui/UiSlotRegistry.js';
 import {
   resolveFlightUiPanelsFromSlots,
   slotContributionToFlightUiPanel,
+  syncUiSlotsToFlightUi,
 } from '../src/ui/uiSlotBridge.js';
 import {
   PROTOCOL_VERSION,
@@ -43,4 +44,17 @@ test('uiSlotBridge maps HUD slots to FlightUiPlanner descriptors with overlap de
     ['mission', 'top-center', false],
     ['toast', 'bottom-center', true],
   ]);
+});
+
+test('syncUiSlotsToFlightUi pushes visible panels and clears owner when empty', () => {
+  const slots = createUiSlotRegistry();
+  slots.register({ id: 'gauge', slot: 'hud.topRight', title: 'Gauge', when: ctx => ctx.active });
+  const calls = [];
+  const flightUi = { setPanels: (owner, panels) => calls.push([owner, panels ?? null]) };
+
+  assert.equal(syncUiSlotsToFlightUi(slots, flightUi, { active: true }), 1);
+  assert.equal(syncUiSlotsToFlightUi(slots, flightUi, { active: false }), 0);
+  assert.equal(calls[0][0], 'ui-slots');
+  assert.equal(calls[0][1].length, 1);
+  assert.deepEqual(calls[1], ['ui-slots', null]);
 });

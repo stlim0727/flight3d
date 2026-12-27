@@ -38,3 +38,18 @@ export function resolveFlightUiPanelsFromSlots(uiSlots, context = {}) {
   }
   return panels;
 }
+
+/**
+ * Push all currently visible `UiSlotRegistry` HUD contributions into a
+ * `FlightUiPlanner` instance under a single owner key (clears when empty).
+ */
+export function syncUiSlotsToFlightUi(uiSlots, flightUi, context = {}, { owner = 'ui-slots' } = {}) {
+  if (!uiSlots || typeof flightUi?.setPanels !== 'function') return 0;
+  const panels = resolveFlightUiPanelsFromSlots(uiSlots, context);
+  if (panels.length === 0) {
+    flightUi.setPanels(owner);
+    return 0;
+  }
+  flightUi.setPanels(owner, panels);
+  return panels.length;
+}
