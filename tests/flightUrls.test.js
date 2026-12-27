@@ -18,8 +18,8 @@ test('invalid values and unsupported combinations resolve safely', () => {
 });
 test('every listed combination round trips without substitution', () => {
   const rows = flightCombinations();
-  // Includes the Neon B738 and C172 demos (#697) and MD500 combinations.
-  assert.equal(rows.length, 111);
+  // Includes the Neon B738 and C172 demos (#697), MD500 combinations, and Incheon crosswind moved to demo.
+  assert.equal(rows.length, 107);
   assert.equal(new Set(rows.map(row => flightUrl(row))).size, rows.length);
   for (const row of rows) {
     const url = new URL(flightUrl(row));

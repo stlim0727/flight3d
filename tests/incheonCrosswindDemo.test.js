@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { DemoFlightDirector } from '../src/director/DemoFlightDirector.js';
+import { IncheonCrosswindDemoScenario } from '../src/director/scenarios/IncheonCrosswindDemoScenario.js';
+import { demoProfiles, resolveDemoProfile } from '../src/director/demoProfiles.js';
+import { isScenarioAvailable } from '../src/config/scenarioRegistry.js';
+import { INCHEON_AIRFIELD } from '../src/geospatial/IncheonFlightSurface.js';
+
+const stages = IncheonCrosswindDemoScenario.STAGES;
+
+function createMockAero() {
+  return {
+    mass: 65000,
+    Ixx: 1.9e6,
+    Iyy: 3.1e6,
+    wingArea: 124.6,
+    wingspan: 35.8,
+    meanChord: 3.9,
+    qDyn: 4200,
+    tas: 82,
+    alpha: 0.05,
+    beta: 0,
+    CL0_clean: 0.25,
+    CLa: 5.0,
+    Cl_b: -0.1,
+    Cl_p: -0.45,
+    Cl_da: 0.12,
+    Cm0: 0.02,
+    Cma: -0.8,
+    Cmq: -12,
+    Cm_de: -1.1,
+    currentFlapAngle: 10,
+    pitchTrim: 1.4,
+    spoilers: 0,
+    thrustPitchArmM: -0.5,
+    windWorld: new THREE.Vector3(),
+    setFlapPosition(idx) { this.flapPosition = idx; this.currentFlapAngle = idx * 6; },
+  };
+}
+
+function createMockSim(aircraftId = 'B738') {
+  const inputs = {};
+  const contacts = [{ isGrounded: false }, { isGrounded: false }, { isGrounded: false }];
+  const sim = {
+    currentAircraftId: aircraftId,
+    activeAirport: 'incheon',
+    position: new THREE.Vector3(),
+    linearVelocity: new THREE.Vector3(),
+    angularVelocity: new THREE.Vector3(),
+    quaternion: new THREE.Quaternion(),
+    wind: new THREE.Vector3(),
+    aero: createMockAero(),
+    controls: {
+      throttle: 0.35,
+      pitchTrim: 1.4,
+      setVirtualInput: (k, v) => { inputs[k] = v; },
+      setParkingBrake(v) { this.parkingBrake = v; },
+    },
+    engines: {
+      thrust: [40000, 40000],
+      setThrottle() {},
+      setReverser(active) { this.reverser = active; },
+    },
+    gear: {
+      cgGroundHeightM: 3.5,
+      gearState: 1,
+      contacts,
+      lastMomentBody: new THREE.Vector3(),
+      setGearTarget() {},
+      setBrakes(v) { this.brakes = v; },
+    },
+    telemetry: {
+      rollDeg: 0,
+      pitchDeg: 1,
+      headingDeg: 125,
+      iasKnots: 165,
+      onGround: false,
+    },
+    aircraft: {
+      modelLoaded: true,
+      group: {
+        position: new THREE.Vector3(),
+        quaternion: new THREE.Quaternion(),
+        updateMatrixWorld() {},
+      },
+    },
+    cameraSystem: { setMode() {} },
+    inputs,
+  };
+  return sim;
+}
+
+test('crosswind landing is registered as an Incheon demo for fixed-wing aircraft and removed from manual challenge', () => {
+  assert.equal(isScenarioAvailable('incheon', 'challenge'), false);
+  assert.equal(isScenarioAvailable('jeju', 'challenge'), true);
+
+  for (const aircraftId of ['B738', 'C172', 'F16']) {
+    assert.ok(demoProfiles(aircraftId, 'incheon').some(p => p.id === 'crosswind-landing'), aircraftId);
+    assert.equal(resolveDemoProfile(aircraftId, 'incheon', 'crosswind-landing').id, 'crosswind-landing', aircraftId);
+    const director = new DemoFlightDirector({ currentAircraftId: aircraftId, activeAirport: 'incheon' });
+    director.profile = 'crosswind-landing';
+    assert.equal(director.getActiveScenario(), director.incheonCrosswindScenario, aircraftId);
+  }
+});
+
+test('enterStage(INTERCEPT) configures RKSI challenge pose and 19 kt crosswind gust field', () => {
+  const sim = createMockSim('B738');
+  const director = {
+    currentStage: stages.INTERCEPT,
+    totalTimer: 0,
+    userCameraOverridden: false,
+    setTimeOfDay() {},
+    updateBanner() {},
+    stop() {},
+  };
+  const scenario = new IncheonCrosswindDemoScenario(director, sim);
+  scenario.enterStage(stages.INTERCEPT);
+
+  assert.equal(scenario.result.status, 'running');
+  assert.equal(scenario.result.airborne, true);
+  assert.ok(sim.windField, 'windField must be attached');
+  assert.equal(sim.windField.profile, 'incheon-crosswind-v1');
+  assert.equal(sim.aero.flapPosition, 2);
+});
+
+test('crosswind demo transitions INTERCEPT -> FINAL -> ROLLOUT -> COMPLETED on real contact and stop', () => {
+  const sim = createMockSim('B738');
+  const director = {
+    currentStage: stages.INTERCEPT,
+    stageTimer: 0,
+    totalTimer: 0,
+    userCameraOverridden: false,
+    stopped: false,
+    setTimeOfDay() {},
+    updateBanner() {},
+    setStage(s) {
+      this.currentStage = s;
+      this.stageTimer = 0;
+      scenario.enterStage(s);
+    },
+    stop() { this.stopped = true; },
+  };
+  const scenario = new IncheonCrosswindDemoScenario(director, sim);
+  scenario.enterStage(stages.INTERCEPT);
+
+  // Move onto extended centerline close enough to trigger FINAL.
+  const a = INCHEON_AIRFIELD.approach;
+  const h = (a.headingDeg * Math.PI) / 180;
+  const fx = Math.sin(h);
+  const fz = -Math.cos(h);
+  sim.position.set(a.threshold.x - fx * 3000, a.elevationM + 160, a.threshold.z - fz * 3000);
+  sim.linearVelocity.set(fx * 75, -3.5, fz * 75);
+  scenario.update(0.1);
+  assert.equal(director.currentStage, stages.FINAL);
+  assert.equal(sim.aero.flapPosition, 5);
+
+  // Main gear touchdown triggers ROLLOUT.
+  sim.position.set(a.threshold.x + fx * 400, a.elevationM + 3.5, a.threshold.z + fz * 400);
+  sim.gear.contacts[1].isGrounded = true;
+  sim.gear.contacts[2].isGrounded = true;
+  scenario.update(0.1);
+  assert.equal(director.currentStage, stages.ROLLOUT);
+  assert.equal(scenario.result.touchdown, true);
+
+  // Nose gear down deploys spoilers, brakes, and reverser.
+  sim.gear.contacts[0].isGrounded = true;
+  sim.telemetry.onGround = true;
+  sim.telemetry.iasKnots = 90;
+  sim.linearVelocity.set(fx * 45, 0, fz * 45);
+  scenario.update(0.1);
+  assert.equal(sim.inputs.brakes, 1);
+  assert.equal(sim.aero.spoilers, 1);
+  assert.equal(sim.engines.reverser, true);
+
+  // Stopped on runway for 2 seconds completes the demo.
+  sim.linearVelocity.set(0, 0, 0);
+  sim.telemetry.iasKnots = 0;
+  scenario.update(1.0);
+  assert.equal(director.currentStage, stages.ROLLOUT);
+  scenario.update(1.1);
+  assert.equal(director.currentStage, stages.COMPLETED);
+  assert.equal(scenario.result.status, 'completed');
+  assert.equal(sim.controls.parkingBrake, true);
+  assert.equal(director.stopped, true);
+});

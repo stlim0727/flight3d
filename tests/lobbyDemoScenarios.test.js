@@ -226,21 +226,22 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(elements.get('lobby-preset-rwy').classList.contains('active'), true);
     assert.equal(elements.get('lobby-preset-demo').classList.contains('active'), false);
 
-    // B738 at Incheon offers 3 demo choices:
-    // 1) incheon-departure, 2) jeju-bangkok-2503, 3) sihwa-tour
-    // Button 0 (#lobby-preset-demo) + 2 extra buttons
+    // B738 at Incheon offers 4 demo choices:
+    // 1) incheon-departure, 2) jeju-bangkok-2503, 3) crosswind-landing, 4) sihwa-tour
+    // Button 0 (#lobby-preset-demo) + 3 extra buttons
     const demoBtn0 = elements.get('lobby-preset-demo');
     const extraBtns = lobbyButtons.children.filter(c => c.classList.contains('btn-demo-extra'));
     assert.equal(demoBtn0.style.display, '');
-    assert.equal(extraBtns.length, 2);
+    assert.equal(extraBtns.length, 3);
 
     // Verify button titles in Korean
     assert.equal(demoBtn0.querySelector('span').textContent, '인천 탑승구 → 푸시백 → 이륙 (데모)');
     assert.equal(extraBtns[0].querySelector('span').textContent, '제주항공 2503편 방콕행 출발 (데모)');
-    assert.equal(extraBtns[1].querySelector('span').textContent, '시화 해안 둘러보기 (데모)');
+    assert.equal(extraBtns[1].querySelector('span').textContent, '인천 15R 강풍·돌풍 착륙 데모 (데모)');
+    assert.equal(extraBtns[2].querySelector('span').textContent, '시화 해안 둘러보기 (데모)');
 
-    // 2. Select the 3rd demo button (시화 해안 둘러보기)
-    extraBtns[1].click();
+    // 2. Select the 4th demo button (시화 해안 둘러보기)
+    extraBtns[2].click();
     assert.equal(preset, 'demo');
     assert.equal(demoProfile, 'sihwa-tour');
     assert.equal(elements.get('lobby-demo-select').value, 'sihwa-tour');
@@ -249,7 +250,8 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(elements.get('lobby-preset-rwy').classList.contains('active'), false);
     assert.equal(demoBtn0.classList.contains('active'), false);
     assert.equal(extraBtns[0].classList.contains('active'), false);
-    assert.equal(extraBtns[1].classList.contains('active'), true);
+    assert.equal(extraBtns[1].classList.contains('active'), false);
+    assert.equal(extraBtns[2].classList.contains('active'), true);
 
     // Document title reflects the chosen demo flight with (데모)
     assert.ok(titleEl.textContent.includes('시화 해안 둘러보기 (데모)'));
@@ -262,13 +264,15 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(demoBtn0.classList.contains('active'), true);
     assert.equal(extraBtns[0].classList.contains('active'), false);
     assert.equal(extraBtns[1].classList.contains('active'), false);
+    assert.equal(extraBtns[2].classList.contains('active'), false);
     assert.ok(titleEl.textContent.includes('인천 탑승구 → 푸시백 → 이륙 (데모)'));
 
     // 4. English locale appends (Demo)
     setLanguage('en');
     assert.equal(demoBtn0.querySelector('span').textContent, 'Incheon gate → pushback → takeoff (Demo)');
     assert.equal(extraBtns[0].querySelector('span').textContent, 'Jeju Air 2503 Bangkok departure (Demo)');
-    assert.equal(extraBtns[1].querySelector('span').textContent, 'Sihwa coastal tour (Demo)');
+    assert.equal(extraBtns[1].querySelector('span').textContent, 'Incheon 15R Strong Crosswind & Gust Landing Demo (Demo)');
+    assert.equal(extraBtns[2].querySelector('span').textContent, 'Sihwa coastal tour (Demo)');
     assert.ok(titleEl.textContent.includes('Incheon gate → pushback → takeoff (Demo)'));
 
     // 5. Switching to regular scenario (Runway)
@@ -279,14 +283,16 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(demoBtn0.classList.contains('active'), false);
     assert.equal(extraBtns[0].classList.contains('active'), false);
     assert.equal(extraBtns[1].classList.contains('active'), false);
+    assert.equal(extraBtns[2].classList.contains('active'), false);
 
-    // 6. Switch aircraft to C172 at Incheon (2 demo choices: incheon-tour, sihwa-tour)
+    // 6. Switch aircraft to C172 at Incheon (3 demo choices: incheon-tour, crosswind-landing, sihwa-tour)
     aircraft = 'C172';
     screen.refresh();
     const c172Extras = lobbyButtons.children.filter(c => c.classList.contains('btn-demo-extra'));
-    assert.equal(c172Extras.length, 1);
+    assert.equal(c172Extras.length, 2);
     assert.equal(demoBtn0.querySelector('span').textContent, 'Incheon close-up circuit (Demo)');
-    assert.equal(c172Extras[0].querySelector('span').textContent, 'Sihwa coastal tour (Demo)');
+    assert.equal(c172Extras[0].querySelector('span').textContent, 'Incheon 15R Strong Crosswind & Gust Landing Demo (Demo)');
+    assert.equal(c172Extras[1].querySelector('span').textContent, 'Sihwa coastal tour (Demo)');
 
     // 7. Switch to Valley (no demo scenarios available)
     airport = 'valley';
@@ -417,7 +423,7 @@ test('all mission buttons remain visible with localized labels and switch to the
     });
 
     const missionExpectations = [
-      ['lobby-preset-challenge', 'incheon', 'challenge', 'incheon.challenge'],
+      ['lobby-preset-challenge', 'jeju', 'challenge', 'jeju.challenge'],
       ['lobby-preset-bridge', 'neon', 'bridge', 'neon.bridge'],
       ['lobby-preset-cliff', 'lukla', 'cliff', 'downhill.takeoff.rwy.24'],
       ['lobby-preset-valley', 'valley', 'valley', 'valley.slalom.title'],

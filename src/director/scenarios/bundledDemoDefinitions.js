@@ -7,6 +7,7 @@ import { F16CanyonChaseScenario } from './F16CanyonChaseScenario.js';
 import { IncheonDepartureScenario } from './IncheonDepartureScenario.js';
 import { JejuBangkokDepartureScenario } from './JejuBangkokDepartureScenario.js';
 import { IncheonCessnaScenario } from './IncheonCessnaScenario.js';
+import { IncheonCrosswindDemoScenario } from './IncheonCrosswindDemoScenario.js';
 import { LuklaCircuitScenario } from './LuklaCircuitScenario.js';
 import { CessnaDemoScenario } from './CessnaDemoScenario.js';
 import { CessnaProximityScenario } from './CessnaProximityScenario.js';
@@ -55,6 +56,10 @@ const DEMOS = [
   { slot: 'jamsilHeliScenario', Scenario: JamsilHeliDemoScenario, aircraft: 'MD500', profile: 'jamsil-acrobatic', opening: 'LIFTOFF' },
   { slot: 'f16GimpoScenario', Scenario: F16GimpoScenario, airport: 'incheon', profile: 'gimpo-sortie', opening: 'PREPARE' },
   {
+    slot: 'incheonCrosswindScenario', Scenario: IncheonCrosswindDemoScenario, airport: 'incheon',
+    profile: 'crosswind-landing', opening: 'INTERCEPT',
+  },
+  {
     slot: 'sihwaTourScenario', Scenario: SihwaTourScenario, airport: 'incheon', profile: 'sihwa-tour',
     opening: 'COAST', retainSpeedBrakes: true,
   },
@@ -101,7 +106,7 @@ export function bundledDemoAirport(airport) {
 export function canStartBundledDemo(aircraft, airport, requestedProfile) {
   if (airport === 'incheon') {
     const { id } = resolveDemoProfile(aircraft, airport, requestedProfile);
-    return id === 'sihwa-tour' || id === 'gimpo-sortie' || id === 'jamsil-acrobatic' || ['B738', 'C172', 'MD500'].includes(aircraft);
+    return id === 'sihwa-tour' || id === 'crosswind-landing' || id === 'gimpo-sortie' || id === 'jamsil-acrobatic' || ['B738', 'C172', 'MD500'].includes(aircraft);
   }
   return aircraft !== 'F16' || airport === 'lukla';
 }
