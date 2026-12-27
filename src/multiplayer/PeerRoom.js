@@ -67,28 +67,37 @@ export class PeerRoom {
   }
   reject(conn, reason) {
     let retryTimer = null;
+    let closeTimer = null;
     const cleanup = () => {
       if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
-      clearTimeout(this.rejections.get(conn));
+      if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
       this.rejections.delete(conn);
-      conn.close();
+      try { conn.close(); } catch { /* already closed */ }
     };
-    // Chrome can drop the answerer's first send as its channel opens (INVALID_STATE), so
-    // repeat the reason, a bounded number of times, both on a short timer and when the peer speaks.
+    // Chrome can drop or throw INVALID_STATE on the answerer's first send as its channel opens,
+    // so repeat the reason, a bounded number of times, both on a short timer and when the peer speaks.
     let replies = 0;
     const send = () => {
       if (this.disposed) { cleanup(); return; }
-      if (conn.open && replies++ < 5) conn.send({ type: 'reject', reason });
+      if (conn.open && replies < 5) {
+        try {
+          conn.send({ type: 'reject', reason });
+          replies += 1;
+        } catch {
+          // Retry on the next interval tick or incoming data frame.
+        }
+      }
       if (replies >= 5 && retryTimer) { clearInterval(retryTimer); retryTimer = null; }
     };
-    this.rejections.set(conn, setTimeout(cleanup, 5000));
+    closeTimer = setTimeout(cleanup, 5000);
+    this.rejections.set(conn, cleanup);
     conn.on('error', cleanup);
     conn.on('open', () => {
       send();
       if (!this.rejections.has(conn)) return;
       if (!retryTimer && replies < 5) retryTimer = setInterval(send, 250);
-      clearTimeout(this.rejections.get(conn));
-      this.rejections.set(conn, setTimeout(cleanup, 2000));
+      if (closeTimer) clearTimeout(closeTimer);
+      closeTimer = setTimeout(cleanup, 2000);
     });
     conn.on('data', send);
   }
@@ -137,7 +146,7 @@ export class PeerRoom {
     this.peerConnecting = false;
     this.send({ type: 'bye', reason: reason === 'cancelled' ? 'cancelled' : 'peer-left' }); this.closed = true; clearInterval(this.timer);
     this.session.end(reason);
-    for (const [conn, timer] of this.rejections) { clearTimeout(timer); conn.close(); }
+    for (const cleanup of [...this.rejections.values()]) cleanup();
     this.rejections.clear();
     this.call?.close(); this.connection?.close(); this.voice?.close();
     // Keep a cancelled host address reserved while this tab lives, so late joiners
@@ -148,7 +157,7 @@ export class PeerRoom {
   dispose() {
     if (this.disposed) return;
     this.disposed = true; this.close();
-    for (const [conn, timer] of this.rejections) { clearTimeout(timer); conn.close(); }
+    for (const cleanup of [...this.rejections.values()]) cleanup();
     this.rejections.clear(); this.peer.destroy();
   }
 }
