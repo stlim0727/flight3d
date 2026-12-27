@@ -1117,6 +1117,10 @@ class FlightSimulator {
   }
 
   beginFlightRecording() {
+    if (this.isCrashed) {
+      console.warn('beginFlightRecording called with stale crash state; clearing defensively.');
+      this.clearCrashState?.();
+    }
     this.crashDebriefRemaining = null;
     this.debriefReport = null;
     this.debriefReplay = null;

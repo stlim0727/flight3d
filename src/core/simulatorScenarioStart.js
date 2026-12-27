@@ -37,6 +37,9 @@ export function createSimulatorScenarioStart(sim) {
       if (sim.demoDirector?.isActive || sim.demoDirector?.waitingForTerrain) {
         sim.demoDirector.stop(wantsDemo ? null : () => t('manual.control.engaged'));
       }
+      // Guarantee clean input/key state across every scenario transition boundary.
+      sim.controls?.clearVirtualInputs?.();
+      sim.controls?.releaseAllKeys?.();
       const stagedPackHour = sim.pendingPackTimeOfDay !== null && sim.pendingPackTimeOfDay !== undefined;
       if (sim.demoDirector?.resolvedTime) {
         if (!stagedPackHour && !sim.demoDirector.userTimeOfDayOverridden) {
