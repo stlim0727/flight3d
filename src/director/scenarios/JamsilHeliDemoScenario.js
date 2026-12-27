@@ -110,6 +110,7 @@ export class JamsilHeliDemoScenario {
       sim.linearVelocity?.set?.(0, 0, 0);
       sim.quaternion?.set?.(0, 0, 0, 1);
       sim.angularVelocity?.set?.(0, 0, 0);
+      sim.clearCrashState?.();
       sim.isCrashed = false;
       sim.aircraft?.resetCrashVisuals?.();
       if (sim.telemetry) {

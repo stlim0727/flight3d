@@ -225,6 +225,22 @@ export class IncheonCrosswindDemoScenario {
       this.result = { status: 'running', airborne: true, touchdown: false, stages: [] };
       this._resetPilot(profile);
 
+      // Clear any leftover crash/contact/breakup state from a previous flight or demo
+      // so the next physics frame does not immediately end in debrief.
+      sim.clearCrashState?.();
+      sim.flightWarnings?.reset?.();
+      sim.tireSmokeSystem?.clear?.();
+      sim.autopilot?.reset?.();
+      sim.gear?.resetContacts?.();
+      sim.lastOnGround = false;
+      sim.hasTouchedDownThisFlight = false;
+      sim.bodyContactStarted = false;
+      sim.bodyContactNotices?.clear?.();
+      sim.landingIncident = false;
+      sim.landingStopped = false;
+      sim.landingRestTime = 0;
+      if (sim.aero) sim.aero.separation = 0;
+
       const groundClearance = sim.gear?.cgGroundHeightM ?? 3.5;
       const spawn = airportSpawnPlan('RKSI', 'challenge', {
         groundClearanceM: groundClearance,
@@ -242,6 +258,9 @@ export class IncheonCrosswindDemoScenario {
       sim.renderPose?.reset?.(sim.position, sim.quaternion);
 
       sim.controls.throttle = 0.35;
+      sim.controls.setParkingBrake?.(false);
+      sim.controls.brakes = 0;
+      sim.gear?.setBrakes?.(0);
       sim.engines?.setThrottle?.(sim.controls.throttle);
       sim.engines?.setReverser?.(false, true);
       sim.gear?.setGearTarget?.(true);
