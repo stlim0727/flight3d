@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { MD500 } from '../../aircraft/MD500.js';
 import { HeliUrbanCombatSim } from '../../combat/HeliUrbanCombatSim.js';
-import { tracerDotTexture } from '../../weapons/CannonCombatView.js';
 import { JAMSIL_HELI_ORIGIN } from './JamsilHeliDemoScenario.js';
 import { clearFlightCrashState } from '../../core/flightSessionState.js';
 
 const MAX_TRACERS = 512;
 const MAX_ROCKETS = 64;
 const WAVE_RESPAWN_DELAY_SEC = 4.0;
+const HIT_AUDIO_COOLDOWN_SEC = 0.09;
 
 /**
  * Seoul Jamsil MD 500 vs MD 500 urban air combat scenario (2v2 between high-rise towers).
@@ -33,11 +33,15 @@ export class JamsilHeliCombatScenario {
     this.result = { status: 'pending', alphaKills: 0, redKills: 0 };
     this._visualRoot = null;
     this._unitViews = new Map();
-    this._tracerPoints = null;
+    this._tracerLines = null;
     this._tracerPositions = null;
-    this._rocketPoints = null;
+    this._tracerColors = null;
+    this._rocketLines = null;
     this._rocketPositions = null;
+    this._rocketColors = null;
     this._respawnTimer = 0;
+    this._hitAudioCooldown = 0;
+    this._audioGunActive = false;
   }
 
   enterStage(newStage) {
@@ -147,57 +151,56 @@ export class JamsilHeliCombatScenario {
       this._unitViews.set(unit.id, model);
     }
 
-    const glowTex = tracerDotTexture();
-
-    // Shared tracer cloud for all 4 helicopters' twin M134 miniguns
-    this._tracerPositions = new Float32Array(MAX_TRACERS * 3);
+    // Sharp glowing LineSegments tracers for all 4 helicopters' twin M134 miniguns.
+    // Vertex color fades from hot orange-red tail to razor-sharp white-gold tip.
+    this._tracerPositions = new Float32Array(MAX_TRACERS * 6);
+    this._tracerColors = new Float32Array(MAX_TRACERS * 6);
     const tGeo = new THREE.BufferGeometry();
-    const tAttr = new THREE.BufferAttribute(this._tracerPositions, 3);
-    tAttr.setUsage(THREE.DynamicDrawUsage);
-    tGeo.setAttribute('position', tAttr);
+    const tPosAttr = new THREE.BufferAttribute(this._tracerPositions, 3);
+    tPosAttr.setUsage(THREE.DynamicDrawUsage);
+    const tColAttr = new THREE.BufferAttribute(this._tracerColors, 3);
+    tColAttr.setUsage(THREE.DynamicDrawUsage);
+    tGeo.setAttribute('position', tPosAttr);
+    tGeo.setAttribute('color', tColAttr);
     tGeo.setDrawRange(0, 0);
-    this._tracerPoints = new THREE.Points(
+    this._tracerLines = new THREE.LineSegments(
       tGeo,
-      new THREE.PointsMaterial({
-        map: glowTex,
-        color: 0xffc857,
-        size: 3.4,
+      new THREE.LineBasicMaterial({
+        vertexColors: true,
         transparent: true,
         opacity: 0.98,
-        alphaTest: 0.02,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        sizeAttenuation: true,
       }),
     );
-    this._tracerPoints.name = 'MD500_UrbanTracers';
-    this._tracerPoints.frustumCulled = false;
-    root.add(this._tracerPoints);
+    this._tracerLines.name = 'MD500_UrbanTracers';
+    this._tracerLines.frustumCulled = false;
+    root.add(this._tracerLines);
 
-    // Shared flame/smoke point cloud for Hydra 70 rockets in flight
-    this._rocketPositions = new Float32Array(MAX_ROCKETS * 3);
+    // Sharp blazing exhaust streaks for Hydra 70 rockets in flight
+    this._rocketPositions = new Float32Array(MAX_ROCKETS * 6);
+    this._rocketColors = new Float32Array(MAX_ROCKETS * 6);
     const rGeo = new THREE.BufferGeometry();
-    const rAttr = new THREE.BufferAttribute(this._rocketPositions, 3);
-    rAttr.setUsage(THREE.DynamicDrawUsage);
-    rGeo.setAttribute('position', rAttr);
+    const rPosAttr = new THREE.BufferAttribute(this._rocketPositions, 3);
+    rPosAttr.setUsage(THREE.DynamicDrawUsage);
+    const rColAttr = new THREE.BufferAttribute(this._rocketColors, 3);
+    rColAttr.setUsage(THREE.DynamicDrawUsage);
+    rGeo.setAttribute('position', rPosAttr);
+    rGeo.setAttribute('color', rColAttr);
     rGeo.setDrawRange(0, 0);
-    this._rocketPoints = new THREE.Points(
+    this._rocketLines = new THREE.LineSegments(
       rGeo,
-      new THREE.PointsMaterial({
-        map: glowTex,
-        color: 0xff6e2b,
-        size: 6.8,
+      new THREE.LineBasicMaterial({
+        vertexColors: true,
         transparent: true,
-        opacity: 0.98,
-        alphaTest: 0.02,
+        opacity: 1.0,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        sizeAttenuation: true,
       }),
     );
-    this._rocketPoints.name = 'MD500_UrbanRockets';
-    this._rocketPoints.frustumCulled = false;
-    root.add(this._rocketPoints);
+    this._rocketLines.name = 'MD500_UrbanRockets';
+    this._rocketLines.frustumCulled = false;
+    root.add(this._rocketLines);
   }
 
   _cleanupVisuals() {
@@ -213,13 +216,24 @@ export class JamsilHeliCombatScenario {
     }
     this._visualRoot = null;
     this._unitViews.clear();
-    this._tracerPoints = null;
+    this._tracerLines = null;
     this._tracerPositions = null;
-    this._rocketPoints = null;
+    this._tracerColors = null;
+    this._rocketLines = null;
     this._rocketPositions = null;
+    this._rocketColors = null;
+  }
+
+  _stopWeaponAudio() {
+    if (!this._audioGunActive) return;
+    this._audioGunActive = false;
+    const sim = this.director?.sim;
+    if (sim?.audioCoordinator?.syncGunAudio) sim.audioCoordinator.syncGunAudio(false, 0);
+    else sim?.audio?.stopGunFire?.();
   }
 
   stop() {
+    this._stopWeaponAudio();
     this._cleanupVisuals();
     this.combatSim = null;
     this.stage = 'IDLE';
@@ -314,35 +328,108 @@ export class JamsilHeliCombatScenario {
       });
     }
 
-    // Sync tracer & rocket point clouds
-    if (this._tracerPoints && this._tracerPositions) {
+    // Sync sharp velocity-aligned tracer & rocket glowing line segments
+    if (this._tracerLines && this._tracerPositions && this._tracerColors) {
       let tCount = 0;
       let rCount = 0;
       for (const unit of this.combatSim.units) {
         for (const bullet of unit.cannon.bullets) {
           if (tCount >= MAX_TRACERS) break;
-          bullet.position.toArray(this._tracerPositions, tCount * 3);
+          const vx = bullet.velocity.x;
+          const vy = bullet.velocity.y;
+          const vz = bullet.velocity.z;
+          const speed = Math.hypot(vx, vy, vz) || 1;
+          // Optical motion-blur streak length scaled to physical bullet speed (~853 m/s -> ~22 m)
+          const len = Math.max(9, Math.min(28, speed * 0.026));
+          const inv = len / speed;
+          const base = tCount * 6;
+          // Tail (hot orange-red fading toward bright core)
+          this._tracerPositions[base] = bullet.position.x - vx * inv;
+          this._tracerPositions[base + 1] = bullet.position.y - vy * inv;
+          this._tracerPositions[base + 2] = bullet.position.z - vz * inv;
+          this._tracerColors[base] = 1.0;
+          this._tracerColors[base + 1] = 0.28;
+          this._tracerColors[base + 2] = 0.02;
+          // Tip (razor-sharp glowing white-gold)
+          this._tracerPositions[base + 3] = bullet.position.x;
+          this._tracerPositions[base + 4] = bullet.position.y;
+          this._tracerPositions[base + 5] = bullet.position.z;
+          this._tracerColors[base + 3] = 1.0;
+          this._tracerColors[base + 4] = 0.96;
+          this._tracerColors[base + 5] = 0.72;
           tCount += 1;
         }
         for (const rocket of unit.rockets.rockets) {
           if (rCount >= MAX_ROCKETS) break;
-          rocket.position.toArray(this._rocketPositions, rCount * 3);
+          const vx = rocket.velocity.x;
+          const vy = rocket.velocity.y;
+          const vz = rocket.velocity.z;
+          const speed = Math.hypot(vx, vy, vz) || 1;
+          const len = Math.max(11, Math.min(26, speed * 0.06));
+          const inv = len / speed;
+          const base = rCount * 6;
+          // Exhaust tail (deep amber)
+          this._rocketPositions[base] = rocket.position.x - vx * inv;
+          this._rocketPositions[base + 1] = rocket.position.y - vy * inv;
+          this._rocketPositions[base + 2] = rocket.position.z - vz * inv;
+          this._rocketColors[base] = 1.0;
+          this._rocketColors[base + 1] = 0.35;
+          this._rocketColors[base + 2] = 0.05;
+          // Rocket head (blazing white-orange)
+          this._rocketPositions[base + 3] = rocket.position.x;
+          this._rocketPositions[base + 4] = rocket.position.y;
+          this._rocketPositions[base + 5] = rocket.position.z;
+          this._rocketColors[base + 3] = 1.0;
+          this._rocketColors[base + 4] = 0.95;
+          this._rocketColors[base + 5] = 0.78;
           rCount += 1;
         }
       }
-      this._tracerPoints.geometry.setDrawRange(0, tCount);
-      if (tCount > 0) this._tracerPoints.geometry.attributes.position.needsUpdate = true;
-      if (this._rocketPoints && this._rocketPositions) {
-        this._rocketPoints.geometry.setDrawRange(0, rCount);
-        if (rCount > 0) this._rocketPoints.geometry.attributes.position.needsUpdate = true;
+      this._tracerLines.geometry.setDrawRange(0, tCount * 2);
+      if (tCount > 0) {
+        this._tracerLines.geometry.attributes.position.needsUpdate = true;
+        this._tracerLines.geometry.attributes.color.needsUpdate = true;
+      }
+      if (this._rocketLines && this._rocketPositions && this._rocketColors) {
+        this._rocketLines.geometry.setDrawRange(0, rCount * 2);
+        if (rCount > 0) {
+          this._rocketLines.geometry.attributes.position.needsUpdate = true;
+          this._rocketLines.geometry.attributes.color.needsUpdate = true;
+        }
       }
     }
 
-    // Spawn explosion bursts on kills, downed-wreck ground crashes, and rocket impacts.
+    // Sync M134 minigun firing sound from nearest firing helicopter
+    const camPos = sim?.camera?.position ?? lead?.position ?? null;
+    let nearestGunDist = Infinity;
+    for (const unit of this.combatSim.units) {
+      if (!unit.alive || !unit.cannon?.firing) continue;
+      const dist = camPos?.distanceTo ? camPos.distanceTo(unit.position) : 0;
+      if (dist < nearestGunDist) nearestGunDist = dist;
+    }
+    const anyGunFiring = Number.isFinite(nearestGunDist) && nearestGunDist < 650;
+    if (anyGunFiring) {
+      this._audioGunActive = true;
+      if (sim?.audioCoordinator?.syncGunAudio) sim.audioCoordinator.syncGunAudio(true, nearestGunDist);
+      else sim?.audio?.startGunFire?.(nearestGunDist);
+    } else if (this._audioGunActive) {
+      this._stopWeaponAudio();
+    }
+
+    this._hitAudioCooldown = Math.max(0, (this._hitAudioCooldown ?? 0) - dt);
+
+    // Spawn explosion bursts and combat audio on rocket launches, hits, kills, and crashes.
     // ExplosionSystem.spawnExplosion expects { point, type, speedKnots } as its first arg!
     for (const ev of events) {
-      if (ev.type === 'kill' || ev.type === 'rocketImpact' || ev.type === 'wreckImpact') {
+      const dist = (camPos?.distanceTo && ev.position) ? camPos.distanceTo(ev.position) : 0;
+      if (ev.type === 'rocketLaunch') {
+        sim?.audio?.playMissileLaunch?.(dist);
+      } else if (ev.type === 'hit' && this._hitAudioCooldown <= 0) {
+        this._hitAudioCooldown = HIT_AUDIO_COOLDOWN_SEC;
+        sim?.audio?.playBulletHit?.(dist, { isPlayer: ev.targetId === lead?.id });
+      } else if (ev.type === 'kill' || ev.type === 'rocketImpact' || ev.type === 'wreckImpact') {
         const isBig = ev.type === 'kill' || ev.type === 'wreckImpact';
+        sim?.audio?.playRemoteExplosion?.(dist, false, { isBomb: ev.type === 'wreckImpact' });
         sim?.explosionSystem?.spawnExplosion?.(
           {
             point: ev.position.clone(),
