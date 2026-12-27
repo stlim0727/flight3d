@@ -65,7 +65,7 @@ test('runway and approach spawns align with navigation for both aircraft',()=>{
     assert.ok(Math.abs(air.vy/Math.hypot(air.vx,air.vz)+Math.tan(Math.PI/60))<1e-10);
     assert.ok(air.y>surface.getHeight(air.x,air.z)+50);
   }
-  assert.deepEqual(scenariosForAirport('incheon'),['runway','approach','challenge','cruise','jamsil','gwacheon','suwon','busan','demo']);
+  assert.deepEqual(scenariosForAirport('incheon'),['runway','approach','cruise','jamsil','gwacheon','suwon','busan','demo']);
 });
 
 test('challenge spawn places aircraft on a 3 NM offset approach with high energy',()=>{

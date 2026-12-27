@@ -1,11 +1,13 @@
 /** Demo choices are separate from manual spawn presets. */
 export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
   const sihwa={id:'sihwa-tour',labelKey:'demo.sihwa.name',briefingKey:'demo.sihwa.briefing'};
+  const crosswind={id:'crosswind-landing',labelKey:'demo.crosswind.name',briefingKey:'demo.crosswind.briefing'};
   if (aircraftId === 'MD500') return [
     { id: 'jamsil-acrobatic', labelKey: 'demo.md500.jamsil.name', briefingKey: 'demo.md500.jamsil.briefing' },
   ];
   if(airport==='incheon' && aircraftId==='F16')return [
     sihwa,
+    crosswind,
     { id: 'gimpo-sortie', labelKey: 'demo.f16.gimpo.name', briefingKey: 'demo.f16.gimpo.briefing' },
   ];
   if (aircraftId === 'F16') return airport === 'lukla'
@@ -17,11 +19,13 @@ export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
   if (aircraftId === 'B738' && airport === 'incheon') return [
     { id: 'incheon-departure', labelKey: 'departure.name', briefingKey: 'departure.briefing' },
     { id: 'jeju-bangkok-2503', labelKey: 'departure.bangkok.name', briefingKey: 'departure.bangkok.briefing' },
+    crosswind,
     sihwa,
   ];
   if (aircraftId === 'C172') {
     if (airport === 'incheon') return [
       { id: 'incheon-tour', labelKey: 'demo.incheon.name', briefingKey: 'demo.incheon.briefing' },
+      crosswind,
       sihwa,
     ];
     const scenic = airport === 'lukla'
