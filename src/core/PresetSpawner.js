@@ -67,7 +67,8 @@ const REGION_UNMOUNT_EXTRA_MARGIN_M = 30000;
 
 class PresetSpawnerMethods {
   applyTerrainRelativeCruise() {
-    const ground = this.currentTerrain?.getHeight?.(this.position.x, this.position.z);
+    const ground = this.getWorldProvider?.()?.getTerrainHeight(this.position.x, this.position.z)
+      ?? this.currentTerrain?.getHeight?.(this.position.x, this.position.z);
     if (Number.isFinite(ground)) this.position.y = ground + 750;
   }
 
@@ -429,7 +430,9 @@ class PresetSpawnerMethods {
       const headingRad = THREE.MathUtils.degToRad(215);
       const speedMs = spawnProfileAircraftId(this.currentAircraftId) === 'C172' ? 48 : 96;
       const startX = 0, startZ = 1600;
-      const ground = this.currentTerrain?.getHeight?.(startX, startZ) ?? 2492;
+      const ground = this.getWorldProvider?.()?.getTerrainHeight(startX, startZ)
+        ?? this.currentTerrain?.getHeight?.(startX, startZ)
+        ?? 2492;
       this.position.set(startX, ground + 500, startZ);
       this.linearVelocity.set(speedMs * Math.sin(headingRad), 0, -speedMs * Math.cos(headingRad));
       this.angularVelocity.set(0, 0, 0);
@@ -445,7 +448,9 @@ class PresetSpawnerMethods {
       this.controls.pitchTrim = this.aero.pitchTrim;
       this.showToast(() => t('patagonia.fitz.roy'));
     } else if (this.activeAirport === 'valley' || type === 'valley') {
-      const ground = this.currentTerrain?.getHeight?.(0, 0) ?? 2100;
+      const ground = this.getWorldProvider?.()?.getTerrainHeight(0, 0)
+        ?? this.currentTerrain?.getHeight?.(0, 0)
+        ?? 2100;
       const safeAltitude = Math.max(ground + 100, 2200);
       this.position.set(0, safeAltitude, 0);
       this.linearVelocity.set(0, 0, 0);
@@ -594,6 +599,7 @@ class PresetSpawnerMethods {
     if (this.currentAircraftId === 'MD500' && this.helicopterPhysics) {
       const groundHeightAt = (x, z) =>
         this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
+        ?? this.getWorldProvider?.()?.getTerrainHeight(x, z)
         ?? this.currentTerrain?.getHeight?.(x, z)
         ?? 0;
       applyMD500SpawnState(this, groundHeightAt, { isGroundHint: isGroundSpawn });
@@ -675,6 +681,7 @@ class PresetSpawnerMethods {
     if (this.currentAircraftId === 'MD500' && this.helicopterPhysics) {
       const groundHeightAt = (x, z) =>
         this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
+        ?? this.getWorldProvider?.()?.getTerrainHeight(x, z)
         ?? this.currentTerrain?.getHeight?.(x, z)
         ?? 0;
       applyMD500SpawnState(this, groundHeightAt, { isGroundHint: state === 'runway' });
