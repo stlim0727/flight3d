@@ -3,16 +3,6 @@ name: Ghost host native builds
 on:
   workflow_call:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'host/**'
-      - 'src/multiplayer/**'
-      - 'src/core/HeadlessSimulation.js'
-      - 'scripts/*ghost*'
-      - 'deploy/flight3d-ghost*'
-      - 'package*.json'
-      - '.node-version'
-      - '.github/workflows/ghost-host-*.yml'
 
 permissions:
   contents: read
