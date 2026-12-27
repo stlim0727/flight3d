@@ -94,11 +94,11 @@ function createMockSim(aircraftId = 'B738') {
   return sim;
 }
 
-test('crosswind landing is registered as an Incheon demo for fixed-wing aircraft and removed from manual challenge', () => {
+test('crosswind landing is registered as an Incheon demo for all aircraft and removed from manual challenge', () => {
   assert.equal(isScenarioAvailable('incheon', 'challenge'), false);
   assert.equal(isScenarioAvailable('jeju', 'challenge'), true);
 
-  for (const aircraftId of ['B738', 'C172', 'F16']) {
+  for (const aircraftId of ['B738', 'C172', 'F16', 'MD500', 'ADDON_JET']) {
     assert.ok(demoProfiles(aircraftId, 'incheon').some(p => p.id === 'crosswind-landing'), aircraftId);
     assert.equal(resolveDemoProfile(aircraftId, 'incheon', 'crosswind-landing').id, 'crosswind-landing', aircraftId);
     const director = new DemoFlightDirector({ currentAircraftId: aircraftId, activeAirport: 'incheon' });
@@ -230,9 +230,31 @@ test('human-like pilot uses noisy perception, discrete cadence, reaction delay, 
 });
 
 test('B738 completes real headless physics crosswind landing cleanly without crash or incident', () => {
+  const a = INCHEON_AIRFIELD.approach;
+  const h = (a.headingDeg * Math.PI) / 180;
+  const fx = Math.sin(h);
+  const fz = -Math.cos(h);
+  const rx = -fz;
+  const rz = fx;
   const ground = INCHEON_AIRFIELD.elevationM;
+  const coords = (x, z) => {
+    const dx = x - a.threshold.x;
+    const dz = z - a.threshold.z;
+    return { along: dx * fx + dz * fz, cross: dx * rx + dz * rz };
+  };
   const terrain = { getHeight: () => ground, getNormal: () => ({ x: 0, y: 1, z: 0 }), isLoaded: true };
-  const airport = { elevation: ground, runwayLength: 3750, isOnRunway: () => true, isRunwaySafetyArea: () => true };
+  const airport = {
+    elevation: ground,
+    runwayLength: 3750,
+    isOnRunway: (x, z) => {
+      const { along, cross } = coords(x, z);
+      return along >= 0 && along <= 3750 && Math.abs(cross) <= 30;
+    },
+    isRunwaySafetyArea: (x, z) => {
+      const { along, cross } = coords(x, z);
+      return along >= -60 && along <= 3810 && Math.abs(cross) <= 75;
+    },
+  };
   const sim = createHeadlessSimulation({ aircraftId: 'B738', airportId: 'incheon', terrain, airport });
   Object.assign(sim.cameraSystem, { setMode() {}, resetDroneOrbit() {}, resetLook() {} });
   Object.assign(sim, {
@@ -240,6 +262,7 @@ test('B738 completes real headless physics crosswind landing cleanly without cra
     water: { setSunDirection() {}, waterLevel: 0 },
     cockpitInteriorStatus: () => 'ready',
     flightWarnings: new FlightWarnings('B738'),
+    tireSmokeSystem: { emitSmokeBurst() {}, spawnTouchdownSmoke() {}, update() {} },
   });
   sim.demoDirector = new DemoFlightDirector(sim);
   assert.notEqual(sim.demoDirector.start('incheon', 'crosswind-landing'), false);
@@ -255,6 +278,10 @@ test('B738 completes real headless physics crosswind landing cleanly without cra
   assert.equal(sc.result.status, 'completed', `expected completed, got ${sc.result.status} (${sc.result.reason})`);
   assert.equal(sc.result.touchdown, true);
   assert.ok(sc.result.touchdownAlong > 0 && sc.result.touchdownAlong < 1000, `tdAlong=${sc.result.touchdownAlong}`);
+  assert.ok(Math.abs(sc.result.touchdownCross) < 30, `B738 must touch down on the 60 m runway, got cross=${sc.result.touchdownCross}`);
+  assert.equal(sim.gear.contacts[0].damageState, 'normal', 'nose gear must not be damaged on touchdown');
+  assert.equal(sim.gear.contacts[1].damageState, 'normal', 'mainLeft must not be damaged on touchdown');
+  assert.equal(sim.gear.contacts[2].damageState, 'normal', 'mainRight must not be damaged on touchdown');
 });
 
 test('F16 approaches without PIO or tailstrike and touches down in the touchdown zone without crashing', () => {

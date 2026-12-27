@@ -5,6 +5,7 @@ export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
   if (aircraftId === 'MD500') return [
     { id: 'jamsil-urban-combat', labelKey: 'demo.md500.combat.name', briefingKey: 'demo.md500.combat.briefing' },
     { id: 'jamsil-acrobatic', labelKey: 'demo.md500.jamsil.name', briefingKey: 'demo.md500.jamsil.briefing' },
+    ...(airport === 'incheon' ? [crosswind] : []),
   ];
   if(airport==='incheon' && aircraftId==='F16')return [
     sihwa,
@@ -38,6 +39,7 @@ export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
     if (airport === 'lukla' || airport === 'neon') return [scenic, maneuvers];
     return [{ id: 'proximity', labelKey: 'demo.c172.proximity', briefingKey: 'demo.c172.proximity.briefing' }, scenic, maneuvers];
   }
+  if (airport === 'incheon') return [crosswind, sihwa];
   // The coastal choreography lands on a runway the Neon city does not have (#697).
   if (airport === 'neon') return [{ id: 'neon-departure', labelKey: 'demo.b738.neon', briefingKey: 'demo.b738.neon.briefing' }];
   return [{ id: 'classic', labelKey: 'demo.b738.classic', briefingKey: 'lobby.briefing.scenario.demo' }];
