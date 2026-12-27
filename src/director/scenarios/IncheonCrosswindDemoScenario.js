@@ -97,18 +97,18 @@ function pilotProfile(aircraftId) {
       vzDeadbandMps: 0.22,
       iasDeadbandKt: 3.5,
       bankDeadbandDeg: 1.2,
-      interceptIas: 195,
-      finalIas: 175,
+      interceptIas: 200,
+      finalIas: 185,
       interceptFlap: 0,
       finalFlap: 0,
       flareHeightM: 22,
       retardHeightM: 16,
-      flarePitchKick: 0.08,
+      flarePitchKick: 0.06,
       maxBankDeg: 22,
       maxAileron: 0.28,
       maxElevator: 0.30,
       aimPointM: 320,
-      interceptDistM: 320,
+      interceptDistM: 260,
       rolloutBrake: 0.85,
       useReverser: false,
       pitchTrim: 0.4,
@@ -471,13 +471,19 @@ export class IncheonCrosswindDemoScenario {
       if (isFighter) rollAil = 0; // FLCS roll damper handles high-speed narrow-gear rollout stabilization.
       cmd.aileron = rollAil;
       // Gentle, bounded rudder steering avoids high-speed ground-loop oscillations in crosswind.
-      const rudderMax = isFighter && estIas > 80 ? 0.08 : 0.35;
-      const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - clamp(estCross * 0.2, -10, 10)), 1.5);
-      cmd.rudder = clamp(quantize(headingErr * 0.025, profile.rudderStep), -rudderMax, rudderMax);
+      const rudderMax = isFighter && estIas > 80 ? 0.16 : 0.35;
+      // Above 80 kt, narrow-gear fighters hold runway heading instead of swerving toward centerline.
+      const crossBias = isFighter && estIas > 80 ? 0 : clamp(estCross * 0.2, -10, 10);
+      const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - crossBias), 1.0);
+      cmd.rudder = clamp(quantize(headingErr * 0.03, profile.rudderStep), -rudderMax, rudderMax);
       cmd.elevator = isFighter && !noseDown ? 0.08 : 0;
       cmd.spoilers = noseDown ? 1.0 : 0.0;
-      const fighterBrake = estIas > 110 ? 0.35 : (profile.rolloutBrake ?? 0.85);
-      cmd.brakes = noseDown ? (isLightGa ? 0.55 : isFighter ? fighterBrake : (profile.rolloutBrake ?? 0.9)) : 0.0;
+      const fighterBrake = estIas > 110 ? 0.5 : (profile.rolloutBrake ?? 0.85);
+      const mainsBalanced = Boolean(sim.gear?.contacts?.[1]?.isGrounded && sim.gear?.contacts?.[2]?.isGrounded);
+      const allowFighterBrake = noseDown && mainsBalanced && Math.abs(sim.telemetry?.rollDeg ?? 0) < 3.5;
+      cmd.brakes = isFighter
+        ? (allowFighterBrake ? fighterBrake : 0.0)
+        : (noseDown ? (isLightGa ? 0.55 : (profile.rolloutBrake ?? 0.9)) : 0.0);
       cmd.reverser = profile.useReverser && noseDown && estIas > 25;
       cmd.throttle = cmd.reverser ? 1.0 : 0.0;
     }
@@ -496,12 +502,24 @@ export class IncheonCrosswindDemoScenario {
       const rollRateDegS = -THREE.MathUtils.radToDeg(sim.angularVelocity?.z ?? 0);
       const pitchRateDegS = THREE.MathUtils.radToDeg(sim.angularVelocity?.x ?? 0);
       if (this.director.currentStage === STAGES.ROLLOUT && Number.isFinite(sim.telemetry?.rollDeg)) {
-        const flcsAil = clamp(-sim.telemetry.rollDeg * 0.35 - rollRateDegS * 0.05, -1.0, 1.0);
-        aileron = clamp(aileron + flcsAil, -1.0, 1.0);
+        const flcsAil = clamp(-sim.telemetry.rollDeg * 0.08 - rollRateDegS * 0.015, -0.35, 0.35);
+        aileron = clamp(aileron + flcsAil, -0.4, 0.4);
         const noseDown = Boolean(sim.gear?.contacts?.[0]?.isGrounded);
         if (!noseDown) {
           // Gentle FLCS aerobrake pitch hold softens nose-gear touchdown after main-gear contact.
           elevator = clamp(0.10 - pitchRateDegS * 0.03, -0.1, 0.35);
+        }
+        // Cut wheel braking whenever one main gear lifts to avoid single-wheel ground-loop yaw.
+        const mainsBalanced = Boolean(sim.gear?.contacts?.[1]?.isGrounded && sim.gear?.contacts?.[2]?.isGrounded);
+        if (!mainsBalanced || Math.abs(sim.telemetry.rollDeg) >= 3.5) {
+          sim.controls.setVirtualInput('brakes', 0);
+          sim.gear?.setBrakes?.(0);
+          sim.controls.setVirtualInput('aileron', aileron);
+          sim.controls.setVirtualInput('elevator', elevator);
+          sim.controls.setVirtualInput('rudder', cmd.rudder);
+          sim.controls.setVirtualInput('throttle', cmd.throttle);
+          if (sim.aero) sim.aero.spoilers = cmd.spoilers;
+          return;
         }
       } else {
         aileron = clamp(aileron - rollRateDegS * profile.rollDamp, -0.6, 0.6);
