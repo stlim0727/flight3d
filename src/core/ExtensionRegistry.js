@@ -12,6 +12,7 @@ export const EXTENSION_DOMAINS = Object.freeze([
   'aircraft',
   'scenarios',
   'worlds',
+  'vessels',
   'uiSlots',
   'commands',
 ]);
