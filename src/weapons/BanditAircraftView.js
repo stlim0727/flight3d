@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { F16 } from '../aircraft/F16.js';
 import { Cessna172 } from '../aircraft/Cessna172.js';
 import { Boeing737 } from '../aircraft/Boeing737.js';
+import { MD500 } from '../aircraft/MD500.js';
 import { AddonAircraft } from '../aircraft/AddonAircraft.js';
 import { createBanditMesh, banditSkin } from './missileGeometry.js';
 
@@ -132,7 +133,9 @@ export class BanditAircraftView {
           ? new Cessna172()
           : baseId === 'B738'
             ? new Boeing737()
-            : new F16({ exteriorOnly: true, noMissiles: true });
+            : baseId === 'MD500'
+              ? new MD500()
+              : new F16({ exteriorOnly: true, noMissiles: true });
       const applyF16Skin = !useAddon && (!baseId || baseId === 'F16');
       this.airframe.setMissileLoadout?.([]);
       this.airframe.ready.then(() => {
