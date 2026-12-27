@@ -33,3 +33,29 @@ test('syncAddonAircraft activates and clears worldHash cleanly across pack switc
   // Built-in core aircraft remain untouched.
   assert.equal(kernel.extensions.has('aircraft', 'B738'), true);
 });
+
+test('syncAddonPack registers scenario and region packs into unified scenarios and worldHash', async () => {
+  const kernel = createSimulatorKernel({
+    spawnScenarios: { runway: { airports: ['coastal'] } },
+  });
+
+  assert.equal(kernel.syncAddonPack({
+    scenarios: [{ packId: 'org/scenario/raid', version: '1.0.0' }],
+    regions: [{ packId: 'org/region/pacific', version: '2.0.0' }],
+  }), 2);
+
+  assert.deepEqual(
+    kernel.getUnifiedScenarios().map(s => s.id),
+    ['org/scenario/raid', 'runway'],
+  );
+  assert.equal(kernel.extensions.has('worlds', 'org/region/pacific'), true);
+
+  const withPack = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
+  assert.equal(typeof withPack.worldHash, 'string');
+  assert.equal(withPack.worldHash.length, 64);
+
+  assert.equal(kernel.syncAddonPack(null), 0);
+  const afterUnload = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
+  assert.deepEqual(afterUnload, { flight: 1 });
+  assert.equal(kernel.extensions.has('worlds', 'org/region/pacific'), false);
+});
