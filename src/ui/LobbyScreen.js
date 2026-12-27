@@ -4,7 +4,15 @@ import { bindText, getLanguage, setLanguage, t } from '../i18n/index.js';
 import { lobbyBriefing } from './lobbyBriefing.js';
 import { aircraftSpec } from './lobbySpecs.js';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
-import { SPAWN_SCENARIOS, isScenarioAvailable, requiredAircraft, scenarioLabelKey } from '../config/scenarioRegistry.js';
+import { SPAWN_SCENARIOS, getUnifiedScenarios, isScenarioAvailable, requiredAircraft, scenarioLabelKey } from '../config/scenarioRegistry.js';
+import { BUILTIN_AIRCRAFT_DESCRIPTORS } from '../core/aircraftFactoryRegistry.js';
+
+const isBuiltinFighter = aircraftId => BUILTIN_AIRCRAFT_DESCRIPTORS.some(
+  entry => entry.id === aircraftId && entry.capabilities.includes('fighter'),
+);
+const isDemoAllowed = (airport, aircraft) => (
+  isScenarioAvailable(airport, 'demo') && !(isBuiltinFighter(aircraft) && !['lukla', 'incheon'].includes(airport))
+);
 import { REGION_NAME_KEYS } from '../world/UnifiedWorld.js';
 import { DEFAULT_AIRPORT, DESTINATION_CHOICES, resolveDestination, saveSavedDestination } from '../config/flightSelection.js';
 import { mergeScoredResults, placeCruiseAltitude, searchAirportIndexScored, searchMapPlacesScored, searchPlaceIndexScored } from '../config/airportSearch.js';
@@ -1090,8 +1098,9 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
       aircraftButtons[aircraftId] = button.id;
     }
   }
-  for (const [type, scenario] of Object.entries(SPAWN_SCENARIOS)) {
-    if (type === 'demo') continue;
+  for (const scenario of getUnifiedScenarios()) {
+    if (scenario.source !== 'spawn' || scenario.id === 'demo') continue;
+    const type = scenario.id;
     const button = document.getElementById(scenario.lobbyButtonId);
     button?.addEventListener('click', () => {
       const place = currentMapPlace();
@@ -1103,8 +1112,8 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         if (!isScenarioAvailable(getAirport(), type)) onAirport?.(DEFAULT_AIRPORT);
         onPreset(type);
       } else {
-        if (!isScenarioAvailable(getAirport(), type) && scenario.airports?.[0]) {
-          onAirport?.(scenario.airports[0]);
+        if (!isScenarioAvailable(getAirport(), type) && scenario.regions?.[0]) {
+          onAirport?.(scenario.regions[0]);
         }
         onPreset(type);
       }
@@ -1220,7 +1229,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         ));
       }
     }
-    if ((aircraft === 'F16' && !['lukla','incheon'].includes(airport)) && getPreset() === 'demo') onPreset('runway');
+    if (!isDemoAllowed(airport, aircraft) && getPreset() === 'demo') onPreset('runway');
     const preset = getPreset();
     if (missionSummary) {
       const label = ['runway', 'cruise', 'approach'].includes(preset) || regionalCruise(preset)
@@ -1265,7 +1274,7 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
         bindText(gyroLabel, () => t(gyroOn ? 'gyro.on' : 'gyro.off'));
       }
     }
-    const isDemoAvail = isScenarioAvailable(airport, 'demo') && !(aircraft === 'F16' && !['lukla', 'incheon'].includes(airport));
+    const isDemoAvail = isDemoAllowed(airport, aircraft);
     const choices = isDemoAvail ? demoProfiles(aircraft, airport) : [];
     const selected = resolveDemoProfile(aircraft, airport, getDemoProfile?.());
     onDemoProfile?.(selected.id);
