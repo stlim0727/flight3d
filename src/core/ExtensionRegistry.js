@@ -107,12 +107,18 @@ export function createExtensionRegistry() {
     return list(domain, entry => entry.capabilities.includes(capability));
   }
 
-  function simulationEntries() {
+  function simulationEntries({ includeCore = true } = {}) {
     const result = [];
     for (const domain of EXTENSION_DOMAINS) {
       for (const entry of list(domain)) {
-        if (entry.scope === 'simulation') {
-          result.push({ domain, id: entry.id, version: entry.version ?? '1.0.0', sha256: entry.sha256 ?? null });
+        if (entry.scope === 'simulation' && (includeCore || entry.owner !== 'core')) {
+          result.push({
+            domain,
+            id: entry.id,
+            version: entry.version ?? '1.0.0',
+            sha256: entry.sha256 ?? null,
+            owner: entry.owner,
+          });
         }
       }
     }

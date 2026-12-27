@@ -231,7 +231,10 @@ export class MultiplayerController {
       this.sim.ensureAudio?.();
       this.playAudio();
       const options = peerOptions(undefined, dynamicServers);
-      this.room = new PeerRoom({ room, name: document.getElementById('mp-name').value, config, voice: this.voice, options,
+      const contract = typeof this.sim.kernel?.getSessionContract === 'function'
+        ? await this.sim.kernel.getSessionContract({ onlyWhenAddonsActive: true })
+        : undefined;
+      this.room = new PeerRoom({ room, name: document.getElementById('mp-name').value, config, contract, voice: this.voice, options,
         prepare: (c, slot) => this.prepare(c, slot), fly: () => this.startTogether(),
         changed: () => this.refresh(),
         remoteStream: stream => {

@@ -51,7 +51,10 @@ export function createSimulatorKernel({
     return computeWorldHash(extensions.simulationEntries());
   }
 
-  async function getSessionContract() {
+  async function getSessionContract({ onlyWhenAddonsActive = false } = {}) {
+    if (onlyWhenAddonsActive && extensions.simulationEntries({ includeCore: false }).length === 0) {
+      return createSessionContract({ worldHash: null });
+    }
     const worldHash = await getWorldHash();
     return createSessionContract({ worldHash });
   }
