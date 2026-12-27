@@ -132,7 +132,7 @@ export function createSimulatorScenarioStart(sim) {
           await waitForStreamedAirport(sim, 'VNLK');
         }
         if (!request.mapPlan && request.airport === 'incheon'
-          && ['runway', 'approach', 'challenge'].includes(request.scenario)) {
+          && ['runway', 'approach'].includes(request.scenario)) {
           sim.airportStreamer?.setHome?.('RKSI');
           await waitForStreamedAirport(sim, 'RKSI');
           if (sim.airportStreamer?.regionFor?.('RKSI')) registerHandoff('RKSI', incheonRunwayMeshes());

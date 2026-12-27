@@ -26,7 +26,7 @@ export const SPAWN_SCENARIOS = {
   },
   challenge: {
     airports: ['jeju'],
-    labelKeys: { incheon: 'incheon.challenge', jeju: 'jeju.challenge' },
+    labelKeys: { jeju: 'jeju.challenge' },
     briefingKey: 'lobby.briefing.scenario.challenge',
     lobbyButtonId: 'lobby-preset-challenge',
   },

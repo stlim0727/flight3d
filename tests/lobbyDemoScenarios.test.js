@@ -235,10 +235,10 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(extraBtns.length, 3);
 
     // Verify button titles in Korean
-    assert.equal(demoBtn0.querySelector('span').textContent, '인천 탑승구 → 푸시백 → 이륙 (데모)');
-    assert.equal(extraBtns[0].querySelector('span').textContent, '제주항공 2503편 방콕행 출발 (데모)');
-    assert.equal(extraBtns[1].querySelector('span').textContent, '인천 15R 강풍·돌풍 착륙 데모 (데모)');
-    assert.equal(extraBtns[2].querySelector('span').textContent, '시화 해안 둘러보기 (데모)');
+    assert.equal(demoBtn0.querySelector('span').textContent, '🛫 인천 탑승구 → 푸시백 → 이륙 (데모)');
+    assert.equal(extraBtns[0].querySelector('span').textContent, '🛫 제주항공 2503편 방콕행 출발 (데모)');
+    assert.equal(extraBtns[1].querySelector('span').textContent, '💨 인천 15R 강풍·돌풍 착륙 (데모)');
+    assert.equal(extraBtns[2].querySelector('span').textContent, '🌊 시화 해안 둘러보기 (데모)');
 
     // 2. Select the 4th demo button (시화 해안 둘러보기)
     extraBtns[2].click();
@@ -254,7 +254,7 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(extraBtns[2].classList.contains('active'), true);
 
     // Document title reflects the chosen demo flight with (데모)
-    assert.ok(titleEl.textContent.includes('시화 해안 둘러보기 (데모)'));
+    assert.ok(titleEl.textContent.includes('🌊 시화 해안 둘러보기 (데모)'));
 
     // 3. Select the 1st demo button (#lobby-preset-demo: incheon-departure)
     demoBtn0.click();
@@ -265,15 +265,15 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     assert.equal(extraBtns[0].classList.contains('active'), false);
     assert.equal(extraBtns[1].classList.contains('active'), false);
     assert.equal(extraBtns[2].classList.contains('active'), false);
-    assert.ok(titleEl.textContent.includes('인천 탑승구 → 푸시백 → 이륙 (데모)'));
+    assert.ok(titleEl.textContent.includes('🛫 인천 탑승구 → 푸시백 → 이륙 (데모)'));
 
     // 4. English locale appends (Demo)
     setLanguage('en');
-    assert.equal(demoBtn0.querySelector('span').textContent, 'Incheon gate → pushback → takeoff (Demo)');
-    assert.equal(extraBtns[0].querySelector('span').textContent, 'Jeju Air 2503 Bangkok departure (Demo)');
-    assert.equal(extraBtns[1].querySelector('span').textContent, 'Incheon 15R Strong Crosswind & Gust Landing Demo (Demo)');
-    assert.equal(extraBtns[2].querySelector('span').textContent, 'Sihwa coastal tour (Demo)');
-    assert.ok(titleEl.textContent.includes('Incheon gate → pushback → takeoff (Demo)'));
+    assert.equal(demoBtn0.querySelector('span').textContent, '🛫 Incheon gate → pushback → takeoff (Demo)');
+    assert.equal(extraBtns[0].querySelector('span').textContent, '🛫 Jeju Air 2503 Bangkok departure (Demo)');
+    assert.equal(extraBtns[1].querySelector('span').textContent, '💨 Incheon 15R Strong Crosswind & Gust Landing (Demo)');
+    assert.equal(extraBtns[2].querySelector('span').textContent, '🌊 Sihwa coastal tour (Demo)');
+    assert.ok(titleEl.textContent.includes('🛫 Incheon gate → pushback → takeoff (Demo)'));
 
     // 5. Switching to regular scenario (Runway)
     elements.get('lobby-preset-rwy').click();
@@ -290,9 +290,9 @@ test('inline demo scenario buttons render side-by-side with normal scenarios and
     screen.refresh();
     const c172Extras = lobbyButtons.children.filter(c => c.classList.contains('btn-demo-extra'));
     assert.equal(c172Extras.length, 2);
-    assert.equal(demoBtn0.querySelector('span').textContent, 'Incheon close-up circuit (Demo)');
-    assert.equal(c172Extras[0].querySelector('span').textContent, 'Incheon 15R Strong Crosswind & Gust Landing Demo (Demo)');
-    assert.equal(c172Extras[1].querySelector('span').textContent, 'Sihwa coastal tour (Demo)');
+    assert.equal(demoBtn0.querySelector('span').textContent, '🛩️ Incheon close-up circuit (Demo)');
+    assert.equal(c172Extras[0].querySelector('span').textContent, '💨 Incheon 15R Strong Crosswind & Gust Landing (Demo)');
+    assert.equal(c172Extras[1].querySelector('span').textContent, '🌊 Sihwa coastal tour (Demo)');
 
     // 7. Switch to Valley (no demo scenarios available)
     airport = 'valley';

@@ -263,20 +263,16 @@ class PresetSpawnerMethods {
       this.quaternion.setFromEuler(new THREE.Euler(pitchAttitude, spawn.yaw, 0, 'YXZ'));
       const airborne = type !== 'runway';
       const cruise = type === 'cruise';
-      this.controls.throttle = type === 'challenge' ? .35 : airborne ? .5 : 0;
+      this.controls.throttle = airborne ? .5 : 0;
       this.engines.setThrottle(this.controls.throttle);
       this.engines.setReverser(false, true);
       this.gear.setGearTarget(!cruise);
       this.gear.gearState = this.gear.isFixed || !cruise ? 1 : 0;
-      setPresetFlaps(this, type === 'approach' ? 5 : (type === 'challenge' || type === 'runway') ? 2 : 0);
+      setPresetFlaps(this, type === 'approach' ? 5 : type === 'runway' ? 2 : 0);
       this.aero.spoilers = 0;
-      this.controls.pitchTrim = this.aero.pitchTrim = type === 'challenge' ? 1.4 : 1.6;
-      if (type === 'challenge') {
-        const headingDeg = APPROACH_DATA.incheon?.headingDeg ?? 144.68;
-        setSimulationWind(this, new WindField({ profile: 'incheon-crosswind-v1', runwayHeadingDeg: headingDeg, seed: 15, crosswindSign: 1 }));
-      }
-      const label = { runway: 'incheon.runway', approach: 'incheon.approach', cruise: 'incheon.cruise', challenge: 'incheon.challenge' }[type];
-      this.showToast(() => t(label));
+      this.controls.pitchTrim = this.aero.pitchTrim = 1.6;
+      const label = { runway: 'incheon.runway', approach: 'incheon.approach', cruise: 'incheon.cruise' }[type];
+      if (label) this.showToast(() => t(label));
     } else if (this.activeAirport === 'jeju') {
       const spawn = airportSpawnPlan('RKPC', type, {
         groundClearanceM: groundClearance,
