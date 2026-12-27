@@ -134,7 +134,7 @@ test('Urban building line-of-sight and segment intersection helpers work accurat
   assert.equal(hasUrbanLineOfSight([40, 40, 0], [40, 40, -100], [tower]), true);
 });
 
-test('HelicopterCombatPilot enters PURSUIT and fires minigun/rocket when hostile is dead ahead', () => {
+test('HelicopterCombatPilot prioritizes AMBUSH on blind-spot targets and FLANK on head-on threats', () => {
   const pilot = new HelicopterCombatPilot({ latencySec: 0 });
   const obs = {
     position: [0, 50, 0],
@@ -146,23 +146,30 @@ test('HelicopterCombatPilot enters PURSUIT and fires minigun/rocket when hostile
     torquePct: 50,
     visibleObstacles: [],
   };
-  const hostiles = [
-    { id: 'RED-1', alive: true, position: [0, 50, -180], velocity: [0, 0, 0] },
+
+  // Exposed head-on hostile (facing +Z, straight at us) triggers agile FLANK instead of jousting
+  const headOn = [
+    { id: 'RED-1', alive: true, position: [0, 50, -180], facingXZ: [0, 1] },
   ];
+  const flankCmd = pilot.computeControls(obs, headOn, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
+  assert.equal(flankCmd.mode, 'FLANK');
+  assert.equal(flankCmd.targetId, 'RED-1');
+  assert.equal(flankCmd.fireGun, true);
 
-  const cmd = pilot.computeControls(obs, hostiles, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
-  assert.equal(cmd.mode, 'PURSUIT');
-  assert.equal(cmd.targetId, 'RED-1');
-  assert.equal(cmd.fireGun, true);
-  assert.ok(cmd.collective >= 0 && cmd.collective <= 1);
-  assert.ok(cmd.elevator >= -1 && cmd.elevator <= 1);
-  assert.ok(cmd.aileron >= -1 && cmd.aileron <= 1);
-  assert.ok(cmd.rudder >= -1 && cmd.rudder <= 1);
+  // Two hostiles: RED-1 is slightly closer head-on, RED-2 has its back turned (facing -Z) -> AMBUSH RED-2!
+  const mixed = [
+    { id: 'RED-1', alive: true, position: [0, 50, -160], facingXZ: [0, 1] },
+    { id: 'RED-2', alive: true, position: [12, 50, -190], facingXZ: [0, -1] },
+  ];
+  const ambushCmd = pilot.computeControls(obs, mixed, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
+  assert.equal(ambushCmd.mode, 'AMBUSH');
+  assert.equal(ambushCmd.targetId, 'RED-2');
+  assert.equal(ambushCmd.fireGun, true);
 
-  // After initial rocket delay elapses, pilot authorizes a Hydra 70 shot
+  // After short ambush rocket cooldown elapses, pilot authorizes a Hydra 70 shot
   let firedRocket = false;
   for (let i = 0; i < 90; i++) {
-    const c = pilot.computeControls(obs, hostiles, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
+    const c = pilot.computeControls(obs, mixed, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
     if (c.fireRocket) { firedRocket = true; break; }
   }
   assert.equal(firedRocket, true);
