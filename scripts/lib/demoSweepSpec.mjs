@@ -25,6 +25,7 @@ import { CoastalDemoScenario } from '../../src/director/scenarios/CoastalDemoSce
 import { LuklaCircuitScenario } from '../../src/director/scenarios/LuklaCircuitScenario.js';
 import { IncheonDepartureScenario } from '../../src/director/scenarios/IncheonDepartureScenario.js';
 import { IncheonCessnaScenario } from '../../src/director/scenarios/IncheonCessnaScenario.js';
+import { IncheonCrosswindDemoScenario } from '../../src/director/scenarios/IncheonCrosswindDemoScenario.js';
 import { CessnaDemoScenario } from '../../src/director/scenarios/CessnaDemoScenario.js';
 import { CessnaProximityScenario } from '../../src/director/scenarios/CessnaProximityScenario.js';
 import { F16LuklaScenario } from '../../src/director/scenarios/F16LuklaScenario.js';
@@ -42,6 +43,7 @@ export const SCENARIO_STAGES = {
   lukla: LuklaCircuitScenario.STAGES,
   incheonDeparture: IncheonDepartureScenario.STAGES,
   incheonCessna: IncheonCessnaScenario.STAGES,
+  incheonCrosswind: IncheonCrosswindDemoScenario.STAGES,
   cessna: CessnaDemoScenario.STAGES,
   proximity: CessnaProximityScenario.STAGES,
   f16LowPass: F16LuklaScenario.STAGES,
@@ -240,6 +242,30 @@ export const ROUTES = [
     groundStages: [], lands: false, handoff: 'airborne', budgetSimSeconds: 700,
     clearanceIntentM: 100, allowedWarnings: ['gear', 'flaps'], shotStage: 'BEACH',
     expectLandmarks: 4,
+  },
+  {
+    id: 'b738-incheon-crosswind-landing', aircraft: 'B738', airport: 'incheon', profile: 'crosswind-landing',
+    tier: 'full', scenario: 'incheonCrosswind',
+    stages: ['INTERCEPT', 'FINAL', 'ROLLOUT', 'COMPLETED'],
+    groundStages: ['ROLLOUT'], lands: true, handoff: 'parked', budgetSimSeconds: 300,
+    clearanceIntentM: 0, rolloutDevices: ['spoilers', 'reverser'],
+    allowedWarnings: ['sink-rate', 'bank', 'flaps', 'gear'], shotStage: 'FINAL',
+  },
+  {
+    id: 'c172-incheon-crosswind-landing', aircraft: 'C172', airport: 'incheon', profile: 'crosswind-landing',
+    tier: 'full', scenario: 'incheonCrosswind',
+    stages: ['INTERCEPT', 'FINAL', 'ROLLOUT', 'COMPLETED'],
+    groundStages: ['ROLLOUT'], lands: true, handoff: 'parked', budgetSimSeconds: 360,
+    clearanceIntentM: 0,
+    allowedWarnings: ['sink-rate', 'bank', 'flaps'], shotStage: 'FINAL',
+  },
+  {
+    id: 'f16-incheon-crosswind-landing', aircraft: 'F16', airport: 'incheon', profile: 'crosswind-landing',
+    tier: 'full', scenario: 'incheonCrosswind',
+    stages: ['INTERCEPT', 'FINAL', 'ROLLOUT', 'COMPLETED'],
+    groundStages: ['ROLLOUT'], lands: true, handoff: 'parked', budgetSimSeconds: 300,
+    clearanceIntentM: 0, rolloutDevices: ['spoilers'],
+    allowedWarnings: ['sink-rate', 'bank', 'gear'], shotStage: 'FINAL',
   },
   {
     id: 'f16-incheon-gimpo-sortie', aircraft: 'F16', airport: 'incheon', profile: 'gimpo-sortie',
