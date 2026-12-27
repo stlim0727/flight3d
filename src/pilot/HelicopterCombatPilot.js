@@ -59,6 +59,7 @@ export class HelicopterCombatPilot {
   reset() {
     this.flightPilot.reset();
     this.mode = 'SEARCH';
+    this.maneuver = 'PATROL';
     this.targetId = null;
     this.tracks = new Map();
     this._lastSeen = null;
@@ -68,12 +69,17 @@ export class HelicopterCombatPilot {
     this._evadeDir = this.flankSign;
     this._burstPhase = 0;
     this._ambushFlipTimer = 0;
+    this._strafeDir = this.flankSign;
+    this._strafeFlipTimer = 0;
+    this._surgePhase = 0;
   }
 
   /** Notify pilot of perceived incoming fire (called after human reaction delay). */
   notifyUnderFire() {
     this._evadeUntil = this._time + 1.9;
     this._evadeDir = -this._evadeDir;
+    this._strafeDir = -this._strafeDir;
+    this._strafeFlipTimer = 0;
   }
 
   /** Update noisy visual track memory and estimate target velocity without oracle data. */
@@ -134,10 +140,17 @@ export class HelicopterCombatPilot {
     this._time += dt;
     this._rocketCooldown = Math.max(0, this._rocketCooldown - dt);
     this._burstPhase = (this._burstPhase + dt) % 1.3;
+    this._surgePhase = (this._surgePhase + dt) % 3.6;
     this._ambushFlipTimer += dt;
+    this._strafeFlipTimer += dt;
     if (this._ambushFlipTimer > 4.5) {
       this._ambushFlipTimer = 0;
       this.flankSign = -this.flankSign;
+    }
+    // Reversing lateral strafe direction periodically keeps enemy lead prediction off
+    if (this._strafeFlipTimer > 2.4) {
+      this._strafeFlipTimer = 0;
+      this._strafeDir = -this._strafeDir;
     }
 
     this._updateTracks(visibleHostiles, dt);
@@ -217,49 +230,68 @@ export class HelicopterCombatPilot {
 
       const ux = dx / horizRangeM;
       const uz = dz / horizRangeM;
-      const sideX = -uz * this._evadeDir;
-      const sideZ = ux * this._evadeDir;
+      const strafeX = -uz * this._strafeDir;
+      const strafeZ = ux * this._strafeDir;
+      const evadeX = -uz * this._evadeDir;
+      const evadeZ = ux * this._evadeDir;
 
       // Enemy facing classification for surprise-attack tactics
       const isSurpriseTarget = targetAspectDot < 0.25; // side or rear aspect (blind spot!)
       const isExposedHeadOn = targetAspectDot > 0.65 && rangeM < 260;
 
-      if (this._time < this._evadeUntil || rangeM < 50) {
-        // EVADE: agile lateral snap-break + vertical pop to dive behind a building
+      // Decoupled helicopter gunship tactics: keep nose (holdYawRad) aimed at the lead
+      // vector while dashing forward, back-pedaling, or strafing hard sideways.
+      if (this._time < this._evadeUntil || rangeM < 55) {
+        // EVADE: violent lateral snap-strafe + back-pedal + vertical pop behind cover
         this.mode = 'EVADE';
+        this.maneuver = 'EVADE_STRAFE';
         navTarget = {
-          x: px + sideX * 155 - ux * 60,
-          z: pz + sideZ * 155 - uz * 60,
+          x: px + evadeX * 165 - ux * 95,
+          z: pz + evadeZ * 165 - uz * 95,
           altM: clamp(ty + (this._evadeDir > 0 ? 16 : -10), estGroundY + 22, estGroundY + 95),
-          speedMps: 31,
+          speedMps: 32,
           maxTiltDeg: 40,
           maxClimbMps: 8.5,
           maxSinkMps: 5.5,
           holdYawRad: leadYawRad,
         };
       } else if (isSurpriseTarget) {
-        // AMBUSH: high-agility surprise attack diving into target's blind spot
+        // AMBUSH: dash forward aggressively into blind spot, then back-pedal & strafe when close
         this.mode = 'AMBUSH';
-        const ambushDist = Math.min(this.preferredStandoffM * 0.85, 115);
-        navTarget = {
-          x: tx - ux * ambushDist,
-          z: tz - uz * ambushDist,
-          altM: clamp(ty + 6, estGroundY + 24, estGroundY + 90),
-          speedMps: 30,
-          maxTiltDeg: 38,
-          maxClimbMps: 8.5,
-          maxSinkMps: 5.5,
-          holdYawRad: leadYawRad,
-        };
+        if (rangeM > 125) {
+          this.maneuver = 'DASH_IN';
+          navTarget = {
+            x: px + ux * 120 + strafeX * 55,
+            z: pz + uz * 120 + strafeZ * 55,
+            altM: clamp(ty + 6, estGroundY + 24, estGroundY + 90),
+            speedMps: 31,
+            maxTiltDeg: 38,
+            maxClimbMps: 8.5,
+            maxSinkMps: 5.5,
+            holdYawRad: leadYawRad,
+          };
+        } else {
+          this.maneuver = 'BACK_PEDAL';
+          navTarget = {
+            x: px - ux * 95 + strafeX * 120,
+            z: pz - uz * 95 + strafeZ * 120,
+            altM: clamp(ty + (this._strafeDir > 0 ? 10 : -6), estGroundY + 24, estGroundY + 90),
+            speedMps: 27,
+            maxTiltDeg: 36,
+            maxClimbMps: 8.0,
+            maxSinkMps: 5.0,
+            holdYawRad: leadYawRad,
+          };
+        }
       } else if (isExposedHeadOn) {
-        // FLANK: don't joust head-on — dart hard laterally to break into target's flank
+        // FLANK: high-speed lateral strafe while firing + back-pedal if target closes inside 150 m
         this.mode = 'FLANK';
-        const flankX = -uz * this.flankSign;
-        const flankZ = ux * this.flankSign;
+        this.maneuver = this._strafeDir > 0 ? 'STRAFE_R' : 'STRAFE_L';
+        const radialStep = rangeM < 150 ? -85 : (rangeM > 230 ? 45 : -20);
         navTarget = {
-          x: tx + flankX * 135 - ux * 65,
-          z: tz + flankZ * 135 - uz * 65,
-          altM: clamp(ty + (this.flankSign > 0 ? 12 : -8), estGroundY + 22, estGroundY + 92),
+          x: px + strafeX * 170 + ux * radialStep,
+          z: pz + strafeZ * 170 + uz * radialStep,
+          altM: clamp(ty + (this._strafeDir > 0 ? 10 : -8), estGroundY + 22, estGroundY + 92),
           speedMps: 31,
           maxTiltDeg: 40,
           maxClimbMps: 8.5,
@@ -267,19 +299,25 @@ export class HelicopterCombatPilot {
           holdYawRad: leadYawRad,
         };
       } else {
-        // PURSUIT: agile orbiting pursuit threading between buildings
+        // PURSUIT: alternate forward dash, high-speed lateral strafe, and back-pedal retreat
         this.mode = 'PURSUIT';
-        const radialOffset = rangeM > this.preferredStandoffM + 35
-          ? -this.preferredStandoffM * 0.72
-          : -this.preferredStandoffM * 1.0;
-        const flankX = -uz * this.flankSign;
-        const flankZ = ux * this.flankSign;
+        let radialStep = 0;
+        if (this._surgePhase < 1.2 && rangeM > 115) {
+          this.maneuver = 'DASH_IN';
+          radialStep = 95;
+        } else if (this._surgePhase >= 2.4 || rangeM < 95) {
+          this.maneuver = 'BACK_PEDAL';
+          radialStep = -90;
+        } else {
+          this.maneuver = this._strafeDir > 0 ? 'STRAFE_R' : 'STRAFE_L';
+          radialStep = 0;
+        }
         navTarget = {
-          x: tx + ux * radialOffset + flankX * 55,
-          z: tz + uz * radialOffset + flankZ * 55,
-          altM: clamp(ty, estGroundY + 24, estGroundY + 92),
+          x: px + strafeX * 140 + ux * radialStep,
+          z: pz + strafeZ * 140 + uz * radialStep,
+          altM: clamp(ty + Math.sin(this._time * 1.4) * 8, estGroundY + 24, estGroundY + 92),
           speedMps: 29,
-          maxTiltDeg: 36,
+          maxTiltDeg: 38,
           maxClimbMps: 8.0,
           maxSinkMps: 5.0,
           holdYawRad: leadYawRad,
@@ -351,6 +389,7 @@ export class HelicopterCombatPilot {
       fireGun,
       fireRocket,
       mode: this.mode,
+      maneuver: this.maneuver,
       targetId: this.targetId,
     };
   }

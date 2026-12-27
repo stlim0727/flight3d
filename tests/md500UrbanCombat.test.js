@@ -153,6 +153,7 @@ test('HelicopterCombatPilot prioritizes AMBUSH on blind-spot targets and FLANK o
   ];
   const flankCmd = pilot.computeControls(obs, headOn, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
   assert.equal(flankCmd.mode, 'FLANK');
+  assert.ok(flankCmd.maneuver === 'STRAFE_L' || flankCmd.maneuver === 'STRAFE_R');
   assert.equal(flankCmd.targetId, 'RED-1');
   assert.equal(flankCmd.fireGun, true);
 
@@ -163,8 +164,18 @@ test('HelicopterCombatPilot prioritizes AMBUSH on blind-spot targets and FLANK o
   ];
   const ambushCmd = pilot.computeControls(obs, mixed, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
   assert.equal(ambushCmd.mode, 'AMBUSH');
+  assert.equal(ambushCmd.maneuver, 'DASH_IN');
   assert.equal(ambushCmd.targetId, 'RED-2');
   assert.equal(ambushCmd.fireGun, true);
+
+  // Close-range surprise target (< 125 m) triggers BACK_PEDAL strafing while still firing
+  const closeBlindSpot = [
+    { id: 'RED-2', alive: true, position: [0, 50, -95], facingXZ: [0, -1] },
+  ];
+  const backPedalCmd = pilot.computeControls(obs, closeBlindSpot, { gunRounds: 1500, rocketsRemaining: 14 }, 1 / 60);
+  assert.equal(backPedalCmd.mode, 'AMBUSH');
+  assert.equal(backPedalCmd.maneuver, 'BACK_PEDAL');
+  assert.equal(backPedalCmd.fireGun, true);
 
   // After short ambush rocket cooldown elapses, pilot authorizes a Hydra 70 shot
   let firedRocket = false;
