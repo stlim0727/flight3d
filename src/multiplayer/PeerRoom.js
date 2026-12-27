@@ -66,19 +66,27 @@ export class PeerRoom {
     this.changed(); return true;
   }
   reject(conn, reason) {
-    const cleanup = () => { clearTimeout(this.rejections.get(conn)); this.rejections.delete(conn); conn.close(); };
+    let retryTimer = null;
+    const cleanup = () => {
+      if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
+      clearTimeout(this.rejections.get(conn));
+      this.rejections.delete(conn);
+      conn.close();
+    };
     // Chrome can drop the answerer's first send as its channel opens (INVALID_STATE), so
-    // repeat the reason, a bounded number of times, whenever the rejected peer speaks.
+    // repeat the reason, a bounded number of times, both on a short timer and when the peer speaks.
     let replies = 0;
     const send = () => {
       if (this.disposed) { cleanup(); return; }
       if (conn.open && replies++ < 5) conn.send({ type: 'reject', reason });
+      if (replies >= 5 && retryTimer) { clearInterval(retryTimer); retryTimer = null; }
     };
     this.rejections.set(conn, setTimeout(cleanup, 5000));
     conn.on('error', cleanup);
     conn.on('open', () => {
       send();
       if (!this.rejections.has(conn)) return;
+      if (!retryTimer && replies < 5) retryTimer = setInterval(send, 250);
       clearTimeout(this.rejections.get(conn));
       this.rejections.set(conn, setTimeout(cleanup, 2000));
     });
