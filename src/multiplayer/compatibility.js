@@ -29,6 +29,16 @@ export function canonicalWorldManifest(entries = []) {
     ));
 }
 
+export function createSessionContract({ flight = FLIGHT_REVISION, worldHash = null } = {}) {
+  if (!Number.isSafeInteger(flight) || flight < 1) {
+    throw new Error('session contract flight revision must be a positive integer');
+  }
+  if (worldHash !== null && (typeof worldHash !== 'string' || !SHA256_RE.test(worldHash))) {
+    throw new Error('session contract worldHash must be null or a 64-char lowercase SHA-256 hex string');
+  }
+  return Object.freeze(worldHash ? { flight, worldHash } : { flight });
+}
+
 export async function computeWorldHash(entries = []) {
   const canonical = canonicalWorldManifest(entries);
   if (canonical.length === 0) return null;
