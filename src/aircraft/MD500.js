@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyFlatShading } from '../config/renderQuality.js';
 import { MD500_SPECS } from '../physics/HelicopterPhysics.js';
+
+const NOOP_FLAT_SHADING = () => {};
 
 /**
  * MD 500 light utility helicopter visual model.
@@ -9,7 +9,26 @@ import { MD500_SPECS } from '../physics/HelicopterPhysics.js';
  * pivot nodes, rotated to Flight3d's +X starboard / +Y up / -Z forward frame).
  */
 export class MD500 {
-  constructor() {
+  /**
+   * @param {object} [options]
+   * @param {string} [options.modelUrl] - Custom GLB URL (defaults to `${BASE_URL}models/md500.glb`)
+   * @param {{ loadAsync: (url: string) => Promise<any> }} [options.loader] - Custom glTF loader
+   * @param {any} [options.gltf] - Pre-loaded glTF result (skips `loadModel()`)
+   * @param {(group: THREE.Object3D, enabled: boolean) => void} [options.applyFlatShading] - Flat shading hook
+   * @param {object} [options.specs] - Helicopter spec object (defaults to `MD500_SPECS`)
+   */
+  constructor({
+    modelUrl = null,
+    loader = null,
+    gltf = null,
+    applyFlatShading = NOOP_FLAT_SHADING,
+    specs = MD500_SPECS,
+  } = {}) {
+    this.modelUrl = modelUrl;
+    this._loader = loader;
+    this._applyFlatShading = typeof applyFlatShading === 'function' ? applyFlatShading : NOOP_FLAT_SHADING;
+    this.specs = specs;
+
     this.group = new THREE.Group();
     this.group.name = 'MD500';
     this.gltfGroup = new THREE.Group();
@@ -44,13 +63,10 @@ export class MD500 {
     this.lightsGroup.add(tailBeacon);
     this.group.add(this.lightsGroup);
 
-    this.ready = this.loadModel();
+    this.ready = gltf ? Promise.resolve(this.attachModel(gltf)) : this.loadModel();
   }
 
-  async loadModel() {
-    const loader = new GLTFLoader();
-    const url = `${import.meta.env?.BASE_URL ?? '/'}models/md500.glb`;
-    const gltf = await loader.loadAsync(url);
+  attachModel(gltf) {
     const model = gltf.scene;
     model.name = 'MD500_model';
 
@@ -88,12 +104,23 @@ export class MD500 {
     this.gltfModel = model;
     this.gltfGroup.add(model);
     if (this.flatShading) {
-      applyFlatShading(this.group, true);
+      this._applyFlatShading(this.group, true);
     }
     if (this.isCockpit) {
       this.applyCockpitVisibility(true);
     }
     return this;
+  }
+
+  async loadModel() {
+    let loader = this._loader;
+    if (!loader) {
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      loader = new GLTFLoader();
+    }
+    const url = this.modelUrl ?? `${import.meta.env?.BASE_URL ?? '/'}models/md500.glb`;
+    const gltf = await loader.loadAsync(url);
+    return this.attachModel(gltf);
   }
 
   applyCockpitVisibility(isCockpit) {
@@ -139,7 +166,7 @@ export class MD500 {
     if (typeof state.mainRotorAngle === 'number') {
       if (this.mainRotor) this.mainRotor.rotation.y = state.mainRotorAngle;
     } else if (this.mainRotor) {
-      const omega = (MD500_SPECS.rotorNominalRpm * 2 * Math.PI) / 60;
+      const omega = (this.specs.rotorNominalRpm * 2 * Math.PI) / 60;
       this.fallbackMainAngle = (this.fallbackMainAngle + omega * dt) % (Math.PI * 2);
       this.mainRotor.rotation.y = this.fallbackMainAngle;
     }
@@ -147,7 +174,7 @@ export class MD500 {
     if (typeof state.tailRotorAngle === 'number') {
       if (this.tailRotor) this.tailRotor.rotation.x = state.tailRotorAngle;
     } else if (this.tailRotor) {
-      const omega = (MD500_SPECS.tailRotorNominalRpm * 2 * Math.PI) / 60;
+      const omega = (this.specs.tailRotorNominalRpm * 2 * Math.PI) / 60;
       this.fallbackTailAngle = (this.fallbackTailAngle + omega * dt) % (Math.PI * 2);
       this.tailRotor.rotation.x = this.fallbackTailAngle;
     }
@@ -175,7 +202,7 @@ export class MD500 {
       piece.mesh.rotation.y += piece.ry * dt;
       piece.mesh.rotation.z += piece.rz * dt;
       // Floor bounce relative to local skid ground plane (y = -1.378)
-      const floorY = MD500_SPECS.skidBottomY + 0.06;
+      const floorY = this.specs.skidBottomY + 0.06;
       if (piece.mesh.position.y < floorY) {
         piece.mesh.position.y = floorY;
         piece.vy = Math.abs(piece.vy) * 0.28;
@@ -202,18 +229,18 @@ export class MD500 {
       : this.fallbackMainAngle;
     const rpmFrac = Math.max(0.2, Math.min(1.2, (impact.rotorRpmPct ?? 100) / 100));
     const releaseSpeed = 20 * rpmFrac; // Tangential fling speed (m/s)
-    const blades = MD500_SPECS.rotorBlades ?? 5;
-    const bladeGeo = new THREE.BoxGeometry(MD500_SPECS.rotorRadiusM * 0.72, 0.035, 0.17);
+    const blades = this.specs.rotorBlades ?? 5;
+    const bladeGeo = new THREE.BoxGeometry(this.specs.rotorRadiusM * 0.72, 0.035, 0.17);
     const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1f242b, roughness: 0.55, metalness: 0.35 });
 
     for (let i = 0; i < blades; i++) {
       const theta = baseAngle + (i * Math.PI * 2) / blades;
       const mesh = new THREE.Mesh(bladeGeo, bladeMat);
       mesh.castShadow = true;
-      const rMid = MD500_SPECS.rotorRadiusM * 0.45;
+      const rMid = this.specs.rotorRadiusM * 0.45;
       mesh.position.set(
         Math.cos(theta) * rMid,
-        MD500_SPECS.rotorMastHeightM,
+        this.specs.rotorMastHeightM,
         -Math.sin(theta) * rMid,
       );
       mesh.rotation.y = theta;
@@ -255,6 +282,6 @@ export class MD500 {
 
   setFlatShading(flatShading) {
     this.flatShading = Boolean(flatShading);
-    applyFlatShading(this.group, this.flatShading);
+    this._applyFlatShading(this.group, this.flatShading);
   }
 }

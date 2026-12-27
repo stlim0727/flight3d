@@ -12,7 +12,8 @@ Modifications made for Flight3d:
 - Separated the main rotor blades/hub (Object_13, Object_31) under a MainRotor
   pivot node and separated the tail rotor assembly from Object_34 under a
   TailRotor pivot node for real-time rotation.
-- Decimated dense non-rotor meshes (149,455 -> 61,976 triangles) and enabled
-  Draco mesh compression (level 6).
+- Decimated dense non-rotor meshes (149,455 -> 61,976 triangles).
+  Uses KHR_materials_clearcoat only (extensionsRequired: none; no Draco compression
+  or DRACOLoader required).
 
 This model is redistributed under the same CC-BY-NC-SA-4.0 license.

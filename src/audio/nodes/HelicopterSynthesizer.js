@@ -83,6 +83,19 @@ export class HelicopterSynthesizer {
     this.turbineOsc.start();
   }
 
+  /**
+   * Update procedural helicopter audio from continuous telemetry.
+   *
+   * @param {object} state - Telemetry fields read by this synthesizer:
+   * @param {number} [state.rotorRpmPct=100] - Main rotor RPM percentage (clamped to 0–125%)
+   * @param {number} [state.torquePct=40] - Torque percentage (clamped to 0–125%)
+   * @param {boolean} [state.engineOn=true] - Turboshaft running state (`false` fades out turbine whine)
+   * @param {number} now - Web Audio `AudioContext.currentTime` in seconds
+   * @param {object} [profile]
+   * @param {number} [profile.rotorBlades=5] - Main rotor blade count
+   * @param {number} [profile.nominalRpm=492] - Main rotor 100% Nr RPM
+   * @param {number} [doppler=1] - Pitch multiplier (clamped to 0.5–1.5)
+   */
   update(state, now, profile = {}, doppler = 1) {
     const pitch = Number.isFinite(doppler) ? Math.max(0.5, Math.min(1.5, doppler)) : 1;
     const rpmFrac = Math.max(0, Math.min(1.25, (state.rotorRpmPct ?? 100) / 100));
