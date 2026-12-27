@@ -695,9 +695,8 @@ export function updateControlState(telemetry, camera, options = {}) {
   }
   const mode = camera.autoSwitch ? 7 : camera.mode;
   setValueIfChanged(byId('camera-select'), mode);
-  // Optical zoom only exists in the fixed eye-point views, so chase and drone
-  // framing changes stay unlabelled.
-  const zoomed = camera.opticalZoom > 1.01;
+  // Show active optical zoom for zoomable views (DIRECTOR and CAD own their own zoom).
+  const zoomed = camera.mode !== 9 && camera.mode !== 11 && Math.abs((camera.opticalZoom ?? 1) - 1) > 0.01;
   const zoomValue = zoomed ? `${camera.opticalZoom.toFixed(1)}×` : '';
   const flightStripV2 = Boolean(document.body?.classList?.contains?.('flight-strip-v2'));
   const trigger = flightStripV2 ? byId('btn-camera-toggle') : null;

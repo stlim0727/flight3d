@@ -97,14 +97,22 @@ export class CameraSystem {
     return this.fixedSpectatorViewActive ? CameraSystem.MODES.TOWER : this.mode;
   }
   usesOpticalZoom() {
-    return [CameraSystem.MODES.HUD, CameraSystem.MODES.COCKPIT, CameraSystem.MODES.TOWER, CameraSystem.MODES.CHASE, CameraSystem.MODES.DRONE].includes(this.mode);
+    return this.mode !== CameraSystem.MODES.DIRECTOR && this.mode !== CameraSystem.MODES.CAD;
   }
   opticalZoomFloor() {
-    return (this.mode === CameraSystem.MODES.CHASE || this.mode === CameraSystem.MODES.DRONE) ? this.exteriorZoomMin : this.opticalZoomMin;
+    return [
+      CameraSystem.MODES.CHASE,
+      CameraSystem.MODES.DRONE,
+      CameraSystem.MODES.FLYBY,
+      CameraSystem.MODES.BANDIT_POV,
+    ].includes(this.mode) ? this.exteriorZoomMin : this.opticalZoomMin;
   }
   opticalZoomLimit() {
-    if (this.mode === CameraSystem.MODES.CHASE || this.mode === CameraSystem.MODES.DRONE) return this.exteriorZoomMax;
-    return this.mode === CameraSystem.MODES.TOWER ? this.towerZoomMax : this.opticalZoomMax;
+    if (this.mode === CameraSystem.MODES.TOWER || this.mode === CameraSystem.MODES.FLYBY) return this.towerZoomMax;
+    if ([CameraSystem.MODES.CHASE, CameraSystem.MODES.DRONE, CameraSystem.MODES.BANDIT_POV].includes(this.mode)) {
+      return this.exteriorZoomMax;
+    }
+    return this.opticalZoomMax;
   }
   zoomOpticalBy(ratio, isTouch = false) {
     if (!Number.isFinite(ratio) || ratio === 1) return false;
