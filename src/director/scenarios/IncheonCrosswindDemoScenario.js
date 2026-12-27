@@ -6,6 +6,7 @@ import { airportSpawnPlan } from '../../config/airportSpawnPlan.js';
 import { setSimulationWind, WindField } from '../../physics/WindField.js';
 import { PilotPerception } from '../../pilot/PilotPerception.js';
 import { CameraSystem } from '../../cameras/CameraSystem.js';
+import { resetFlightSessionState } from '../../core/flightSessionState.js';
 
 const clamp = THREE.MathUtils.clamp;
 const STAGES = {
@@ -225,21 +226,14 @@ export class IncheonCrosswindDemoScenario {
       this.result = { status: 'running', airborne: true, touchdown: false, stages: [] };
       this._resetPilot(profile);
 
-      // Clear any leftover crash/contact/breakup state from a previous flight or demo
-      // so the next physics frame does not immediately end in debrief.
-      sim.clearCrashState?.();
-      sim.flightWarnings?.reset?.();
-      sim.tireSmokeSystem?.clear?.();
-      sim.autopilot?.reset?.();
-      sim.gear?.resetContacts?.();
-      sim.lastOnGround = false;
-      sim.hasTouchedDownThisFlight = false;
-      sim.bodyContactStarted = false;
-      sim.bodyContactNotices?.clear?.();
-      sim.landingIncident = false;
-      sim.landingStopped = false;
-      sim.landingRestTime = 0;
-      if (sim.aero) sim.aero.separation = 0;
+      resetFlightSessionState(sim, {
+        clearCrash: true,
+        clearWind: true,
+        clearControls: true,
+        onGround: false,
+        releaseParkingBrake: true,
+        resetAudio: false,
+      });
 
       const groundClearance = sim.gear?.cgGroundHeightM ?? 3.5;
       const spawn = airportSpawnPlan('RKSI', 'challenge', {

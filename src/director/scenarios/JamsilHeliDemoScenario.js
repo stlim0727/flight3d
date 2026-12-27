@@ -1,5 +1,6 @@
 import { HelicopterPilot } from '../../pilot/HelicopterPilot.js';
 import { buildHelicopterObservation, validateHelicopterCommand } from '../../pilot/HelicopterObservation.js';
+import { clearFlightCrashState } from '../../core/flightSessionState.js';
 
 /**
  * Seoul Jamsil acrobatic helicopter demo (MD 500).
@@ -110,9 +111,7 @@ export class JamsilHeliDemoScenario {
       sim.linearVelocity?.set?.(0, 0, 0);
       sim.quaternion?.set?.(0, 0, 0, 1);
       sim.angularVelocity?.set?.(0, 0, 0);
-      sim.clearCrashState?.();
-      sim.isCrashed = false;
-      sim.aircraft?.resetCrashVisuals?.();
+      clearFlightCrashState(sim);
       if (sim.telemetry) {
         sim.telemetry.onGround = true;
         sim.telemetry.agl = 0.05;

@@ -4,6 +4,7 @@ import { solveTrim } from '../physics/TrimSolver.js';
 import { createMissionManifest } from './missionConfig.js';
 import { WindField } from '../physics/WindField.js';
 import { AutopilotControlSession, PILOT_CONTROL_AXES as AXES } from '../controls/AutopilotControlSession.js';
+import { resetFlightSessionState } from '../core/flightSessionState.js';
 
 const RAD = Math.PI / 180;
 const requireFinite = (value, name) => {
@@ -53,26 +54,27 @@ export class SimulatorMissionAdapter {
       throw new Error('invalid-scenario: terrain/aircraft not ready');
     }
     if (sim.physicsDt !== 1 / 120) throw new Error('invalid-scenario: physics must be 120 Hz');
-    sim.autopilot.disengage();
-    sim.controls.clearVirtualInputs();
-    sim.controls.releaseAllKeys();
-    sim.controls.setTouchStick?.(0, 0);
-    sim.controls.setTouchRudder?.(0);
-    sim.controls.setTouchBrakes?.(0);
-    sim.controls.mouseControl = false;
-    sim.controls.setParkingBrake(false);
-    sim.controls.brakes = 0;
-    sim.controls.elevator = sim.controls.aileron = sim.controls.rudder = 0;
+    resetFlightSessionState(sim, {
+      clearCrash: false,
+      clearWind: true,
+      clearControls: true,
+      resetAutopilot: 'disengage',
+      resetControlAxes: true,
+      releaseParkingBrake: true,
+      resetGearContacts: false,
+      resetAeroState: true,
+      resetContactFlags: false,
+      resetWarnings: false,
+      resetVisuals: false,
+      resetAudio: false,
+      resetMissionFrame: true,
+    });
     sim.gear.setGearTarget(true);
     sim.gear.gearState = 1;
     sim.aero.setFlapPosition(type === 'takeoff' ? 2 : 5);
     sim.aero.currentFlapAngle = sim.aero.flapAngles[sim.aero.flapsIndex];
     sim.aero.spoilers = 0;
     sim.engines.setReverser(false, false);
-    sim.windField = null;
-    sim.windTimeSeconds = 0;
-    sim.aero.windWorld.set(0, 0, 0);
-    sim.missionPhysicsFrame = null;
 
     this.manifest = createMissionManifest(type, { environmentProfile });
     const m = this.manifest;

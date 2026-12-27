@@ -4,6 +4,7 @@ import { CameraSystem } from '../cameras/CameraSystem.js';
 import { resolveDemoProfile } from './demoProfiles.js';
 import { AutopilotControlSession } from '../controls/AutopilotControlSession.js';
 import { ScenarioSession } from '../core/ScenarioSession.js';
+import { resetFlightSessionState } from '../core/flightSessionState.js';
 import { FLOW } from '../ui/GameFlowController.js';
 
 import {
@@ -283,7 +284,13 @@ export class DemoFlightDirector {
 
     this.activeDemoAirport = airport;
     this.profile = resolveDemoProfile(this.activeDemoAircraft, airport, requestedProfile).id;
-    this.sim.clearCrashState?.();
+    resetFlightSessionState(this.sim, {
+      clearCrash: true,
+      clearWind: true,
+      clearControls: true,
+      releaseParkingBrake: false,
+      resetAudio: false,
+    });
     this.isActive = true;
     if (this.sim.controls) {
       this.controlSession ??= new AutopilotControlSession(this.sim.controls, this.sim.autopilot);
