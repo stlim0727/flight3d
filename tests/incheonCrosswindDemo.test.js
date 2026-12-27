@@ -257,6 +257,33 @@ test('B738 completes real headless physics crosswind landing cleanly without cra
   assert.ok(sc.result.touchdownAlong > 0 && sc.result.touchdownAlong < 1000, `tdAlong=${sc.result.touchdownAlong}`);
 });
 
+test('F16 approaches without PIO or tailstrike and touches down in the touchdown zone without crashing', () => {
+  const ground = INCHEON_AIRFIELD.elevationM;
+  const terrain = { getHeight: () => ground, getNormal: () => ({ x: 0, y: 1, z: 0 }), isLoaded: true };
+  const airport = { elevation: ground, runwayLength: 3750, isOnRunway: () => true, isRunwaySafetyArea: () => true };
+  const sim = createHeadlessSimulation({ aircraftId: 'F16', airportId: 'incheon', terrain, airport });
+  Object.assign(sim.cameraSystem, { setMode() {}, resetDroneOrbit() {}, resetLook() {} });
+  Object.assign(sim, {
+    sky: { setTimeOfDay() {}, getSunDirection: () => ({}) },
+    water: { setSunDirection() {}, waterLevel: 0 },
+    cockpitInteriorStatus: () => 'ready',
+    flightWarnings: new FlightWarnings('F16'),
+  });
+  sim.demoDirector = new DemoFlightDirector(sim);
+  assert.notEqual(sim.demoDirector.start('incheon', 'crosswind-landing'), false);
+
+  for (let s = 1; s <= 120; s++) {
+    for (let i = 0; i < 120; i++) stepPhysics(sim);
+    if (!sim.demoDirector.isActive) break;
+  }
+
+  const sc = sim.demoDirector.getActiveScenario();
+  assert.equal(Boolean(sim.isCrashed), false, `unexpected crash: ${sim.crashResult?.type}`);
+  assert.equal(sc.result.touchdown, true, 'F16 must reach main-gear touchdown');
+  assert.ok(sc.result.touchdownAlong > 100 && sc.result.touchdownAlong < 900, `tdAlong=${sc.result.touchdownAlong}`);
+  assert.deepEqual(sim.telemetry.bodyContacts, [], 'F16 must not strike tail/engine/wing on touchdown');
+});
+
 test('restarting crosswind demo after a crash clears stale crash, contact, and brake state', () => {
   const sim = createMockSim('B738');
   let clearedCrash = 0;
