@@ -463,11 +463,13 @@ class SimulatorHudAndBindingsMethods {
       reheatActive: Boolean(this.engines.reheatActive),
     });
     this.hudView.update();
-    const showTouchCombat = Boolean(bomb) || (this.aircraftHasCombatWeapons?.() ?? (this.currentAircraftId === 'F16'));
+    const hasMissiles = this.aircraftHasMissiles?.() ?? Boolean(this.hasAircraftCapability?.(this.currentAircraftId, 'missiles'));
+    const hasGuns = this.aircraftHasGuns?.() ?? Boolean(this.hasAircraftCapability?.(this.currentAircraftId, 'guns'));
+    const showTouchCombat = Boolean(bomb) || (this.aircraftHasCombatWeapons?.() ?? (hasMissiles || hasGuns));
     this.touchControls?.setCombatVisible?.(showTouchCombat, {
       hasBomb: Boolean(bomb),
-      hasMissiles: this.aircraftHasMissiles?.() ?? (this.currentAircraftId === 'F16'),
-      hasGuns: this.aircraftHasGuns?.() ?? (this.currentAircraftId === 'F16'),
+      hasMissiles,
+      hasGuns,
     });
     this.valleyVisualizer?.update();
   }
@@ -612,7 +614,8 @@ class SimulatorHudAndBindingsMethods {
     }
     this.farShadowGround ??= (x, z) => this.currentTerrain?.getHeight(x, z);
     this.currentAirport?.updateRenderLights?.(this.camera.position.y,
-      this.currentAircraftId === 'F16' && Boolean(RENDER_QUALITY[this.renderQuality]?.limitF16AirportLights));
+      Boolean(this.hasAircraftCapability?.(this.currentAircraftId, 'light-budget'))
+        && Boolean(RENDER_QUALITY[this.renderQuality]?.limitF16AirportLights));
     this.sky.prepareRender(this.camera, this.aircraft.group.position, this.farShadowGround, this.renderQuality);
     this.renderer.render(this.scene, this.camera);
     const preset = RENDER_QUALITY[this.renderQuality];
