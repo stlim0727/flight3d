@@ -2,6 +2,7 @@ import { SimulatorMissionAdapter } from './SimulatorMissionAdapter.js';
 import { SlalomMissionAdapter } from './SlalomMissionAdapter.js';
 import { createCarrierRecoveryAdapter } from './CarrierRecoveryAdapter.js';
 import { MISSION_ADAPTER_CORE_API } from './missionAdapterApi.js';
+import { clearFlightCrashState } from '../core/flightSessionState.js';
 
 const ADAPTER_METHODS = ['prepare', 'acquire', 'apply', 'step', 'snapshot', 'pose', 'release'];
 
@@ -34,8 +35,7 @@ export class PilotMissionAdapter {
     if (typeof this.sim.clearCrashState === 'function') {
       this.sim.clearCrashState();
     } else {
-      this.sim.isCrashed = false;
-      this.sim.crashResult = null;
+      clearFlightCrashState(this.sim);
     }
     this.current?.release();
     const isValley = options.missionId === 'valley-slalom-v1' || options.missionId === 'valley-low-v1' || options.missionId === 'valley';

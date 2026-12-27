@@ -8,6 +8,7 @@ import { ValleyWaypointsVisualizer } from './ValleyWaypointsVisualizer.js';
 import { solveTrim } from '../physics/TrimSolver.js';
 import { WindField } from '../physics/WindField.js';
 import { TerrainPerception } from '../pilot/TerrainPerception.js';
+import { clearFlightCrashState, resetFlightSessionState } from '../core/flightSessionState.js';
 
 const RAD = Math.PI / 180;
 const AXES = ['elevator', 'aileron', 'rudder', 'throttle', 'brakes'];
@@ -37,8 +38,7 @@ export class SlalomMissionAdapter extends SimulatorMissionAdapter {
     if (typeof sim.clearCrashState === 'function') {
       sim.clearCrashState();
     } else {
-      sim.isCrashed = false;
-      sim.crashResult = null;
+      clearFlightCrashState(sim);
     }
     if (sim.position) {
       sim.position.y = Math.max(sim.position.y, 3000);
@@ -95,11 +95,25 @@ export class SlalomMissionAdapter extends SimulatorMissionAdapter {
     const { spawn } = manifest;
     const ground = sim.currentTerrain.getHeight(spawn.x, spawn.z);
     if (!Number.isFinite(ground)) throw new Error('invalid-scenario: missing spawn terrain');
-    sim.autopilot.disengage(); sim.controls.clearVirtualInputs(); sim.controls.releaseAllKeys();
-    sim.controls.setTouchStick?.(0, 0); sim.controls.setTouchRudder?.(0); sim.controls.setTouchBrakes?.(0);
-    sim.controls.mouseControl = false; sim.controls.setParkingBrake(false);
-    sim.controls.elevator = sim.controls.aileron = sim.controls.rudder = sim.controls.brakes = 0;
-    sim.gear.setGearTarget(false); sim.gear.gearState = 0; sim.gear.resetContacts();
+    resetFlightSessionState(sim, {
+      clearCrash: false,
+      clearWind: true,
+      clearControls: true,
+      resetAutopilot: 'disengage',
+      resetControlAxes: true,
+      releaseParkingBrake: true,
+      resetGearContacts: true,
+      resetAeroState: true,
+      resetStallAndAngles: true,
+      resetContactFlags: true,
+      resetWarnings: true,
+      resetVisuals: true,
+      resetAudio: false,
+      resetMissionFrame: true,
+      onGround: false,
+      airborneTime: 15.0,
+    });
+    sim.gear.setGearTarget(false); sim.gear.gearState = 0;
     sim.aero.setFlapPosition(0); sim.aero.currentFlapAngle = 0; sim.aero.spoilers = 0;
     sim.engines.setReverser(false, false);
     sim.aero.massProperties.setConfiguration(0, 0); sim.aero.syncMassProperties();
@@ -158,24 +172,7 @@ export class SlalomMissionAdapter extends SimulatorMissionAdapter {
       sim.cameraSystem.userLookOverridden = false;
       sim.cameraSystem.snapToTarget?.(sim.aircraft?.group);
     }
-    if (sim.tireSmokeSystem) sim.tireSmokeSystem.clear?.();
-    sim.lastOnGround = false;
-    sim.airborneTime = 15.0;
-    sim.hasTouchedDownThisFlight = false;
-    sim.landingIncident = false;
-    sim.landingStopped = false;
-    sim.bodyContactStarted = false;
-    sim.bodyContactNotices = new Set();
-    sim.landingRestTime = 0;
-    if (sim.aero) {
-      sim.aero.separation = 0.0;
-      sim.aero.stallSeverity = 0.0;
-      sim.aero.alpha = 0.0;
-      sim.aero.beta = 0.0;
-    }
     sim.physicsAccumulator = 0;
-    if (sim.telemetry) sim.telemetry.warnings = [];
-    sim.flightWarnings?.reset?.();
     this.command = { elevator: 0, aileron: 0, rudder: 0, throttle: this.manifest.configuration.trimThrottle, brakes: 0 };
 
     this.visualizer?.dispose();

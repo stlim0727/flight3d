@@ -37,6 +37,7 @@ import {
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
 import { applyMD500SpawnState } from '../physics/md500Spawn.js';
 import { FLOW } from '../ui/GameFlowController.js';
+import { resetFlightSessionState } from './flightSessionState.js';
 
 export const REGION_STREAM_DISTANCE_M = 65000;
 const REGION_STREAM_INTERVAL_MS = 500;
@@ -96,24 +97,19 @@ class PresetSpawnerMethods {
     this.lastPresetType = type;
     const aircraft = requiredAircraft(type);
     if (aircraft && this.currentAircraftId !== aircraft) this.setAircraft(aircraft);
-    this.audio?.reset();
-    // A new sortie re-arms all six rails and removes bandits, missiles and
-    // smoke left by the previous one.
-    this.missileCombat?.reset();
-    this.missileCombatView?.clear();
-    this.cannonCombatView?.clear();
-    this.rearmSystem?.reset();
-    this.aircraft?.setMissileLoadout?.(this.missileCombat?.loaded);
-    this.flightWarnings?.reset();
-    this.pilotPhysiology?.reset?.();
-    this.pilotPhysiologyFx?.reset?.();
-    if (this.telemetry) {
-      this.telemetry.pilot = this.pilotPhysiology ? this.pilotPhysiology.getSnapshot() : {
-        gZ: 1.0, consciousness: 1.0, responsiveness: 1.0, isGLOC: false,
-        blackout: 0, redout: 0, tunnelVision: 0, grayout: 0, blur: 0, glocIncidents: 0, gFatigueSeconds: 0
-      };
-    }
-    this.telemetry.warnings = [];
+    resetFlightSessionState(this, {
+      clearCrash: false,
+      clearWind: false,
+      clearControls: false,
+      resetAudio: true,
+      resetCombat: true,
+      resetWarnings: true,
+      resetVisuals: false,
+      resetGearContacts: false,
+      resetAeroState: false,
+      resetContactFlags: false,
+      resetAutopilot: false,
+    });
     if (!isDemoInternal) this.loadAircraftConfig(this.currentAircraftConfig || BOEING_737_800);
     if (!isDemoInternal && this.demoDirector && this.demoDirector.isActive) {
       this.demoDirector.stop();
@@ -141,34 +137,23 @@ class PresetSpawnerMethods {
       this.cameraSystem.userLookOverridden = false;
     }
 
-    if (this.tireSmokeSystem) {
-      this.tireSmokeSystem.clear();
-    }
-    this.lastOnGround = (type === 'runway');
     this.lastGearTarget = this.gear.isFixed ? true : (type !== 'cruise');
-    this.airborneTime = (type === 'runway') ? 0.0 : 15.0;
-    this.hasTouchedDownThisFlight = false;
-    this.gear.resetContacts();
-    this.autopilot.reset();
-    this.cduCanvas?.reset?.();
-    this.ndCanvas?.reset?.();
-    // A preset reset redoes the aircraft with clean wings: the separation
-    // state must not leak across the reset into the new flight.
-    this.aero.separation = 0.0;
-    this.landingIncident = false;
-    this.landingStopped = false;
-    this.waterDitching?.reset();
-    this.waterDitchingNoticed = false;
-    this.waterSinkingNoticed = false;
-    this.waterSubmergedNoticed = false;
-    this.bodyContactStarted = false;
-    this.bodyContactNotices = new Set();
-    this.excursionAnnounced = false;
-    this.slideEmitClock = 0;
-    this.landingRestTime = 0;
-
-    // Cached aircraft and effects can outlive the global crash flag.
-    this.clearCrashState();
+    resetFlightSessionState(this, {
+      clearCrash: true,
+      clearWind: false,
+      clearControls: false,
+      resetAudio: false,
+      resetCombat: false,
+      resetWarnings: false,
+      resetVisuals: true,
+      resetGearContacts: true,
+      resetAeroState: true,
+      resetContactFlags: true,
+      resetAvionics: true,
+      resetAutopilot: 'reset',
+      onGround: type === 'runway',
+      airborneTime: type === 'runway' ? 0.0 : 15.0,
+    });
 
     const groundClearance = this.gear?.cgGroundHeightM ?? 3.5;
 

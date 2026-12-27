@@ -5,6 +5,7 @@ import { solveTrim } from '../physics/TrimSolver.js';
 import { WindField } from '../physics/WindField.js';
 import { TerrainPerception } from '../pilot/TerrainPerception.js';
 import { ValleyWaypointsVisualizer } from './ValleyWaypointsVisualizer.js';
+import { resetFlightSessionState } from '../core/flightSessionState.js';
 
 /** Host-only Lukla/F16 bridge. Public observations are built separately. */
 export class ValleyMissionAdapter extends SimulatorMissionAdapter {
@@ -39,11 +40,22 @@ export class ValleyMissionAdapter extends SimulatorMissionAdapter {
     const { spawn } = manifest;
     const ground = sim.currentTerrain.getHeight(spawn.x, spawn.z);
     if (!Number.isFinite(ground)) throw new Error('invalid-scenario: missing spawn terrain');
-    sim.autopilot.disengage(); sim.controls.clearVirtualInputs(); sim.controls.releaseAllKeys();
-    sim.controls.setTouchStick?.(0, 0); sim.controls.setTouchRudder?.(0); sim.controls.setTouchBrakes?.(0);
-    sim.controls.mouseControl = false; sim.controls.setParkingBrake(false);
-    sim.controls.elevator = sim.controls.aileron = sim.controls.rudder = sim.controls.brakes = 0;
-    sim.gear.setGearTarget(false); sim.gear.gearState = 0; sim.gear.resetContacts();
+    resetFlightSessionState(sim, {
+      clearCrash: false,
+      clearWind: true,
+      clearControls: true,
+      resetAutopilot: 'disengage',
+      resetControlAxes: true,
+      releaseParkingBrake: true,
+      resetGearContacts: true,
+      resetAeroState: true,
+      resetContactFlags: false,
+      resetWarnings: false,
+      resetVisuals: false,
+      resetAudio: false,
+      resetMissionFrame: true,
+    });
+    sim.gear.setGearTarget(false); sim.gear.gearState = 0;
     sim.aero.setFlapPosition(0); sim.aero.currentFlapAngle = 0; sim.aero.spoilers = 0;
     sim.engines.setReverser(false, false);
     sim.aero.massProperties.setConfiguration(0, 0); sim.aero.syncMassProperties();

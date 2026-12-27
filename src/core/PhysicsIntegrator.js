@@ -22,6 +22,7 @@ import { ObstacleContactState } from '../physics/obstacleContact.js';
 import { aftermathSeed } from '../effects/CrashAftermath.js';
 import { stageCrashScene } from './crashScene.js';
 import { fuelShare, resolveCrashIgnition } from '../effects/crashIgnition.js';
+import { clearFlightCrashState } from './flightSessionState.js';
 
 const GEAR_LABELS = {
   nose: 'nose.gear',
@@ -827,40 +828,7 @@ export class PhysicsIntegratorMethods {
   }
 
   clearCrashState() {
-    this.crashDebriefRemaining = null;
-    this.releaseBodyScrape();
-    this.isCrashed = false;
-    this.crashResult = null;
-    this.playerDamage = 0;
-    this.playerLocalizedDamage = null;
-    this.obstacleContact?.reset();
-    this.collisionDetector?.resetProbeDeformation?.();
-    this.aircraftDents?.reset();
-    this.aircraftDentsPending = false;
-    if (this.telemetry) this.telemetry.obstacleContact = null;
-    // A local reset clears its whole crash scene at once (#1383); only remote
-    // aircraft keep their wreck smoke for its 30 s.
-    this.explosionSystem?.clear?.({ keepRemote: true });
-    this.crashAftermath?.clear();
-    this.aircraftBreakup?.aircraft?.resetCrashVisuals?.();
-    this.aircraftBreakup?.clear?.();
-    this.cameraSystem?.endCrashView?.();
-    if (this.aircraft?.group) this.aircraft.group.visible = true;
-    this.aircraft?.resetCrashVisuals?.();
-    this.audio?.reset?.();
-    this.waterDitching?.reset?.();
-    this.waterDitchingNoticed = false;
-    this.waterSinkingNoticed = false;
-    this.waterSubmergedNoticed = false;
-    this.pilotPhysiology?.reset?.();
-    this.pilotPhysiologyFx?.reset?.();
-    this.gForceFilter?.reset();
-    if (this.telemetry) {
-      this.telemetry.pilot = this.pilotPhysiology ? this.pilotPhysiology.getSnapshot() : {
-        gZ: 1.0, consciousness: 1.0, responsiveness: 1.0, isGLOC: false,
-        blackout: 0, redout: 0, tunnelVision: 0, grayout: 0, blur: 0, glocIncidents: 0, gFatigueSeconds: 0
-      };
-    }
+    clearFlightCrashState(this);
   }
 
   resetCrash() {

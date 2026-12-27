@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MD500 } from '../../aircraft/MD500.js';
 import { HeliUrbanCombatSim } from '../../combat/HeliUrbanCombatSim.js';
 import { JAMSIL_HELI_ORIGIN } from './JamsilHeliDemoScenario.js';
+import { clearFlightCrashState } from '../../core/flightSessionState.js';
 
 const MAX_TRACERS = 512;
 const MAX_ROCKETS = 64;
@@ -90,8 +91,7 @@ export class JamsilHeliCombatScenario {
       sim.position?.set?.(lead.position.x, lead.position.y, lead.position.z);
       sim.linearVelocity?.set?.(lead.velocity.x, lead.velocity.y, lead.velocity.z);
       sim.quaternion?.copy?.(lead.quaternion);
-      sim.isCrashed = false;
-      sim.aircraft?.resetCrashVisuals?.();
+      clearFlightCrashState(sim);
       sim.aircraft?.setWeaponsArmed?.(true);
       if (sim.helicopterPhysics) {
         sim.helicopterPhysics.reset({

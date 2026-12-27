@@ -4,6 +4,7 @@ import { createAddonPilotHost } from '../pilot/AddonPilotHost.js';
 import { DECK_STATUS_BOARD_KIND, createCarrierVisualBehavior, loadCarrierVisualBehavior, mountCarrierVisualBehavior } from './CarrierVisualBehavior.js';
 import { CARRIER_EFFECTS_KIND } from './carrierBehaviorProtocol.js';
 import { createCarrierEffects, loadCarrierEffects, mountCarrierEffects } from './CarrierEffects.js';
+import { resetFlightSessionState } from '../core/flightSessionState.js';
 
 const RAD = Math.PI / 180;
 const KNOTS_TO_MPS = 0.514444;
@@ -312,26 +313,26 @@ export function createCarrierRecoveryAdapter({ sim, options, core }) {
     sim.shadowDemo?.stop();
     sim.replayDirector?.stop();
     sim.bridgeFlight?.stop();
-    sim.autopilot.disengage();
-    sim.controls.clearVirtualInputs();
-    sim.controls.releaseAllKeys();
-    sim.controls.setTouchStick?.(0, 0);
-    sim.controls.setTouchRudder?.(0);
-    sim.controls.setTouchBrakes?.(0);
-    sim.controls.mouseControl = false;
-    sim.controls.setParkingBrake(false);
-    sim.controls.brakes = 0;
-    sim.controls.elevator = sim.controls.aileron = sim.controls.rudder = 0;
+    resetFlightSessionState(sim, {
+      clearCrash: false,
+      clearWind: true,
+      clearControls: true,
+      resetAutopilot: 'disengage',
+      resetControlAxes: true,
+      releaseParkingBrake: true,
+      resetGearContacts: true,
+      resetAeroState: true,
+      resetContactFlags: false,
+      resetWarnings: false,
+      resetVisuals: false,
+      resetAudio: false,
+      resetMissionFrame: true,
+    });
     sim.gear.setGearTarget(true);
     sim.gear.gearState = 1;
-    sim.gear.resetContacts?.();
     sim.aero.setFlapPosition?.(0);
     sim.aero.spoilers = 0;
     sim.engines.setReverser(false, false);
-    sim.windField = null;
-    sim.windTimeSeconds = 0;
-    sim.aero.windWorld.set(0, 0, 0);
-    sim.missionPhysicsFrame = null;
     checkAbort();
 
     const solution = core.physics.solveTrim(sim.aero, sim.engines, {
