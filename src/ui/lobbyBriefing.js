@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.js';
 import { APPROACH_DATA } from '../config/approachData.js';
-import { SPAWN_SCENARIOS, isScenarioAvailable } from '../config/scenarioRegistry.js';
+import { getUnifiedScenarios, isScenarioCompatible } from '../config/scenarioRegistry.js';
 
 const AIRPORT_NAME_KEYS = {
   incheon: 'incheon.airport',
@@ -17,8 +17,10 @@ const AIRPORT_NAME_KEYS = {
  * the scenario registry offers that scenario at the selected airport.
  * DOM-free so node tests can assert it.
  */
-export function lobbyBriefing(airportKey, presetType) {
-  if (presetType === 'valley' && isScenarioAvailable(airportKey, presetType)) {
+export function lobbyBriefing(airportKey, presetType, { addonScenarios = [] } = {}) {
+  const scenario = getUnifiedScenarios({ addonScenarios }).find(entry => entry.id === presetType) ?? null;
+  const available = Boolean(scenario && isScenarioCompatible(scenario, { region: airportKey }));
+  if (presetType === 'valley' && available) {
     return [t('valley.slalom.title'), t('lobby.briefing.scenario.valley')];
   }
   const data = APPROACH_DATA[airportKey];
@@ -31,8 +33,8 @@ export function lobbyBriefing(airportKey, presetType) {
       gsAngle: data.gsAngleDeg,
     }),
   ];
-  if (isScenarioAvailable(airportKey, presetType)) {
-    lines.push(t(SPAWN_SCENARIOS[presetType].briefingKey));
+  if (available && scenario.briefingKey) {
+    lines.push(t(scenario.briefingKey));
   }
   if (airportKey === 'incheon') lines.push(t('incheon.limitations'));
   if (airportKey === 'jeju') lines.push(t('jeju.limitations'));
