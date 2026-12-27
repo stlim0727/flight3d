@@ -53,27 +53,32 @@ function wrapDeg(deg) {
 function pilotProfile(aircraftId) {
   if (aircraftId === 'C172') {
     return {
-      decisionPeriodS: 0.22,
-      reactionDelayS: 0.22,
-      stickStep: 0.06,
-      rudderStep: 0.08,
-      throttleStep: 0.08,
-      perceptionScale: 2.8,
-      trackDeadbandDeg: 2.0,
-      vzDeadbandMps: 0.35,
-      iasDeadbandKt: 3.5,
-      bankDeadbandDeg: 2.0,
-      interceptIas: 75,
-      finalIas: 67, // includes human gust buffer
+      decisionPeriodS: 0.20,
+      reactionDelayS: 0.14,
+      stickStep: 0.04,
+      rudderStep: 0.05,
+      throttleStep: 0.06,
+      perceptionScale: 1.5,
+      trackDeadbandDeg: 1.6,
+      vzDeadbandMps: 0.28,
+      iasDeadbandKt: 3.0,
+      bankDeadbandDeg: 1.6,
+      interceptIas: 74,
+      finalIas: 66,
       interceptFlap: 1,
       finalFlap: 2,
-      flareHeightM: 6,
-      retardHeightM: 8,
+      flareHeightM: 10,
+      retardHeightM: 10,
       maxBankDeg: 22,
+      aimPointM: 250,
+      interceptDistM: 500,
+      rolloutBrake: 0.75,
       useReverser: false,
       pitchTrim: 1.4,
       aileronGain: 0.028,
-      elevatorGain: 0.14,
+      rollDamp: 0.024,
+      elevatorGain: 0.10,
+      pitchDamp: 0.06,
       throttleGain: 0.032,
       rudderGain: 0.04,
       sensorSeed: 172,
@@ -81,56 +86,66 @@ function pilotProfile(aircraftId) {
   }
   if (aircraftId === 'F16') {
     return {
-      decisionPeriodS: 0.18,
-      reactionDelayS: 0.18,
-      stickStep: 0.05,
-      rudderStep: 0.06,
-      throttleStep: 0.06,
-      perceptionScale: 2.0,
-      trackDeadbandDeg: 1.6,
-      vzDeadbandMps: 0.30,
-      iasDeadbandKt: 4.0,
-      bankDeadbandDeg: 1.8,
+      decisionPeriodS: 0.16,
+      reactionDelayS: 0.12,
+      stickStep: 0.03,
+      rudderStep: 0.04,
+      throttleStep: 0.05,
+      perceptionScale: 1.4,
+      trackDeadbandDeg: 1.5,
+      vzDeadbandMps: 0.25,
+      iasDeadbandKt: 3.5,
+      bankDeadbandDeg: 1.4,
       interceptIas: 190,
-      finalIas: 170,
+      finalIas: 165,
       interceptFlap: 0,
       finalFlap: 0,
-      flareHeightM: 10,
-      retardHeightM: 12,
-      maxBankDeg: 26,
+      flareHeightM: 18,
+      retardHeightM: 16,
+      maxBankDeg: 22,
+      aimPointM: 320,
+      interceptDistM: 750,
+      rolloutBrake: 0.9,
       useReverser: false,
       pitchTrim: 0.4,
-      aileronGain: 0.024,
-      elevatorGain: 0.11,
+      aileronGain: 0.016,
+      rollDamp: 0.022,
+      elevatorGain: 0.075,
+      pitchDamp: 0.06,
       throttleGain: 0.028,
       rudderGain: 0.035,
       sensorSeed: 16,
     };
   }
   return {
-    decisionPeriodS: 0.28,
-    reactionDelayS: 0.30,
-    stickStep: 0.06,
-    rudderStep: 0.08,
-    throttleStep: 0.08,
-    perceptionScale: 2.4,
-    trackDeadbandDeg: 1.8,
-    vzDeadbandMps: 0.32,
-    iasDeadbandKt: 3.5,
-    bankDeadbandDeg: 2.0,
+    decisionPeriodS: 0.22,
+    reactionDelayS: 0.16,
+    stickStep: 0.04,
+    rudderStep: 0.05,
+    throttleStep: 0.06,
+    perceptionScale: 1.5,
+    trackDeadbandDeg: 1.6,
+    vzDeadbandMps: 0.28,
+    iasDeadbandKt: 3.0,
+    bankDeadbandDeg: 1.6,
     interceptIas: 155,
-    finalIas: 143, // +5 kt gust additive
+    finalIas: 142,
     interceptFlap: 2,
     finalFlap: 5,
-    flareHeightM: 14,
+    flareHeightM: 18,
     retardHeightM: 12,
     maxBankDeg: 22,
+    aimPointM: 300,
+    interceptDistM: 480,
+    rolloutBrake: 1.0,
     useReverser: true,
     pitchTrim: 1.4,
-    aileronGain: 0.026,
-    elevatorGain: 0.13,
+    aileronGain: 0.028,
+    rollDamp: 0.028,
+    elevatorGain: 0.11,
+    pitchDamp: 0.065,
     throttleGain: 0.030,
-    rudderGain: 0.038,
+    rudderGain: 0.04,
     sensorSeed: 738,
   };
 }
@@ -193,10 +208,12 @@ export class IncheonCrosswindDemoScenario {
     });
     // Slight persistent human judgement drift per aircraft sortie (deterministic).
     this.humanBias = {
-      crossM: ((profile.sensorSeed % 7) - 3) * 1.8,
-      glideM: ((profile.sensorSeed % 5) - 2) * 1.2,
-      iasKt: ((profile.sensorSeed % 3) - 1) * 1.5,
+      crossM: ((profile.sensorSeed % 7) - 3) * 1.2,
+      glideM: ((profile.sensorSeed % 5) - 2) * 0.8,
+      iasKt: ((profile.sensorSeed % 3) - 1) * 1.0,
     };
+    this.prevRollDeg = null;
+    this.prevPitchDeg = null;
   }
 
   enterStage(stage) {
@@ -350,22 +367,29 @@ export class IncheonCrosswindDemoScenario {
     // Human visual ground-track judgment carries rough angular error too.
     const estTrackDeg = trueTrackDeg + (estHeading - tel.headingDeg) * 0.8;
 
+    const dtDec = Math.max(0.05, profile.decisionPeriodS);
+    const rollRateDegS = this.prevRollDeg === null ? 0 : clamp((estRoll - this.prevRollDeg) / dtDec, -60, 60);
+    const pitchRateDegS = this.prevPitchDeg === null ? 0 : clamp((estPitch - this.prevPitchDeg) / dtDec, -30, 30);
+    this.prevRollDeg = estRoll;
+    this.prevPitchDeg = estPitch;
+
     const cmd = { ...this.activeCommand };
     cmd.brakes = 0;
 
     if (stage === STAGES.INTERCEPT) {
+      const trackGain = sim.currentAircraftId === 'F16' ? 0.55 : 0.9;
       const desiredTrackDeg = approach.headingDeg - clamp(THREE.MathUtils.radToDeg(Math.atan2(estCross, 850)), -28, 28);
       const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), profile.trackDeadbandDeg);
-      const targetBank = clamp(trackErr * 1.1, -profile.maxBankDeg, profile.maxBankDeg);
+      const targetBank = clamp(trackErr * (sim.currentAircraftId === 'F16' ? 0.7 : 1.1), -profile.maxBankDeg, profile.maxBankDeg);
       const bankErr = applyDeadband(targetBank - estRoll, profile.bankDeadbandDeg);
-      cmd.aileron = clamp(quantize(-bankErr * profile.aileronGain, profile.stickStep), -0.6, 0.6);
+      cmd.aileron = clamp(quantize(bankErr * profile.aileronGain - rollRateDegS * profile.rollDamp, profile.stickStep), -0.5, 0.5);
       // Rough foot coordination instead of perfect beta cancellation.
-      cmd.rudder = clamp(quantize(-sim.aero.beta * 1.2, profile.rudderStep), -0.35, 0.35);
+      cmd.rudder = clamp(quantize(-sim.aero.beta * 0.8, profile.rudderStep), -0.35, 0.35);
 
-      const glideHeight = Math.max(0, -along * GLIDESLOPE_TAN) + this.humanBias.glideM;
-      const desiredVz = clamp(-GLIDESLOPE_TAN * trueGs + (glideHeight - estAgl) * 0.14, -6.5, -1.0);
+      const glideHeight = Math.max(0, (profile.aimPointM - along) * GLIDESLOPE_TAN) + this.humanBias.glideM;
+      const desiredVz = clamp(-GLIDESLOPE_TAN * trueGs + (glideHeight - estAgl) * 0.14, -6.0, -1.0);
       const vzErr = applyDeadband(desiredVz - estVz, profile.vzDeadbandMps);
-      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - estPitch * 0.01, profile.stickStep), -0.5, 0.5);
+      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * profile.pitchDamp, profile.stickStep), -0.4, 0.45);
 
       const iasErr = applyDeadband(profile.interceptIas - estIas, profile.iasDeadbandKt);
       if (iasErr !== 0) {
@@ -373,28 +397,32 @@ export class IncheonCrosswindDemoScenario {
       }
       cmd.spoilers = estIas > profile.interceptIas + 10 ? 0.5 : 0;
     } else if (stage === STAGES.FINAL) {
-      const interceptDeg = clamp(THREE.MathUtils.radToDeg(Math.atan2(estCross, 420)), -22, 22);
+      const interceptDeg = clamp(THREE.MathUtils.radToDeg(Math.atan2(estCross, profile.interceptDistM ?? 480)), -22, 22);
       const desiredTrackDeg = approach.headingDeg - interceptDeg;
-      const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), profile.trackDeadbandDeg);
-      const bankLimit = estAgl < 12 ? 8 : profile.maxBankDeg;
-      const targetBank = clamp(trackErr * 1.05, -bankLimit, bankLimit);
-      const bankErr = applyDeadband(targetBank - estRoll, profile.bankDeadbandDeg);
-      cmd.aileron = clamp(quantize(-bankErr * profile.aileronGain, profile.stickStep), -0.55, 0.55);
+      const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), estAgl < profile.flareHeightM ? 1.0 : profile.trackDeadbandDeg);
+      const nearGround = estAgl < Math.max(12, profile.flareHeightM * 0.8);
+      const bankLimit = nearGround ? 4 : (estAgl < 30 ? 8 : profile.maxBankDeg);
+      const trackGain = sim.currentAircraftId === 'F16' ? 0.5 : 0.85;
+      // Gentle into-wind wing-low bias prevents the crosswind & decrab rudder from dropping the downwind wing.
+      const slipBiasDeg = sim.currentAircraftId === 'C172' ? -3.0 : -1.5;
+      const targetBank = nearGround ? slipBiasDeg : clamp(trackErr * trackGain, -bankLimit, bankLimit);
+      const bankErr = applyDeadband(targetBank - estRoll, nearGround ? 0.4 : profile.bankDeadbandDeg);
+      cmd.aileron = clamp(quantize(bankErr * (nearGround ? profile.aileronGain * 1.4 : profile.aileronGain) - rollRateDegS * profile.rollDamp, profile.stickStep), -0.45, 0.45);
 
       // Hold crab until flare height, then kick rudder in coarse steps to decrab.
       if (estAgl < profile.flareHeightM) {
-        const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading), 1.5);
-        cmd.rudder = clamp(quantize(headingErr * profile.rudderGain, profile.rudderStep), -0.75, 0.75);
+        const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading), 1.0);
+        cmd.rudder = clamp(quantize(headingErr * profile.rudderGain, profile.rudderStep), -0.65, 0.65);
       } else {
-        cmd.rudder = clamp(quantize(-sim.aero.beta * 1.2, profile.rudderStep), -0.35, 0.35);
+        cmd.rudder = clamp(quantize(-sim.aero.beta * 0.8, profile.rudderStep), -0.35, 0.35);
       }
 
-      const glideHeight = Math.max(0, -along * GLIDESLOPE_TAN) + this.humanBias.glideM;
-      const pathVz = clamp(-GLIDESLOPE_TAN * trueGs + (glideHeight - estAgl) * 0.24, -5.5, -0.6);
+      const glideHeight = Math.max(0, (profile.aimPointM - along) * GLIDESLOPE_TAN) + this.humanBias.glideM;
+      const pathVz = clamp(-GLIDESLOPE_TAN * trueGs + (glideHeight - estAgl) * 0.20, -5.0, -0.6);
       const flare = estAgl < profile.flareHeightM;
-      const desiredVz = flare ? Math.max(-0.20 * Math.max(0, estAgl), -1.0) : pathVz;
-      const vzErr = applyDeadband(desiredVz - estVz, flare ? 0.22 : profile.vzDeadbandMps);
-      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain + (flare ? 0.08 : 0), profile.stickStep), -0.5, 0.65);
+      const desiredVz = flare ? Math.max(-0.10 * Math.max(0, estAgl), -0.65) : pathVz;
+      const vzErr = applyDeadband(desiredVz - estVz, flare ? 0.14 : profile.vzDeadbandMps);
+      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * profile.pitchDamp + (flare ? 0.10 : 0), profile.stickStep), flare ? -0.15 : -0.4, 0.6);
 
       if (estAgl < profile.retardHeightM) {
         cmd.throttle = Math.max(0, quantize(cmd.throttle - 0.15, profile.throttleStep));
@@ -407,13 +435,17 @@ export class IncheonCrosswindDemoScenario {
       cmd.spoilers = 0;
     } else if (stage === STAGES.ROLLOUT) {
       const noseDown = Boolean(sim.gear?.contacts?.[0]?.isGrounded);
-      const rollErr = applyDeadband(-estRoll, 1.5);
-      cmd.aileron = clamp(quantize(rollErr * 0.04, profile.stickStep), -0.35, 0.35);
-      const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - estCross * 0.35), 1.5);
-      cmd.rudder = clamp(quantize(headingErr * 0.045, profile.rudderStep), -0.8, 0.8);
-      cmd.elevator = noseDown ? 0 : quantize(0.12, profile.stickStep);
+      const isLightGa = sim.currentAircraftId === 'C172';
+      // Crosswind rollout: level wings firmly (slight into-wind bias for light high-wing aircraft).
+      const targetRoll = isLightGa ? -2.0 : 0;
+      const rollErr = applyDeadband(targetRoll - estRoll, 0.8);
+      cmd.aileron = clamp(quantize(rollErr * 0.065 - rollRateDegS * profile.rollDamp, profile.stickStep), -0.45, 0.45);
+      // Gentle, bounded rudder steering avoids high-speed ground-loop oscillations in crosswind.
+      const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - clamp(estCross * 0.2, -10, 10)), 1.5);
+      cmd.rudder = clamp(quantize(headingErr * 0.03, profile.rudderStep), -0.35, 0.35);
+      cmd.elevator = 0;
       cmd.spoilers = noseDown ? 1.0 : 0.0;
-      cmd.brakes = noseDown ? 1.0 : 0.0;
+      cmd.brakes = noseDown ? (isLightGa ? 0.55 : (profile.rolloutBrake ?? 0.9)) : 0.0;
       cmd.reverser = profile.useReverser && noseDown && estIas > 25;
       cmd.throttle = cmd.reverser ? 1.0 : 0.0;
     }
