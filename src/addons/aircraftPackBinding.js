@@ -448,6 +448,7 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
         cockpit: cockpit ? Object.freeze({ ...cockpit }) : null,
         livery: livery ? Object.freeze(livery) : null,
         weapons: weapons ? Object.freeze(weapons) : null,
+        capabilities: deriveAddonAircraftCapabilities(aircraft, config, weapons),
         controls: Object.freeze(controls),
         title: config.name ?? packId,
       });
@@ -530,6 +531,7 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
     cockpit: aircraft.cockpit ? Object.freeze(aircraft.cockpit) : null,
     livery: livery ? Object.freeze(livery) : null,
     weapons: weapons ? Object.freeze(weapons) : null,
+    capabilities: deriveAddonAircraftCapabilities(aircraft, config, weapons),
     controls: Object.freeze(controls),
     title: config.name ?? packId,
     ...(typeof aircraft.faction === 'string' && aircraft.faction.trim() ? { faction: aircraft.faction.trim() } : {}),
@@ -537,6 +539,26 @@ function resolveAircraftPack(profile, packId, { coreVersion, visiting = new Set(
     ...(typeof aircraft.description === 'string' && aircraft.description.trim() ? { description: aircraft.description.trim() } : {}),
     ...(typeof aircraft.gunsight === 'string' && aircraft.gunsight.trim() ? { gunsight: aircraft.gunsight.trim() } : {}),
   });
+}
+
+/** Derive canonical ExtensionRegistry capabilities from an addon aircraft manifest and physics config. */
+export function deriveAddonAircraftCapabilities(aircraft = {}, config = {}, weapons = null) {
+  const caps = new Set();
+  if (Array.isArray(aircraft?.capabilities)) {
+    for (const cap of aircraft.capabilities) {
+      if (typeof cap === 'string' && cap.trim()) caps.add(cap.trim());
+    }
+  }
+  const effectiveWeapons = weapons ?? config?.weapons ?? null;
+  if (Array.isArray(effectiveWeapons?.guns) && effectiveWeapons.guns.length > 0) caps.add('guns');
+  if (effectiveWeapons?.missiles === true) caps.add('missiles');
+  if (effectiveWeapons?.bomb) caps.add('bomb');
+  if (aircraft?.livery) caps.add('custom-livery');
+  const specType = config?.specs?.type;
+  if (specType === 'fighter' || specType === 'military' || aircraft?.role === 'fighter') caps.add('fighter');
+  if (specType === 'helicopter' || specType === 'rotorcraft') caps.add('rotorcraft');
+  if (config?.audio?.engineType === 'piston' || config?.specs?.propulsion === 'propeller') caps.add('propeller');
+  return Object.freeze([...caps].sort());
 }
 
 export function aircraftPackFromProfile(profile, packId, { coreVersion } = {}) {
