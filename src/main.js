@@ -63,6 +63,7 @@ import { MobileHeadTracking } from './cameras/MobileHeadTracking.js';
 import { HudView } from './ui/HudView.js';
 import { AirToAirMissileSystem } from './weapons/AirToAirMissileSystem.js';
 import { buildGunSpec, M61A1_VULCAN } from './weapons/VulcanCannon.js';
+import { RocketPodSystem, HYDRA70_SPEC } from './weapons/RocketPodSystem.js';
 import { CannonCombatView } from './weapons/CannonCombatView.js';
 import { AntiAirTracerView } from './weapons/AntiAirTracerView.js';
 import { MissileCombatView } from './weapons/MissileCombatView.js';
@@ -560,6 +561,7 @@ class FlightSimulator {
     });
     this.cannonCombatView = new CannonCombatView(this.scene, this.missileCombat);
     this.antiAirTracerView = new AntiAirTracerView(this.scene, this.renderer);
+    this.rocketPodSystem = new RocketPodSystem(HYDRA70_SPEC);
     this.syncAircraftWeapons(resolveAircraftConfig(this.currentAircraftId));
     this.rearmSystem = new RearmSystem();
     this.addonScenarioDriver = createAddonScenarioDriver(this);
@@ -1953,7 +1955,12 @@ class FlightSimulator {
   }
 
   aircraftHasCombatWeapons() {
-    return this.aircraftHasGuns() || this.aircraftHasMissiles();
+    return this.aircraftHasGuns() || this.aircraftHasMissiles() || this.aircraftHasRockets();
+  }
+
+  aircraftHasRockets() {
+    const config = resolveAircraftConfig(this.currentAircraftId);
+    return Boolean(config?.weapons?.rockets?.capacity > 0);
   }
 
   aircraftBomb() {
@@ -2036,11 +2043,30 @@ class FlightSimulator {
 
   firePrimaryStore() {
     if (this.aircraftHasMissiles()) return this.fireMissile();
+    if (this.aircraftHasRockets()) return this.fireRocket();
     const bomb = this.aircraftBomb();
     if (!bomb || this.controls.aircraftControlsDisabled || this.controls.inputBlocked) return false;
     const released = this.missileCombat?.releasePlayerBomb(this.combatWorld()) ?? false;
     if (released) this.showToast(() => t('weapons.bomb.released', { label: bomb.label }));
     return released;
+  }
+
+  fireRocket() {
+    if (!this.rocketPodSystem || !this.combatActive() || !this.aircraftHasRockets()) return false;
+    if (this.controls.aircraftControlsDisabled || this.controls.inputBlocked) return false;
+    const rocket = this.rocketPodSystem.fire({
+      position: this.position,
+      velocity: this.linearVelocity,
+      quaternion: this.quaternion,
+      ownerId: 'player',
+      faction: this.playerFaction ?? 'friendly',
+    });
+    if (!rocket) {
+      if (this.rocketPodSystem.remaining <= 0) this.showToast(() => t('weapons.rocket.empty'));
+      return false;
+    }
+    this.showToast(() => t('weapons.hydra70'));
+    return true;
   }
 
   fireMissile() {
@@ -2274,6 +2300,21 @@ class FlightSimulator {
       this.combatActive() && this.aircraftHasGuns() && !this.gameFlow.isPhysicsFrozen() && this.controls.gunTrigger,
     );
     const combatEvents = this.missileCombat.update(combatDt, this.combatWorld());
+    if (this.rocketPodSystem && combatDt > 0) {
+      const geoBuildings = this.currentTerrain?.geographicBuildingLayer?.getNearbyObstacles?.(this.position.x, this.position.z, 320) ?? null;
+      const rocketEvents = this.rocketPodSystem.update(combatDt, {
+        targets: this.missileCombat.targets,
+        buildings: geoBuildings ?? this.foliage?.buildingData ?? null,
+        terrainHeight: this._combatTerrainHeight,
+      });
+      for (const ev of rocketEvents) {
+        if (ev.type === 'rocketImpact') {
+          this.explosionSystem?.spawnExplosion?.(ev.position, new THREE.Vector3(), { scale: 0.9 });
+        } else if (ev.type === 'rocketHit' && ev.target) {
+          ev.target.damage = Math.min(1, (ev.target.damage ?? 0) + ev.damage);
+        }
+      }
+    }
     this.telemetry.rwrLevel = this.missileCombat.rwr.level;
     this.missileCombatView.sync(combatDt);
     this.missileCombatView.syncPlayerDamage?.(combatDt, this.isCrashed ? null : this.playerLocalizedDamage,

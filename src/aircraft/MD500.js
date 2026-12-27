@@ -44,6 +44,10 @@ export class MD500 {
     this.isCockpit = false;
     this.lightsOn = true;
     this.flatShading = false;
+    this.weaponsArmed = true;
+    this.minigunBarrels = [];
+    this.minigunAngle = 0;
+    this.rocketPods = [];
     this.rotorDebris = [];
     this.debrisGroup = new THREE.Group();
     this.debrisGroup.name = 'MD500_rotorDebris';
@@ -52,6 +56,11 @@ export class MD500 {
     // Fallback rotor phase if updated without HelicopterPhysics telemetry
     this.fallbackMainAngle = 0;
     this.fallbackTailAngle = 0;
+
+    // Standard MD 500 Defender / AH-6 weapon plank: twin M134 Miniguns + twin M260 7-tube Hydra 70 pods
+    this.weaponsGroup = this._buildWeaponsGroup();
+    this.weaponsGroup.visible = this.weaponsArmed;
+    this.group.add(this.weaponsGroup);
 
     // Subtle navigation / anti-collision lights
     this.lightsGroup = new THREE.Group();
@@ -64,6 +73,108 @@ export class MD500 {
     this.group.add(this.lightsGroup);
 
     this.ready = gltf ? Promise.resolve(this.attachModel(gltf)) : this.loadModel();
+  }
+
+  _buildWeaponsGroup() {
+    const group = new THREE.Group();
+    group.name = 'MD500_weapons';
+
+    const oliveMat = new THREE.MeshStandardMaterial({ color: 0x3b4437, roughness: 0.65, metalness: 0.35 });
+    const gunMetalMat = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.42, metalness: 0.72 });
+    const tubeMat = new THREE.MeshBasicMaterial({ color: 0x111316 });
+
+    // Lateral weapon plank beam across rear cabin above skids
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(3.26, 0.08, 0.24), oliveMat);
+    plank.position.set(0, -0.52, -0.45);
+    plank.castShadow = true;
+    group.add(plank);
+
+    // Two vertical hanger brackets connecting plank to lower cabin sill
+    for (const side of [-1, 1]) {
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.18), gunMetalMat);
+      bracket.position.set(side * 0.76, -0.45, -0.45);
+      bracket.castShadow = true;
+      group.add(bracket);
+    }
+
+    // Inner stations (x = ±1.05 m): twin M134 7.62mm 6-barrel Minigun pods
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Group();
+      pod.name = side < 0 ? 'MD500_M134_L' : 'MD500_M134_R';
+      pod.position.set(side * 1.05, -0.62, -0.48);
+
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.62), gunMetalMat);
+      housing.castShadow = true;
+      pod.add(housing);
+
+      const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.20, 0.34), oliveMat);
+      ammoBox.position.set(-side * 0.14, 0.02, 0.08);
+      ammoBox.castShadow = true;
+      pod.add(ammoBox);
+
+      const barrelCluster = new THREE.Group();
+      barrelCluster.name = 'BarrelCluster';
+      barrelCluster.position.set(0, 0, -0.50);
+      const barrelGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.54, 6);
+      barrelGeo.rotateX(Math.PI * 0.5);
+      for (let b = 0; b < 6; b++) {
+        const theta = (b * Math.PI * 2) / 6;
+        const barrel = new THREE.Mesh(barrelGeo, gunMetalMat);
+        barrel.position.set(Math.cos(theta) * 0.036, Math.sin(theta) * 0.036, 0);
+        barrelCluster.add(barrel);
+      }
+      const clampRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.052, 0.052, 0.03, 12).rotateX(Math.PI * 0.5),
+        gunMetalMat,
+      );
+      clampRing.position.set(0, 0, -0.22);
+      barrelCluster.add(clampRing);
+      pod.add(barrelCluster);
+      this.minigunBarrels.push(barrelCluster);
+      group.add(pod);
+    }
+
+    // Outer stations (x = ±1.48 m): twin M260 7-tube Hydra 70 rocket pods
+    const podGeo = new THREE.CylinderGeometry(0.13, 0.13, 1.18, 12);
+    podGeo.rotateX(Math.PI * 0.5);
+    const tubeGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.03, 8);
+    tubeGeo.rotateX(Math.PI * 0.5);
+
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Group();
+      pod.name = side < 0 ? 'MD500_M260_L' : 'MD500_M260_R';
+      pod.position.set(side * 1.48, -0.62, -0.46);
+
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.24), oliveMat);
+      pylon.position.set(0, 0.11, 0.02);
+      pod.add(pylon);
+
+      const shell = new THREE.Mesh(podGeo, oliveMat);
+      shell.castShadow = true;
+      pod.add(shell);
+
+      // 7 launch tubes: 1 center + 6 outer ring
+      const centerTube = new THREE.Mesh(tubeGeo, tubeMat);
+      centerTube.position.set(0, 0, -0.59);
+      pod.add(centerTube);
+      for (let i = 0; i < 6; i++) {
+        const theta = (i * Math.PI * 2) / 6;
+        const tube = new THREE.Mesh(tubeGeo, tubeMat);
+        tube.position.set(Math.cos(theta) * 0.072, Math.sin(theta) * 0.072, -0.59);
+        pod.add(tube);
+      }
+      this.rocketPods.push(pod);
+      group.add(pod);
+    }
+
+    return group;
+  }
+
+  setWeaponsArmed(armed) {
+    this.weaponsArmed = Boolean(armed);
+    if (this.weaponsGroup) {
+      this.weaponsGroup.visible = this.weaponsArmed && !this.isCrashed;
+    }
   }
 
   attachModel(gltf) {
@@ -178,6 +289,13 @@ export class MD500 {
       this.fallbackTailAngle = (this.fallbackTailAngle + omega * dt) % (Math.PI * 2);
       this.tailRotor.rotation.x = this.fallbackTailAngle;
     }
+
+    if (state.minigunFiring && this.minigunBarrels.length) {
+      this.minigunAngle = (this.minigunAngle + dt * 42) % (Math.PI * 2);
+      for (const barrels of this.minigunBarrels) {
+        barrels.rotation.z = this.minigunAngle;
+      }
+    }
   }
 
   setCockpitMode(isCockpit) {
@@ -219,6 +337,7 @@ export class MD500 {
     if (this.isCrashed) return;
     this.isCrashed = true;
     this.lightsGroup.visible = false;
+    if (this.weaponsGroup) this.weaponsGroup.visible = false;
 
     // Shatter main & tail rotors and fling 5 broken blades tangentially by centrifugal force
     if (this.mainRotor) this.mainRotor.visible = false;
@@ -263,6 +382,7 @@ export class MD500 {
   resetCrashVisuals() {
     this.isCrashed = false;
     this.lightsGroup.visible = this.lightsOn;
+    if (this.weaponsGroup) this.weaponsGroup.visible = this.weaponsArmed;
     if (this.mainRotor) this.mainRotor.visible = true;
     if (this.tailRotor) this.tailRotor.visible = true;
     for (const piece of this.rotorDebris) {
