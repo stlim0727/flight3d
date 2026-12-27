@@ -256,3 +256,55 @@ test('B738 completes real headless physics crosswind landing cleanly without cra
   assert.equal(sc.result.touchdown, true);
   assert.ok(sc.result.touchdownAlong > 0 && sc.result.touchdownAlong < 1000, `tdAlong=${sc.result.touchdownAlong}`);
 });
+
+test('restarting crosswind demo after a crash clears stale crash, contact, and brake state', () => {
+  const sim = createMockSim('B738');
+  let clearedCrash = 0;
+  let resetContacts = 0;
+  let resetAutopilot = 0;
+  let resetWarnings = 0;
+  sim.clearCrashState = () => {
+    clearedCrash += 1;
+    sim.isCrashed = false;
+    sim.crashResult = null;
+  };
+  sim.gear.resetContacts = () => { resetContacts += 1; };
+  sim.autopilot = { reset() { resetAutopilot += 1; } };
+  sim.flightWarnings = { reset() { resetWarnings += 1; } };
+  sim.isCrashed = true;
+  sim.crashResult = { type: 'TERRAIN', part: 'Right engine', impactSpeedKnots: 94 };
+  sim.lastOnGround = true;
+  sim.hasTouchedDownThisFlight = true;
+  sim.bodyContactStarted = true;
+  sim.bodyContactNotices = new Set(['right-engine']);
+  sim.landingIncident = true;
+  sim.landingStopped = true;
+  sim.landingRestTime = 3;
+  sim.aero.separation = 0.8;
+  sim.controls.brakes = 1;
+  sim.controls.parkingBrake = true;
+
+  const director = new DemoFlightDirector(sim);
+  director.activeDemoAircraft = 'B738';
+  director.activeDemoAirport = 'incheon';
+  director.profile = 'crosswind-landing';
+  director.setStage(stages.INTERCEPT);
+
+  assert.equal(clearedCrash, 1);
+  assert.equal(sim.isCrashed, false);
+  assert.equal(sim.crashResult, null);
+  assert.equal(resetContacts, 1);
+  assert.equal(resetAutopilot, 1);
+  assert.equal(resetWarnings, 1);
+  assert.equal(sim.lastOnGround, false);
+  assert.equal(sim.hasTouchedDownThisFlight, false);
+  assert.equal(sim.bodyContactStarted, false);
+  assert.equal(sim.bodyContactNotices.size, 0);
+  assert.equal(sim.landingIncident, false);
+  assert.equal(sim.landingStopped, false);
+  assert.equal(sim.landingRestTime, 0);
+  assert.equal(sim.aero.separation, 0);
+  assert.equal(sim.controls.parkingBrake, false);
+  assert.equal(sim.controls.brakes, 0);
+  assert.equal(sim.gear.brakes, 0);
+});

@@ -283,6 +283,7 @@ export class DemoFlightDirector {
 
     this.activeDemoAirport = airport;
     this.profile = resolveDemoProfile(this.activeDemoAircraft, airport, requestedProfile).id;
+    this.sim.clearCrashState?.();
     this.isActive = true;
     if (this.sim.controls) {
       this.controlSession ??= new AutopilotControlSession(this.sim.controls, this.sim.autopilot);
