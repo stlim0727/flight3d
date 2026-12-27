@@ -2313,7 +2313,11 @@ class FlightSimulator {
       });
       for (const ev of rocketEvents) {
         if (ev.type === 'rocketImpact') {
-          this.explosionSystem?.spawnExplosion?.(ev.position, new THREE.Vector3(), { scale: 0.9 });
+          this.explosionSystem?.spawnExplosion?.(
+            { point: ev.position.clone(), type: 'GROUND', speedKnots: 45 },
+            new THREE.Vector3(),
+            { intensity: 1.0, detonation: true },
+          );
         } else if (ev.type === 'rocketHit' && ev.target) {
           ev.target.damage = Math.min(1, (ev.target.damage ?? 0) + ev.damage);
         }

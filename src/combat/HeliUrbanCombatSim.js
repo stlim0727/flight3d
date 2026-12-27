@@ -212,6 +212,18 @@ export class HeliUrbanCombatSim {
     if (target.damage >= 1) {
       target.alive = false;
       target.destroyedReason = reason;
+      target.wreckImpacted = false;
+      // Cut power/rotor immediately and impart asymmetric spin so the wreck tumbles down
+      target.physics.engineOn = false;
+      target.physics.rotorOmega = 0;
+      target.physics.torquePct = 0;
+      target.physics.angularVelocity = [
+        (target.physics.angularVelocity?.[0] ?? 0) + 1.4,
+        (target.physics.angularVelocity?.[1] ?? 0) + 2.8,
+        (target.physics.angularVelocity?.[2] ?? 0) + 1.8,
+      ];
+      target.lastFireGun = false;
+      target.lastFireRocket = false;
       if (attacker && attacker.faction !== target.faction) {
         attacker.kills += 1;
         if (target.faction === 'hostile') this.alphaKills += 1;
@@ -260,7 +272,31 @@ export class HeliUrbanCombatSim {
 
     // 1. Update each combatant's AI pilot and real HelicopterPhysics
     for (const unit of this.units) {
-      if (!unit.alive) continue;
+      if (!unit.alive) {
+        // Keep stepping unpowered gravity/tumble physics so downed MD 500s fall and crash
+        unit.physics.engineOn = false;
+        unit.physics.rotorOmega = 0;
+        unit.physics.torquePct = 0;
+        const post = unit.physics.step(stepDt, {
+          collective: 0,
+          elevator: 0,
+          aileron: 0,
+          rudder: 0,
+        }, this.terrainHeight);
+        unit.position.set(post.position[0], post.position[1], post.position[2]);
+        unit.velocity.set(post.velocity[0], post.velocity[1], post.velocity[2]);
+        unit.quaternion.set(post.quaternion[0], post.quaternion[1], post.quaternion[2], post.quaternion[3]);
+        if (post.onGround && !unit.wreckImpacted) {
+          unit.wreckImpacted = true;
+          this.events.push({
+            type: 'wreckImpact',
+            targetId: unit.id,
+            position: unit.position.clone(),
+            time: this.elapsed,
+          });
+        }
+        continue;
+      }
 
       if (unit.isLead && externalLead && !this.includeLeadAi) {
         unit.position.copy(externalLead.position);
