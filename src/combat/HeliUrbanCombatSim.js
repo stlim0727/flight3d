@@ -134,8 +134,40 @@ export class HeliUrbanCombatSim {
     return this.units;
   }
 
+  /**
+   * Shift arena ground elevation and all live unit altitudes when streamed DEM
+   * arrives (e.g. flat placeholder 0 m -> Seoul Jamsil ~22 m MSL).
+   */
+  reanchorGroundElevation(newGroundY) {
+    if (!Number.isFinite(newGroundY)) return 0;
+    const deltaY = newGroundY - (this.origin.groundY ?? 0);
+    if (Math.abs(deltaY) < 1.5) return 0;
+    this.origin.groundY = newGroundY;
+    for (const unit of this.units) {
+      if (!unit.alive) continue;
+      unit.position.y += deltaY;
+      unit.physics.position[1] += deltaY;
+      if (unit.pilot?.arenaCenter) {
+        unit.pilot.arenaCenter.altM += deltaY;
+      }
+    }
+    return deltaY;
+  }
+
   getLeadUnit() {
-    return this.units.find((u) => u.isLead) ?? this.units[0] ?? null;
+    const current = this.units.find((u) => u.isLead);
+    if (current?.alive) return current;
+    // Automatically promote a surviving unit so the demo camera never freezes on a downed airframe
+    const next = this.units.find((u) => u.alive && u.faction === 'friendly')
+      ?? this.units.find((u) => u.alive)
+      ?? current
+      ?? this.units[0]
+      ?? null;
+    if (next && next !== current) {
+      if (current) current.isLead = false;
+      next.isLead = true;
+    }
+    return next;
   }
 
   getAliveByFaction(faction) {

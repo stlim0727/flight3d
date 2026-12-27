@@ -207,3 +207,23 @@ test('JamsilHeliCombatScenario is registered as an MD500 demo profile and update
   scenario.stop();
   assert.equal(scenario.stage, 'IDLE');
 });
+
+test('HeliUrbanCombatSim reanchors elevation for streamed DEM and promotes surviving lead on kill', () => {
+  const sim = new HeliUrbanCombatSim({ origin: { x: 0, z: 0, groundY: 0 } });
+  sim.spawnDefaultSquadrons(0, 0, 0);
+
+  const yBefore = sim.getLeadUnit().position.y;
+  const delta = sim.reanchorGroundElevation(22.5);
+  assert.equal(delta, 22.5);
+  assert.equal(sim.origin.groundY, 22.5);
+  assert.ok(Math.abs(sim.getLeadUnit().position.y - (yBefore + 22.5)) < 1e-6);
+
+  const originalLead = sim.getLeadUnit();
+  assert.equal(originalLead.id, 'ALPHA-1');
+  originalLead.alive = false;
+  const promoted = sim.getLeadUnit();
+  assert.equal(promoted.alive, true);
+  assert.equal(promoted.id, 'ALPHA-2');
+  assert.equal(promoted.isLead, true);
+  assert.equal(originalLead.isLead, false);
+});
