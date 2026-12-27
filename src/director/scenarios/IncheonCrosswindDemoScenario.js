@@ -385,18 +385,16 @@ export class IncheonCrosswindDemoScenario {
     const estTrackDeg = trueTrackDeg + (estHeading - tel.headingDeg) * 0.8;
 
     const dtDec = Math.max(0.05, profile.decisionPeriodS);
-    const estRollRate = this.prevRollDeg === null ? 0 : clamp((estRoll - this.prevRollDeg) / dtDec, -60, 60);
-    const estPitchRate = this.prevPitchDeg === null ? 0 : clamp((estPitch - this.prevPitchDeg) / dtDec, -30, 30);
-    const rollRateDegS = profile.useFlcsDamping && Number.isFinite(sim.angularVelocity?.z)
-      ? -THREE.MathUtils.radToDeg(sim.angularVelocity.z)
-      : estRollRate;
-    const pitchRateDegS = profile.useFlcsDamping && Number.isFinite(sim.angularVelocity?.x)
-      ? THREE.MathUtils.radToDeg(sim.angularVelocity.x)
-      : estPitchRate;
+    // Human pilot always estimates rates from noisy perceived attitude — never raw sim.angularVelocity.
+    const rollRateDegS = this.prevRollDeg === null ? 0 : clamp((estRoll - this.prevRollDeg) / dtDec, -60, 60);
+    const pitchRateDegS = this.prevPitchDeg === null ? 0 : clamp((estPitch - this.prevPitchDeg) / dtDec, -30, 30);
     this.prevRollDeg = estRoll;
     this.prevPitchDeg = estPitch;
     const maxAil = profile.maxAileron ?? 0.5;
     const maxEl = profile.maxElevator ?? 0.45;
+    // When the airframe's FLCS provides rate damping, the human pilot commands stick attitude without chasing rate.
+    const pilotRollDamp = profile.useFlcsDamping ? 0 : profile.rollDamp;
+    const pilotPitchDamp = profile.useFlcsDamping ? 0 : profile.pitchDamp;
 
     const cmd = { ...this.activeCommand };
     cmd.brakes = 0;
@@ -407,14 +405,14 @@ export class IncheonCrosswindDemoScenario {
       const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), profile.trackDeadbandDeg);
       const targetBank = clamp(trackErr * (sim.currentAircraftId === 'F16' ? 0.7 : 1.1), -profile.maxBankDeg, profile.maxBankDeg);
       const bankErr = applyDeadband(targetBank - estRoll, profile.bankDeadbandDeg);
-      cmd.aileron = clamp(quantize(bankErr * profile.aileronGain - rollRateDegS * profile.rollDamp, profile.stickStep), -maxAil, maxAil);
+      cmd.aileron = clamp(quantize(bankErr * profile.aileronGain - rollRateDegS * pilotRollDamp, profile.stickStep), -maxAil, maxAil);
       // Rough foot coordination instead of perfect beta cancellation.
       cmd.rudder = clamp(quantize(-sim.aero.beta * 0.8, profile.rudderStep), -0.35, 0.35);
 
       const glideHeight = Math.max(0, (profile.aimPointM - along) * GLIDESLOPE_TAN) + this.humanBias.glideM;
       const desiredVz = clamp(-GLIDESLOPE_TAN * trueGs + (glideHeight - estAgl) * 0.14, -6.0, -1.0);
       const vzErr = applyDeadband(desiredVz - estVz, profile.vzDeadbandMps);
-      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * profile.pitchDamp, profile.stickStep), -maxEl, maxEl);
+      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * pilotPitchDamp, profile.stickStep), -maxEl, maxEl);
 
       const iasErr = applyDeadband(profile.interceptIas - estIas, profile.iasDeadbandKt);
       if (iasErr !== 0) {
@@ -432,7 +430,7 @@ export class IncheonCrosswindDemoScenario {
       const slipBiasDeg = sim.currentAircraftId === 'C172' ? -3.0 : -1.5;
       const targetBank = nearGround ? slipBiasDeg : clamp(trackErr * trackGain, -bankLimit, bankLimit);
       const bankErr = applyDeadband(targetBank - estRoll, nearGround ? 0.4 : profile.bankDeadbandDeg);
-      cmd.aileron = clamp(quantize(bankErr * (nearGround ? profile.aileronGain * 1.4 : profile.aileronGain) - rollRateDegS * profile.rollDamp, profile.stickStep), -maxAil, maxAil);
+      cmd.aileron = clamp(quantize(bankErr * (nearGround ? profile.aileronGain * 1.4 : profile.aileronGain) - rollRateDegS * pilotRollDamp, profile.stickStep), -maxAil, maxAil);
 
       // Hold crab until flare height, then kick rudder in coarse steps to decrab.
       if (estAgl < profile.flareHeightM) {
@@ -448,7 +446,7 @@ export class IncheonCrosswindDemoScenario {
       const desiredVz = flare ? Math.max(-0.10 * Math.max(0, estAgl), -0.65) : pathVz;
       const vzErr = applyDeadband(desiredVz - estVz, flare ? 0.14 : profile.vzDeadbandMps);
       const flareKick = flare ? (profile.flarePitchKick ?? 0.10) : 0;
-      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * profile.pitchDamp + flareKick, profile.stickStep), flare ? -0.15 : -maxEl, maxEl + (flare ? 0.15 : 0));
+      cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * pilotPitchDamp + flareKick, profile.stickStep), flare ? -0.15 : -maxEl, maxEl + (flare ? 0.15 : 0));
 
       if (estAgl < profile.retardHeightM) {
         cmd.throttle = Math.max(0, quantize(cmd.throttle - 0.15, profile.throttleStep));
@@ -491,14 +489,22 @@ export class IncheonCrosswindDemoScenario {
     const sim = this.sim;
     const profile = pilotProfile(sim.currentAircraftId);
     let aileron = cmd.aileron;
-    // F-16 FLCS roll damper prevents narrow-track gear tip-over during high-speed crosswind rollout.
-    if (profile.useFlcsDamping && this.director.currentStage === STAGES.ROLLOUT && Number.isFinite(sim.telemetry?.rollDeg)) {
+    let elevator = cmd.elevator;
+    // Aircraft-side F-16 digital FLCS (separate from the human pilot's noisy/delayed stick):
+    // full-time rate damping in flight plus high-speed narrow-track rollout wing leveling.
+    if (profile.useFlcsDamping) {
       const rollRateDegS = -THREE.MathUtils.radToDeg(sim.angularVelocity?.z ?? 0);
-      const flcsAil = clamp(-sim.telemetry.rollDeg * 0.09 - rollRateDegS * 0.025, -0.5, 0.5);
-      aileron = clamp(aileron + flcsAil, -0.6, 0.6);
+      const pitchRateDegS = THREE.MathUtils.radToDeg(sim.angularVelocity?.x ?? 0);
+      if (this.director.currentStage === STAGES.ROLLOUT && Number.isFinite(sim.telemetry?.rollDeg)) {
+        const flcsAil = clamp(-sim.telemetry.rollDeg * 0.35 - rollRateDegS * 0.05, -1.0, 1.0);
+        aileron = clamp(aileron + flcsAil, -1.0, 1.0);
+      } else {
+        aileron = clamp(aileron - rollRateDegS * profile.rollDamp, -0.6, 0.6);
+        elevator = clamp(elevator - pitchRateDegS * profile.pitchDamp, -0.6, 0.6);
+      }
     }
     sim.controls.setVirtualInput('aileron', aileron);
-    sim.controls.setVirtualInput('elevator', cmd.elevator);
+    sim.controls.setVirtualInput('elevator', elevator);
     sim.controls.setVirtualInput('rudder', cmd.rudder);
     sim.controls.setVirtualInput('throttle', cmd.throttle);
     sim.controls.setVirtualInput('brakes', cmd.brakes);
