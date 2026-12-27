@@ -155,7 +155,8 @@ export class HelicopterPilot {
     if (Array.isArray(obstacles) && obstacles.length > 0) {
       const look1 = 1.1;
       const look2 = 2.0;
-      const rotorClear = 4.025 + 48.0 + Math.min(28, spdNow * 0.65); // Turn-radius aware clearance
+      const baseClear = Number.isFinite(target.obstacleClearanceM) ? target.obstacleClearanceM : 48.0;
+      const rotorClear = 4.025 + baseClear + Math.min(baseClear < 30 ? 12 : 28, spdNow * 0.65); // Turn-radius aware clearance
       const roofLookAhead = Math.max(36, spdNow * 2.6);
       let repX = 0;
       let repZ = 0;

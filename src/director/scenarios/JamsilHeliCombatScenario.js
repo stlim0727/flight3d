@@ -338,12 +338,23 @@ export class JamsilHeliCombatScenario {
       }
     }
 
-    // Spawn explosion bursts on rocket impacts and aircraft kills
+    // Spawn explosion bursts on kills, downed-wreck ground crashes, and rocket impacts.
+    // ExplosionSystem.spawnExplosion expects { point, type, speedKnots } as its first arg!
     for (const ev of events) {
-      if (ev.type === 'kill' || ev.type === 'rocketImpact') {
-        sim?.explosionSystem?.spawnExplosion?.(ev.position, new THREE.Vector3(), {
-          scale: ev.type === 'kill' ? 1.4 : 0.9,
-        });
+      if (ev.type === 'kill' || ev.type === 'rocketImpact' || ev.type === 'wreckImpact') {
+        const isBig = ev.type === 'kill' || ev.type === 'wreckImpact';
+        sim?.explosionSystem?.spawnExplosion?.(
+          {
+            point: ev.position.clone(),
+            type: ev.type === 'wreckImpact' ? 'GROUND' : 'AIR',
+            speedKnots: isBig ? 75 : 42,
+          },
+          new THREE.Vector3(),
+          {
+            intensity: isBig ? 1.65 : 1.0,
+            detonation: true,
+          },
+        );
       }
     }
 

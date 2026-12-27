@@ -245,3 +245,27 @@ test('HeliUrbanCombatSim reanchors elevation for streamed DEM and promotes survi
   assert.equal(promoted.isLead, true);
   assert.equal(originalLead.isLead, false);
 });
+
+test('Destroyed MD500 falls under gravity, tumbles, and triggers wreckImpact on ground', () => {
+  const sim = new HeliUrbanCombatSim({ origin: { x: 0, z: 0, groundY: 0 } });
+  sim.spawnDefaultSquadrons(0, 0, 0);
+  const victim = sim.units.find((u) => u.id === 'RED-1');
+  const startY = victim.position.y;
+  assert.ok(startY > 30);
+
+  sim._applyDamage(sim.units[0], victim, 1.0, 'minigun', victim.position.clone());
+  assert.equal(victim.alive, false);
+  assert.equal(victim.physics.engineOn, false);
+  assert.equal(victim.physics.rotorOmega, 0);
+
+  let impacted = false;
+  for (let i = 0; i < 400; i++) {
+    const events = sim.step(1 / 60);
+    if (events.some((e) => e.type === 'wreckImpact' && e.targetId === 'RED-1')) {
+      impacted = true;
+      break;
+    }
+  }
+  assert.ok(victim.position.y < startY - 15, 'destroyed MD500 must fall instead of freezing mid-air');
+  assert.equal(impacted, true, 'destroyed MD500 must emit wreckImpact on hitting ground');
+});
