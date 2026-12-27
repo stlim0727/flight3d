@@ -1507,7 +1507,7 @@ class FlightSimulator {
       this.kernel = createSimulatorKernel({
         aircraftFactories: {
           F16: () => new F16(),
-          MD500: () => new MD500(),
+          MD500: () => new MD500({ applyFlatShading }),
           C172: ctx => new Cessna172(ctx.pfdCanvas, ctx.ndCanvas),
           B738: ctx => new Boeing737(
             ctx.pfdCanvas,
