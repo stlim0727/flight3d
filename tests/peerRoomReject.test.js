@@ -22,3 +22,40 @@ test('rejected peers get the reason again when an opening send is dropped', t =>
   t.mock.timers.tick(2000);
   assert.equal(conn.closed, 1); assert.equal(room.rejections.size, 0);
 });
+
+test('transient signaling disconnect keeps an open P2P room alive and reconnects with bounded retries', () => {
+  const peer = Object.assign(new EventEmitter(), {
+    reconnectCalls: 0,
+    connectCalls: 0,
+    reconnect() { this.reconnectCalls += 1; },
+    connect() { this.connectCalls += 1; return {}; },
+    destroy() {},
+  });
+  let closeReason = null;
+  const FakePeer = class { constructor() { return peer; } };
+  const FakeSession = class { constructor() { this.state = 'connected'; } tick() {} end() {} };
+  const FakeLease = class { get expired() { return false; } get remaining() { return 60000; } renew() { return true; } };
+  const Ctor = new Function(
+    'Peer', 'RoomSession', 'WaitingLease', 'WAITING_TIMEOUT_MS', 'newRoom', 'validRoom', 'roomPeerId', 'VERSION', 'peerOptions',
+    `return (${source.slice(source.indexOf('export class ') + 7)});`,
+  )(FakePeer, FakeSession, FakeLease, 60000, () => 'ABCDEF', () => true, id => `r-${id}`, 1, () => ({}));
+
+  const room = new Ctor({ name: 'Host', config: {}, ended: r => { closeReason = r; } });
+  clearInterval(room.timer);
+  peer.emit('open');
+  room.connection = { open: true };
+  // Signaling drops 4 times while P2P stays open: room must stay alive and cap reconnects at 3.
+  for (let i = 0; i < 4; i++) peer.emit('disconnected');
+  assert.equal(closeReason, null, 'open P2P room must survive signaling disconnect');
+  assert.equal(room.closed, false);
+  assert.equal(peer.reconnectCalls, 3);
+  // Once signaling reopens, guest must not open a duplicate data connection and retry counter resets.
+  peer.emit('open');
+  assert.equal(room.signalingReconnects, 0);
+  assert.equal(peer.connectCalls, 0);
+  // If signaling drops with NO open P2P connection, room still closes cleanly.
+  room.connection = null;
+  peer.emit('disconnected');
+  assert.equal(closeReason, 'connection');
+  assert.equal(room.closed, true);
+});
