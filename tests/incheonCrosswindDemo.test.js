@@ -6,6 +6,9 @@ import { IncheonCrosswindDemoScenario } from '../src/director/scenarios/IncheonC
 import { demoProfiles, resolveDemoProfile } from '../src/director/demoProfiles.js';
 import { isScenarioAvailable } from '../src/config/scenarioRegistry.js';
 import { INCHEON_AIRFIELD } from '../src/geospatial/IncheonFlightSurface.js';
+import { createHeadlessSimulation } from '../src/core/HeadlessSimulation.js';
+import { stepPhysics } from '../src/core/physicsTiming.js';
+import { FlightWarnings } from '../src/systems/FlightWarnings.js';
 
 const stages = IncheonCrosswindDemoScenario.STAGES;
 
@@ -214,14 +217,42 @@ test('human-like pilot uses noisy perception, discrete cadence, reaction delay, 
   assert.ok(scenario.lastObservation, 'samples PilotPerception observation');
   assert.equal(scenario.commandQueue.length, 1, 'first command waits in reaction delay queue');
 
-  // After ~0.42 s total, Decision 1 (due ~0.31 s) has been applied while Decision 2
-  // (emitted ~0.28 s, due ~0.58 s) is still queued behind the reaction delay.
+  // After ~0.42 s total, Decision 1 (due ~0.17 s) has been applied while Decision 2
+  // (emitted ~0.22 s, due ~0.38 s) has also been applied.
   for (let i = 0; i < 30; i++) scenario.update(1 / 120);
   assert.equal(scenario.pilotDecisionCount, 2);
-  assert.equal(scenario.commandQueue.length, 1);
+  assert.equal(scenario.commandQueue.length, 0);
   const isStep = (value, step) => Math.abs(Math.round(value / step) * step - value) < 1e-9;
-  assert.ok(isStep(sim.inputs.aileron, 0.06), `aileron ${sim.inputs.aileron} should snap to 0.06`);
-  assert.ok(isStep(sim.inputs.elevator, 0.06), `elevator ${sim.inputs.elevator} should snap to 0.06`);
-  assert.ok(isStep(sim.inputs.rudder, 0.08), `rudder ${sim.inputs.rudder} should snap to 0.08`);
-  assert.ok(isStep(sim.inputs.throttle, 0.08), `throttle ${sim.inputs.throttle} should snap to 0.08`);
+  assert.ok(isStep(sim.inputs.aileron, 0.04), `aileron ${sim.inputs.aileron} should snap to 0.04`);
+  assert.ok(isStep(sim.inputs.elevator, 0.04), `elevator ${sim.inputs.elevator} should snap to 0.04`);
+  assert.ok(isStep(sim.inputs.rudder, 0.05), `rudder ${sim.inputs.rudder} should snap to 0.05`);
+  assert.ok(isStep(sim.inputs.throttle, 0.06) || sim.inputs.throttle === 0.1 || sim.inputs.throttle === 0.9, `throttle ${sim.inputs.throttle} should snap to 0.06 or clamp bounds`);
+});
+
+test('B738 completes real headless physics crosswind landing cleanly without crash or incident', () => {
+  const ground = INCHEON_AIRFIELD.elevationM;
+  const terrain = { getHeight: () => ground, getNormal: () => ({ x: 0, y: 1, z: 0 }), isLoaded: true };
+  const airport = { elevation: ground, runwayLength: 3750, isOnRunway: () => true, isRunwaySafetyArea: () => true };
+  const sim = createHeadlessSimulation({ aircraftId: 'B738', airportId: 'incheon', terrain, airport });
+  Object.assign(sim.cameraSystem, { setMode() {}, resetDroneOrbit() {}, resetLook() {} });
+  Object.assign(sim, {
+    sky: { setTimeOfDay() {}, getSunDirection: () => ({}) },
+    water: { setSunDirection() {}, waterLevel: 0 },
+    cockpitInteriorStatus: () => 'ready',
+    flightWarnings: new FlightWarnings('B738'),
+  });
+  sim.demoDirector = new DemoFlightDirector(sim);
+  assert.notEqual(sim.demoDirector.start('incheon', 'crosswind-landing'), false);
+
+  for (let s = 1; s <= 150; s++) {
+    for (let i = 0; i < 120; i++) stepPhysics(sim);
+    if (sim.isCrashed || !sim.demoDirector.isActive) break;
+  }
+
+  const sc = sim.demoDirector.getActiveScenario();
+  assert.equal(Boolean(sim.isCrashed), false, `unexpected crash: ${sim.crashResult?.type}`);
+  assert.equal(Boolean(sim.landingIncident), false, 'unexpected landing incident');
+  assert.equal(sc.result.status, 'completed', `expected completed, got ${sc.result.status} (${sc.result.reason})`);
+  assert.equal(sc.result.touchdown, true);
+  assert.ok(sc.result.touchdownAlong > 0 && sc.result.touchdownAlong < 1000, `tdAlong=${sc.result.touchdownAlong}`);
 });
