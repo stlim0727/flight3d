@@ -422,13 +422,17 @@ export class IncheonCrosswindDemoScenario {
     } else if (stage === STAGES.FINAL) {
       const interceptDeg = clamp(THREE.MathUtils.radToDeg(Math.atan2(estCross, profile.interceptDistM ?? 480)), -22, 22);
       const desiredTrackDeg = approach.headingDeg - interceptDeg;
-      const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), estAgl < profile.flareHeightM ? 1.0 : profile.trackDeadbandDeg);
-      const nearGround = estAgl < (sim.currentAircraftId === 'F16' ? 10 : Math.max(12, profile.flareHeightM * 0.8));
-      const bankLimit = nearGround ? 4 : (estAgl < 30 ? 8 : profile.maxBankDeg);
-      const trackGain = sim.currentAircraftId === 'F16' ? 0.85 : 0.85;
-      // Gentle into-wind wing-low bias prevents the crosswind & decrab rudder from dropping the downwind wing.
-      const slipBiasDeg = sim.currentAircraftId === 'C172' ? -3.0 : -1.5;
-      const targetBank = nearGround ? slipBiasDeg : clamp(trackErr * trackGain, -bankLimit, bankLimit);
+      const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), estAgl < profile.flareHeightM ? 0.8 : profile.trackDeadbandDeg);
+      const isFighter = sim.currentAircraftId === 'F16';
+      const nearGround = estAgl < (isFighter ? 10 : Math.max(12, profile.flareHeightM * 0.8));
+      const bankLimit = nearGround ? 5 : (estAgl < 30 ? 9 : profile.maxBankDeg);
+      const trackGain = 0.85;
+      // Blend smoothly from crab to into-wind wing-low while continuing to track centerline against gusts.
+      const baseSlipDeg = sim.currentAircraftId === 'C172' ? -3.0 : -1.5;
+      const slipBlend = nearGround ? clamp(1 - estAgl / Math.max(1, isFighter ? 10 : 12), 0, 1) : 0;
+      const targetBank = isFighter
+        ? clamp(trackErr * trackGain + baseSlipDeg * slipBlend, -bankLimit, bankLimit)
+        : (nearGround ? baseSlipDeg : clamp(trackErr * trackGain, -bankLimit, bankLimit));
       const bankErr = applyDeadband(targetBank - estRoll, nearGround ? 0.4 : profile.bankDeadbandDeg);
       cmd.aileron = clamp(quantize(bankErr * (nearGround ? profile.aileronGain * 1.4 : profile.aileronGain) - rollRateDegS * pilotRollDamp, profile.stickStep), -maxAil, maxAil);
 
@@ -443,9 +447,10 @@ export class IncheonCrosswindDemoScenario {
       const glideHeight = Math.max(0, (profile.aimPointM - along) * GLIDESLOPE_TAN) + this.humanBias.glideM;
       const pathVz = clamp(-GLIDESLOPE_TAN * trueGs + (glideHeight - estAgl) * 0.20, -5.0, -0.6);
       const flare = estAgl < profile.flareHeightM;
+      const flareFactor = flare ? clamp(1 - estAgl / Math.max(1, profile.flareHeightM), 0, 1) : 0;
       const desiredVz = flare ? Math.max(-0.10 * Math.max(0, estAgl), -0.65) : pathVz;
       const vzErr = applyDeadband(desiredVz - estVz, flare ? 0.14 : profile.vzDeadbandMps);
-      const flareKick = flare ? (profile.flarePitchKick ?? 0.10) : 0;
+      const flareKick = flare ? (profile.flarePitchKick ?? 0.10) * (isFighter ? (0.4 + 0.6 * flareFactor) : 1) : 0;
       cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * pilotPitchDamp + flareKick, profile.stickStep), flare ? -0.15 : -maxEl, maxEl + (flare ? 0.15 : 0));
 
       if (estAgl < profile.retardHeightM) {

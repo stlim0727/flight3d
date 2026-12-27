@@ -306,12 +306,15 @@ test('F16 approaches without PIO or tailstrike and touches down in the touchdown
 
   const sc = sim.demoDirector.getActiveScenario();
   assert.equal(Boolean(sim.isCrashed), false, `unexpected crash: ${sim.crashResult?.type}`);
+  assert.equal(Boolean(sim.landingIncident), false, 'unexpected landing incident');
+  assert.equal(sc.result.status, 'completed', `expected completed, got ${sc.result.status} (${sc.result.reason})`);
   assert.equal(sc.result.touchdown, true, 'F16 must reach main-gear touchdown');
   assert.ok(sc.result.touchdownAlong > 100 && sc.result.touchdownAlong < 1000, `tdAlong=${sc.result.touchdownAlong}`);
   assert.ok(Math.abs(sc.result.touchdownCross) < 30, `F16 must touch down on the 60 m runway, got cross=${sc.result.touchdownCross}`);
   assert.equal(sim.gear.contacts[0].damageState, 'normal', 'nose gear must not be damaged on touchdown');
   assert.equal(sim.gear.contacts[1].damageState, 'normal', 'mainLeft must not collapse on touchdown');
   assert.equal(sim.gear.contacts[2].damageState, 'normal', 'mainRight must not collapse on touchdown');
+  assert.deepEqual(sim.telemetry.bodyContacts, [], 'F16 must not contact body on touchdown or rollout');
 });
 
 test('restarting crosswind demo after a crash clears stale crash, contact, and brake state', () => {
