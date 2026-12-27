@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createSimulatorKernel } from '../src/core/createSimulatorKernel.js';
+
+test('syncAddonAircraft activates and clears worldHash cleanly across pack switches', async () => {
+  const kernel = createSimulatorKernel();
+
+  const vanilla = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
+  assert.deepEqual(vanilla, { flight: 1 });
+
+  // Activate an addon aircraft pack.
+  assert.equal(kernel.syncAddonAircraft([
+    { id: 'org/aircraft/a320', version: '1.0.0', capabilities: ['airliner'] },
+  ]), 1);
+  assert.equal(kernel.aircraft.hasCapability('org/aircraft/a320', 'airliner'), true);
+  const activeA = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
+  assert.equal(typeof activeA.worldHash, 'string');
+  assert.equal(activeA.worldHash.length, 64);
+
+  // Switch to a different addon pack version -> hash changes, old aircraft removed.
+  kernel.syncAddonAircraft([
+    { id: 'org/aircraft/a320', version: '1.1.0', capabilities: ['airliner', 'sharklets'] },
+  ]);
+  const activeB = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
+  assert.notEqual(activeB.worldHash, activeA.worldHash);
+  assert.equal(kernel.aircraft.hasCapability('org/aircraft/a320', 'sharklets'), true);
+
+  // Unload all addon packs -> back to vanilla compatibility (no worldHash).
+  assert.equal(kernel.syncAddonAircraft([]), 0);
+  const unloaded = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
+  assert.deepEqual(unloaded, { flight: 1 });
+  assert.equal(kernel.extensions.has('aircraft', 'org/aircraft/a320'), false);
+  // Built-in core aircraft remain untouched.
+  assert.equal(kernel.extensions.has('aircraft', 'B738'), true);
+});
