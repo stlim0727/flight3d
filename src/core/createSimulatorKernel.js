@@ -68,6 +68,24 @@ export function createSimulatorKernel({
     });
   }
 
+  function syncAddonAircraft(descriptors = [], { owner = 'addon-pack' } = {}) {
+    extensions.unregisterByOwner(owner);
+    const list = Array.isArray(descriptors) ? descriptors : [...descriptors];
+    let count = 0;
+    for (const descriptor of list) {
+      if (!descriptor?.id) continue;
+      extensions.register('aircraft', {
+        id: descriptor.id,
+        version: descriptor.version ?? '1.0.0',
+        sha256: descriptor.sha256 ?? null,
+        capabilities: Array.isArray(descriptor.capabilities) ? descriptor.capabilities : [],
+        scope: 'simulation',
+      }, { owner, replace: true });
+      count += 1;
+    }
+    return count;
+  }
+
   return Object.freeze({
     extensions,
     commands,
@@ -79,5 +97,6 @@ export function createSimulatorKernel({
     getWorldHash,
     getSessionContract,
     adaptActiveWorld,
+    syncAddonAircraft,
   });
 }
