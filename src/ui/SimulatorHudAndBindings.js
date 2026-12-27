@@ -80,12 +80,14 @@ class SimulatorHudAndBindingsMethods {
 
     this.controls.onToggleGear = () => {
       if (this.devRunner?.active) return;
-      this.gear.toggleGear();
+      if (this.commands?.has?.('aircraft.gear.toggle')) this.commands.execute('aircraft.gear.toggle');
+      else this.gear.toggleGear();
     };
 
     this.controls.onToggleSpoilers = () => {
       if (this.devRunner?.active) return;
-      this.aero.toggleSpoilers();
+      if (this.commands?.has?.('aircraft.spoilers.toggle')) this.commands.execute('aircraft.spoilers.toggle');
+      else this.aero.toggleSpoilers();
     };
 
     this.controls.onCycleFlaps = (inc) => {
@@ -142,7 +144,9 @@ class SimulatorHudAndBindingsMethods {
 
     this.controls.onCycleCamera = () => {
       this.squadronSpectator?.prepareCameraSelection?.();
-      const modeName = this.cameraSystem.cycleMode();
+      const modeName = this.commands?.has?.('camera.cycle')
+        ? this.commands.execute('camera.cycle').value
+        : this.cameraSystem.cycleMode();
       if (!this.cameraSystem.crashView
           && !this.demoDirector?.isActive
           && !this.replayDirector?.active

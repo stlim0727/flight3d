@@ -1532,7 +1532,8 @@ class FlightSimulator {
         'sim.setPreset': preset => this.setPreset?.(preset),
         'sim.reset': () => this.resetFlight?.(),
         'camera.cycle': () => this.cameraSystem?.cycleMode?.(),
-        'aircraft.gear.toggle': () => this.toggleGear?.(),
+        'aircraft.gear.toggle': () => this.gear?.toggleGear?.(),
+        'aircraft.spoilers.toggle': () => this.aero?.toggleSpoilers?.(),
       });
     }
     return this.kernel;
