@@ -11,6 +11,7 @@ export class PeerRoom {
     if ((room && hostRoom) || (hostRoom && !validRoom(hostRoom)) || (room && !validRoom(room))) throw new Error('invalid-room');
     this.host = !room; this.room = room || hostRoom || newRoom(); this.closed = false; this.disposed = false; this.waitingMs = waitingMs; this.rejections = new Map();
     this.peerConnecting = false;
+    this.signalingReconnects = 0;
     Object.assign(this, { voice, changed, remoteStream, ended });
     this.session = new RoomSession({ host: this.host, name, config, ...(contract ? { contract } : {}), prepare, canStart: () => this.checkWaiting(),
       fly: () => { this.hasStarted = true; fly?.(); },
@@ -19,9 +20,10 @@ export class PeerRoom {
     this.peer.on('open', () => {
       if (this.closed) return;
       this.registered = true;
-      if (this.host) this.waitingLease = new WaitingLease({ duration: this.waitingMs });
+      this.signalingReconnects = 0;
+      if (this.host && !this.waitingLease) this.waitingLease = new WaitingLease({ duration: this.waitingMs });
       this.changed();
-      if (!this.host) this.attach(this.peer.connect(roomPeerId(this.room), { reliable: true, serialization: 'json', metadata: { version: VERSION } }));
+      if (!this.host && !this.connection) this.attach(this.peer.connect(roomPeerId(this.room), { reliable: true, serialization: 'json', metadata: { version: VERSION } }));
     });
     this.peer.on('connection', conn => {
       this.checkWaiting();
@@ -41,7 +43,19 @@ export class PeerRoom {
       if (this.closed) { this.dispose(); return; }
       this.close(error.type === 'peer-unavailable' ? 'not-found' : 'connection');
     });
-    this.peer.on('disconnected', () => { if (this.closed) this.dispose(); else this.close('connection'); });
+    this.peer.on('disconnected', () => {
+      if (this.closed) { this.dispose(); return; }
+      // Once WebRTC P2P is open, a transient PeerJS signaling WebSocket drop must not tear down
+      // the live flight (or drop the host address so late joiners see 'not-found' instead of 'full').
+      if (this.connection?.open) {
+        if (this.signalingReconnects < 3 && typeof this.peer.reconnect === 'function') {
+          this.signalingReconnects += 1;
+          try { this.peer.reconnect(); } catch { /* keep P2P alive */ }
+        }
+        return;
+      }
+      this.close('connection');
+    });
     this.lastHeartbeat = performance.now();
     this.timer = setInterval(() => {
       if (!this.checkWaiting()) return;
