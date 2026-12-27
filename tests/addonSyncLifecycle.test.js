@@ -42,13 +42,15 @@ test('syncAddonPack registers scenario and region packs into unified scenarios a
   assert.equal(kernel.syncAddonPack({
     scenarios: [{ packId: 'org/scenario/raid', version: '1.0.0' }],
     regions: [{ packId: 'org/region/pacific', version: '2.0.0' }],
-  }), 2);
+    vessels: [{ packId: 'org/vessel/carrier', version: '1.0.0' }],
+  }), 3);
 
   assert.deepEqual(
     kernel.getUnifiedScenarios().map(s => s.id),
     ['org/scenario/raid', 'runway'],
   );
   assert.equal(kernel.extensions.has('worlds', 'org/region/pacific'), true);
+  assert.equal(kernel.extensions.has('vessels', 'org/vessel/carrier'), true);
 
   const withPack = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
   assert.equal(typeof withPack.worldHash, 'string');
@@ -58,4 +60,5 @@ test('syncAddonPack registers scenario and region packs into unified scenarios a
   const afterUnload = await kernel.getSessionContract({ onlyWhenAddonsActive: true });
   assert.deepEqual(afterUnload, { flight: 1 });
   assert.equal(kernel.extensions.has('worlds', 'org/region/pacific'), false);
+  assert.equal(kernel.extensions.has('vessels', 'org/vessel/carrier'), false);
 });

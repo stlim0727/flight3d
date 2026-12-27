@@ -114,6 +114,17 @@ export function createSimulatorKernel({
       }, { owner, replace: true });
       count += 1;
     }
+    for (const vessel of addonPack.vessels ?? []) {
+      const id = vessel?.packId ?? vessel?.id;
+      if (!id) continue;
+      extensions.register('vessels', {
+        id,
+        version: vessel.version ?? '1.0.0',
+        sha256: vessel.sha256 ?? null,
+        scope: 'simulation',
+      }, { owner, replace: true });
+      count += 1;
+    }
     return count;
   }
 
