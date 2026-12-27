@@ -43,10 +43,10 @@ export class HelicopterCombatPilot {
   constructor(opts = {}) {
     this.flightPilot = new HelicopterPilot(opts);
     this.gunMuzzleSpeedMps = opts.gunMuzzleSpeedMps ?? 853;
-    this.gunMaxRangeM = opts.gunMaxRangeM ?? 380;
+    this.gunMaxRangeM = opts.gunMaxRangeM ?? 420;
     this.gunConeDeg = opts.gunConeDeg ?? 12;
     this.rocketMinRangeM = opts.rocketMinRangeM ?? 75;
-    this.rocketMaxRangeM = opts.rocketMaxRangeM ?? 460;
+    this.rocketMaxRangeM = opts.rocketMaxRangeM ?? 580;
     this.rocketConeDeg = opts.rocketConeDeg ?? 8;
     this.rocketIntervalSec = opts.rocketIntervalSec ?? 2.4;
     this.preferredStandoffM = opts.preferredStandoffM ?? 130;

@@ -7,8 +7,8 @@ import { RocketPodSystem, HYDRA70_SPEC, pointInsideBuilding, segmentHitsBuilding
 import { MD500_WEAPONS } from '../config/md500Config.js';
 
 const MD500_GUN_SPEC = buildGunSpec(MD500_WEAPONS.guns);
-const HOSTILE_FOV_HALF_RAD = (95 * Math.PI) / 180;
-const HOSTILE_VISUAL_RANGE_M = 380;
+const HOSTILE_FOV_HALF_RAD = (130 * Math.PI) / 180;
+const HOSTILE_VISUAL_RANGE_M = 750;
 const HOSTILE_AUDIO_PROXIMITY_M = 28;
 const UNDER_FIRE_REACTION_SEC = 0.28;
 
