@@ -70,18 +70,63 @@ describe('CameraSystem optical zoom', () => {
   });
 
   it('magnifies with scroll up and widens with scroll down, clamped at both ends', () => {
-    for (const mode of [CameraSystem.MODES.COCKPIT, CameraSystem.MODES.TOWER, CameraSystem.MODES.CHASE, CameraSystem.MODES.DRONE]) {
+    for (const mode of [
+      CameraSystem.MODES.COCKPIT,
+      CameraSystem.MODES.CHASE,
+      CameraSystem.MODES.WING,
+      CameraSystem.MODES.TOWER,
+      CameraSystem.MODES.FLYBY,
+      CameraSystem.MODES.GEAR,
+      CameraSystem.MODES.DRONE,
+      CameraSystem.MODES.HUD,
+      CameraSystem.MODES.BANDIT_POV,
+    ]) {
       const { cam, wheel } = withMode(mode);
+      assert.equal(cam.usesOpticalZoom(), true, `${cam.getViewName()} supports optical zoom`);
       assert.equal(cam.opticalZoom, 1, 'views open unzoomed');
 
       wheel(-100);
       assert.ok(cam.opticalZoom > 1, `${cam.getViewName()}: scroll up magnifies`);
-      for (let i = 0; i < 40; i++) wheel(-100);
-      assert.equal(cam.opticalZoom, cam.opticalZoomLimit(), 'zoom-in saturates at the view maximum');
+      for (let i = 0; i < 60; i++) wheel(-100);
+      assert.equal(cam.opticalZoom, cam.opticalZoomLimit(), `${cam.getViewName()}: zoom-in saturates at the view maximum`);
 
-      for (let i = 0; i < 60; i++) wheel(100);
-      assert.equal(cam.opticalZoom, cam.opticalZoomFloor(), 'zoom-out saturates at the view minimum');
+      for (let i = 0; i < 80; i++) wheel(100);
+      assert.equal(cam.opticalZoom, cam.opticalZoomFloor(), `${cam.getViewName()}: zoom-out saturates at the view minimum`);
     }
+  });
+
+  it('excludes director and CAD modes from optical zoom', () => {
+    for (const mode of [CameraSystem.MODES.DIRECTOR, CameraSystem.MODES.CAD]) {
+      const { cam, wheel } = withMode(mode);
+      assert.equal(cam.usesOpticalZoom(), false, `${cam.getViewName()} manages its own zoom`);
+      wheel(-100);
+      assert.equal(cam.opticalZoom, 1, `${cam.getViewName()} wheel does not mutate opticalZoom`);
+      cam.applyPinchZoom(200);
+      assert.equal(cam.opticalZoom, 1, `${cam.getViewName()} pinch does not mutate opticalZoom`);
+    }
+  });
+
+  it('supports wide-to-tele optical zoom on flyby without moving the vantage point', () => {
+    const { cam, camera, wheel } = withMode(CameraSystem.MODES.FLYBY);
+    const aircraft = aircraftAt(0, 120, 0);
+    cam.update(0.1, aircraft, { onGround: false });
+    const before = camera.position.clone();
+
+    assert.equal(cam.opticalZoomFloor(), 0.5, 'flyby can widen to 0.5x');
+    assert.equal(cam.opticalZoomLimit(), 8, 'flyby can magnify to 8x');
+
+    for (let i = 0; i < 60; i++) wheel(-100);
+    cam.update(0.1, aircraft, { onGround: false });
+    assert.equal(cam.opticalZoom, 8);
+    assert.ok(before.distanceTo(camera.position) < 1e-6, 'flyby zoom is optical, not a dolly');
+    const teleFov = cam.applyBaseFov(54);
+    assert.ok(teleFov > 0 && teleFov < 8, `8x narrows flyby base FOV to ${teleFov.toFixed(2)}°`);
+
+    for (let i = 0; i < 80; i++) wheel(100);
+    cam.update(0.1, aircraft, { onGround: false });
+    assert.equal(cam.opticalZoom, 0.5);
+    const wideFov = cam.applyBaseFov(54);
+    assert.ok(wideFov > 54, `0.5x widens flyby base FOV to ${wideFov.toFixed(2)}°`);
   });
 
   it('magnifies the tower to 8x while the cockpit keeps its 4x ceiling', () => {
