@@ -101,21 +101,21 @@ function pilotProfile(aircraftId) {
       finalIas: 175,
       interceptFlap: 0,
       finalFlap: 0,
-      flareHeightM: 16,
-      retardHeightM: 14,
-      flarePitchKick: 0.04,
+      flareHeightM: 22,
+      retardHeightM: 16,
+      flarePitchKick: 0.08,
       maxBankDeg: 22,
       maxAileron: 0.28,
-      maxElevator: 0.25,
+      maxElevator: 0.30,
       aimPointM: 320,
-      interceptDistM: 420,
+      interceptDistM: 320,
       rolloutBrake: 0.85,
       useReverser: false,
       pitchTrim: 0.4,
       aileronGain: 0.011,
       rollDamp: 0.007,
-      elevatorGain: 0.045,
-      pitchDamp: 0.022,
+      elevatorGain: 0.055,
+      pitchDamp: 0.024,
       useFlcsDamping: true,
       throttleGain: 0.028,
       rudderGain: 0.03,
@@ -423,7 +423,7 @@ export class IncheonCrosswindDemoScenario {
       const interceptDeg = clamp(THREE.MathUtils.radToDeg(Math.atan2(estCross, profile.interceptDistM ?? 480)), -22, 22);
       const desiredTrackDeg = approach.headingDeg - interceptDeg;
       const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), estAgl < profile.flareHeightM ? 1.0 : profile.trackDeadbandDeg);
-      const nearGround = estAgl < Math.max(12, profile.flareHeightM * 0.8);
+      const nearGround = estAgl < (sim.currentAircraftId === 'F16' ? 10 : Math.max(12, profile.flareHeightM * 0.8));
       const bankLimit = nearGround ? 4 : (estAgl < 30 ? 8 : profile.maxBankDeg);
       const trackGain = sim.currentAircraftId === 'F16' ? 0.85 : 0.85;
       // Gentle into-wind wing-low bias prevents the crosswind & decrab rudder from dropping the downwind wing.
@@ -474,7 +474,7 @@ export class IncheonCrosswindDemoScenario {
       const rudderMax = isFighter && estIas > 80 ? 0.08 : 0.35;
       const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - clamp(estCross * 0.2, -10, 10)), 1.5);
       cmd.rudder = clamp(quantize(headingErr * 0.025, profile.rudderStep), -rudderMax, rudderMax);
-      cmd.elevator = 0;
+      cmd.elevator = isFighter && !noseDown ? 0.08 : 0;
       cmd.spoilers = noseDown ? 1.0 : 0.0;
       const fighterBrake = estIas > 110 ? 0.35 : (profile.rolloutBrake ?? 0.85);
       cmd.brakes = noseDown ? (isLightGa ? 0.55 : isFighter ? fighterBrake : (profile.rolloutBrake ?? 0.9)) : 0.0;
@@ -498,6 +498,11 @@ export class IncheonCrosswindDemoScenario {
       if (this.director.currentStage === STAGES.ROLLOUT && Number.isFinite(sim.telemetry?.rollDeg)) {
         const flcsAil = clamp(-sim.telemetry.rollDeg * 0.35 - rollRateDegS * 0.05, -1.0, 1.0);
         aileron = clamp(aileron + flcsAil, -1.0, 1.0);
+        const noseDown = Boolean(sim.gear?.contacts?.[0]?.isGrounded);
+        if (!noseDown) {
+          // Gentle FLCS aerobrake pitch hold softens nose-gear touchdown after main-gear contact.
+          elevator = clamp(0.10 - pitchRateDegS * 0.03, -0.1, 0.35);
+        }
       } else {
         aileron = clamp(aileron - rollRateDegS * profile.rollDamp, -0.6, 0.6);
         elevator = clamp(elevator - pitchRateDegS * profile.pitchDamp, -0.6, 0.6);

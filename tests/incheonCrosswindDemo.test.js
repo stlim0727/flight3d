@@ -281,6 +281,9 @@ test('F16 approaches without PIO or tailstrike and touches down in the touchdown
   assert.equal(Boolean(sim.isCrashed), false, `unexpected crash: ${sim.crashResult?.type}`);
   assert.equal(sc.result.touchdown, true, 'F16 must reach main-gear touchdown');
   assert.ok(sc.result.touchdownAlong > 100 && sc.result.touchdownAlong < 900, `tdAlong=${sc.result.touchdownAlong}`);
+  assert.ok(Math.abs(sc.result.touchdownCross) < 30, `F16 must touch down on the 60 m runway, got cross=${sc.result.touchdownCross}`);
+  assert.equal(sim.gear.contacts[1].damageState, 'normal', 'mainLeft must not collapse on touchdown');
+  assert.equal(sim.gear.contacts[2].damageState, 'normal', 'mainRight must not collapse on touchdown');
   assert.deepEqual(sim.telemetry.bodyContacts, [], 'F16 must not strike tail/engine/wing on touchdown');
 });
 
