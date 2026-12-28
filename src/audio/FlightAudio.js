@@ -74,7 +74,7 @@ export class FlightAudio {
     this._listenerVelocity.x = this._listenerVelocity.y = this._listenerVelocity.z = 0;
     this.alertId = null; this.threatLevel = 0;
     this.gpws?.reset(); this.departureRadio.stop(); this.bangkokRadio?.stop(); this.warnings?.reset();
-    if (this.packGain) this.packGain.gain.setTargetAtTime(this.isPiston ? 0 : 0.16, this.ctx?.currentTime ?? 0, 0.04);
+    if (this.packGain) this.packGain.gain.setTargetAtTime(this.isPiston || this.isHelicopter ? 0 : 0.16, this.ctx?.currentTime ?? 0, 0.04);
   }
 
   silenceEngines() {
@@ -128,7 +128,7 @@ export class FlightAudio {
       for (const n of ['engineGain', 'turbineGain', 'turbineGain2', 'pistonGain', 'propGain', 'propModGain', 'gStrainGain']) {
         this[n]?.gain.setValueAtTime(0, this.ctx.currentTime);
       }
-      this.packGain.gain.setValueAtTime(this.isPiston || this.crashed ? 0 : 0.16, this.ctx.currentTime);
+      this.packGain.gain.setValueAtTime(this.isPiston || this.isHelicopter || this.crashed ? 0 : 0.16, this.ctx.currentTime);
     } catch (e) {
       console.warn('Web Audio initialization error:', e);
     }
