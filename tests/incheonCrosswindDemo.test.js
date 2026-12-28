@@ -285,6 +285,53 @@ test('B738 completes real headless physics crosswind landing cleanly without cra
   assert.equal(sim.gear.contacts[2].damageState, 'normal', 'mainRight must not be damaged on touchdown');
 });
 
+test('B738 stays on runway across mid/light fuel loads without excursion or gear collapse', () => {
+  const a = INCHEON_AIRFIELD.approach;
+  const h = (a.headingDeg * Math.PI) / 180;
+  const fx = Math.sin(h);
+  const fz = -Math.cos(h);
+  const rx = -fz;
+  const rz = fx;
+  const ground = INCHEON_AIRFIELD.elevationM;
+  const coords = (x, z) => ({
+    along: (x - a.threshold.x) * fx + (z - a.threshold.z) * fz,
+    cross: (x - a.threshold.x) * rx + (z - a.threshold.z) * rz,
+  });
+  const terrain = { getHeight: () => ground, getNormal: () => ({ x: 0, y: 1, z: 0 }), isLoaded: true };
+  const airport = {
+    elevation: ground,
+    runwayLength: 3750,
+    isOnRunway: (x, z) => { const c = coords(x, z); return c.along >= 0 && c.along <= 3750 && Math.abs(c.cross) <= 30; },
+    isRunwaySafetyArea: (x, z) => { const c = coords(x, z); return c.along >= -60 && c.along <= 3810 && Math.abs(c.cross) <= 75; },
+  };
+  for (const fuelKg of [1500, 5000, 10000]) {
+    const sim = createHeadlessSimulation({ aircraftId: 'B738', airportId: 'incheon', terrain, airport });
+    Object.assign(sim.cameraSystem, { setMode() {}, resetDroneOrbit() {}, resetLook() {} });
+    Object.assign(sim, {
+      sky: { setTimeOfDay() {}, getSunDirection: () => ({}) },
+      water: { setSunDirection() {}, waterLevel: 0 },
+      cockpitInteriorStatus: () => 'ready',
+      flightWarnings: new FlightWarnings('B738'),
+      tireSmokeSystem: { emitSmokeBurst() {}, spawnTouchdownSmoke() {}, update() {} },
+    });
+    sim.demoDirector = new DemoFlightDirector(sim);
+    assert.notEqual(sim.demoDirector.start('incheon', 'crosswind-landing'), false);
+    sim.engines.fuelKg = fuelKg;
+    for (let s = 1; s <= 150; s++) {
+      for (let i = 0; i < 120; i++) stepPhysics(sim);
+      if (sim.isCrashed || !sim.demoDirector.isActive) break;
+    }
+    const sc = sim.demoDirector.getActiveScenario();
+    const stop = coords(sim.position.x, sim.position.z);
+    assert.equal(Boolean(sim.isCrashed), false, `fuel=${fuelKg} crashed: ${sim.crashResult?.type}`);
+    assert.equal(Boolean(sim.landingIncident), false, `fuel=${fuelKg} landingIncident`);
+    assert.equal(sc.result.status, 'completed', `fuel=${fuelKg} status=${sc.result.status}`);
+    assert.ok(Math.abs(sc.result.touchdownCross) < 30, `fuel=${fuelKg} tdCross=${sc.result.touchdownCross}`);
+    assert.ok(Math.abs(stop.cross) < 30, `fuel=${fuelKg} stopCross=${stop.cross}`);
+    assert.deepEqual(sim.gear.contacts.map(c => c.damageState), ['normal', 'normal', 'normal'], `fuel=${fuelKg} gear`);
+  }
+});
+
 test('F16 approaches without PIO or tailstrike and touches down in the touchdown zone without crashing', () => {
   const ground = INCHEON_AIRFIELD.elevationM;
   const terrain = { getHeight: () => ground, getNormal: () => ({ x: 0, y: 1, z: 0 }), isLoaded: true };

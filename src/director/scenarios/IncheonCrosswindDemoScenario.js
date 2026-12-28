@@ -461,7 +461,12 @@ export class IncheonCrosswindDemoScenario {
       if (estAgl < profile.retardHeightM) {
         cmd.throttle = Math.max(0, quantize(cmd.throttle - 0.15, profile.throttleStep));
       } else {
-        const iasErr = applyDeadband(profile.finalIas - estIas, profile.iasDeadbandKt);
+        // Scale B738 Vref by sqrt(mass / 66000) so light airframes do not float down the runway.
+        const massScale = sim.currentAircraftId === 'B738' && Number.isFinite(sim.aero?.mass)
+          ? clamp(Math.sqrt(sim.aero.mass / 66000), 0.88, 1.05)
+          : 1;
+        const targetFinalIas = profile.finalIas * massScale;
+        const iasErr = applyDeadband(targetFinalIas - estIas, profile.iasDeadbandKt);
         if (iasErr !== 0) {
           cmd.throttle = clamp(quantize(cmd.throttle + clamp(iasErr * profile.throttleGain * 0.3, -0.12, 0.12), profile.throttleStep), 0.1, 0.85);
         }
@@ -483,11 +488,14 @@ export class IncheonCrosswindDemoScenario {
       if (isFighter) rollAil = 0; // FLCS roll damper handles high-speed narrow-gear rollout stabilization.
       cmd.aileron = rollAil;
       // Gentle, bounded rudder steering avoids high-speed ground-loop oscillations in crosswind.
-      const rudderMax = isFighter && estIas > 80 ? 0.16 : 0.35;
+      const isAirliner = sim.currentAircraftId === 'B738';
+      const rudderMax = isFighter && estIas > 80 ? 0.16 : (isAirliner ? 0.55 : 0.35);
       // Above 80 kt, narrow-gear fighters hold runway heading instead of swerving toward centerline.
-      const crossBias = isFighter && estIas > 80 ? 0 : clamp(estCross * 0.2, -10, 10);
-      const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - crossBias), 1.0);
-      cmd.rudder = clamp(quantize(headingErr * 0.03, profile.rudderStep), -rudderMax, rudderMax);
+      const crossBias = isFighter && estIas > 80
+        ? 0
+        : (isAirliner ? clamp(estCross * 0.45, -14, 14) : clamp(estCross * 0.2, -10, 10));
+      const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - crossBias), isAirliner ? 0.6 : 1.0);
+      cmd.rudder = clamp(quantize(headingErr * (isAirliner ? 0.045 : 0.03), profile.rudderStep), -rudderMax, rudderMax);
       cmd.elevator = isFighter && !noseDown ? 0.08 : (isLightGa && estIas > 30 ? 0.30 : 0);
       cmd.spoilers = noseDown ? 1.0 : 0.0;
       const fighterBrake = estIas > 110 ? 0.5 : (profile.rolloutBrake ?? 0.85);
