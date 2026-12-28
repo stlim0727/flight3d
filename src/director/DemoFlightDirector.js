@@ -377,6 +377,12 @@ export class DemoFlightDirector {
       this.sim.cameraSystem.setMode(this.sim.cameraSystem.getPreferredStartMode(), true);
     }
 
+    // Restore canonical aircraft mass/aero config so overrides from a prior demo
+    // (such as Lukla's 43 t empty B738) never leak into the next demo.
+    if (typeof this.sim.loadAircraftConfig === 'function' && this.sim.currentAircraftConfig) {
+      this.sim.loadAircraftConfig(this.sim.currentAircraftConfig);
+    }
+
     this.setStage(this.getActiveDemoDefinition().openingStage);
 
     if (this.sim.showToast) {
