@@ -416,3 +416,33 @@ test('restarting crosswind demo after a crash clears stale crash, contact, and b
   assert.equal(sim.controls.brakes, 0);
   assert.equal(sim.gear.brakes, 0);
 });
+
+test('starting a new demo restores canonical aircraft mass after a Lukla 43t override', () => {
+  const sim = createHeadlessSimulation('B738');
+  sim.activeAirport = 'incheon';
+  sim.cameraSystem = { setMode() {} };
+  const defaultMass = sim.aero.mass;
+  assert.ok(defaultMass > 60000, `expected default B738 mass > 60t, got ${defaultMass}`);
+
+  // Reproduce LuklaCircuitScenario's direct sim.aero.loadConfig mutation to 43t.
+  const cfg = sim.currentAircraftConfig;
+  sim.aero.loadConfig({
+    ...cfg,
+    massDistribution: { ...cfg.massDistribution, initialFuelKg: 1587, initialPayloadKg: 0 },
+    massProperties: { ...cfg.massProperties, currentMassKg: 43000 },
+  });
+  assert.ok(Math.abs(sim.aero.mass - 43000) < 10, `expected leaked 43t mass, got ${sim.aero.mass}`);
+
+  // refuel() alone resets to the leaked MassProperties instance (still 43t).
+  sim.engines.refuel(sim.aero);
+  assert.ok(Math.abs(sim.aero.mass - 43000) < 10, `expected refuel to preserve leaked 43t mass, got ${sim.aero.mass}`);
+
+  const director = new DemoFlightDirector(sim);
+  director.start('incheon', 'crosswind-landing');
+
+  assert.ok(
+    Math.abs(sim.aero.mass - defaultMass) < 10,
+    `expected demo start to restore canonical mass ${defaultMass}, got ${sim.aero.mass}`,
+  );
+  director.stop();
+});
