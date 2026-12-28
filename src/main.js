@@ -2308,7 +2308,7 @@ class FlightSimulator {
       const geoBuildings = this.currentTerrain?.geographicBuildingLayer?.getNearbyObstacles?.(this.position.x, this.position.z, 320) ?? null;
       const rocketEvents = this.rocketPodSystem.update(combatDt, {
         targets: this.missileCombat.targets,
-        buildings: geoBuildings ?? this.foliage?.buildingData ?? null,
+        buildings: geoBuildings?.length ? geoBuildings : (this.foliage?.buildingData ?? null),
         terrainHeight: this._combatTerrainHeight,
       });
       for (const ev of rocketEvents) {
@@ -2319,7 +2319,11 @@ class FlightSimulator {
             { intensity: 1.0, detonation: true },
           );
         } else if (ev.type === 'rocketHit' && ev.target) {
-          ev.target.damage = Math.min(1, (ev.target.damage ?? 0) + ev.damage);
+          if (typeof this.missileCombat?.applyRocketDamage === 'function') {
+            combatEvents.push(...this.missileCombat.applyRocketDamage(ev.target, ev.damage, { position: ev.position }));
+          } else {
+            ev.target.damage = Math.min(1, (ev.target.damage ?? 0) + ev.damage);
+          }
         }
       }
     }
@@ -2849,8 +2853,9 @@ class FlightSimulator {
     if (this.addonAircraftDescriptors.size > 0) {
       registerAddonAircraft([...this.addonAircraftDescriptors.values()]);
     }
-    this.kernel?.syncAddonAircraft?.([...this.addonAircraftDescriptors.values()]);
-    this.kernel?.syncAddonPack?.(this.pinnedAddonPack);
+    const kernel = this.ensureKernel?.() ?? this.kernel;
+    kernel?.syncAddonAircraft?.([...this.addonAircraftDescriptors.values()]);
+    kernel?.syncAddonPack?.(this.pinnedAddonPack);
     this.activePackState = prepared.mode === 'exclusive' ? prepared : null;
 
     if (typeof document !== 'undefined' && document.body) {

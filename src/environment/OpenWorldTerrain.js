@@ -2102,6 +2102,7 @@ export class OpenWorldTerrain {
         try {
           const buffers = await buildOpenWorldTileInWorker({
             x, y, raster, east, south, southeast, water,
+            waterAlphaOnly: Boolean(water?.alphaOnly),
             origin: this.origin, level: zoom, segments, samples,
           });
           if (controller.signal.aborted || this.pending.get(key) !== controller) return;

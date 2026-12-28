@@ -462,7 +462,8 @@ function patchFacadeShader(shader, wallMetric) {
       diffuseColor.rgb *= 0.90 + bayId * 0.20;
       // Ground-level ambient occlusion and subtle podium cornice band.
       float groundAo = mix(0.76, 1.0, smoothstep(0.0, 2.2, floorY));
-      float cornice = 1.0 - 0.14 * exp(-pow((floorY - 1.02) * 18.0, 2.0));
+      float corniceDist = (floorY - 1.02) * 18.0;
+      float cornice = 1.0 - 0.14 * exp(-(corniceDist * corniceDist));
       diffuseColor.rgb *= groundAo * cornice;
     }`
     : '';

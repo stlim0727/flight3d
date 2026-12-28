@@ -508,11 +508,12 @@ export function initLobbyScreen({ getAirport, getPreset, getTime, isDeviceTime =
     },
     onDropPin: (lat, lon) => {
       if (mapSelectionBusy) return;
+      const wrappedLon = ((((lon + 180) % 360) + 360) % 360) - 180;
       const latitude = lat.toFixed(5);
-      const longitude = lon.toFixed(5);
+      const longitude = wrappedLon.toFixed(5);
       selectMapPlace({
         latitude: lat,
-        longitude: lon,
+        longitude: wrappedLon,
         kind: 'point',
         id: `map:${latitude},${longitude}`,
         label: `${latitude}, ${longitude}`,

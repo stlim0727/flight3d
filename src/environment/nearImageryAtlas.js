@@ -333,7 +333,10 @@ export class NearImageryAtlas {
       context.drawImage(images[i], col * NEAR_IMAGERY_TILE_PX, row * NEAR_IMAGERY_TILE_PX);
       if (i + 1 < total && (i + 1) % 6 === 0 && sharedTileBudget.shouldYield(this.now() - sliceStart)) {
         await sharedTileBudget.yieldTurn();
-        if (this.disposed || reqId !== this.requestId) return;
+        if (this.disposed || reqId !== this.requestId) {
+          if (!reuseTexture) texture.dispose();
+          return;
+        }
         sliceStart = this.now();
       }
     }

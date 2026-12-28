@@ -837,14 +837,22 @@ export class TouchFlightControls {
         <button type="button" class="btn-touch-heli active" data-heli-action="rot">ROT</button>
       `;
       let trimHold = null;
-      bar.querySelector('[data-heli-action="trim"]')?.addEventListener('pointerdown', (e) => {
+      const cancelTrimHold = () => {
+        if (trimHold) {
+          clearTimeout(trimHold);
+          trimHold = null;
+        }
+      };
+      const trimBtn = bar.querySelector('[data-heli-action="trim"]');
+      trimBtn?.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
+        cancelTrimHold();
         trimHold = setTimeout(() => {
           trimHold = null;
           this.heliCallbacks.onClearTrim?.();
         }, 450);
       });
-      bar.querySelector('[data-heli-action="trim"]')?.addEventListener('pointerup', (e) => {
+      trimBtn?.addEventListener('pointerup', (e) => {
         e.stopPropagation();
         if (trimHold) {
           clearTimeout(trimHold);
@@ -852,6 +860,8 @@ export class TouchFlightControls {
           this.heliCallbacks.onCaptureTrim?.();
         }
       });
+      trimBtn?.addEventListener('pointercancel', cancelTrimHold);
+      trimBtn?.addEventListener('pointerleave', cancelTrimHold);
       bar.querySelector('[data-heli-action="sas"]')?.addEventListener('click', (e) => {
         const on = this.heliCallbacks.onToggleSas?.();
         e.currentTarget.classList.toggle('active', Boolean(on));

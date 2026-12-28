@@ -1717,6 +1717,19 @@ export class AirToAirMissileSystem {
     this._finishDamageKill(target, events, { source, missile, amount, hitZone, detonationEmitted, targetPosition });
   }
 
+  /**
+   * Apply unguided rocket damage through the shared monotonic damage/kill pipeline.
+   */
+  applyRocketDamage(target, amount, { position } = {}) {
+    const events = [];
+    this._damageTarget(target, amount, events, {
+      source: 'rocket',
+      position: position ?? target?.position,
+      detonationEmitted: false,
+    });
+    return events;
+  }
+
   _finishDamageKill(target, events, {
     source, missile = null, amount = 0, hitZone = target.lastHitZone, ignitionSource,
     detonationEmitted = false, targetPosition = target.position,

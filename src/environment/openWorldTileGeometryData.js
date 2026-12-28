@@ -16,6 +16,7 @@ export function buildSimpleOpenTerrainTileBuffers({
   south,
   southeast,
   water,
+  waterAlphaOnly = Boolean(water?.alphaOnly),
   origin,
   level,
   segments,
@@ -30,7 +31,7 @@ export function buildSimpleOpenTerrainTileBuffers({
   const color = new Float32Array(vertexCount * 3);
   const terrainWet = new Float32Array(vertexCount);
   const data = [raster, east, south, southeast];
-  const { size: maskSize, stride: maskStride, offset: maskOffset } = waterMaskFormat(water);
+  const { size: maskSize, stride: maskStride, offset: maskOffset } = waterMaskFormat(water, waterAlphaOnly);
 
   let vIdx = 0;
   for (let row = 0; row < stride; row++) {

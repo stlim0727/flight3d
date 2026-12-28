@@ -1,11 +1,11 @@
-import { SESSION_CONTRACT, compatibilityFailure } from './compatibility.js';
+import { SESSION_CONTRACT, compatibilityFailure, createSessionContract } from './compatibility.js';
 import { VERSION, validConfig, cleanName, RemoteTrack } from './protocol.js';
 
 /** Pure two-pilot protocol. Transport and simulation are injected, never DOM/WebRTC. */
 export class RoomSession {
   constructor({ host, name, config, contract = SESSION_CONTRACT, send, prepare = async () => {}, canStart = () => true, fly = () => {}, changed = () => {}, ended = () => {}, now = () => performance.now() }) {
     if (!Number.isSafeInteger(contract?.flight) || contract.flight < 1) throw new Error('invalid-contract');
-    this.contract = Object.freeze({ flight: contract.flight });
+    this.contract = createSessionContract(contract);
     if (host && !validConfig(config)) throw new Error('invalid-config');
     Object.assign(this, { host, name: cleanName(name), config, send, prepare, canStart, fly, changed, ended, now });
     this.state = 'connecting'; this.round = 0; this.track = new RemoteTrack();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleWaterMask } from './openWorldWaterMaskData.js';
 
 // Each z11 tile has 8 × 8 independently eligible blocks. A block spans 16
 // legacy cells (32 native DEM intervals, about 2.2 km at Lukla).
@@ -159,10 +160,11 @@ export function updateStreamedDetail(tile, rect) {
       positions[i * 3] = x;
       positions[i * 3 + 1] = h;
       positions[i * 3 + 2] = z;
-      uvs[i * 2] = col / size;
-      uvs[i * 2 + 1] = 1 - row / size;
-      const pixel = Math.min(row, size - 1) * size + Math.min(col, size - 1);
-      const wet = (!rim && tile.inLake?.(x, z)) || (tile.water ? tile.water[pixel * 4 + 3] >= 128 : h <= 0);
+      const maskU = col / size;
+      const maskV = row / size;
+      uvs[i * 2] = maskU;
+      uvs[i * 2 + 1] = 1 - maskV;
+      const wet = (!rim && tile.inLake?.(x, z)) || (tile.water ? sampleWaterMask(tile.water, maskU, maskV) : h <= 0);
       wetness[i] = Number(wet);
       terrainVertexColor(h, wet).toArray(colors, i * 3);
     }

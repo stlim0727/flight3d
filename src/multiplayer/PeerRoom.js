@@ -41,6 +41,11 @@ export class PeerRoom {
     this.peer.on('error', error => {
       this.transportError = error.type;
       if (this.closed) { this.dispose(); return; }
+      const transientSignaling = error.type === 'network'
+        || error.type === 'server-error'
+        || error.type === 'socket-error'
+        || error.type === 'socket-closed';
+      if (transientSignaling && this.connection?.open) return;
       this.close(error.type === 'peer-unavailable' ? 'not-found' : 'connection');
     });
     this.peer.on('disconnected', () => {

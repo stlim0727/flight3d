@@ -182,8 +182,12 @@ export class JamsilHeliDemoScenario {
       const liveGroundY = sim.currentTerrain?.getHeight?.(wp0.x, wp0.z)
         ?? sim.terrainProviderOverride?.getHeight?.(wp0.x, wp0.z);
       if (Number.isFinite(liveGroundY) && Math.abs(liveGroundY - (this._padGroundY ?? 0)) > 2.0) {
+        const deltaY = liveGroundY - (this._padGroundY ?? 0);
         this._padGroundY = liveGroundY;
         this.waypoints = buildJamsilHeliWaypoints(wp0.x, wp0.z, liveGroundY);
+        if (sim.position) sim.position.y += deltaY;
+        if (sim.helicopterPhysics?.position) sim.helicopterPhysics.position[1] += deltaY;
+        if (Number.isFinite(sim._prevHeliGroundY)) sim._prevHeliGroundY += deltaY;
       }
     }
     const wp = this.currentWaypoint;

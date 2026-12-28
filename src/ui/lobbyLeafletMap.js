@@ -120,10 +120,15 @@ export function ensureLeaflet(root = globalThis) {
     if (existing) {
       existing.addEventListener('load', () => {
         if (root.L && typeof root.L.map === 'function') resolve(root.L);
-        else reject(new Error('Leaflet failed to initialize'));
+        else {
+          leafletPromise = null;
+          existing.remove?.();
+          reject(new Error('Leaflet failed to initialize'));
+        }
       }, { once: true });
       existing.addEventListener('error', () => {
         leafletPromise = null;
+        existing.remove?.();
         reject(new Error('Leaflet CDN unavailable'));
       }, { once: true });
       return;
@@ -134,10 +139,15 @@ export function ensureLeaflet(root = globalThis) {
     script.dataset.lpLeaflet = '1';
     script.onload = () => {
       if (root.L && typeof root.L.map === 'function') resolve(root.L);
-      else reject(new Error('Leaflet failed to initialize'));
+      else {
+        leafletPromise = null;
+        script.remove?.();
+        reject(new Error('Leaflet failed to initialize'));
+      }
     };
     script.onerror = () => {
       leafletPromise = null;
+      script.remove?.();
       reject(new Error('Leaflet CDN unavailable'));
     };
     doc.head.appendChild(script);

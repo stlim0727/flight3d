@@ -5,9 +5,9 @@ import { readLakeFeatures } from './lakeSurfaces.js';
 /** Default worker rasterization size for Overture z11 water tiles (extent 4096). */
 export const WATER_MASK_SAMPLES = 512;
 
-export function waterMaskFormat(water) {
+export function waterMaskFormat(water, alphaOnly = water?.alphaOnly) {
   if (!water?.length) return { size: 0, stride: 4, offset: 3 };
-  if (water.alphaOnly) {
+  if (alphaOnly) {
     return { size: Math.round(Math.sqrt(water.length)), stride: 1, offset: 0 };
   }
   return { size: Math.round(Math.sqrt(water.length / 4)), stride: 4, offset: 3 };
