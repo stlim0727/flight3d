@@ -508,3 +508,51 @@ export class FixedWingLandingPilot {
     return this.activeCommand;
   }
 }
+
+/**
+ * Apply a landing command to the simulator, layering aircraft-side digital FLCS
+ * rate damping and high-speed narrow-track rollout stabilization when enabled
+ * by `profile.useFlcsDamping`. Separate from the human pilot's noisy/delayed stick.
+ */
+export function applyFixedWingLandingCommand(sim, cmd, profile, { isRollout = false } = {}) {
+  let aileron = cmd.aileron;
+  let elevator = cmd.elevator;
+  if (profile.useFlcsDamping) {
+    const rollRateDegS = -(sim.angularVelocity?.z ?? 0) * RAD_TO_DEG;
+    const pitchRateDegS = (sim.angularVelocity?.x ?? 0) * RAD_TO_DEG;
+    if (isRollout && Number.isFinite(sim.telemetry?.rollDeg)) {
+      const flcsAil = clamp(-sim.telemetry.rollDeg * 0.08 - rollRateDegS * 0.015, -0.35, 0.35);
+      aileron = clamp(aileron + flcsAil, -0.4, 0.4);
+      const noseDown = Boolean(sim.gear?.contacts?.[0]?.isGrounded);
+      if (!noseDown) {
+        // Gentle FLCS aerobrake pitch hold softens nose-gear touchdown after main-gear contact.
+        elevator = clamp(0.10 - pitchRateDegS * 0.03, -0.1, 0.35);
+      }
+      // Cut wheel braking whenever one main gear lifts to avoid single-wheel ground-loop yaw.
+      const mainsBalanced = Boolean(sim.gear?.contacts?.[1]?.isGrounded && sim.gear?.contacts?.[2]?.isGrounded);
+      if (!mainsBalanced || Math.abs(sim.telemetry.rollDeg) >= 3.5) {
+        sim.controls.setVirtualInput('brakes', 0);
+        sim.gear?.setBrakes?.(0);
+        sim.controls.setVirtualInput('aileron', aileron);
+        sim.controls.setVirtualInput('elevator', elevator);
+        sim.controls.setVirtualInput('rudder', cmd.rudder);
+        sim.controls.setVirtualInput('throttle', cmd.throttle);
+        if (sim.aero) sim.aero.spoilers = cmd.spoilers;
+        return;
+      }
+    } else {
+      aileron = clamp(aileron - rollRateDegS * profile.rollDamp, -0.6, 0.6);
+      elevator = clamp(elevator - pitchRateDegS * profile.pitchDamp, -0.6, 0.6);
+    }
+  }
+  sim.controls.setVirtualInput('aileron', aileron);
+  sim.controls.setVirtualInput('elevator', elevator);
+  sim.controls.setVirtualInput('rudder', cmd.rudder);
+  sim.controls.setVirtualInput('throttle', cmd.throttle);
+  sim.controls.setVirtualInput('brakes', cmd.brakes);
+  sim.gear?.setBrakes?.(cmd.brakes);
+  if (sim.aero) sim.aero.spoilers = cmd.spoilers;
+  if (sim.engines?.setReverser) {
+    sim.engines.setReverser(cmd.reverser, Boolean(sim.telemetry?.onGround));
+  }
+}
