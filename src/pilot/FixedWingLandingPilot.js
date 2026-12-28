@@ -1,4 +1,5 @@
 import { PilotPerception } from './PilotPerception.js';
+import { HumanPilotLoop } from './HumanPilotLoop.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -257,13 +258,21 @@ export class FixedWingLandingPilot {
     this.profile = profile;
     this.runway = runway;
     this.glideslopeTan = Math.tan((runway.gsAngleDeg ?? 3.0) * DEG_TO_RAD);
-    this.elapsedS = 0;
-    this.tick = 0;
-    this.nextDecisionS = 0;
-    this.commandQueue = [];
-    this.activeCommand = emptyLandingCommand();
+    const initialCommand = emptyLandingCommand();
+    if (this.loop) {
+      this.loop.reset({
+        initialCommand,
+        decisionPeriodS: profile.decisionPeriodS,
+        reactionDelayS: profile.reactionDelayS,
+      });
+    } else {
+      this.loop = new HumanPilotLoop({
+        decisionPeriodS: profile.decisionPeriodS,
+        reactionDelayS: profile.reactionDelayS,
+        initialCommand,
+      });
+    }
     this.lastObservation = null;
-    this.pilotDecisionCount = 0;
     this.perception = new PilotPerception({
       sensorSeed: profile.sensorSeed,
       noise: true,
@@ -284,9 +293,16 @@ export class FixedWingLandingPilot {
     this.prevPitchDeg = null;
   }
 
+  get elapsedS() { return this.loop.elapsedS; }
+  get tick() { return this.loop.tick; }
+  get nextDecisionS() { return this.loop.nextDecisionS; }
+  get commandQueue() { return this.loop.commandQueue; }
+  get activeCommand() { return this.loop.activeCommand; }
+  get pilotDecisionCount() { return this.loop.decisionCount; }
+
   /** Request an immediate re-scan on the next tick (e.g. on touchdown transition). */
   requestImmediateDecision() {
-    this.nextDecisionS = Math.min(this.nextDecisionS, this.elapsedS);
+    this.loop.requestImmediateDecision();
   }
 
   _buildSnapshot(sim, along, cross) {
@@ -484,28 +500,13 @@ export class FixedWingLandingPilot {
    * delayed command for this physics tick.
    */
   step(sim, phase, along, cross, dt = 1 / 120) {
-    this.elapsedS += dt;
-    this.tick += 1;
-
     const mainsDown = Boolean(sim.gear?.contacts?.slice(1).some(c => c.isGrounded));
-    this.perception.updateContact(mainsDown, this.tick);
-
-    if (this.elapsedS >= this.nextDecisionS) {
-      this.nextDecisionS = this.elapsedS + this.profile.decisionPeriodS;
-      const obs = this.perception.sample(this._buildSnapshot(sim, along, cross), this.tick);
+    this.perception.updateContact(mainsDown, this.tick + 1);
+    return this.loop.step(dt, tick => {
+      const obs = this.perception.sample(this._buildSnapshot(sim, along, cross), tick);
       this.lastObservation = obs;
-      const cmd = this.decideCommand(phase, obs, sim, along, cross);
-      this.pilotDecisionCount += 1;
-      this.commandQueue.push({
-        applyAtS: this.elapsedS + this.profile.reactionDelayS,
-        cmd,
-      });
-    }
-
-    while (this.commandQueue.length > 0 && this.commandQueue[0].applyAtS <= this.elapsedS) {
-      this.activeCommand = this.commandQueue.shift().cmd;
-    }
-    return this.activeCommand;
+      return this.decideCommand(phase, obs, sim, along, cross);
+    });
   }
 }
 
