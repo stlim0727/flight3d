@@ -5,7 +5,6 @@ export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
   if (aircraftId === 'MD500') return [
     { id: 'jamsil-urban-combat', labelKey: 'demo.md500.combat.name', briefingKey: 'demo.md500.combat.briefing' },
     { id: 'jamsil-acrobatic', labelKey: 'demo.md500.jamsil.name', briefingKey: 'demo.md500.jamsil.briefing' },
-    ...(airport === 'incheon' ? [crosswind] : []),
   ];
   if(airport==='incheon' && aircraftId==='F16')return [
     sihwa,

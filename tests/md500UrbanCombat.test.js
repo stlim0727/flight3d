@@ -17,6 +17,7 @@ import {
   hasUrbanLineOfSight,
 } from '../src/combat/HeliUrbanCombatSim.js';
 import { JamsilHeliCombatScenario } from '../src/director/scenarios/JamsilHeliCombatScenario.js';
+import { JamsilHeliDemoScenario } from '../src/director/scenarios/JamsilHeliDemoScenario.js';
 import { demoProfiles } from '../src/director/demoProfiles.js';
 import { bundledDemoDefinition, canStartBundledDemo } from '../src/director/scenarios/bundledDemoDefinitions.js';
 
@@ -268,4 +269,72 @@ test('Destroyed MD500 falls under gravity, tumbles, and triggers wreckImpact on 
   }
   assert.ok(victim.position.y < startY - 15, 'destroyed MD500 must fall instead of freezing mid-air');
   assert.equal(impacted, true, 'destroyed MD500 must emit wreckImpact on hitting ground');
+});
+
+test('JamsilHeliCombatScenario transitions director to COMPLETED and stops when combat finishes', () => {
+  const transitions = [];
+  let stopped = false;
+  const director = {
+    sim: null,
+    updateBanner() {},
+    setStage(stage) { transitions.push(stage); },
+    stop() {
+      stopped = true;
+      scenario.stop();
+    },
+  };
+  const scenario = new JamsilHeliCombatScenario(director);
+  scenario.start(0, 0, 0);
+  for (const unit of scenario.combatSim.units) {
+    if (unit.faction === 'hostile') unit.alive = false;
+  }
+  scenario.combatSim.alphaKills = 2;
+
+  const ctrl = scenario.update(1 / 60);
+  assert.equal(ctrl, null);
+  assert.deepEqual(transitions, [JamsilHeliCombatScenario.STAGES.COMPLETED]);
+  assert.equal(stopped, true);
+  assert.equal(scenario.completed, true);
+  assert.equal(scenario.result.status, 'completed');
+  assert.equal(scenario.result.alphaKills, 2);
+});
+
+test('JamsilHeliDemoScenario initializes helicopterPhysics on elevated terrain and completes via director', () => {
+  const transitions = [];
+  let stopped = false;
+  const sim = {
+    position: new THREE.Vector3(0, 0, 0),
+    linearVelocity: new THREE.Vector3(),
+    quaternion: new THREE.Quaternion(),
+    angularVelocity: new THREE.Vector3(),
+    controls: {},
+    telemetry: { onGround: false, agl: 0, radioAltFt: 0 },
+    currentTerrain: { getHeight: () => 12 },
+  };
+  const director = {
+    sim,
+    updateBanner() {},
+    setStage(stage) { transitions.push(stage); },
+    stop() {
+      stopped = true;
+      scenario.stop();
+    },
+  };
+  const scenario = new JamsilHeliDemoScenario(director);
+  scenario.start();
+  assert.ok(sim.helicopterPhysics, 'start() must initialize sim.helicopterPhysics when absent');
+  assert.ok(sim.position.y > 13, `expected elevated pad spawn above 12 m terrain, got ${sim.position.y}`);
+  assert.equal(sim._prevHeliGroundY, 12);
+
+  // Jump straight to the final touchdown waypoint on the ground and verify director completion.
+  scenario.index = scenario.waypoints.length - 1;
+  scenario.stage = scenario.waypoints[scenario.index].stage;
+  sim.helicopterPhysics.onGround = true;
+  sim.helicopterPhysics.position = [0, sim.position.y, 0];
+  const ctrl = scenario.update(1 / 60);
+  assert.equal(ctrl, null);
+  assert.deepEqual(transitions, [JamsilHeliDemoScenario.STAGES.COMPLETED]);
+  assert.equal(stopped, true);
+  assert.equal(scenario.completed, true);
+  assert.equal(scenario.result.status, 'completed');
 });

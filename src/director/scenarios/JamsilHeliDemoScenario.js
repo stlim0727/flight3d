@@ -1,3 +1,4 @@
+import { HelicopterPhysics } from '@stlim0727/flightsim-core';
 import { HelicopterPilot } from '../../pilot/HelicopterPilot.js';
 import { buildHelicopterObservation, validateHelicopterCommand } from '../../pilot/HelicopterObservation.js';
 import { clearFlightCrashState } from '../../core/flightSessionState.js';
@@ -102,7 +103,11 @@ export class JamsilHeliDemoScenario {
         ?? sim.terrainProviderOverride?.getHeight?.(x0, z0)
         ?? 0;
     }
-    if (sim?.helicopterPhysics) {
+    if (sim) {
+      if (!sim.helicopterPhysics) {
+        sim.helicopterPhysics = new HelicopterPhysics();
+        sim.helicopterPhysics.yawAssist = true;
+      }
       const skidY = sim.helicopterPhysics.specs?.skidBottomY ?? -1.378;
       // Always start squarely on the flat ground (never inherit an airborne altitude)
       const startY = gY0 - skidY + 0.05;
@@ -111,6 +116,7 @@ export class JamsilHeliDemoScenario {
       sim.linearVelocity?.set?.(0, 0, 0);
       sim.quaternion?.set?.(0, 0, 0, 1);
       sim.angularVelocity?.set?.(0, 0, 0);
+      sim._prevHeliGroundY = gY0;
       clearFlightCrashState(sim);
       if (sim.telemetry) {
         sim.telemetry.onGround = true;
@@ -192,11 +198,23 @@ export class JamsilHeliDemoScenario {
     if (reached) {
       if (this.index < this.waypoints.length - 1) {
         this.index += 1;
-        this.stage = this.waypoints[this.index].stage;
+        const nextStage = this.waypoints[this.index].stage;
+        if (nextStage !== this.stage) {
+          this.stage = nextStage;
+          if (isDirectorCall && this.director?.setStage) {
+            const stageCode = JamsilHeliDemoScenario.STAGES[nextStage];
+            if (stageCode !== undefined) this.director.setStage(stageCode);
+          }
+        }
       } else {
         this.completed = true;
         this.stage = 'COMPLETED';
         this.result = { status: 'completed', airborne: false };
+        if (isDirectorCall && this.director) {
+          this.director.setStage?.(JamsilHeliDemoScenario.STAGES.COMPLETED);
+          this.director.stop?.();
+          return null;
+        }
       }
     }
 
