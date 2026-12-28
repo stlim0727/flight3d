@@ -2,10 +2,9 @@ import { HelicopterPhysics } from '@stlim0727/flightsim-core';
 import { HelicopterManeuverPilot } from '../../pilot/HelicopterManeuverPilot.js';
 import { buildHelicopterObservation, validateHelicopterCommand } from '../../pilot/HelicopterObservation.js';
 import { clearFlightCrashState } from '../../core/flightSessionState.js';
-import { JAMSIL_HELI_ORIGIN } from './JamsilHeliDemoScenario.js';
 
 /**
- * MD 500 helicopter-specific maneuver demo (J-hook landing showcase).
+ * Brief, punchy MD 500 helicopter-specific maneuver demo (J-hook landing).
  *
  * Flown exclusively by `HelicopterManeuverPilot` through 4-axis manual inputs
  * ({ collective, elevator, aileron, rudder }) with zero omniscient augmentation:
@@ -14,156 +13,120 @@ import { JAMSIL_HELI_ORIGIN } from './JamsilHeliDemoScenario.js';
  *   - Human scan cadence + reaction latency via `HumanPilotLoop`
  *   - Adaptive hover-collective & pedal-trim learning (no `hoverCollectiveEst`)
  *
- * Maneuver sequence:
- *   1. Vertical liftoff to out-of-ground-effect hover
- *   2. Spot-hover 180° pedal turn (decoupled yaw authority)
- *   3. Lateral hover slide while keeping nose locked north
- *   4. Low-level acceleration dash past ETL
- *   5. Quick-stop flare (rapid deceleration without ballooning)
- *   6. Offset low-level J-hook inbound run
- *   7. High-bank J-hook break turn sweeping into final
- *   8. Deceleration flare to low hover over the pad
- *   9. Gentle IGE vertical touchdown and collective idle
+ * Compact ~35-42 s maneuver sequence over open Jamsil airspace:
+ *   1. Vertical liftoff to clear low-rise roofs
+ *   2. Crisp 180° manual hover pedal turn
+ *   3. Fast low-level ETL dash out (offset past the LZ)
+ *   4. Steep banked J-hook break turn & flare back onto final
+ *   5. Soft IGE vertical touchdown and collective idle
  */
+export const JHOOK_HELI_ORIGIN = Object.freeze({
+  airport: 'incheon',
+  latitude: 37.50854,
+  longitude: 127.13926,
+  labelKo: '서울 잠실 오픈 패드',
+  labelEn: 'Seoul · Jamsil Open Pad',
+});
 
 /**
- * Build the J-hook maneuver waypoint sequence relative to spawn pad (x0, z0)
- * and local ground elevation gY0.
+ * Build the compact J-hook maneuver waypoint sequence relative to spawn pad
+ * (x0, z0) and local ground elevation gY0.
  */
 export function buildJHookWaypoints(x0 = 0, z0 = 0, gY0 = 0) {
   return [
-    // 1. Vertical liftoff to hover
+    // 1. Crisp vertical liftoff to clear low-rise rooftops
     {
       id: 'liftoff',
       stage: 'LIFTOFF',
       x: x0,
       z: z0,
-      altM: gY0 + 14,
+      altM: gY0 + 24,
       speedMps: 4,
       maxTiltDeg: 10,
-      maxClimbMps: 5.5,
+      maxClimbMps: 6.5,
       holdYawRad: 0,
-      acceptDistM: 10,
-      acceptAltM: 3.5,
+      acceptDistM: 12,
+      acceptAltM: 4.0,
     },
-    // 2. Spot-hover 180° anti-torque pedal turn (nose rotates 0 -> PI while holding spot)
+    // 2. Spot-hover 180° manual anti-torque pedal turn
     {
       id: 'pedal-turn-180',
       stage: 'PEDAL_TURN',
       x: x0,
       z: z0,
-      altM: gY0 + 14,
+      altM: gY0 + 24,
       speedMps: 4,
       maxTiltDeg: 12,
-      maxYawRateRad: 1.15,
-      holdYawRad: Math.PI,
-      acceptDistM: 14,
-      acceptAltM: 5,
-      acceptYawRad: 0.22,
-    },
-    // 3. Decoupled lateral hover slide east while holding nose north (0 rad)
-    {
-      id: 'side-slide',
-      stage: 'SIDE_SLIDE',
-      x: x0 + 75,
-      z: z0,
-      altM: gY0 + 14,
-      speedMps: 10,
-      maxTiltDeg: 20,
       maxYawRateRad: 1.35,
-      holdYawRad: 0,
-      acceptDistM: 14,
-      acceptAltM: 5,
+      holdYawRad: Math.PI,
+      acceptDistM: 18,
+      acceptAltM: 6.0,
+      acceptYawRad: 0.25,
     },
-    // 4. Low-level ETL acceleration dash west-northwest
+    // 3. Fast low-level ETL dash south-west (offset so the LZ stays in canopy sight)
     {
       id: 'dash',
       stage: 'DASH',
-      x: x0 - 240,
-      z: z0 - 110,
-      altM: gY0 + 24,
-      speedMps: 29,
+      x: x0 - 135,
+      z: z0 + 82,
+      altM: gY0 + 26,
+      speedMps: 25,
       maxTiltDeg: 34,
       velToTilt: 0.056,
+      decelGain: 0.9,
       acceptDistM: 42,
     },
-    // 5. Helicopter quick-stop flare: bleed speed rapidly without ballooning
-    {
-      id: 'quick-stop',
-      stage: 'QUICK_STOP',
-      x: x0 - 320,
-      z: z0 - 140,
-      altM: gY0 + 22,
-      speedMps: 14,
-      maxTiltDeg: 34,
-      decelGain: 0.42,
-      flareBiasDeg: 5,
-      acceptDistM: 35,
-      acceptMaxSpeedMps: 7.5,
-    },
-    // 6. Fast offset inbound run past the pad (keeps LZ in canopy view)
-    {
-      id: 'jhook-entry',
-      stage: 'JHOOK_ENTRY',
-      x: x0 - 30,
-      z: z0 + 135,
-      altM: gY0 + 28,
-      speedMps: 27,
-      maxTiltDeg: 34,
-      decelGain: 0.85,
-      acceptDistM: 45,
-    },
-    // 7a. Steep banked J-hook break turn curving right/north around the LZ
+    // 4a. Steep banked J-hook apex sweeping east/north around the outside of the LZ
     {
       id: 'jhook-apex',
       stage: 'JHOOK_TURN',
-      x: x0 + 115,
-      z: z0 + 68,
+      x: x0 + 88,
+      z: z0 + 72,
       altM: gY0 + 20,
       speedMps: 21,
       maxTiltDeg: 42,
-      decelGain: 0.8,
+      decelGain: 0.85,
       acceptDistM: 38,
     },
-    // 7b. J-hook rollout into short final on the pad axis (westbound)
+    // 4b. J-hook rollout into short final on the pad axis (westbound, flaring)
     {
       id: 'jhook-rollout',
       stage: 'JHOOK_TURN',
-      x: x0 + 52,
-      z: z0 + 6,
+      x: x0 + 44,
+      z: z0 + 4,
       altM: gY0 + 11,
-      speedMps: 11,
+      speedMps: 10,
       maxTiltDeg: 34,
       decelGain: 0.55,
       flareBiasDeg: 4,
       acceptDistM: 22,
     },
-    // 8. Stabilized flare-to-hover directly over the flat pad
+    // 5a. Stabilized flare-to-hover directly over the flat pad (level before settle)
     {
       id: 'flare-hover',
-      stage: 'FLARE_HOVER',
+      stage: 'LANDING',
       x: x0,
       z: z0,
-      altM: gY0 + 5.5,
-      speedMps: 12,
-      maxTiltDeg: 22,
-      maxSinkMps: 3.0,
+      altM: gY0 + 5.0,
+      speedMps: 10,
+      maxTiltDeg: 18,
+      maxSinkMps: 2.5,
       decelGain: 0.45,
       holdYawRad: Math.PI / 2,
-      acceptDistM: 9,
-      acceptAltM: 3.0,
-      acceptMaxSpeedMps: 3.8,
+      acceptDistM: 8,
+      acceptAltM: 2.5,
+      acceptMaxSpeedMps: 2.2,
     },
-    // 9. Gentle IGE vertical touchdown onto skids and collective idle
+    // 5b. Gentle level IGE vertical touchdown onto skids (protects tail rotor!)
     {
       id: 'touchdown',
       stage: 'LANDING',
       x: x0,
       z: z0,
-      altM: gY0 + 0.5,
-      speedMps: 4,
-      maxTiltDeg: 9,
-      maxSinkMps: 1.5,
+      altM: gY0 + 0.4,
+      speedMps: 1.5,
+      maxTiltDeg: 4.0,
+      maxSinkMps: 1.1,
       holdYawRad: Math.PI / 2,
       acceptDistM: 12,
       requireGround: true,
@@ -188,14 +151,10 @@ export class JamsilHeliJHookScenario {
     IDLE: 0,
     LIFTOFF: 1,
     PEDAL_TURN: 2,
-    SIDE_SLIDE: 3,
-    DASH: 4,
-    QUICK_STOP: 5,
-    JHOOK_ENTRY: 6,
-    JHOOK_TURN: 7,
-    FLARE_HOVER: 8,
-    LANDING: 9,
-    COMPLETED: 10,
+    DASH: 3,
+    JHOOK_TURN: 4,
+    LANDING: 5,
+    COMPLETED: 6,
   });
 
   constructor(director = null) {
@@ -216,7 +175,7 @@ export class JamsilHeliJHookScenario {
       this.start();
       this.director?.updateBanner?.(
         'MD 500 · J-Hook 착륙 데모',
-        '보조 없는 숙련 파일럿 AI가 페달 턴, 횡이동, 퀵스톱, 급선회 J-Hook 착륙을 수행합니다.',
+        '보조 없는 숙련 파일럿 AI가 페달 턴과 급선회 J-Hook 착륙을 수행합니다.',
       );
       return;
     }
@@ -230,7 +189,7 @@ export class JamsilHeliJHookScenario {
     if (isDirectorStart && sim) {
       if (sim.world?.setCustomOrigin) {
         sim.world.setCustomOrigin(
-          { latitude: JAMSIL_HELI_ORIGIN.latitude, longitude: JAMSIL_HELI_ORIGIN.longitude },
+          { latitude: JHOOK_HELI_ORIGIN.latitude, longitude: JHOOK_HELI_ORIGIN.longitude },
           sim.scene ?? null,
         );
         x0 = 0;
@@ -302,8 +261,6 @@ export class JamsilHeliJHookScenario {
   /**
    * Advance maneuver stage purely from achieved physics state and return
    * validated 4-axis pilot inputs.
-   * Accepts either (telemetry, dt) for pure Node tests or (dt) when called
-   * by DemoFlightDirector.
    */
   update(telemetryOrDt, maybeDt = 1 / 60) {
     const isDirectorCall = typeof telemetryOrDt === 'number';
@@ -371,7 +328,6 @@ export class JamsilHeliJHookScenario {
       }
     }
 
-    // Strict outer harness boundary: frozen, FOV/range/noise-limited observation only.
     const foliageBuildings = sim?.foliage?.buildingData;
     const geoBuildings = sim?.currentTerrain?.geographicBuildingLayer?.getNearbyObstacles?.(px, pz, 230)
       ?? sim?.collisionDetector?.terrain?.geographicBuildingLayer?.getNearbyObstacles?.(px, pz, 230);

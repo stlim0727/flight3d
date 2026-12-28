@@ -28,7 +28,7 @@ describe('JamsilHeliJHookScenario (unassisted skilled human-like MD 500 pilot)',
     assert.equal(def.Scenario, JamsilHeliJHookScenario);
   });
 
-  it('flies full maneuver sequence with yawAssist=false and lands softly on the pad', () => {
+  it('flies compact J-hook sequence with yawAssist=false and lands softly under 60s', () => {
     const heli = new HelicopterPhysics();
     heli.yawAssist = false; // Zero omniscient pedal trim assist
     heli.reset({ x: 0, y: -MD500_SPECS.skidBottomY + 0.05, z: 0, headingRad: 0, engineOn: true });
@@ -43,9 +43,10 @@ describe('JamsilHeliJHookScenario (unassisted skilled human-like MD 500 pilot)',
     let touchdownVsi = 0;
     let touchdownDist = Infinity;
     let wasAirborne = false;
-    const dt = 0.02; // 50 Hz closed-loop simulation
+    let durationS = 0;
+    const dt = 0.02;
 
-    for (let step = 0; step < 12000; step++) {
+    for (let step = 0; step < 3500; step++) {
       const tel = heli.getTelemetry();
       const ctrl = scenario.update(tel, dt);
       const prevOnGround = tel.onGround;
@@ -57,42 +58,68 @@ describe('JamsilHeliJHookScenario (unassisted skilled human-like MD 500 pilot)',
 
       seenStages.add(scenario.stage);
       if (post.agl > 4) wasAirborne = true;
-      if (scenario.stage === 'DASH' || scenario.stage === 'JHOOK_ENTRY') {
+      if (scenario.stage === 'DASH') {
         maxDashSpeed = Math.max(maxDashSpeed, post.ias);
       }
       if (scenario.stage === 'JHOOK_TURN') {
         maxJHookBankDeg = Math.max(maxJHookBankDeg, Math.abs(roll * deg));
-      }
-      if (scenario.stage === 'QUICK_STOP' || scenario.stage === 'FLARE_HOVER' || scenario.stage === 'JHOOK_TURN') {
         maxFlarePitchDeg = Math.max(maxFlarePitchDeg, pitch * deg);
       }
       if (wasAirborne && !prevOnGround && post.onGround && scenario.stage === 'LANDING') {
         touchdownVsi = prevVsi;
         touchdownDist = Math.hypot(post.position[0], post.position[2]);
       }
+      durationS = (step + 1) * dt;
       if (scenario.completed) break;
     }
 
     assert.ok(seenStages.has('LIFTOFF'), 'expected LIFTOFF stage');
     assert.ok(seenStages.has('PEDAL_TURN'), 'expected PEDAL_TURN stage');
-    assert.ok(seenStages.has('SIDE_SLIDE'), 'expected SIDE_SLIDE stage');
     assert.ok(seenStages.has('DASH'), 'expected DASH stage');
-    assert.ok(seenStages.has('QUICK_STOP'), 'expected QUICK_STOP stage');
-    assert.ok(seenStages.has('JHOOK_ENTRY'), 'expected JHOOK_ENTRY stage');
     assert.ok(seenStages.has('JHOOK_TURN'), 'expected JHOOK_TURN stage');
-    assert.ok(seenStages.has('FLARE_HOVER'), 'expected FLARE_HOVER stage');
     assert.ok(seenStages.has('LANDING'), 'expected LANDING stage');
 
     assert.equal(
       scenario.completed,
       true,
-      `expected full J-hook demo to complete, ended at stage=${scenario.stage} (wp ${scenario.index}/${scenario.waypoints.length - 1})`,
+      `expected compact J-hook demo to complete, ended at stage=${scenario.stage} (wp ${scenario.index}/${scenario.waypoints.length - 1}) at t=${durationS.toFixed(1)}s`,
     );
-    assert.ok(maxDashSpeed > 22, `expected fast ETL dash (>22 m/s), got ${maxDashSpeed.toFixed(1)} m/s`);
+    assert.ok(durationS < 60, `expected brief demo (<60 s), got ${durationS.toFixed(1)} s`);
+    assert.ok(maxDashSpeed > 20, `expected fast ETL dash (>20 m/s), got ${maxDashSpeed.toFixed(1)} m/s`);
     assert.ok(maxJHookBankDeg > 20, `expected banked J-hook turn (>20 deg), got ${maxJHookBankDeg.toFixed(1)} deg`);
-    assert.ok(maxFlarePitchDeg > 8, `expected nose-up deceleration flare (>8 deg), got ${maxFlarePitchDeg.toFixed(1)} deg`);
+    assert.ok(maxFlarePitchDeg > 8, `expected nose-up flare (>8 deg), got ${maxFlarePitchDeg.toFixed(1)} deg`);
     assert.ok(touchdownDist < 15, `expected landing near pad (<15 m), got ${touchdownDist.toFixed(1)} m`);
     assert.ok(touchdownVsi > -3.5, `expected soft skid touchdown (>-3.5 m/s), got ${touchdownVsi.toFixed(2)} m/s`);
+  });
+
+  it('does not ping-pong sideways when surrounded by low-rise urban buildings', () => {
+    const buildings = [];
+    for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 6) {
+      buildings.push({
+        x: Math.cos(angle) * 55,
+        z: Math.sin(angle) * 55,
+        width: 18,
+        depth: 18,
+        height: 11,
+        baseY: 0,
+      });
+    }
+    const heli = new HelicopterPhysics();
+    heli.yawAssist = false;
+    heli.reset({ x: 0, y: -MD500_SPECS.skidBottomY + 0.05, z: 0, headingRad: 0, engineOn: true });
+    const scenario = new JamsilHeliJHookScenario({
+      sim: { foliage: { buildingData: buildings }, helicopterPhysics: heli },
+      updateBanner() {},
+    });
+    scenario.start(0, 0, 0);
+    const dt = 0.02;
+    for (let step = 0; step < 3500; step++) {
+      const tel = heli.getTelemetry();
+      const ctrl = scenario.update(tel, dt);
+      heli.step(dt, ctrl, () => 0);
+      if (scenario.completed) break;
+    }
+    assert.equal(scenario.completed, true, `expected completion around low-rise buildings, ended at stage=${scenario.stage}`);
   });
 
   it('enforces HumanPilotLoop reaction latency and physical slew limits without oracle hoverCollectiveEst', () => {
@@ -115,11 +142,9 @@ describe('JamsilHeliJHookScenario (unassisted skilled human-like MD 500 pilot)',
     assert.ok(Math.abs(c0.elevator) <= DEFAULT_SKILLED_HELI_LIMITS.maxCyclicRate * dt + 1e-9);
     assert.ok(Math.abs(c0.collective - 0.1) <= DEFAULT_SKILLED_HELI_LIMITS.maxCollectiveRate * dt + 1e-9);
 
-    // Feed obsB while inside the reaction delay queue
     const cDelayed = pilot.computeControls(obsB, target, dt);
     assert.ok(Math.abs(cDelayed.elevator) <= DEFAULT_SKILLED_HELI_LIMITS.maxCyclicRate * dt * 2 + 1e-9);
 
-    // Advance past reactionDelayS so obsB takes effect
     let cLate = cDelayed;
     for (let i = 0; i < 12; i++) {
       cLate = pilot.computeControls(obsB, target, dt);

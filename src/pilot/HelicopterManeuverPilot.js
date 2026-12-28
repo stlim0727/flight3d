@@ -144,8 +144,9 @@ export class HelicopterManeuverPilot {
       minSafeAltM = estGroundY + Math.min(18, 6 + horizSpeed * 0.35);
     }
     if (Array.isArray(obstacles) && obstacles.length > 0 && !target.requireGround) {
-      const baseClear = Number.isFinite(target.obstacleClearanceM) ? target.obstacleClearanceM : 40.0;
-      const rotorClear = 4.025 + baseClear + Math.min(20, horizSpeed * 0.5);
+      const baseClear = Number.isFinite(target.obstacleClearanceM) ? target.obstacleClearanceM : 22.0;
+      const rotorClear = 4.025 + baseClear + Math.min(16, horizSpeed * 0.45);
+      const roofLookAhead = Math.max(28, horizSpeed * 2.2);
       const speedRef = Math.hypot(desVx, desVz) || 1;
       const dirX = desVx / speedRef;
       const dirZ = desVz / speedRef;
@@ -156,30 +157,47 @@ export class HelicopterManeuverPilot {
         const bd = b.depth ?? b.d ?? 20;
         const bh = b.height ?? b.h ?? 60;
         const roofY = (b.baseY ?? 0) + bh;
-        if (py > roofY + 12) continue;
+        if (py > roofY + 10) continue;
         const bRad = Math.hypot(bw * 0.5, bd * 0.5);
         const radius = bRad + rotorClear;
+        const dxB = px - b.x;
+        const dzB = pz - b.z;
+        const dNow = Math.hypot(dxB, dzB);
+        // Prefer climbing cleanly over low-rise rooftops instead of trapping in lateral ping-pong.
+        const roofAgl = Number.isFinite(estGroundY) ? roofY - estGroundY : roofY;
+        if (dNow < bRad + roofLookAhead && roofAgl < 40 && !target.idleOnGround) {
+          minSafeAltM = Math.max(minSafeAltM, roofY + 12);
+          continue;
+        }
         for (const [qx, qz, weight] of [
-          [px, pz, 1.3],
-          [px + vx * 1.2, pz + vz * 1.2, 0.9],
+          [px, pz, 1.1],
+          [px + vx * 1.1, pz + vz * 1.1, 0.8],
         ]) {
           const rx = qx - b.x;
           const rz = qz - b.z;
           const d = Math.hypot(rx, rz);
           if (d >= radius) continue;
           const pen = (radius - d) / radius;
-          const strength = (pen ** 1.15) * 85.0 * weight;
+          const strength = (pen ** 1.2) * 32.0 * weight;
           let nx = d > 0.01 ? rx / d : -dirZ;
           let nz = d > 0.01 ? rz / d : dirX;
           const headOn = -(nx * dirX + nz * dirZ);
           if (headOn > 0.25) {
             const side = (nx * -dirZ + nz * dirX) >= 0 ? 1 : -1;
-            nx = nx * 0.45 + -dirZ * side * 0.95;
-            nz = nz * 0.45 + dirX * side * 0.95;
+            nx = nx * 0.35 + -dirZ * side * 0.95;
+            nz = nz * 0.35 + dirX * side * 0.95;
           }
           repX += nx * strength;
           repZ += nz * strength;
         }
+      }
+      // Cap lateral repulsion so opposing towers cannot overpower forward intent into ping-pong.
+      const maxRep = Math.max(8, cruiseSpeed * 0.95);
+      const repMag = Math.hypot(repX, repZ);
+      if (repMag > maxRep) {
+        const s = maxRep / repMag;
+        repX *= s;
+        repZ *= s;
       }
       desVx += repX;
       desVz += repZ;
@@ -196,9 +214,9 @@ export class HelicopterManeuverPilot {
     const flareBiasRad = target.flareBiasDeg ? (target.flareBiasDeg * Math.PI) / 180 : 0;
 
     // Real-world translating tendency compensation: a skilled pilot learns slight
-    // right-cyclic tilt during low-speed hover to cancel tail-rotor side thrust.
-    if (!obs.onGround && horizSpeed < 6.0 && Math.abs(roll) < 0.28) {
-      this.hoverRollTrim = clamp(this.hoverRollTrim - errRight * 0.012 * scanDt, -0.14, 0.14);
+    // right-cyclic tilt during steady low-speed hover to cancel tail-rotor side thrust.
+    if (!obs.onGround && horizSpeed < 3.5 && Math.abs(errRight) < 6.0 && Math.abs(roll) < 0.14) {
+      this.hoverRollTrim = clamp(this.hoverRollTrim - errRight * 0.008 * scanDt, -0.09, 0.09);
     }
 
     // Nose-down (-pitch) accelerates forward (+vFwd); bank right (-roll) accelerates right (+vRight)
