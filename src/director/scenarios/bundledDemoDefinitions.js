@@ -55,7 +55,7 @@ function departureManualControlOptions(translationPrefix, flightNumber, spoken, 
 
 // Earlier definitions match more specific profiles before airport or aircraft defaults.
 const DEMOS = [
-  { slot: 'jamsilHeliJHookScenario', Scenario: JamsilHeliJHookScenario, aircraft: 'MD500', profile: 'jamsil-jhook', opening: 'LIFTOFF' },
+  { slot: 'jamsilHeliJHookScenario', Scenario: JamsilHeliJHookScenario, aircraft: 'MD500', profile: 'jamsil-jhook', opening: 'INBOUND' },
   { slot: 'jamsilHeliCombatScenario', Scenario: JamsilHeliCombatScenario, aircraft: 'MD500', profile: 'jamsil-urban-combat', opening: 'ENGAGE' },
   { slot: 'jamsilHeliScenario', Scenario: JamsilHeliDemoScenario, aircraft: 'MD500', profile: 'jamsil-acrobatic', opening: 'LIFTOFF' },
   { slot: 'f16GimpoScenario', Scenario: F16GimpoScenario, airport: 'incheon', profile: 'gimpo-sortie', opening: 'PREPARE' },
