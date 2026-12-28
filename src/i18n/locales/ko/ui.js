@@ -498,6 +498,8 @@ export default {
   "lobby.regional.pick": "지역 선택",
   "lobby.briefing.scenario.regional": "선택한 지역 상공에서 순항을 시작합니다.",
   "lobby.briefing.scenario.jamsil": "잠실 동쪽 상공에서 시작해 롯데월드타워와 서울 도심 방향으로 순항합니다.",
+  "demo.md500.jhook.name": "🪝 J-Hook 착륙 및 헬기 기동 (MD 500)",
+  "demo.md500.jhook.briefing": "보조 없는 숙련 파일럿 AI가 페달 턴, 횡이동, 퀵스톱, 급선회 J-Hook 착륙 등 헬기 고유 기동을 수행합니다.",
   "demo.md500.combat.name": "⚔️ 잠실 시가지 공중전 (MD 500 2v2)",
   "demo.md500.combat.briefing": "M134 미니건과 M260 하이드라 70 로켓을 장착한 MD 500 편대들이 빌딩 사이에서 엄폐와 기동으로 교전합니다.",
   "demo.md500.jamsil.name": "🚁 잠실 아크로바틱 헬기",
