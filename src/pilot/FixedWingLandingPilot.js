@@ -237,6 +237,39 @@ export function resolveFixedWingPilotProfile(aircraftId) {
 }
 
 /**
+ * Compute target altitude and flight-path slope along either a standard flat
+ * glideslope or a curved uphill/downhill flare trajectory (e.g. Lukla RW06).
+ */
+export function computeApproachPath(runway, along, aimPointM, defaultGlideslopeTan) {
+  const elevationM = runway.elevationM ?? 0;
+  const slopeRatio = runway.slopeRatio ?? 0;
+  if (!slopeRatio && !runway.flareLengthM) {
+    return {
+      glideHeightM: Math.max(0, (aimPointM - along) * defaultGlideslopeTan),
+      pathSlope: -defaultGlideslopeTan,
+    };
+  }
+  const touchdownS = runway.touchdownS ?? aimPointM;
+  const flareLengthM = Math.max(1, runway.flareLengthM ?? 650);
+  const approachSlope = Math.abs(runway.approachSlopeRatio ?? defaultGlideslopeTan);
+  const touchdownSlope = runway.touchdownSlopeRatio ?? (slopeRatio * 0.76);
+  const distance = Math.max(0, touchdownS - along);
+  const curvature = (touchdownSlope + approachSlope) / flareLengthM;
+  const d = Math.min(distance, flareLengthM);
+  const touchdownAlt = elevationM + touchdownS * slopeRatio + (runway.touchdownHeightOffsetM ?? 1.5);
+  const curveAlt = touchdownAlt - touchdownSlope * d + 0.5 * curvature * d * d;
+  const targetAlt = distance > flareLengthM
+    ? curveAlt + (distance - flareLengthM) * approachSlope
+    : (along > touchdownS ? touchdownAlt + (along - touchdownS) * touchdownSlope : curveAlt);
+  const pathSlope = distance > flareLengthM ? -approachSlope : touchdownSlope - curvature * distance;
+  const localRunwayElevation = elevationM + along * slopeRatio;
+  return {
+    glideHeightM: targetAlt - localRunwayElevation,
+    pathSlope,
+  };
+}
+
+/**
  * Shared human-like fixed-wing runway landing pilot.
  *
  * Uses noisy perception (`PilotPerception`), discrete scan cadence, reaction
@@ -372,8 +405,10 @@ export class FixedWingLandingPilot {
       // Rough foot coordination instead of perfect beta cancellation.
       cmd.rudder = clamp(quantizeControl(-sim.aero.beta * 0.8, profile.rudderStep), -0.35, 0.35);
 
-      const glideHeight = Math.max(0, (aimPointM - along) * this.glideslopeTan) + this.humanBias.glideM;
-      const desiredVz = clamp(-this.glideslopeTan * trueGs + (glideHeight - estAgl) * 0.14, -6.0, -1.0);
+      const path = computeApproachPath(this.runway, along, aimPointM, this.glideslopeTan);
+      const glideHeight = path.glideHeightM + this.humanBias.glideM;
+      const maxInterceptVz = (this.runway.slopeRatio ?? 0) > 0 ? 6.0 : -1.0;
+      const desiredVz = clamp(path.pathSlope * trueGs + (glideHeight - estAgl) * 0.14, -6.0, maxInterceptVz);
       const vzErr = applyDeadband(desiredVz - estVz, profile.vzDeadbandMps);
       cmd.elevator = clamp(quantizeControl(vzErr * profile.elevatorGain - pitchRateDegS * pilotPitchDamp, profile.stickStep), -maxEl, maxEl);
 
@@ -403,8 +438,10 @@ export class FixedWingLandingPilot {
         cmd.rudder = clamp(quantizeControl(-sim.aero.beta * 0.8, profile.rudderStep), -0.35, 0.35);
       }
 
-      const glideHeight = Math.max(0, (aimPointM - along) * this.glideslopeTan) + this.humanBias.glideM;
-      const pathVz = clamp(-this.glideslopeTan * trueGs + (glideHeight - estAgl) * 0.20, -5.0, -0.6);
+      const path = computeApproachPath(this.runway, along, aimPointM, this.glideslopeTan);
+      const glideHeight = path.glideHeightM + this.humanBias.glideM;
+      const maxPathVz = (this.runway.slopeRatio ?? 0) > 0 ? 6.0 : -0.6;
+      const pathVz = clamp(path.pathSlope * trueGs + (glideHeight - estAgl) * 0.20, -5.0, maxPathVz);
       const flare = estAgl < profile.flareHeightM;
       const flareFactor = flare ? clamp(1 - estAgl / Math.max(1, profile.flareHeightM), 0, 1) : 0;
       const desiredVz = flare ? Math.max(-0.10 * Math.max(0, estAgl), -0.65) : pathVz;
