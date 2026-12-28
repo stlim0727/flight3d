@@ -234,6 +234,11 @@ export class MultiplayerController {
       const contract = typeof this.sim.kernel?.getSessionContract === 'function'
         ? await this.sim.kernel.getSessionContract({ onlyWhenAddonsActive: true })
         : undefined;
+      if (generation !== this.registrationGeneration) {
+        this.voice?.close?.();
+        this.voice = null;
+        return;
+      }
       this.room = new PeerRoom({ room, name: document.getElementById('mp-name').value, config, contract, voice: this.voice, options,
         prepare: (c, slot) => this.prepare(c, slot), fly: () => this.startTogether(),
         changed: () => this.refresh(),

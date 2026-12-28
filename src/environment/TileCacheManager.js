@@ -226,6 +226,11 @@ export class TileCacheManager {
       } catch {}
     }
     this.activeAbortControllers.clear();
+    for (const img of this.memoryCache.values()) {
+      try {
+        img?.close?.();
+      } catch {}
+    }
     this.memoryCache.clear();
     this.scheduler.dispose();
   }

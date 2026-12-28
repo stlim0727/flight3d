@@ -41,6 +41,11 @@ export class PeerRoom {
     this.peer.on('error', error => {
       this.transportError = error.type;
       if (this.closed) { this.dispose(); return; }
+      const transientSignaling = error.type === 'network'
+        || error.type === 'server-error'
+        || error.type === 'socket-error'
+        || error.type === 'socket-closed';
+      if (transientSignaling && this.connection?.open) return;
       this.close(error.type === 'peer-unavailable' ? 'not-found' : 'connection');
     });
     this.peer.on('disconnected', () => {
@@ -48,9 +53,14 @@ export class PeerRoom {
       // Once WebRTC P2P is open, a transient PeerJS signaling WebSocket drop must not tear down
       // the live flight (or drop the host address so late joiners see 'not-found' instead of 'full').
       if (this.connection?.open) {
-        if (this.signalingReconnects < 3 && typeof this.peer.reconnect === 'function') {
+        if (this.signalingReconnects < 3 && typeof this.peer.reconnect === 'function' && !this.reconnectTimer) {
+          const delayMs = 250 * (2 ** this.signalingReconnects);
           this.signalingReconnects += 1;
-          try { this.peer.reconnect(); } catch { /* keep P2P alive */ }
+          this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            if (this.closed || !this.connection?.open) return;
+            try { this.peer.reconnect(); } catch { /* keep P2P alive */ }
+          }, delayMs);
         }
         return;
       }
@@ -159,6 +169,7 @@ export class PeerRoom {
     if (this.closed) return;
     this.peerConnecting = false;
     this.send({ type: 'bye', reason: reason === 'cancelled' ? 'cancelled' : 'peer-left' }); this.closed = true; clearInterval(this.timer);
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this.session.end(reason);
     for (const cleanup of [...this.rejections.values()]) cleanup();
     this.rejections.clear();

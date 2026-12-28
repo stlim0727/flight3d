@@ -343,6 +343,7 @@ export class FlightAudio {
     this.combat?.cancelPendingExplosions();
     if (this.ctx) {
       this.impacts?.silence(this.ctx.currentTime, 0.02);
+      this.helicopter?.silence(this.ctx.currentTime, 0.02);
       for (const n of ['engineGain', 'turbineGain', 'turbineGain2', 'pistonGain', 'propGain', 'propModGain', 'windGain', 'rumbleGain', 'packGain', 'warningGain', 'gStrainGain']) this[n]?.gain.setValueAtTime(0, this.ctx.currentTime);
     }
   }

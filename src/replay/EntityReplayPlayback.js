@@ -30,6 +30,12 @@ export function sampleEntityPose(entity, timeSec) {
   const last = samples.at(-1);
   if (timeSec >= last[0]) {
     const [, x, y, z, headingDeg = 0, pitchDeg = 0, rollDeg = 0] = last;
+    if (entity.kind === 'vessel') {
+      const elapsed = Math.max(0, timeSec - last[0]);
+      const vx = finite(entity.velocity?.x) ? entity.velocity.x : 0;
+      const vz = finite(entity.velocity?.z) ? entity.velocity.z : 0;
+      return { x: x + vx * elapsed, y, z: z + vz * elapsed, headingDeg, pitchDeg, rollDeg };
+    }
     return { x, y, z, headingDeg, pitchDeg, rollDeg };
   }
   let lo = 0;
@@ -145,6 +151,11 @@ function createVesselEntityPlayback(layer, entity, { createLoader = null } = {})
   root.rotation.order = 'YXZ';
   root.position.set(firstPose.x, firstPose.y, firstPose.z);
   root.rotation.y = -firstPose.headingDeg * DEG_TO_RAD;
+  const previousView = layer.views.get(instance.id);
+  if (previousView) {
+    previousView.removeFromParent?.();
+    disposeTree(previousView, layer);
+  }
   layer.group.add(root);
   layer.views.set(instance.id, root);
 

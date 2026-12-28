@@ -291,6 +291,7 @@ export class IncheonCrosswindDemoScenario {
 
     if (stage === STAGES.ROLLOUT) {
       // Sample rollout attitude/winds promptly on touchdown instead of holding stale final commands.
+      this.commandQueue.length = 0;
       this.nextDecisionS = Math.min(this.nextDecisionS, this.elapsedS);
     }
 

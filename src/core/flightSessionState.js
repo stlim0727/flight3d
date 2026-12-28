@@ -90,6 +90,7 @@ export function resetFlightSessionState(sim, options = {}) {
     sim.missileCombat?.reset?.();
     sim.missileCombatView?.clear?.();
     sim.cannonCombatView?.clear?.();
+    sim.rocketPodSystem?.reset?.();
     sim.rearmSystem?.reset?.();
     sim.aircraft?.setMissileLoadout?.(sim.missileCombat?.loaded);
   }
