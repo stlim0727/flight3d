@@ -88,13 +88,19 @@ function flyRoute(route, baseline) {
   const sim = createHeadlessSimulation(route.airport === 'lukla'
     ? { aircraftId: route.aircraft, airportId: route.airport, ...createLuklaFixture() }
     : { aircraftId: route.aircraft, airportId: route.airport });
-  Object.assign(sim.cameraSystem, { setMode() {}, resetDroneOrbit() {}, resetLook() {} });
+  Object.assign(sim.cameraSystem, { setMode() {}, resetDroneOrbit() {}, resetLook() {}, setCustomViewUpdater() {} });
   Object.assign(sim, {
+    scene: { add() {}, remove() {} },
+    lobby: {},
     sky: { setTimeOfDay() {}, getSunDirection: () => ({}) },
     water: { setSunDirection() {}, waterLevel: 0 },
     cockpitInteriorStatus: () => 'ready',
     flightWarnings: new FlightWarnings(route.aircraft),
   });
+  if (route.profile === 'sihwa-tour') {
+    const features = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/scenery/incheon/sihwa/features.json'), 'utf8'));
+    sim.currentTerrain.region = { features, getHeight: () => 0 };
+  }
   sim.demoDirector = new DemoFlightDirector(sim);
   const setStage = sim.demoDirector.setStage.bind(sim.demoDirector);
   sim.demoDirector.setStage = (stage, options) => { stages.push(stage); return setStage(stage, options); };
