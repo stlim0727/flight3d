@@ -498,6 +498,8 @@ export default {
   "lobby.regional.pick": "Choose a region",
   "lobby.briefing.scenario.regional": "Start in the air over the selected region.",
   "lobby.briefing.scenario.jamsil": "Start east of Jamsil and cruise toward Lotte World Tower and central Seoul.",
+  "demo.md500.jhook.name": "🪝 J-Hook Landing & Heli Maneuvers (MD 500)",
+  "demo.md500.jhook.briefing": "Skilled human-like pilot flies unassisted MD 500 maneuvers: hover pedal turn, lateral slide, quick-stop flare, and steep J-hook landing.",
   "demo.md500.combat.name": "⚔️ Jamsil Urban Combat (MD 500 2v2)",
   "demo.md500.combat.briefing": "Armed MD 500 flights with twin M134 miniguns and M260 Hydra 70 rocket pods dogfight between high-rise towers.",
   "demo.md500.jamsil.name": "🚁 Jamsil Acrobatic Heli",

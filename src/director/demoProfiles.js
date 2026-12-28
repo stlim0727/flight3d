@@ -3,6 +3,7 @@ export function demoProfiles(aircraftId = 'B738', airport = 'coastal') {
   const sihwa={id:'sihwa-tour',labelKey:'demo.sihwa.name',briefingKey:'demo.sihwa.briefing'};
   const crosswind={id:'crosswind-landing',labelKey:'demo.crosswind.name',briefingKey:'demo.crosswind.briefing'};
   if (aircraftId === 'MD500') return [
+    { id: 'jamsil-jhook', labelKey: 'demo.md500.jhook.name', briefingKey: 'demo.md500.jhook.briefing' },
     { id: 'jamsil-urban-combat', labelKey: 'demo.md500.combat.name', briefingKey: 'demo.md500.combat.briefing' },
     { id: 'jamsil-acrobatic', labelKey: 'demo.md500.jamsil.name', briefingKey: 'demo.md500.jamsil.briefing' },
   ];
