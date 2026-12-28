@@ -94,17 +94,18 @@ function createMockSim(aircraftId = 'B738') {
   return sim;
 }
 
-test('crosswind landing is registered as an Incheon demo for all aircraft and removed from manual challenge', () => {
+test('crosswind landing is registered as an Incheon demo for fixed-wing aircraft and removed from manual challenge', () => {
   assert.equal(isScenarioAvailable('incheon', 'challenge'), false);
   assert.equal(isScenarioAvailable('jeju', 'challenge'), true);
 
-  for (const aircraftId of ['B738', 'C172', 'F16', 'MD500', 'ADDON_JET']) {
+  for (const aircraftId of ['B738', 'C172', 'F16', 'ADDON_JET']) {
     assert.ok(demoProfiles(aircraftId, 'incheon').some(p => p.id === 'crosswind-landing'), aircraftId);
     assert.equal(resolveDemoProfile(aircraftId, 'incheon', 'crosswind-landing').id, 'crosswind-landing', aircraftId);
     const director = new DemoFlightDirector({ currentAircraftId: aircraftId, activeAirport: 'incheon' });
     director.profile = 'crosswind-landing';
     assert.equal(director.getActiveScenario(), director.incheonCrosswindScenario, aircraftId);
   }
+  assert.equal(demoProfiles('MD500', 'incheon').some(p => p.id === 'crosswind-landing'), false);
 });
 
 test('enterStage(INTERCEPT) configures RKSI challenge pose and 19 kt crosswind gust field', () => {

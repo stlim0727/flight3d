@@ -6,7 +6,6 @@ import { clearFlightCrashState } from '../../core/flightSessionState.js';
 
 const MAX_TRACERS = 512;
 const MAX_ROCKETS = 64;
-const WAVE_RESPAWN_DELAY_SEC = 4.0;
 const HIT_AUDIO_COOLDOWN_SEC = 0.09;
 
 /**
@@ -39,7 +38,6 @@ export class JamsilHeliCombatScenario {
     this._rocketLines = null;
     this._rocketPositions = null;
     this._rocketColors = null;
-    this._respawnTimer = 0;
     this._hitAudioCooldown = 0;
     this._audioGunActive = false;
   }
@@ -122,7 +120,6 @@ export class JamsilHeliCombatScenario {
 
     this.stage = 'ENGAGE';
     this.completed = false;
-    this._respawnTimer = 0;
     this.result = { status: 'pending', alphaKills: 0, redKills: 0 };
   }
 
@@ -449,7 +446,6 @@ export class JamsilHeliCombatScenario {
     this.result.redKills = this.combatSim.redKills;
 
     if (this.combatSim.isFinished()) {
-      this._respawnTimer += dt;
       if (!this.completed) {
         this.completed = true;
         this.stage = 'COMPLETED';
@@ -457,28 +453,13 @@ export class JamsilHeliCombatScenario {
         const alphaAlive = this.combatSim.getAliveByFaction('friendly').length;
         this.director?.updateBanner?.(
           alphaAlive > 0 ? '교전 종료 · ALPHA 편대 승리' : '교전 종료 · RED 편대 승리',
-          `격추 현황 — ALPHA ${this.combatSim.alphaKills} : ${this.combatSim.redKills} RED · 다음 교전 준비 중...`,
+          `격추 현황 — ALPHA ${this.combatSim.alphaKills} : ${this.combatSim.redKills} RED`,
         );
-      }
-      // Auto-respawn a fresh 2v2 wave in demo mode so the camera never hangs frozen after a kill
-      if (sim && this._respawnTimer >= WAVE_RESPAWN_DELAY_SEC) {
-        const { x, z, groundY } = this.combatSim.origin;
-        this._respawnTimer = 0;
-        this.completed = false;
-        this.stage = 'ENGAGE';
-        this.combatSim.spawnDefaultSquadrons(x, z, groundY);
-        for (const unit of this.combatSim.units) {
-          const view = this._unitViews.get(unit.id);
-          if (view) {
-            view.resetCrashVisuals?.();
-            view.setWeaponsArmed(true);
-            view.group.visible = !unit.isLead;
-          }
+        if (this.director) {
+          this.director.setStage?.(JamsilHeliCombatScenario.STAGES.COMPLETED);
+          this.director.stop?.();
+          return null;
         }
-        this.director?.updateBanner?.(
-          'MD 500 · 잠실 시가지 공중전 (새 라운드)',
-          'ALPHA 2기 vs RED 2기 교전을 재개합니다.',
-        );
       }
     } else if (this.director?.updateBanner && (this.combatSim.tick % 30 === 0)) {
       const aAlive = this.combatSim.getAliveByFaction('friendly').length;
