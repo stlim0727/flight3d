@@ -280,6 +280,7 @@ test('returning to Base restores the latest time, including a pack-internal user
       lobbyScreen: { refresh() {} },
       setCustomWorldOrigin() {},
       syncRegionVisuals() {},
+      ensureKernel() { return null; },
     });
 
     sim.stagePackTimeOfDay(0.5);
@@ -312,6 +313,7 @@ test('pack-internal user time survives a later declared scenario hour', () => {
     setCustomWorldOrigin() {},
     syncRegionVisuals() {},
     showTimeOfDayNotice() {},
+    ensureKernel() { return null; },
   });
 
   sim.stagePackTimeOfDay(10.5);
