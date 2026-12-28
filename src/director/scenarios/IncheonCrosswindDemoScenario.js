@@ -65,21 +65,22 @@ function pilotProfile(aircraftId) {
       iasDeadbandKt: 3.0,
       bankDeadbandDeg: 1.6,
       interceptIas: 74,
-      finalIas: 66,
+      finalIas: 62,
       interceptFlap: 1,
       finalFlap: 2,
-      flareHeightM: 10,
-      retardHeightM: 10,
+      flareHeightM: 5,
+      retardHeightM: 8,
+      flarePitchKick: 0.0,
       maxBankDeg: 22,
       aimPointM: 250,
-      interceptDistM: 500,
+      interceptDistM: 320,
       rolloutBrake: 0.75,
       useReverser: false,
       pitchTrim: 1.4,
-      aileronGain: 0.028,
+      aileronGain: 0.032,
       rollDamp: 0.024,
       elevatorGain: 0.10,
-      pitchDamp: 0.06,
+      pitchDamp: 0.075,
       throttleGain: 0.032,
       rudderGain: 0.04,
       sensorSeed: 172,
@@ -129,26 +130,26 @@ function pilotProfile(aircraftId) {
     rudderStep: 0.05,
     throttleStep: 0.06,
     perceptionScale: 1.5,
-    trackDeadbandDeg: 1.6,
-    vzDeadbandMps: 0.28,
+    trackDeadbandDeg: 0.8,
+    vzDeadbandMps: 0.25,
     iasDeadbandKt: 3.0,
-    bankDeadbandDeg: 1.6,
+    bankDeadbandDeg: 0.8,
     interceptIas: 155,
     finalIas: 142,
     interceptFlap: 2,
     finalFlap: 5,
-    flareHeightM: 20,
-    retardHeightM: 12,
+    flareHeightM: 22,
+    retardHeightM: 10,
     maxBankDeg: 22,
     aimPointM: 300,
     interceptDistM: 480,
     rolloutBrake: 1.0,
     useReverser: true,
     pitchTrim: 1.4,
-    aileronGain: 0.028,
-    rollDamp: 0.036,
-    elevatorGain: 0.085,
-    pitchDamp: 0.085,
+    aileronGain: 0.042,
+    rollDamp: 0.050,
+    elevatorGain: 0.095,
+    pitchDamp: 0.13,
     throttleGain: 0.030,
     rudderGain: 0.04,
     sensorSeed: 738,
@@ -288,6 +289,11 @@ export class IncheonCrosswindDemoScenario {
       sim.aero?.setFlapPosition?.(profile.finalFlap);
     }
 
+    if (stage === STAGES.ROLLOUT) {
+      // Sample rollout attitude/winds promptly on touchdown instead of holding stale final commands.
+      this.nextDecisionS = Math.min(this.nextDecisionS, this.elapsedS);
+    }
+
     const name = {
       [STAGES.INTERCEPT]: 'intercept',
       [STAGES.FINAL]: 'final',
@@ -424,15 +430,14 @@ export class IncheonCrosswindDemoScenario {
       const desiredTrackDeg = approach.headingDeg - interceptDeg;
       const trackErr = applyDeadband(wrapDeg(desiredTrackDeg - estTrackDeg), estAgl < profile.flareHeightM ? 0.8 : profile.trackDeadbandDeg);
       const isFighter = sim.currentAircraftId === 'F16';
-      const nearGround = estAgl < (isFighter ? 10 : Math.max(12, profile.flareHeightM * 0.8));
+      const nearGroundHeight = isFighter ? 10 : Math.max(12, profile.flareHeightM * 0.8);
+      const nearGround = estAgl < nearGroundHeight;
       const bankLimit = nearGround ? 5 : (estAgl < 30 ? 9 : profile.maxBankDeg);
       const trackGain = 0.85;
       // Blend smoothly from crab to into-wind wing-low while continuing to track centerline against gusts.
       const baseSlipDeg = sim.currentAircraftId === 'C172' ? -3.0 : -1.5;
-      const slipBlend = nearGround ? clamp(1 - estAgl / Math.max(1, isFighter ? 10 : 12), 0, 1) : 0;
-      const targetBank = isFighter
-        ? clamp(trackErr * trackGain + baseSlipDeg * slipBlend, -bankLimit, bankLimit)
-        : (nearGround ? baseSlipDeg : clamp(trackErr * trackGain, -bankLimit, bankLimit));
+      const slipBlend = nearGround ? clamp(1 - estAgl / Math.max(1, nearGroundHeight), 0, 1) : 0;
+      const targetBank = clamp(trackErr * trackGain + baseSlipDeg * slipBlend, -bankLimit, bankLimit);
       const bankErr = applyDeadband(targetBank - estRoll, nearGround ? 0.4 : profile.bankDeadbandDeg);
       cmd.aileron = clamp(quantize(bankErr * (nearGround ? profile.aileronGain * 1.4 : profile.aileronGain) - rollRateDegS * pilotRollDamp, profile.stickStep), -maxAil, maxAil);
 
@@ -450,7 +455,7 @@ export class IncheonCrosswindDemoScenario {
       const flareFactor = flare ? clamp(1 - estAgl / Math.max(1, profile.flareHeightM), 0, 1) : 0;
       const desiredVz = flare ? Math.max(-0.10 * Math.max(0, estAgl), -0.65) : pathVz;
       const vzErr = applyDeadband(desiredVz - estVz, flare ? 0.14 : profile.vzDeadbandMps);
-      const flareKick = flare ? (profile.flarePitchKick ?? 0.10) * (isFighter ? (0.4 + 0.6 * flareFactor) : 1) : 0;
+      const flareKick = flare ? (profile.flarePitchKick ?? 0.10) * (0.4 + 0.6 * flareFactor) : 0;
       cmd.elevator = clamp(quantize(vzErr * profile.elevatorGain - pitchRateDegS * pilotPitchDamp + flareKick, profile.stickStep), flare ? -0.15 : -maxEl, maxEl + (flare ? 0.15 : 0));
 
       if (estAgl < profile.retardHeightM) {
@@ -467,12 +472,14 @@ export class IncheonCrosswindDemoScenario {
       const isLightGa = sim.currentAircraftId === 'C172';
       const isFighter = sim.currentAircraftId === 'F16';
       // Crosswind rollout: level wings firmly without over-controlling narrow-track gear.
-      const targetRoll = isLightGa ? -2.0 : isFighter ? -1.5 : 0;
+      const targetRoll = isLightGa ? -3.0 : isFighter ? -1.5 : 0;
       const rollErr = applyDeadband(targetRoll - estRoll, isFighter ? 1.0 : 0.5);
-      const rolloutAilMax = isFighter ? 0.20 : 0.5;
-      const rolloutAilGain = isFighter ? 0.022 : 0.065;
+      const rolloutAilMax = isFighter ? 0.20 : (isLightGa ? 1.0 : 0.5);
+      const rolloutAilGain = isFighter ? 0.022 : (isLightGa ? 0.095 : 0.065);
       const rolloutRollDamp = isFighter ? 0.014 : profile.rollDamp;
-      let rollAil = clamp(quantize(rollErr * rolloutAilGain - rollRateDegS * rolloutRollDamp, profile.stickStep), -rolloutAilMax, rolloutAilMax);
+      // Hold steady into-wind aileron on light high-wing GA rollout to keep the upwind wing down.
+      const crosswindAilBias = isLightGa && estIas > 20 ? -0.35 : 0;
+      let rollAil = clamp(quantize(crosswindAilBias + rollErr * rolloutAilGain - rollRateDegS * rolloutRollDamp, profile.stickStep), -rolloutAilMax, rolloutAilMax);
       if (isFighter) rollAil = 0; // FLCS roll damper handles high-speed narrow-gear rollout stabilization.
       cmd.aileron = rollAil;
       // Gentle, bounded rudder steering avoids high-speed ground-loop oscillations in crosswind.
@@ -481,14 +488,18 @@ export class IncheonCrosswindDemoScenario {
       const crossBias = isFighter && estIas > 80 ? 0 : clamp(estCross * 0.2, -10, 10);
       const headingErr = applyDeadband(wrapDeg(approach.headingDeg - estHeading - crossBias), 1.0);
       cmd.rudder = clamp(quantize(headingErr * 0.03, profile.rudderStep), -rudderMax, rudderMax);
-      cmd.elevator = isFighter && !noseDown ? 0.08 : 0;
+      cmd.elevator = isFighter && !noseDown ? 0.08 : (isLightGa && estIas > 30 ? 0.30 : 0);
       cmd.spoilers = noseDown ? 1.0 : 0.0;
       const fighterBrake = estIas > 110 ? 0.5 : (profile.rolloutBrake ?? 0.85);
       const mainsBalanced = Boolean(sim.gear?.contacts?.[1]?.isGrounded && sim.gear?.contacts?.[2]?.isGrounded);
-      const allowFighterBrake = noseDown && mainsBalanced && Math.abs(sim.telemetry?.rollDeg ?? 0) < 3.5;
+      const stableRoll = Math.abs(sim.telemetry?.rollDeg ?? 0) < 3.5;
+      const allowFighterBrake = noseDown && mainsBalanced && stableRoll;
+      const lightGaBrake = (noseDown && mainsBalanced && stableRoll)
+        ? (estIas > 35 ? 0.25 : 0.55)
+        : 0.0;
       cmd.brakes = isFighter
         ? (allowFighterBrake ? fighterBrake : 0.0)
-        : (noseDown ? (isLightGa ? 0.55 : (profile.rolloutBrake ?? 0.9)) : 0.0);
+        : (isLightGa ? lightGaBrake : (noseDown ? (profile.rolloutBrake ?? 0.9) : 0.0));
       cmd.reverser = profile.useReverser && noseDown && estIas > 25;
       cmd.throttle = cmd.reverser ? 1.0 : 0.0;
     }
