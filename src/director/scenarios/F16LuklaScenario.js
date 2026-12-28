@@ -4,7 +4,19 @@ import { CameraSystem } from '../../cameras/CameraSystem.js';
 import { Atmosphere } from '../../physics/Atmosphere.js';
 import { flyBank } from '../PilotControlLaws.js';
 import { TRIM_WHEEL_AUTHORITY } from '../../physics/trimWheel.js';
+import { computeApproachPath } from '../../pilot/FixedWingLandingPilot.js';
 import { CessnaDemoScenario } from './CessnaDemoScenario.js';
+
+const LUKLA_RUNWAY_F16 = Object.freeze({
+  headingDeg: 58,
+  elevationM: 2836,
+  slopeRatio: 0.1176,
+  flareLengthM: 900,
+  approachSlopeRatio: 0.055,
+  touchdownSlopeRatio: 0.09,
+  touchdownS: -245,
+  touchdownHeightOffsetM: 1.5,
+});
 
 const STAGES = { ESTABLISH: 40, LOW_PASS: 41, CLIMB: 42, RETURN: 44, FINAL: 45, ROLLOUT: 46, COMPLETED: 43 };
 const clamp = THREE.MathUtils.clamp;
@@ -220,15 +232,12 @@ export class F16LuklaScenario extends CessnaDemoScenario {
       flyBank(sim, bank, tel);
       // Follow a curved path into the uphill runway; the vertical slope at
       // contact is slightly shallower than the pavement's 11.76% grade.
-      const touchdownS = -245, flareLength = 900, slope = .09;
+      const { touchdownS, flareLengthM: flareLength, approachSlopeRatio, touchdownSlopeRatio: slope, slopeRatio } = LUKLA_RUNWAY_F16;
       const distance = Math.max(0, touchdownS - s);
-      const curvature = (slope + .055) / flareLength;
-      const d = Math.min(distance, flareLength);
-      const touchdownAlt = 2836 + touchdownS * .1176 + 1.5;
-      const curveAlt = touchdownAlt - slope * d + .5 * curvature * d * d;
-      let altitude = distance > flareLength ? curveAlt + (distance - flareLength) * .055
-        : s > touchdownS ? touchdownAlt + (s - touchdownS) * slope : curveAlt;
-      const pathSlope = distance > flareLength ? -.055 : slope - curvature * distance;
+      const curvature = (slope + approachSlopeRatio) / flareLength;
+      const path = computeApproachPath(LUKLA_RUNWAY_F16, s, touchdownS, approachSlopeRatio);
+      let altitude = 2836 + s * slopeRatio + path.glideHeightM;
+      const pathSlope = path.pathSlope;
       if (distance > 1600) {
         for (const seconds of [0, 2, 4]) {
           altitude = Math.max(altitude, sim.currentTerrain.getHeight(

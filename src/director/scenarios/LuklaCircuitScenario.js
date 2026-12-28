@@ -8,6 +8,18 @@ import {
   flyBank as bankLaw,
   flyVerticalPath as pathLaw,
 } from '../PilotControlLaws.js';
+import { computeApproachPath } from '../../pilot/FixedWingLandingPilot.js';
+
+const LUKLA_RUNWAY_CIRCUIT = Object.freeze({
+  headingDeg: 58,
+  elevationM: 2836,
+  slopeRatio: 0.1176,
+  flareLengthM: 650,
+  approachSlopeRatio: 0.06,
+  touchdownSlopeRatio: 0.09,
+  touchdownS: -210,
+  touchdownHeightOffsetM: 3.55,
+});
 
 /**
  * Cross-track closure rate (m/s, along +w) for joining the RW06 centerline.
@@ -397,16 +409,12 @@ export class LuklaCircuitScenario {
         // Begin the curved flare 650m before the aim point. The final path
         // climbs slightly less steeply than the runway, giving a small normal
         // approach velocity instead of slamming level flight into the slope.
-        const touchdownS = -210;
-        const flareLength = 650;
+        const { touchdownS, flareLengthM: flareLength, approachSlopeRatio, touchdownSlopeRatio: slope, slopeRatio } = LUKLA_RUNWAY_CIRCUIT;
         const distance = Math.max(0, touchdownS - s);
-        const slope = 0.09;
-        const curvature = (slope + 0.06) / flareLength;
-        const pathDistance = Math.min(distance, flareLength);
-        const touchdownAltitude = 2836 + touchdownS * 0.1176 + 3.55;
-        const pathAltitude = touchdownAltitude - slope * pathDistance + 0.5 * curvature * pathDistance ** 2;
-        const targetAltitude = distance > flareLength ? pathAltitude + (distance - flareLength) * 0.06 : s > touchdownS ? touchdownAltitude + (s - touchdownS) * slope : pathAltitude;
-        const pathSlope = distance > flareLength ? -0.06 : slope - curvature * distance;
+        const curvature = (slope + approachSlopeRatio) / flareLength;
+        const path = computeApproachPath(LUKLA_RUNWAY_CIRCUIT, s, touchdownS, approachSlopeRatio);
+        const targetAltitude = 2836 + s * slopeRatio + path.glideHeightM;
+        const pathSlope = path.pathSlope;
         const vS = this.sim.linearVelocity.x * this.sin58 - this.sim.linearVelocity.z * this.cos58;
         const targetVz = THREE.MathUtils.clamp(pathSlope * vS + (targetAltitude - this.sim.position.y) * 0.45, -8, 10);
         this.flyVerticalPath(targetVz, 112, tel, distance > 0 && distance < flareLength ? curvature * vS ** 2 : 0);
