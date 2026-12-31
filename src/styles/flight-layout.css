@@ -19,6 +19,27 @@ body {
   pointer-events: none;
 }
 .hud-top-bar > * { pointer-events: auto; }
+.hud-mps-readout {
+  position: fixed;
+  top: calc(var(--edge-top, 8px) + 52px * var(--ui-scale, 1));
+  left: calc(var(--edge-left, 8px) + 2px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 80;
+  pointer-events: none;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: calc(13px * var(--ui-scale, 1));
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(184, 255, 155, 0.9);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+body:is([data-flow="lobby"], [data-flow="debrief"], .booting) .hud-mps-readout {
+  display: none !important;
+}
 .hud-top-bar .menu-toggle {
   position: static;
   flex: 0 0 auto;

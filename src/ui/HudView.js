@@ -504,11 +504,17 @@ export class HudView {
     const hug = narrow && height > width;
     const speedX = hug ? gutter : width * .265;
     const altX = hug ? width - gutter : width * .735;
+    const tapeHalfH = Math.min(145, height * .21);
     this.tape(speedX, tapeY, Math.max(0, data.iasKnots || 0), 10, 'KT', scale);
     this.tape(altX, tapeY, data.altitudeFt || 0, 100, 'FT', scale);
     ctx.globalAlpha = HUD_VISUAL_STYLE.flightAlpha;
     ctx.fillStyle = '#b8ff9b';
-    ctx.fillText(`${data.vsiFpm > 0 ? '+' : ''}${Math.round(data.vsiFpm || 0)} FPM`, altX, tapeY + Math.min(145, height * .21) + 20);
+    const iasMps = Math.max(0, data.iasKnots || 0) * 0.514444;
+    const vsiMps = (data.vsiFpm || 0) * 0.00508;
+    const vsiSign = vsiMps >= 0.05 ? '+' : vsiMps <= -0.05 ? '-' : '';
+    ctx.fillText(`${iasMps.toFixed(1)} m/s`, speedX, tapeY + tapeHalfH + 20);
+    ctx.fillText(`${data.vsiFpm > 0 ? '+' : ''}${Math.round(data.vsiFpm || 0)} FPM`, altX, tapeY + tapeHalfH + 20);
+    ctx.fillText(`${vsiSign}${Math.abs(vsiMps).toFixed(1)} m/s`, altX, tapeY + tapeHalfH + 20 + font * 1.15);
     const spacing = Math.max(2, Math.min(4, width / 360));
     ctx.save(); ctx.beginPath(); ctx.rect(cx - width * .18, hy - 22, width * .36, 55); ctx.clip();
     for (let delta = -60; delta <= 60; delta++) {
@@ -606,7 +612,9 @@ export class HudView {
       hug,
       height,
     });
-    const { barW, barH, barTop, barBottom, trqCenterX: leftGroupX, tachCenterX, radY, radStackDir } = layout;
+    const { barW, barH, barTop, barBottom, trqCenterX: leftGroupX, tachCenterX, radY: baseRadY, radStackDir } = layout;
+    // Leave room in landscape for the m/s vertical-speed readout directly beneath FPM.
+    const radY = hug ? baseRadY : baseRadY + font * 1.15;
 
     // Torque bar
     const trqColor = levelColor(state.torque.level);
