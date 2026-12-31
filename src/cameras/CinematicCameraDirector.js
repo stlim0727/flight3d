@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import {
+  CINEMATIC_SHOTS,
+  CINEMATIC_SHOT_HANDLERS,
+  MISSILE_POV_ENTRY_RANGE_M,
+} from './cinematicShotHandlers.js';
+
+export { CINEMATIC_SHOTS };
 
 /**
  * Cinematic Camera Director
@@ -25,32 +32,12 @@ import * as THREE from 'three';
  *    - Post-flyby automatic cut: transitions as soon as the jet roars past
  */
 
-export const CINEMATIC_SHOTS = {
-  TELEPHOTO_FLYBY: 'telephoto_flyby',
-  DYNAMIC_ORBIT_DOLLY: 'dynamic_orbit_dolly',
-  WINGTIP_ACTION: 'wingtip_action',
-  HIGH_G_BANK_HERO: 'high_g_bank_hero',
-  TERRAIN_CANYON_SKIM: 'terrain_canyon_skim',
-  TOUCHDOWN_SPOTTER: 'touchdown_spotter',
-  LEAD_IN_TRACKING: 'lead_in_tracking',
-  COCKPIT_HERO: 'cockpit_hero',
-  MISSILE_LAUNCH: 'missile_launch',
-  MISSILE_TRACK: 'missile_track',
-  BANDIT_POV: 'bandit_pov',
-  DOGFIGHT_PLAYER_TO_BANDIT: 'dogfight_player_to_bandit',
-  DOGFIGHT_BANDIT_TO_PLAYER: 'dogfight_bandit_to_player',
-  DOGFIGHT_FLYBY_PLAYER: 'dogfight_flyby_player',
-  DOGFIGHT_FLYBY_BANDIT: 'dogfight_flyby_bandit',
-  MISSILE_FLYBY_BANDIT: 'missile_flyby_bandit',
-};
-
 /** Scripted cut sequence when the player releases a rail missile. */
 const MISSILE_SEQUENCE_EXIT_SHOT = CINEMATIC_SHOTS.DYNAMIC_ORBIT_DOLLY;
 const MISSILE_LAUNCH_SECONDS = 0.9;
 // The follow cam holds as long as the round is still closing. If it is still
 // far at the cap, routine shots take over until the final cut is in range.
 const MISSILE_TRACK_MAX_SECONDS = 9.0;
-const MISSILE_POV_ENTRY_RANGE_M = 1600;
 const MISSILE_BANDIT_MAX_SECONDS = 6.0;
 const MISSILE_POV_LINGER_SECONDS = 1.4;
 const MISSILE_HIT_LINGER_SECONDS = 3.2;
@@ -150,6 +137,20 @@ export class CinematicCameraDirector {
     this.dogfightShotIndex = 0;
     this.crashObserveTarget = null;
     this.crashObserveTimer = 0;
+
+    // Reusable scratch vectors for zero-GC per-frame update()
+    this._planePosDelta = new THREE.Vector3();
+    this._forward = new THREE.Vector3();
+    this._right = new THREE.Vector3();
+    this._up = new THREE.Vector3();
+    this._shotOut = {
+      targetCamPos: new THREE.Vector3(),
+      targetLook: new THREE.Vector3(),
+      targetUp: new THREE.Vector3(0, 1, 0),
+      targetFov: 50.0,
+      isRigidMount: false,
+      isChasingDolly: false,
+    };
   }
 
   reset() {
@@ -1022,7 +1023,7 @@ export class CinematicCameraDirector {
     const shotDt = Math.min(2.0, Math.max(0, Number.isFinite(clockDt) ? clockDt : safeDt));
 
     // Calculate frame-to-frame translation delta to eliminate world-space lag stutter
-    const planePosDelta = new THREE.Vector3();
+    const planePosDelta = this._planePosDelta.set(0, 0, 0);
     if (this.prevPlanePosInitialized) {
       planePosDelta.copy(planePos).sub(this.prevPlanePos);
     } else {
@@ -1037,825 +1038,40 @@ export class CinematicCameraDirector {
     // Evaluate cut and timing
     this.evaluateShotCut(flightState, shotDt);
 
-    // Extract aircraft coordinate axes
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(planeQuat);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(planeQuat);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(planeQuat);
-
-    // Compute aircraft speed and load
-    const ias = flightState.iasKnots ?? 150;
-    const gForce = flightState.gForce ?? 1.0;
-    const rollDeg = flightState.rollDeg ?? 0;
-    const onGround = Boolean(flightState.onGround);
-
-    let targetCamPos = new THREE.Vector3();
-    // Default look target: center of aircraft fuselage, slightly raised for good framing
-    let targetLook = planePos.clone().addScaledVector(up, 1.2);
-    let targetUp = new THREE.Vector3(0, 1, 0);
-    let targetFov = 50.0;
-    let isRigidMount = false;
-    let isChasingDolly = false;
-
-    switch (this.currentShotType) {
-      case CINEMATIC_SHOTS.TELEPHOTO_FLYBY: {
-        const forwardHoriz = new THREE.Vector3(forward.x, 0, forward.z);
-        if (forwardHoriz.lengthSq() > 0.001) forwardHoriz.normalize();
-        else forwardHoriz.set(0, 0, -1);
-        const rightHoriz = new THREE.Vector3(-forwardHoriz.z, 0, forwardHoriz.x);
-
-        const lateralDist = Math.max(28.0, (this.wingspan ?? 35.8) * 0.85);
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          const lateralSign = Math.random() > 0.5 ? 1 : -1;
-          if (onGround) {
-            // Runway-edge spotter view ahead of rollout
-            const targetX = planePos.x + forwardHoriz.x * 85.0 + rightHoriz.x * lateralSign * lateralDist;
-            const targetZ = planePos.z + forwardHoriz.z * 85.0 + rightHoriz.z * lateralSign * lateralDist;
-            const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-            this.flybyWorldPos.set(targetX, gh + 2.2, targetZ);
-          } else {
-            // Airborne flyby: 220m ahead along flight path, lateral offset well clear of wings
-            const targetX = planePos.x + forwardHoriz.x * 220.0 + rightHoriz.x * lateralSign * lateralDist;
-            const targetZ = planePos.z + forwardHoriz.z * 220.0 + rightHoriz.z * lateralSign * lateralDist;
-            const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-            // Anchor height to aircraft altitude; strictly above ground
-            const targetY = Math.max(gh + 5.0, planePos.y - 6.0);
-            this.flybyWorldPos.set(targetX, targetY, targetZ);
-          }
-          this.flybySet = true;
-          this.camPos.copy(this.flybyWorldPos);
-        }
-
-        // Slow camera drift
-        this.flybyWorldPos.y += 0.25 * safeDt;
-        targetCamPos.copy(this.flybyWorldPos);
-
-        // Ground safety clamp
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 2.0) targetCamPos.y = gh + 2.0;
-        this.camPos.copy(targetCamPos);
-
-        // Adaptive FOV: telephoto at distance (32°), widens smoothly as plane passes (up to 56°)
-        const currentDist = this.camPos.distanceTo(planePos);
-        targetFov = THREE.MathUtils.clamp(32.0 + Math.max(0, 180.0 - currentDist) * 0.16, 32.0, 56.0);
-
-        // Track aircraft center directly
-        targetLook.copy(planePos).addScaledVector(up, 1.2);
-        targetUp.set(0, 1, 0);
-
-        // Once aircraft passes camera plane by > 18m or moves too close (< 12m) or past 420m, cut to next shot
-        const toPlane = planePos.clone().sub(this.camPos);
-        const passedAhead = toPlane.dot(forwardHoriz);
-        if (passedAhead > 18.0 || currentDist < 12.0 || currentDist > 420.0) {
-          this.shotTimer = this.maxShotDuration; // Trigger clean transition
-        }
-        break;
-      }
-
-      case CINEMATIC_SHOTS.DYNAMIC_ORBIT_DOLLY: {
-        isChasingDolly = true;
-        this.orbitAngle += this.orbitSpeed * safeDt;
-        targetFov = 50.0;
-
-        const progress = Math.min(1.0, this.shotTimer / this.maxShotDuration);
-        const radius = this.orbitRadius + Math.sin(progress * Math.PI) * 8.0;
-        const elev = this.orbitHeight + Math.sin(progress * Math.PI * 2) * 3.5;
-
-        const cosA = Math.cos(this.orbitAngle);
-        const sinA = Math.sin(this.orbitAngle);
-
-        targetCamPos.copy(planePos)
-          .addScaledVector(right, cosA * radius)
-          .addScaledVector(forward, sinA * radius)
-          .addScaledVector(up, elev);
-
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 3.0) targetCamPos.y = gh + 3.0;
-
-        const dutchTilt = Math.sin(this.orbitAngle) * 0.08;
-        targetUp.copy(new THREE.Vector3(0, 1, 0)).addScaledVector(right, dutchTilt).normalize();
-        targetLook.copy(planePos).addScaledVector(up, 1.2);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.WINGTIP_ACTION: {
-        isRigidMount = true;
-        targetFov = 72.0; // Wide-angle action rush
-        const wingspanOffset = (this.wingspan ?? 35.8) * 0.48; // Half-span near wingtip
-
-        let localPos = new THREE.Vector3();
-        let localLook = new THREE.Vector3();
-
-        if (this.wingHardpointIndex === 0) {
-          // Left wingtip looking inward across cockpit & fuselage
-          localPos.set(-wingspanOffset, 0.6, -1.0);
-          localLook.set(0, 0.4, 1.0);
-        } else if (this.wingHardpointIndex === 1) {
-          // Right wingtip looking inward
-          localPos.set(wingspanOffset, 0.6, -1.0);
-          localLook.set(0, 0.4, 1.0);
-        } else if (this.wingHardpointIndex === 2) {
-          // Vertical stabilizer tail fin looking forward down spine
-          const tailZ = (this.fuselageLength ?? 39.0) * 0.31;
-          const tailY = (this.fuselageRadiusY ?? 2.1) + ((this.tailFinHeight ?? 6.0) * 0.42);
-          localPos.set(0, tailY, tailZ);
-          localLook.set(0, tailY * 0.1, -25.0);
-        } else {
-          // Belly gear cam: mounted safely outside fuselage looking at landing gear
-          if (this.gearCamOffset) {
-            localPos.copy(this.gearCamOffset);
-            if (this.gearLookTarget) {
-              localLook.copy(this.gearLookTarget);
-            } else {
-              localLook.set(0, -1.0, -1.0);
-            }
-          } else {
-            localPos.set(2.0, -2.5, 4.0);
-            localLook.set(-0.5, -1.8, -2.0);
-          }
-        }
-
-        targetCamPos.copy(planePos)
-          .addScaledVector(right, localPos.x)
-          .addScaledVector(up, localPos.y)
-          .addScaledVector(forward, -localPos.z);
-
-        targetLook.copy(planePos)
-          .addScaledVector(right, localLook.x)
-          .addScaledVector(up, localLook.y)
-          .addScaledVector(forward, -localLook.z);
-
-        // High-speed aerodynamic buffeting jitter (subtle micro-vibration)
-        const shakeMag = (ias / 400.0) * 0.025;
-        const shakeX = Math.sin(this.totalTimer * 42.0) * shakeMag;
-        const shakeY = Math.cos(this.totalTimer * 58.0) * shakeMag;
-        targetCamPos.addScaledVector(right, shakeX).addScaledVector(up, shakeY);
-
-        targetUp.copy(up);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.HIGH_G_BANK_HERO: {
-        isChasingDolly = true;
-        targetFov = 58.0;
-        const bankSign = rollDeg >= 0 ? 1 : -1;
-
-        // Position on upper-outer side of turn
-        targetCamPos.copy(planePos)
-          .addScaledVector(right, -bankSign * 24.0)
-          .addScaledVector(forward, -20.0)
-          .addScaledVector(up, 8.5);
-
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 3.0) targetCamPos.y = gh + 3.0;
-
-        // 30% Dutch tilt roll sync
-        const partialRollRad = THREE.MathUtils.degToRad(rollDeg) * 0.30;
-        targetUp.copy(new THREE.Vector3(0, 1, 0))
-          .addScaledVector(right, Math.sin(partialRollRad))
-          .normalize();
-
-        const gShake = Math.max(0, gForce - 1.0) * 0.035;
-        targetCamPos.add(new THREE.Vector3(
-          Math.sin(this.totalTimer * 50.0) * gShake,
-          Math.cos(this.totalTimer * 65.0) * gShake,
-          0
-        ));
-
-        targetLook.copy(planePos).addScaledVector(up, 1.2);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.TERRAIN_CANYON_SKIM: {
-        const forwardHoriz = new THREE.Vector3(forward.x, 0, forward.z);
-        if (forwardHoriz.lengthSq() > 0.001) forwardHoriz.normalize();
-        else forwardHoriz.set(0, 0, -1);
-        const rightHoriz = new THREE.Vector3(-forwardHoriz.z, 0, forwardHoriz.x);
-        const lateralDist = Math.max(26.0, (this.wingspan ?? 35.8) * 0.80);
-
-        const currentDist = this.camPos.distanceTo(planePos);
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          const lateralSign = Math.random() > 0.5 ? 1 : -1;
-          const targetX = planePos.x + forwardHoriz.x * 140.0 + rightHoriz.x * lateralSign * lateralDist;
-          const targetZ = planePos.z + forwardHoriz.z * 140.0 + rightHoriz.z * lateralSign * lateralDist;
-          const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-          const targetY = Math.max(gh + 3.0, planePos.y - 3.0);
-          this.flybyWorldPos.set(targetX, targetY, targetZ);
-          this.flybySet = true;
-          this.camPos.copy(this.flybyWorldPos);
-        }
-
-        targetCamPos.copy(this.flybyWorldPos);
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 2.5) targetCamPos.y = gh + 2.5;
-        this.camPos.copy(targetCamPos);
-
-        targetFov = THREE.MathUtils.clamp(38.0 + Math.max(0, 140.0 - currentDist) * 0.15, 38.0, 58.0);
-        targetLook.copy(planePos).addScaledVector(up, 1.2);
-        targetUp.set(0, 1, 0);
-
-        const toPlane = planePos.clone().sub(this.camPos);
-        if (toPlane.dot(forwardHoriz) > 18.0 || currentDist < 10.0 || currentDist > 350.0) {
-          this.shotTimer = this.maxShotDuration;
-        }
-        break;
-      }
-
-      case CINEMATIC_SHOTS.TOUCHDOWN_SPOTTER: {
-        const forwardHoriz = new THREE.Vector3(forward.x, 0, forward.z);
-        if (forwardHoriz.lengthSq() > 0.001) forwardHoriz.normalize();
-        else forwardHoriz.set(0, 0, -1);
-        const rightHoriz = new THREE.Vector3(-forwardHoriz.z, 0, forwardHoriz.x);
-        const lateralDist = Math.max(24.0, (this.wingspan ?? 35.8) * 0.70);
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          const lateralSign = Math.random() > 0.5 ? 1 : -1;
-          const targetX = planePos.x + forwardHoriz.x * 55.0 + rightHoriz.x * lateralSign * lateralDist;
-          const targetZ = planePos.z + forwardHoriz.z * 55.0 + rightHoriz.z * lateralSign * lateralDist;
-          const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-          this.flybyWorldPos.set(targetX, gh + 2.2, targetZ);
-          this.flybySet = true;
-          this.camPos.copy(this.flybyWorldPos);
-        }
-
-        targetCamPos.copy(this.flybyWorldPos);
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 1.8) targetCamPos.y = gh + 1.8;
-        this.camPos.copy(targetCamPos);
-
-        targetFov = 42.0;
-        targetLook.copy(planePos).addScaledVector(up, 0.6); // Focused on wheels/gear
-        targetUp.set(0, 1, 0);
-
-        const toPlane = planePos.clone().sub(this.camPos);
-        const currentDist = this.camPos.distanceTo(planePos);
-        if (toPlane.dot(forwardHoriz) > 16.0 || currentDist < 10.0 || this.shotTimer > 4.5) {
-          this.shotTimer = this.maxShotDuration;
-        }
-        break;
-      }
-
-      case CINEMATIC_SHOTS.LEAD_IN_TRACKING: {
-        isChasingDolly = true;
-        targetFov = 52.0;
-        // Positioned ahead of the nose looking backward at the approaching aircraft
-        targetCamPos.copy(planePos)
-          .addScaledVector(forward, 32.0)
-          .addScaledVector(up, 3.5)
-          .addScaledVector(right, 4.0);
-
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 3.0) targetCamPos.y = gh + 3.0;
-
-        targetLook.copy(planePos).addScaledVector(up, 1.0);
-        targetUp.copy(new THREE.Vector3(0, 1, 0)).addScaledVector(up, 0.15).normalize();
-        break;
-      }
-
-      case CINEMATIC_SHOTS.MISSILE_LAUNCH: {
-        // Wing-mounted action cam: the airframe stays rigid in frame while the
-        // missile separates from its rail and tracks away.
-        isRigidMount = true;
-        targetFov = 55.0;
-        const missilePos = this.missileSequence?.lastMissilePos ?? planePos;
-        if (this.missileSequence && this.missileSequence.stationSide == null) {
-          const offset = missilePos.clone().sub(planePos);
-          if (offset.lengthSq() > 1e-6) {
-            this.missileSequence.stationSide = offset.dot(right) >= 0 ? 1 : -1;
-          }
-        }
-        const stationSide = this.missileSequence?.stationSide ?? 1;
-        targetCamPos.copy(planePos)
-          .addScaledVector(right, stationSide * 11.0)
-          .addScaledVector(up, 3.2)
-          .addScaledVector(forward, -5.0);
-        // Hold the aircraft in frame instead of chasing the round away: the
-        // missile crosses the nose, so its smoke reads against the jet.
-        targetLook.copy(planePos).addScaledVector(up, 0.8).addScaledVector(forward, 9.0);
-        targetUp.copy(up);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.MISSILE_TRACK: {
-        // Tight shoulder/airframe POV: ride alongside the missile body looking
-        // straight down its flight path toward the target, sitting forward of
-        // the rocket exhaust nozzle so the view stays crystal clear of smoke.
-        isRigidMount = true;
-        targetFov = 70.0;
-        const sequence = this.missileSequence;
-        const missilePos = sequence?.lastMissilePos ?? planePos;
-        const velocityDir = sequence?.missile?.velocity
-          ? sequence.missile.velocity.clone().normalize()
-          : new THREE.Vector3(0, 0, -1);
-        if (velocityDir.lengthSq() > 1e-6) {
-          this.missileChaseDir.lerp(velocityDir, 1 - Math.exp(-safeDt * 12.0)).normalize();
-        }
-        const dir = this.missileChaseDir;
-        const worldUp = new THREE.Vector3(0, 1, 0);
-        const side = new THREE.Vector3().crossVectors(dir, worldUp);
-        if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-        else side.normalize();
-        const missileUp = new THREE.Vector3().crossVectors(side, dir).normalize();
-        targetCamPos.copy(missilePos)
-          .addScaledVector(dir, 0.20)
-          .addScaledVector(side, 0.36)
-          .addScaledVector(missileUp, 0.36);
-        targetLook.copy(missilePos).addScaledVector(dir, 60.0);
-        targetUp.copy(missileUp);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.BANDIT_POV: {
-        // Over-the-shoulder kill shot: sit behind and beside the targeted
-        // bandit, on the side opposite its bearing to the missile. Zooms out
-        // when the bandit pops chaff/flares so decoy trajectories stay visible,
-        // and swings broadside/ahead on impact to keep both the bandit and its
-        // trailing hit fireball in frame.
-        isRigidMount = true;
-        const sequence = this.missileSequence;
-        const targetPos = sequence?.lastTargetPos ?? this.resolveTargetPosition(sequence?.target, Boolean(sequence?.hitDetected)) ?? planePos;
-        const missilePos = sequence?.lastMissilePos ?? targetPos;
-        const worldUp = new THREE.Vector3(0, 1, 0);
-        const bearing = missilePos.clone().sub(targetPos);
-        bearing.y = 0;
-        const side = new THREE.Vector3();
-        const horizontal = bearing.length();
-        if (horizontal > 1e-2) {
-          bearing.divideScalar(horizontal);
-          side.set(-bearing.z, 0, bearing.x);
-        } else {
-          // Directly above/below or at impact: keep a unit lateral offset so
-          // the camera cannot collapse inside the bandit mesh.
-          bearing.set(0, 0, -1);
-          side.set(1, 0, 0);
-        }
-
-        if (sequence?.hitDetected) {
-          // Follow the hit bandit/wreck from ahead and beside so both the
-          // airframe and the trailing fireball/smoke plume remain in frame.
-          const travelDir = new THREE.Vector3();
-          if (sequence.target?.velocity && sequence.target.velocity.lengthSq() > 1) {
-            travelDir.copy(sequence.target.velocity);
-            travelDir.y = 0;
-          }
-          if (travelDir.lengthSq() < 1e-2 && sequence.hitPos) {
-            travelDir.copy(targetPos).sub(sequence.hitPos);
-            travelDir.y = 0;
-          }
-          if (travelDir.lengthSq() < 1e-2) travelDir.copy(bearing);
-          else travelDir.normalize();
-
-          const travelSide = new THREE.Vector3(-travelDir.z, 0, travelDir.x);
-          targetCamPos.copy(targetPos)
-            .addScaledVector(travelDir, 22.0)
-            .addScaledVector(travelSide, 26.0)
-            .addScaledVector(worldUp, 8.0);
-          targetLook.copy(targetPos)
-            .addScaledVector(travelDir, -14.0)
-            .addScaledVector(worldUp, 1.5);
-          targetFov = 54.0;
-          targetUp.copy(worldUp);
-          break;
-        }
-
-        const range = missilePos.distanceTo(targetPos);
-        const decoys = this.collectBanditDecoys(sequence?.target, targetPos);
-        const decoyZoomOut = decoys.spread * 0.25;
-        const decoySide = decoys.spread * 0.10;
-        const decoyUp = decoys.spread * 0.06;
-
-        // Pull back with range and active chaff/flare spread so the strike and
-        // countermeasure arcs remain readable together.
-        const backM = 18.0 + THREE.MathUtils.clamp(range * 0.006, 0, 14.0) + decoyZoomOut;
-        const sideM = 7.0 + THREE.MathUtils.clamp(range * 0.002, 0, 4.0) + decoySide;
-        targetCamPos.copy(targetPos)
-          .addScaledVector(bearing, -backM)
-          .addScaledVector(side, sideM)
-          .addScaledVector(worldUp, 5.0 + decoyUp);
-
-        // Keep the bandit centred and the incoming bearing (plus decoys) readable.
-        targetLook.copy(targetPos)
-          .addScaledVector(bearing, 6.0)
-          .addScaledVector(worldUp, 1.0);
-        if (decoys.centroid) {
-          targetLook.lerp(decoys.centroid, 0.18);
-        }
-        targetFov = THREE.MathUtils.clamp(46.0 + decoys.spread * 0.08, 46.0, 60.0);
-
-        // Proximity shake rises as the missile closes on the bandit.
-        const proximity = THREE.MathUtils.clamp(1 - range / MISSILE_POV_ENTRY_RANGE_M, 0, 1);
-        const shake = proximity * 0.05;
-        targetCamPos.x += Math.sin(this.totalTimer * 47.0) * shake;
-        targetCamPos.y += Math.cos(this.totalTimer * 61.0) * shake;
-
-        targetUp.copy(worldUp);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.DOGFIGHT_PLAYER_TO_BANDIT: {
-        // Over-the-shoulder view from behind the player's jet toward the bandit
-        // (or the downed bandit's burning wreck during post-hit observation).
-        isChasingDolly = true;
-        targetFov = 52.0;
-        const worldUp = new THREE.Vector3(0, 1, 0);
-        const observingCrash = Boolean(this.crashObserveTarget && this.crashObserveTimer > 0);
-        const bandit = observingCrash
-          ? this.crashObserveTarget
-          : this.nearestAliveTargetToPoint(planePos, targets);
-        const banditPos = this.resolveTargetPosition(bandit, observingCrash);
-        if (banditPos) {
-          const dir = banditPos.clone().sub(planePos);
-          if (dir.lengthSq() > 1e-4) dir.normalize();
-          else dir.copy(forward);
-          const side = new THREE.Vector3().crossVectors(dir, worldUp);
-          if (side.lengthSq() < 1e-4) side.copy(right);
-          else side.normalize();
-          targetCamPos.copy(planePos)
-            .addScaledVector(dir, -20.0)
-            .addScaledVector(side, 6.5)
-            .addScaledVector(worldUp, 4.2);
-          targetLook.copy(banditPos);
-        } else {
-          targetCamPos.copy(planePos)
-            .addScaledVector(forward, -22.0)
-            .addScaledVector(right, 6.0)
-            .addScaledVector(worldUp, 4.5);
-          targetLook.copy(planePos).addScaledVector(forward, 60.0);
-        }
-        targetUp.copy(worldUp);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.DOGFIGHT_BANDIT_TO_PLAYER: {
-        // Over-the-shoulder view from behind the bandit looking toward the player.
-        isRigidMount = true;
-        targetFov = 52.0;
-        const worldUp = new THREE.Vector3(0, 1, 0);
-        const bandit = this.nearestAliveTargetToPoint(planePos, targets);
-        const banditPos = this.resolveTargetPosition(bandit);
-        if (banditPos) {
-          const dir = planePos.clone().sub(banditPos);
-          if (dir.lengthSq() > 1e-4) dir.normalize();
-          else dir.copy(forward).negate();
-          const side = new THREE.Vector3().crossVectors(dir, worldUp);
-          if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-          else side.normalize();
-          const decoys = this.collectBanditDecoys(bandit, banditPos);
-          const decoyZoom = decoys.spread * 0.22;
-          targetCamPos.copy(banditPos)
-            .addScaledVector(dir, -(20.0 + decoyZoom))
-            .addScaledVector(side, 6.5 + decoys.spread * 0.08)
-            .addScaledVector(worldUp, 4.2 + decoys.spread * 0.05);
-          targetLook.copy(planePos);
-          if (decoys.centroid) {
-            targetFov = THREE.MathUtils.clamp(52.0 + decoys.spread * 0.06, 52.0, 62.0);
-          }
-        } else {
-          targetCamPos.copy(planePos)
-            .addScaledVector(forward, 26.0)
-            .addScaledVector(right, 5.0)
-            .addScaledVector(worldUp, 4.0);
-          targetLook.copy(planePos);
-        }
-        targetUp.copy(worldUp);
-        break;
-      }
-
-      case CINEMATIC_SHOTS.DOGFIGHT_FLYBY_PLAYER: {
-        // Cinematic flyby: Player screams past in close foreground; bandit framed in background.
-        const worldUp = new THREE.Vector3(0, 1, 0);
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          this.flybyTarget = this.nearestAliveTargetToPoint(planePos, targets);
-        }
-        let bandit = this.flybyTarget;
-        if (!bandit || !bandit.alive) {
-          bandit = this.nearestAliveTargetToPoint(planePos, targets);
-          this.flybyTarget = bandit;
-        }
-        const banditPos = this.resolveTargetPosition(bandit);
-
-        const forwardHoriz = new THREE.Vector3(forward.x, 0, forward.z);
-        if (forwardHoriz.lengthSq() > 0.001) forwardHoriz.normalize();
-        else forwardHoriz.set(0, 0, -1);
-        const rightHoriz = new THREE.Vector3(-forwardHoriz.z, 0, forwardHoriz.x);
-
-        const ias = flightState.iasKnots ?? 250;
-        const speedMps = Math.max(60.0, ias * 0.514444);
-        const aheadDist = THREE.MathUtils.clamp(speedMps * 0.75, 80.0, 180.0);
-        const lateralDist = Math.max(20.0, Math.min(36.0, (this.wingspan ?? 15.0) * 1.6));
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          let lateralSign = 1;
-          if (banditPos) {
-            // Offset camera to opposite side of bandit so line-of-sight from camera to player
-            // has the bandit naturally framed in the background behind/beside the player.
-            const toBanditH = new THREE.Vector3(banditPos.x - planePos.x, 0, banditPos.z - planePos.z);
-            const banditSideDot = toBanditH.dot(rightHoriz);
-            lateralSign = banditSideDot >= 0 ? -1 : 1;
-          } else {
-            lateralSign = Math.random() > 0.5 ? 1 : -1;
-          }
-
-          const targetX = planePos.x + forwardHoriz.x * aheadDist + rightHoriz.x * lateralSign * lateralDist;
-          const targetZ = planePos.z + forwardHoriz.z * aheadDist + rightHoriz.z * lateralSign * lateralDist;
-          const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-          const targetY = Math.max(gh + 4.0, planePos.y - 3.0);
-          this.flybyWorldPos.set(targetX, targetY, targetZ);
-          this.flybySet = true;
-          this.camPos.copy(this.flybyWorldPos);
-        }
-
-        // Cinematic slow camera drift
-        this.flybyWorldPos.y += 0.20 * safeDt;
-        targetCamPos.copy(this.flybyWorldPos);
-
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 2.5) targetCamPos.y = gh + 2.5;
-        this.camPos.copy(targetCamPos);
-
-        const playerLook = planePos.clone().addScaledVector(up, 1.0);
-        const toPlayer = playerLook.clone().sub(this.camPos);
-        const currentDist = toPlayer.length();
-        const dirToPlayer = toPlayer.clone().normalize();
-
-        if (banditPos) {
-          const toBandit = banditPos.clone().sub(this.camPos);
-          const dirToBandit = toBandit.clone().normalize();
-          const angleBetween = dirToPlayer.angleTo(dirToBandit);
-
-          if (angleBetween < Math.PI * 0.55) {
-            // Direction-based slerp interpolation ensures foreground subject is NEVER pushed out of frame
-            const angularWeight = currentDist > 45.0
-              ? THREE.MathUtils.clamp(0.24, 0.08, 0.32)
-              : THREE.MathUtils.clamp((currentDist / 180.0) * 0.24, 0.04, 0.24);
-            const camDir = dirToPlayer.clone().lerp(dirToBandit, angularWeight).normalize();
-            targetLook.copy(this.camPos).addScaledVector(camDir, Math.max(currentDist, 50.0));
-
-            // Guarantee viewport comfortably bounds both foreground and background subjects
-            const angleToPlayer = camDir.angleTo(dirToPlayer);
-            const angleToBandit = camDir.angleTo(dirToBandit);
-            const maxAngleDeg = (Math.max(angleToPlayer, angleToBandit) * 180) / Math.PI;
-
-            const passWiden = Math.max(0, 140.0 - currentDist) * 0.18;
-            targetFov = THREE.MathUtils.clamp(Math.max(42.0, maxAngleDeg * 2.25 + 6.0) + passWiden, 42.0, 78.0);
-          } else {
-            targetLook.copy(playerLook);
-            targetFov = THREE.MathUtils.clamp(38.0 + Math.max(0, 160.0 - currentDist) * 0.18, 38.0, 68.0);
-          }
-        } else {
-          targetLook.copy(playerLook);
-          targetFov = THREE.MathUtils.clamp(38.0 + Math.max(0, 160.0 - currentDist) * 0.18, 38.0, 68.0);
-        }
-        targetUp.copy(worldUp);
-
-        // Exit trigger: when aircraft roars past camera plane by > 22m or moves out of range
-        const toPlane = planePos.clone().sub(this.camPos);
-        const passedAhead = toPlane.dot(forwardHoriz);
-        if (this.shotTimer >= 1.2 && (passedAhead > 22.0 || currentDist < 8.0 || currentDist > 450.0)) {
-          this.shotTimer = this.maxShotDuration;
-        }
-        break;
-      }
-
-      case CINEMATIC_SHOTS.DOGFIGHT_FLYBY_BANDIT: {
-        // Cinematic flyby: Bandit screams past in close foreground; player framed in background.
-        const worldUp = new THREE.Vector3(0, 1, 0);
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          this.flybyTarget = this.nearestAliveTargetToPoint(planePos, targets);
-        }
-        let bandit = this.flybyTarget;
-        if (!bandit || !bandit.alive) {
-          bandit = this.nearestAliveTargetToPoint(planePos, targets);
-          this.flybyTarget = bandit;
-        }
-        const banditPos = this.resolveTargetPosition(bandit);
-
-        if (!bandit || !banditPos) {
-          targetCamPos.copy(planePos).addScaledVector(forward, -22.0).addScaledVector(right, 6.0).addScaledVector(worldUp, 4.5);
-          targetLook.copy(planePos);
-          targetUp.copy(worldUp);
-          targetFov = 52.0;
-          break;
-        }
-
-        const banditFwd = this.resolveTargetForward(bandit);
-        const banditFwdH = new THREE.Vector3(banditFwd.x, 0, banditFwd.z);
-        if (banditFwdH.lengthSq() > 0.001) banditFwdH.normalize();
-        else banditFwdH.set(0, 0, -1);
-        const banditSideH = new THREE.Vector3(-banditFwdH.z, 0, banditFwdH.x);
-
-        const banditSpeed = (bandit.velocity && bandit.velocity.lengthSq() > 1.0) ? bandit.velocity.length() : 180.0;
-        const aheadDist = THREE.MathUtils.clamp(banditSpeed * 0.75, 80.0, 180.0);
-        const lateralDist = 26.0;
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          const toPlayerH = new THREE.Vector3(planePos.x - banditPos.x, 0, planePos.z - banditPos.z);
-          const playerSideDot = toPlayerH.dot(banditSideH);
-          const lateralSign = playerSideDot >= 0 ? -1 : 1;
-
-          const targetX = banditPos.x + banditFwdH.x * aheadDist + banditSideH.x * lateralSign * lateralDist;
-          const targetZ = banditPos.z + banditFwdH.z * aheadDist + banditSideH.z * lateralSign * lateralDist;
-          const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-          const targetY = Math.max(gh + 4.0, banditPos.y - 3.0);
-          this.flybyWorldPos.set(targetX, targetY, targetZ);
-          this.flybySet = true;
-          this.camPos.copy(this.flybyWorldPos);
-        }
-
-        this.flybyWorldPos.y += 0.20 * safeDt;
-        targetCamPos.copy(this.flybyWorldPos);
-
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 2.5) targetCamPos.y = gh + 2.5;
-        this.camPos.copy(targetCamPos);
-
-        const decoys = this.collectBanditDecoys(bandit, banditPos);
-        const banditLook = banditPos.clone();
-        if (decoys.centroid) banditLook.lerp(decoys.centroid, 0.15);
-
-        const toBandit = banditLook.clone().sub(this.camPos);
-        const currentDist = toBandit.length();
-        const dirToBandit = toBandit.clone().normalize();
-
-        if (planePos) {
-          const toPlayer = planePos.clone().sub(this.camPos);
-          const dirToPlayer = toPlayer.clone().normalize();
-          const angleBetween = dirToBandit.angleTo(dirToPlayer);
-
-          if (angleBetween < Math.PI * 0.55) {
-            const angularWeight = currentDist > 45.0
-              ? THREE.MathUtils.clamp(0.24, 0.08, 0.32)
-              : THREE.MathUtils.clamp((currentDist / 180.0) * 0.24, 0.04, 0.24);
-            const camDir = dirToBandit.clone().lerp(dirToPlayer, angularWeight).normalize();
-            targetLook.copy(this.camPos).addScaledVector(camDir, Math.max(currentDist, 50.0));
-
-            const angleToBandit = camDir.angleTo(dirToBandit);
-            const angleToPlayer = camDir.angleTo(dirToPlayer);
-            const maxAngleDeg = (Math.max(angleToBandit, angleToPlayer) * 180) / Math.PI;
-
-            const passWiden = Math.max(0, 140.0 - currentDist) * 0.18 + decoys.spread * 0.06;
-            targetFov = THREE.MathUtils.clamp(Math.max(42.0, maxAngleDeg * 2.25 + 6.0) + passWiden, 42.0, 78.0);
-          } else {
-            targetLook.copy(banditLook);
-            targetFov = THREE.MathUtils.clamp(38.0 + Math.max(0, 160.0 - currentDist) * 0.18 + decoys.spread * 0.06, 38.0, 68.0);
-          }
-        } else {
-          targetLook.copy(banditLook);
-          targetFov = THREE.MathUtils.clamp(38.0 + Math.max(0, 160.0 - currentDist) * 0.18, 38.0, 68.0);
-        }
-        targetUp.copy(worldUp);
-
-        const toBanditVec = banditPos.clone().sub(this.camPos);
-        const passedAhead = toBanditVec.dot(banditFwdH);
-        if (this.shotTimer >= 1.2 && (passedAhead > 22.0 || currentDist < 8.0 || currentDist > 450.0)) {
-          this.shotTimer = this.maxShotDuration;
-        }
-        break;
-      }
-
-      case CINEMATIC_SHOTS.MISSILE_FLYBY_BANDIT: {
-        // Cinematic flyby: Bandit screams past in close foreground; chasing missile framed in background!
-        const worldUp = new THREE.Vector3(0, 1, 0);
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          this.flybyTarget = this.nearestAliveTargetToPoint(planePos, targets);
-          this.flybyMissile = this.findActiveChasingMissile(this.flybyTarget, missiles);
-        }
-        let bandit = this.flybyTarget;
-        if (!bandit || !bandit.alive) {
-          bandit = this.nearestAliveTargetToPoint(planePos, targets);
-          this.flybyTarget = bandit;
-        }
-        const banditPos = this.resolveTargetPosition(bandit);
-
-        let chasingMissile = this.flybyMissile;
-        if (!chasingMissile || !chasingMissile.alive) {
-          chasingMissile = this.findActiveChasingMissile(bandit, missiles);
-          this.flybyMissile = chasingMissile;
-        }
-
-        if (!bandit || !banditPos) {
-          targetCamPos.copy(planePos).addScaledVector(forward, -22.0).addScaledVector(right, 6.0).addScaledVector(worldUp, 4.5);
-          targetLook.copy(planePos);
-          targetUp.copy(worldUp);
-          targetFov = 52.0;
-          break;
-        }
-
-        const banditFwd = this.resolveTargetForward(bandit);
-        const banditFwdH = new THREE.Vector3(banditFwd.x, 0, banditFwd.z);
-        if (banditFwdH.lengthSq() > 0.001) banditFwdH.normalize();
-        else banditFwdH.set(0, 0, -1);
-        const banditSideH = new THREE.Vector3(-banditFwdH.z, 0, banditFwdH.x);
-
-        const banditSpeed = (bandit.velocity && bandit.velocity.lengthSq() > 1.0) ? bandit.velocity.length() : 180.0;
-        const aheadDist = THREE.MathUtils.clamp(banditSpeed * 0.70, 75.0, 160.0);
-        const lateralDist = 24.0;
-
-        const missilePos = chasingMissile?.position ?? null;
-
-        if (!this.flybySet || this.flybyWorldPos.lengthSq() < 1) {
-          let lateralSign = 1;
-          if (missilePos) {
-            const toMissileH = new THREE.Vector3(missilePos.x - banditPos.x, 0, missilePos.z - banditPos.z);
-            const missileSideDot = toMissileH.dot(banditSideH);
-            lateralSign = missileSideDot >= 0 ? -1 : 1;
-          } else {
-            const toPlayerH = new THREE.Vector3(planePos.x - banditPos.x, 0, planePos.z - banditPos.z);
-            lateralSign = toPlayerH.dot(banditSideH) >= 0 ? -1 : 1;
-          }
-
-          const targetX = banditPos.x + banditFwdH.x * aheadDist + banditSideH.x * lateralSign * lateralDist;
-          const targetZ = banditPos.z + banditFwdH.z * aheadDist + banditSideH.z * lateralSign * lateralDist;
-          const gh = Math.max(0, queryGroundHeight(targetX, targetZ));
-          const targetY = Math.max(gh + 4.0, banditPos.y - 3.0);
-          this.flybyWorldPos.set(targetX, targetY, targetZ);
-          this.flybySet = true;
-          this.camPos.copy(this.flybyWorldPos);
-        }
-
-        this.flybyWorldPos.y += 0.20 * safeDt;
-        targetCamPos.copy(this.flybyWorldPos);
-
-        const gh = Math.max(0, queryGroundHeight(targetCamPos.x, targetCamPos.z));
-        if (targetCamPos.y < gh + 2.5) targetCamPos.y = gh + 2.5;
-        this.camPos.copy(targetCamPos);
-
-        const decoys = this.collectBanditDecoys(bandit, banditPos);
-        const banditLook = banditPos.clone();
-        if (decoys.centroid) banditLook.lerp(decoys.centroid, 0.15);
-
-        const toBandit = banditLook.clone().sub(this.camPos);
-        const currentDist = toBandit.length();
-        const dirToBandit = toBandit.clone().normalize();
-
-        if (missilePos) {
-          const toMissile = missilePos.clone().sub(this.camPos);
-          const dirToMissile = toMissile.clone().normalize();
-          const angleBetween = dirToBandit.angleTo(dirToMissile);
-
-          if (angleBetween < Math.PI * 0.55) {
-            const angularWeight = currentDist > 40.0
-              ? 0.22
-              : THREE.MathUtils.clamp((currentDist / 180.0) * 0.22, 0.04, 0.22);
-            const camDir = dirToBandit.clone().lerp(dirToMissile, angularWeight).normalize();
-            targetLook.copy(this.camPos).addScaledVector(camDir, Math.max(currentDist, 50.0));
-
-            const angleToBandit = camDir.angleTo(dirToBandit);
-            const angleToMissile = camDir.angleTo(dirToMissile);
-            const maxAngleDeg = (Math.max(angleToBandit, angleToMissile) * 180) / Math.PI;
-
-            const passWiden = Math.max(0, 140.0 - currentDist) * 0.18 + decoys.spread * 0.06;
-            targetFov = THREE.MathUtils.clamp(Math.max(44.0, maxAngleDeg * 2.25 + 6.0) + passWiden, 44.0, 78.0);
-          } else {
-            targetLook.copy(banditLook);
-            targetFov = THREE.MathUtils.clamp(38.0 + Math.max(0, 160.0 - currentDist) * 0.18 + decoys.spread * 0.06, 38.0, 68.0);
-          }
-        } else {
-          targetLook.copy(banditLook).lerp(planePos, 0.2);
-          targetFov = THREE.MathUtils.clamp(44.0 + Math.max(0, 140.0 - currentDist) * 0.18, 44.0, 68.0);
-        }
-        targetUp.copy(worldUp);
-
-        const toBanditVec = banditPos.clone().sub(this.camPos);
-        const passedAhead = toBanditVec.dot(banditFwdH);
-        if (this.shotTimer >= 1.2 && (passedAhead > 22.0 || currentDist < 8.0 || currentDist > 450.0)) {
-          this.shotTimer = this.maxShotDuration;
-        }
-        break;
-      }
-
-      case CINEMATIC_SHOTS.COCKPIT_HERO:
-      default: {
-        isRigidMount = true;
-        targetFov = 58.0;
-        // Canopy-top dorsal spine action cam mounted above the cockpit looking forward over nose
-        const canopyY = (this.captainEyePos?.y ?? 0.85) + (this.fuselageRadiusY ? this.fuselageRadiusY * 0.65 : 1.35);
-        const canopyZ = (this.captainEyePos?.z ?? -12.35) + 0.6;
-        const sideOffset = (this.captainEyePos?.x ?? -0.39) * 0.6;
-
-        targetCamPos.copy(planePos)
-          .addScaledVector(right, sideOffset)
-          .addScaledVector(up, canopyY)
-          .addScaledVector(forward, -canopyZ);
-
-        targetLook.copy(planePos)
-          .addScaledVector(right, sideOffset * 0.3)
-          .addScaledVector(up, canopyY - 0.35)
-          .addScaledVector(forward, -canopyZ + 30.0);
-
-        // Aerodynamic high-speed micro-vibrations
-        const shakeMag = (ias / 400.0) * 0.02;
-        const shakeX = Math.sin(this.totalTimer * 48.0) * shakeMag;
-        const shakeY = Math.cos(this.totalTimer * 62.0) * shakeMag;
-        targetCamPos.addScaledVector(right, shakeX).addScaledVector(up, shakeY);
-
-        targetUp.copy(up);
-        break;
-      }
-    }
+    // Extract aircraft coordinate axes into scratch vectors
+    const forward = this._forward.set(0, 0, -1).applyQuaternion(planeQuat);
+    const right = this._right.set(1, 0, 0).applyQuaternion(planeQuat);
+    const up = this._up.set(0, 1, 0).applyQuaternion(planeQuat);
+
+    const shotOut = this._shotOut;
+    shotOut.targetCamPos.set(0, 0, 0);
+    shotOut.targetLook.copy(planePos).addScaledVector(up, 1.2);
+    shotOut.targetUp.set(0, 1, 0);
+    shotOut.targetFov = 50.0;
+    shotOut.isRigidMount = false;
+    shotOut.isChasingDolly = false;
+
+    const shotCtx = {
+      safeDt,
+      planePos,
+      forward,
+      right,
+      up,
+      flightState,
+      ias: flightState.iasKnots ?? 150,
+      gForce: flightState.gForce ?? 1.0,
+      rollDeg: flightState.rollDeg ?? 0,
+      onGround: Boolean(flightState.onGround),
+      queryGroundHeight,
+      missiles,
+      targets,
+    };
+    const handler = CINEMATIC_SHOT_HANDLERS[this.currentShotType]
+      ?? CINEMATIC_SHOT_HANDLERS[CINEMATIC_SHOTS.COCKPIT_HERO];
+    handler(this, shotCtx, shotOut);
+
+    const { targetCamPos, targetLook, targetUp, isRigidMount, isChasingDolly } = shotOut;
+    let { targetFov } = shotOut;
 
     // Ensure targetCamPos is strictly clear of the aircraft fuselage envelope
     this.enforceFuselageClearance(targetCamPos, planePos, planeQuat);

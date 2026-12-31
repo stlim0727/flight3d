@@ -35,7 +35,7 @@ import {
   saveSavedScenario,
 } from '../config/flightSelection.js';
 import { setMapAttributionSource } from '../ui/mapAttribution.js';
-import { applyMD500SpawnState } from '../physics/md500Spawn.js';
+import { syncHelicopterSpawn } from './helicopterDynamicsAdapter.js';
 import { FLOW } from '../ui/GameFlowController.js';
 import { resetFlightSessionState } from './flightSessionState.js';
 
@@ -577,14 +577,7 @@ class PresetSpawnerMethods {
       }
     }
 
-    if (this.currentAircraftId === 'MD500' && this.helicopterPhysics) {
-      const groundHeightAt = (x, z) =>
-        this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
-        ?? this.getWorldProvider?.()?.getTerrainHeight(x, z)
-        ?? this.currentTerrain?.getHeight?.(x, z)
-        ?? 0;
-      applyMD500SpawnState(this, groundHeightAt, { isGroundHint: isGroundSpawn });
-    }
+    syncHelicopterSpawn(this, { isGroundHint: isGroundSpawn });
 
     this.multiplayer?.respawn();
     this.renderPose.reset(this.position, this.quaternion);
@@ -659,14 +652,7 @@ class PresetSpawnerMethods {
     this.applyComputedTrim();
     if (state !== 'runway') this.engines.settleSpool();
     this.refreshTakeoffPerformance();
-    if (this.currentAircraftId === 'MD500' && this.helicopterPhysics) {
-      const groundHeightAt = (x, z) =>
-        this.ensureGroundSurfaceQueries?.()?.getGroundHeight?.(x, z)
-        ?? this.getWorldProvider?.()?.getTerrainHeight(x, z)
-        ?? this.currentTerrain?.getHeight?.(x, z)
-        ?? 0;
-      applyMD500SpawnState(this, groundHeightAt, { isGroundHint: state === 'runway' });
-    }
+    syncHelicopterSpawn(this, { isGroundHint: state === 'runway' });
     this.aircraft.group.position.copy(this.position);
     this.aircraft.group.quaternion.copy(this.quaternion);
     this.aircraft.group.updateMatrixWorld(true);

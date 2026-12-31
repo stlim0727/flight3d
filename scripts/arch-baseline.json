@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "description": "Ratchet upper-bound thresholds for Flight3d architecture metrics. Lower is better.",
+  "thresholds": {
+    "fileSCCCount": 0,
+    "layerViolationsCount": 10,
+    "aircraftCmpOutsideConfig": 42,
+    "aircraftCmpTotal": 74,
+    "maxCyclomaticComplexity": 74,
+    "maxCognitiveComplexity": 110,
+    "functionsWithCC_GE_25": 43,
+    "functionsWithLoc_GE_200": 44
+  }
+}
