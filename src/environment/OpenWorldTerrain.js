@@ -1121,7 +1121,9 @@ export class OpenWorldTerrain {
       ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
     if (height === undefined) return undefined;
     const water = tile.water ? sampleWaterMask(tile.water, fx, fy) : height <= 0;
-    return { height: Math.max(0, height), water };
+    // Match the terrain vertex shader clamp (and roads/green space) on dry land so
+    // aircraft skids/wheels do not sink below the rendered surface on low-lying airports.
+    return { height: water ? Math.max(0, height) : Math.max(OPEN_WORLD_RENDER_MIN_Y, height), water };
   }
 
   sampleCoarseHeight(tile, x, z, fx, fy, unblended) {
