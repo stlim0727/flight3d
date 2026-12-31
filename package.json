@@ -82,7 +82,7 @@
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@mapbox/vector-tile": "^3.0.0",
-    "@stlim0727/flightsim-core": "github:stlim0727/flightsim-core#37d793184eccc75497289f8c39b3c4627797302f",
+    "@stlim0727/flightsim-core": "github:stlim0727/flightsim-core#1d102cb680c1265c51e75e11534218f0cba93e9f",
     "pbf": "^5.2.0",
     "peerjs": "1.5.5",
     "pmtiles": "^4.5.0",
