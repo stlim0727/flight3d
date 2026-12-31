@@ -1115,7 +1115,9 @@ export class OpenWorldTerrain {
     // and the levelled bed would otherwise need the slower triangle search.
     const lakeLevel = this.lakes.levelAt(x, z);
     if (lakeLevel !== undefined) return { height: lakeLevel, water: true, lake: true };
-    const height = (tile.dem && streamedDemHeight(tile.dem, fx, fy))
+    // Physical contact must match the mesh actually rendered on screen: use native DEM
+    // only where demPatch is mounted and covers (fx, fy); otherwise sample fullGeometry.
+    const height = (tile.dem && tile.demPatch && tile.demRect && streamedDemHeight(tile.dem, fx, fy, tile.demRect))
       ?? this.sampleCoarseHeight(tile, x, z, fx, fy, unblended);
     if (height === undefined) return undefined;
     const water = tile.water ? sampleWaterMask(tile.water, fx, fy) : height <= 0;

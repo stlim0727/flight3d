@@ -60,9 +60,12 @@ function vertexHeight(dem, col, row) {
   return rasterHeight(dem.sources, col, row);
 }
 
-export function streamedDemHeight(dem, fx, fy) {
+export function streamedDemHeight(dem, fx, fy, activeRect = null) {
   const x = fx * size, y = fy * size;
   const col = Math.min(size - 1, Math.floor(x)), row = Math.min(size - 1, Math.floor(y));
+  if (activeRect && (col < activeRect[0] || col >= activeRect[2] || row < activeRect[1] || row >= activeRect[3])) {
+    return undefined;
+  }
   if (!regular(dem, col, row)) return undefined;
   const u = x - col, v = y - row;
   const ne = vertexHeight(dem, col + 1, row), sw = vertexHeight(dem, col, row + 1);
@@ -101,6 +104,7 @@ function restoreStreamedDetail(tile) {
   tile.demPatch.removeFromParent();
   tile.demPatch.geometry.dispose();
   tile.demPatch = null;
+  tile.demRect = null;
   tile.fullGeometry.index.array.set(tile.demBaseIndex);
   tile.fullGeometry.index.needsUpdate = true;
   tile.demBaseIndex = null;
@@ -178,6 +182,7 @@ export function updateStreamedDetail(tile, rect) {
   geometry.computeVertexNormals();
   tile.demPatch = new THREE.Mesh(geometry, tile.mesh.material);
   tile.demPatch.receiveShadow = tile.mesh.receiveShadow;
+  tile.demRect = rect;
   tile.mesh.add(tile.demPatch);
   // Mask only ordinary source cells. Retain the index layout of runway and
   // protected-area fragments for height queries until this tile is released.
