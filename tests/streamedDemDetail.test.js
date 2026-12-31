@@ -42,20 +42,25 @@ test('native ridge is both visible and sensed, and remains authoritative through
     const before = tile.fullGeometry.index.array.slice();
     const [px, pz] = point(world, 137, 131.25);
     assert.equal(rendered(world, px, pz), 100);
-    const assertContact = () => {
-      assert.ok(Math.abs(world.sampleContact(px, pz).height - 230) < 0.01);
-      assert.deepEqual(world.sampleContact(px, pz), world.sample(px, pz));
+    const assertContactMatchesRendered = () => {
+      assert.ok(Math.abs(world.sampleContact(px, pz).height - rendered(world, px, pz)) < 0.01);
+    };
+    const assertSensorSeesRidge = () => {
+      assert.ok(Math.abs(world.sample(px, pz).height - 230) < 0.01);
       assert.equal(world.sampleRaw(px, pz), world.sample(px, pz).height);
     };
     for (const quality of ['balanced', 'high', 'performance', 'ultraLow', 'balanced']) {
       moveEye(world, 135, 131, quality);
-      assertContact();
+      assertSensorSeesRidge();
+      assertContactMatchesRendered();
       if (quality === 'balanced' || quality === 'high') {
         assert.ok(Math.abs(rendered(world, px, pz) - 230) < 0.01);
+        assert.ok(Math.abs(world.sampleContact(px, pz).height - 230) < 0.01);
         assert.ok(tile.demPatch.geometry.attributes.position.count <= (quality === 'high' ? 161 ** 2 : 97 ** 2));
       } else {
         assert.deepEqual(tile.fullGeometry.index.array, before);
         assert.equal(rendered(world, px, pz), 100);
+        assert.equal(world.sampleContact(px, pz).height, 100);
       }
     }
     const [startX, startZ] = point(world, 134, 131.25);
@@ -66,11 +71,14 @@ test('native ridge is both visible and sensed, and remains authoritative through
     assert.equal(hit.status, 'available');
     assert.ok(hit.rangeM.mean < px - startX);
     await world.load(address);
-    assertContact();
+    assertSensorSeesRidge();
+    assertContactMatchesRendered();
     assert.ok(Math.abs(rendered(world, px, pz) - 230) < 0.01);
     moveEye(world, 6, 6, 'balanced');
-    assertContact();
+    assertSensorSeesRidge();
+    assertContactMatchesRendered();
     assert.equal(rendered(world, px, pz), 100);
+    assert.equal(world.sampleContact(px, pz).height, 100);
     world.release(address.key, world.tiles.get(address.key));
     assert.equal(world.sampleContact(px, pz), undefined);
   } finally { world.dispose(); }
