@@ -41,6 +41,7 @@ export class MD500 {
     this.glassMeshes = [];
     this.interiorClutterMeshes = [];
     this.isCrashed = false;
+    this.tailRotorDamaged = false;
     this.isCockpit = false;
     this.lightsOn = true;
     this.flatShading = false;
@@ -282,6 +283,10 @@ export class MD500 {
       this.mainRotor.rotation.y = this.fallbackMainAngle;
     }
 
+    if (state.tailRotorFailed && !this.tailRotorDamaged) {
+      this.triggerTailRotorDamage();
+    }
+
     if (typeof state.tailRotorAngle === 'number') {
       if (this.tailRotor) this.tailRotor.rotation.x = state.tailRotorAngle;
     } else if (this.tailRotor) {
@@ -379,8 +384,15 @@ export class MD500 {
     }
   }
 
+  triggerTailRotorDamage() {
+    if (this.tailRotorDamaged) return;
+    this.tailRotorDamaged = true;
+    if (this.tailRotor) this.tailRotor.visible = false;
+  }
+
   resetCrashVisuals() {
     this.isCrashed = false;
+    this.tailRotorDamaged = false;
     this.lightsGroup.visible = this.lightsOn;
     if (this.weaponsGroup) this.weaponsGroup.visible = this.weaponsArmed;
     if (this.mainRotor) this.mainRotor.visible = true;

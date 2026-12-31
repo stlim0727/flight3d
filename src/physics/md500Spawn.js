@@ -75,10 +75,13 @@ export function applyMD500SpawnState(sim, groundHeightAt = () => 0, { isGroundHi
     : [0, 0, 0, 1];
   heli.angularVelocity = [0, 0, 0];
   heli.engineOn = true;
+  if (heli.tailRotorFailed) heli.yawAssist = true;
+  heli.tailRotorFailed = false;
   heli.rotorOmega = heli.omegaNominal;
   heli.agl = state.agl;
   heli.onGround = state.onGround;
   heli.clearForceTrim?.();
+  if (sim.telemetry) sim.telemetry.tailRotorFailed = false;
   sim._prevHeliGroundY = Number.isFinite(groundY) ? groundY : 0;
 
   if (sim.controls) {

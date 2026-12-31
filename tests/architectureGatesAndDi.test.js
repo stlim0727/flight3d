@@ -133,7 +133,7 @@ describe('helicopterDynamicsAdapter (OCP/DIP)', () => {
     assert.deepEqual(heli.lastControls, { collective: 0, elevator: 0, aileron: 0, rudder: 0 });
   });
 
-  it('dispatches rotor strike crash with injected detector', () => {
+  it('dispatches rotor strike crash for severe tail-rotor impact', () => {
     const heli = createFakeHeliPhysics();
     const sim = createStubHeliSim({ helicopterPhysics: heli });
 
@@ -141,6 +141,7 @@ describe('helicopterDynamicsAdapter (OCP/DIP)', () => {
       detectRotorStrike: () => ({
         reason: 'tail-rotor-strike',
         type: 'ROTOR_STRIKE',
+        tiltDeg: 55,
         point: { x: 1, y: 0, z: -20 },
         normal: { x: 0, y: 1, z: 0 },
       }),
@@ -152,6 +153,45 @@ describe('helicopterDynamicsAdapter (OCP/DIP)', () => {
     assert.equal(sim._crashCalls[0].info.message, 'Tail rotor ground strike');
     assert.equal(sim._visualCalls.length, 1);
     assert.equal(heli.engineOn, false);
+  });
+
+  it('survives grazing tail-rotor strike, disables anti-torque, and triggers partial damage once', () => {
+    const tailDamageCalls = [];
+    const heli = createFakeHeliPhysics();
+    heli.angularVelocity = [0, 0, 0];
+    heli.yawAssist = true;
+    const sim = createStubHeliSim({ helicopterPhysics: heli });
+    sim.aircraft.triggerTailRotorDamage = (payload) => tailDamageCalls.push(payload);
+
+    const grazingStrike = {
+      reason: 'tail-rotor-strike',
+      type: 'ROTOR_STRIKE',
+      tiltDeg: 14,
+      point: { x: 0, y: 0, z: -15 },
+      normal: { x: 0, y: 1, z: 0 },
+    };
+
+    stepHelicopterDynamics(sim, 0.016, { getGroundHeight: () => 0 }, {
+      detectRotorStrike: () => grazingStrike,
+      applySpawnState: () => {},
+    });
+    const yAfterFirst = sim.position.y;
+    const pitchRateAfterFirst = sim.angularVelocity.x;
+
+    stepHelicopterDynamics(sim, 0.016, { getGroundHeight: () => 0 }, {
+      detectRotorStrike: () => grazingStrike,
+      applySpawnState: () => {},
+    });
+
+    assert.equal(sim._crashCalls.length, 0);
+    assert.equal(sim._visualCalls.length, 0);
+    assert.equal(heli.engineOn, true);
+    assert.equal(heli.tailRotorFailed, true);
+    assert.equal(heli.yawAssist, false);
+    assert.equal(sim.telemetry.tailRotorFailed, true);
+    assert.equal(tailDamageCalls.length, 1);
+    assert.ok(heli.position[1] > 12, `expected tail-stinger bounce lift, got y=${heli.position[1]}`);
+    assert.ok(pitchRateAfterFirst < 0, `expected nose-level pitch nudge, got ${pitchRateAfterFirst}`);
   });
 
   it('syncHelicopterSpawn delegates only for helicopter aircraft with active physics', () => {

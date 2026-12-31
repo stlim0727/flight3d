@@ -31,6 +31,16 @@ export function clearFlightCrashState(sim) {
   sim.aircraftDents?.reset?.();
   sim.aircraftDentsPending = false;
   if (sim.telemetry) sim.telemetry.obstacleContact = null;
+  if (sim.helicopterPhysics) {
+    if (sim.helicopterPhysics.tailRotorFailed) sim.helicopterPhysics.yawAssist = true;
+    sim.helicopterPhysics.tailRotorFailed = false;
+  }
+  if (sim.helicopterRealismState) {
+    sim.helicopterRealismState.tailRotorFailed = false;
+    sim.helicopterRealismState.overTorqueFailed = false;
+    sim.helicopterRealismState.overTorqueStress = 0;
+  }
+  if (sim.telemetry) sim.telemetry.tailRotorFailed = false;
   // A local reset clears its whole crash scene at once (#1383); only remote
   // aircraft keep their wreck smoke for its 30 s.
   sim.explosionSystem?.clear?.({ keepRemote: true });
