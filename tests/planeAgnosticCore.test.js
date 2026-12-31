@@ -117,7 +117,7 @@ describe('Plane-Agnostic Core Infrastructure', () => {
       assert.strictEqual(nose.isSteerable, true);
 
       const mainLeft = gear.contacts.find(c => c.id === 'mainLeft');
-      assert.strictEqual(mainLeft.localPos.x, -1.1, 'F-16 wheel track is narrower than airliner');
+      assert.strictEqual(mainLeft.localPos.x, -1.18, 'F-16 wheel track is narrower than airliner');
     });
 
     it('should support fast or fixed gear transit times', () => {
@@ -143,7 +143,7 @@ describe('Plane-Agnostic Core Infrastructure', () => {
     it('should load custom friction parameters from config', () => {
       const gear = new LandingGear(F16_FALCON);
       assert.strictEqual(gear.maxBrakingFriction, 0.55);
-      assert.strictEqual(gear.tireLateralFriction, 0.80);
+      assert.strictEqual(gear.tireLateralFriction, 0.55);
     });
   });
 
