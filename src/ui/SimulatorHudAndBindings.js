@@ -270,6 +270,8 @@ class SimulatorHudAndBindingsMethods {
     const elAlt = byId('hud-alt');
     const elHdg = byId('hud-hdg');
     const elVsi = byId('hud-vsi');
+    const elMpsSpd = byId('hud-mps-spd');
+    const elMpsVsi = byId('hud-mps-vsi');
     const elN1 = byId('hud-n1');
     const elFlaps = byId('hud-flaps');
     const elGear = byId('hud-gear');
@@ -301,6 +303,11 @@ class SimulatorHudAndBindingsMethods {
     setTextIfChanged(elAlt, `${Math.round(this.telemetry.altitudeFt)} FT`);
     setTextIfChanged(elHdg, `${Math.round(this.telemetry.headingDeg).toString().padStart(3, '0')}°`);
     setTextIfChanged(elVsi, `${Math.round(this.telemetry.vsiFpm)} FPM`);
+    const iasMps = Math.max(0, this.telemetry.iasKnots || 0) * 0.514444;
+    const vsiMps = (this.telemetry.vsiFpm || 0) * 0.00508;
+    const vsiSign = vsiMps >= 0.05 ? '+' : vsiMps <= -0.05 ? '-' : '';
+    setTextIfChanged(elMpsSpd, `${iasMps.toFixed(1)} m/s`);
+    setTextIfChanged(elMpsVsi, `${vsiSign}${Math.abs(vsiMps).toFixed(1)} m/s`);
     if (elN1) {
       const n1Label = elN1.closest?.('[data-hud="n1"]')?.querySelector?.('.hud-label');
       if (hudEngineReadout(hudConfig) === 'propeller') {
