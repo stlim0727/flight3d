@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { HelicopterPhysics } from '../src/physics/HelicopterPhysics.js';
 import { detectRotorStrike } from '../src/physics/md500RotorStrike.js';
+import { applyMD500SpawnState } from '../src/physics/md500Spawn.js';
+import { MD500 } from '../src/aircraft/MD500.js';
 import { PhysicsIntegratorMethods } from '../src/core/PhysicsIntegrator.js';
 
 const upright = [0, 0, 0, 1];
@@ -114,5 +116,37 @@ describe('detectRotorStrike (MD 500)', () => {
     assert.equal(sim.telemetry.engineOn, false);
     assert.equal(sim.telemetry.rotorRpmPct, 0);
     assert.equal(sim.telemetry.onGround, true);
+  });
+
+  it('hides only tail rotor on partial damage and restores it on reset', () => {
+    const md500 = new MD500({ loader: { loadAsync: () => new Promise(() => {}) } });
+    md500.mainRotor = new THREE.Group();
+    md500.tailRotor = new THREE.Group();
+
+    md500.update(0.016, { tailRotorFailed: true });
+    assert.equal(md500.tailRotorDamaged, true);
+    assert.equal(md500.tailRotor.visible, false);
+    assert.equal(md500.mainRotor.visible, true);
+
+    md500.resetCrashVisuals();
+    assert.equal(md500.tailRotorDamaged, false);
+    assert.equal(md500.tailRotor.visible, true);
+
+    const heli = new HelicopterPhysics();
+    heli.tailRotorFailed = true;
+    heli.yawAssist = false;
+    const sim = {
+      helicopterPhysics: heli,
+      position: new THREE.Vector3(0, 1.378, 0),
+      linearVelocity: new THREE.Vector3(),
+      quaternion: new THREE.Quaternion(),
+      angularVelocity: new THREE.Vector3(),
+      controls: { throttle: 0.1, elevator: 0, aileron: 0, rudder: 0 },
+      telemetry: { tailRotorFailed: true },
+    };
+    applyMD500SpawnState(sim, () => 0, { isGroundHint: true });
+    assert.equal(heli.tailRotorFailed, false);
+    assert.equal(heli.yawAssist, true);
+    assert.equal(sim.telemetry.tailRotorFailed, false);
   });
 });

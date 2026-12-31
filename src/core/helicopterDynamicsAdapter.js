@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyGrazingTailRotorStrike } from '@stlim0727/flightsim-core';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
 import { HelicopterPhysics } from '../physics/HelicopterPhysics.js';
 import { detectRotorStrike } from '../physics/md500RotorStrike.js';
@@ -86,6 +87,7 @@ function buildActiveTelemetryExtras(sim, t, heli) {
     groundEffect: t.groundEffect,
     hoverCollectiveEst: t.hoverCollectiveEst,
     engineOn: t.engineOn,
+    tailRotorFailed: Boolean(t.tailRotorFailed ?? heli.tailRotorFailed),
     throttle: sim.controls.throttle,
     elevator: sim.controls.elevator,
     aileron: sim.controls.aileron,
@@ -256,6 +258,32 @@ function dispatchHelicopterCrash(sim, heli, t, payload) {
   heli.velocity[2] = sim.linearVelocity.z;
 }
 
+function handleGrazingTailStrike(sim, heli, t, tailStrike) {
+  copyHelicopterPose(sim, t);
+  sim.telemetry.tailRotorFailed = true;
+  if (tailStrike.firstFailure) {
+    sim.aircraft.triggerTailRotorDamage?.(tailStrike);
+    sim.onHelicopterDamage?.(tailStrike);
+  }
+}
+
+function evaluateHelicopterContact(sim, heli, t, groundHeightAt, deps) {
+  const detectStrike = deps.detectRotorStrike ?? detectRotorStrike;
+  const applyGrazing = deps.applyGrazingTailRotorStrike ?? applyGrazingTailRotorStrike;
+  const rotorStrike = detectStrike(t, groundHeightAt, heli.specs);
+  if (rotorStrike) {
+    const tailStrike = applyGrazing(heli, sim.helicopterRealismState ?? null, rotorStrike, t, false);
+    if (tailStrike) {
+      handleGrazingTailStrike(sim, heli, t, tailStrike);
+      return;
+    }
+  }
+  const buildingHit = rotorStrike ? null : detectHelicopterBuildingHit(sim, heli);
+  if (rotorStrike || buildingHit) {
+    dispatchHelicopterCrash(sim, heli, t, resolveStrikePayload(sim, rotorStrike, buildingHit));
+  }
+}
+
 export function stepHelicopterDynamics(sim, dt, groundSurface, deps = {}) {
   const groundHeightAt = createGroundHeightSampler(sim, groundSurface);
   if (sim.isCrashed) {
@@ -265,7 +293,6 @@ export function stepHelicopterDynamics(sim, dt, groundSurface, deps = {}) {
 
   const HelicopterPhysicsCtor = deps.HelicopterPhysics ?? HelicopterPhysics;
   const applySpawnState = deps.applySpawnState ?? applyMD500SpawnState;
-  const detectStrike = deps.detectRotorStrike ?? detectRotorStrike;
 
   if (!sim.helicopterPhysics) {
     sim.helicopterPhysics = new HelicopterPhysicsCtor();
@@ -287,9 +314,5 @@ export function stepHelicopterDynamics(sim, dt, groundSurface, deps = {}) {
   sim.touchControls?.setHoverReferenceMark?.(t.hoverCollectiveEst);
 
   if (terrainTileSnapped) return;
-  const rotorStrike = detectStrike(t, groundHeightAt, heli.specs);
-  const buildingHit = rotorStrike ? null : detectHelicopterBuildingHit(sim, heli);
-  if (rotorStrike || buildingHit) {
-    dispatchHelicopterCrash(sim, heli, t, resolveStrikePayload(sim, rotorStrike, buildingHit));
-  }
+  evaluateHelicopterContact(sim, heli, t, groundHeightAt, deps);
 }
