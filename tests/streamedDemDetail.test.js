@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Raycaster, Vector3 } from 'three';
-import { OpenWorldTerrain } from '../src/environment/OpenWorldTerrain.js';
+import { OpenWorldTerrain, OPEN_WORLD_RENDER_MIN_Y } from '../src/environment/OpenWorldTerrain.js';
 import { tileToWgs84 } from '../src/geospatial/TileCoordinateSystem.js';
 import { TerrainPerception } from '../src/pilot/TerrainPerception.js';
 
@@ -169,4 +169,26 @@ test('sampleContact clamps negative bathymetry to sea level and matches sample()
     assert.equal(world.sampleHeight(px, pz), 0);
     assert.equal(world.sampleRaw(px, pz), 0);
   } finally { world.dispose(); }
+});
+
+test('sampleContact lifts dry low-lying land to OPEN_WORLD_RENDER_MIN_Y to match rendered mesh', async () => {
+  const origin = tileToWgs84(x + 0.5, y + 0.5, 11);
+  const world = new OpenWorldTerrain({ origin });
+  world.raster = async () => new Float32Array(256 ** 2).fill(0.25);
+  world.fetchWater = async () => null;
+  await world.load(address);
+  try {
+    const [px, pz] = point(world, 128, 128);
+    assert.deepEqual(world.sampleContact(px, pz), { height: OPEN_WORLD_RENDER_MIN_Y, water: false });
+  } finally { world.dispose(); }
+
+  const worldDryZero = new OpenWorldTerrain({ origin });
+  worldDryZero.raster = async () => new Float32Array(256 ** 2).fill(0);
+  worldDryZero.fetchWater = async () => null;
+  await worldDryZero.load(address);
+  try {
+    worldDryZero.tiles.get(address.key).water = new Uint8Array(4 * 4 * 4);
+    const [px, pz] = point(worldDryZero, 128, 128);
+    assert.deepEqual(worldDryZero.sampleContact(px, pz), { height: OPEN_WORLD_RENDER_MIN_Y, water: false });
+  } finally { worldDryZero.dispose(); }
 });
