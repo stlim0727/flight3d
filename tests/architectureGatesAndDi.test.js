@@ -239,6 +239,8 @@ describe('helicopterDynamicsAdapter (OCP/DIP)', () => {
     assert.equal(sim._crashCalls.length, 1);
     assert.equal(sim._crashCalls[0].info.reason, 'hard-landing');
     assert.equal(sim._crashCalls[0].info.message, 'Hard landing / skid collapse');
+    assert.equal(sim._crashCalls[0].info.stage, 2);
+    assert.equal(sim._crashCalls[0].info.allowIgnition, false);
   });
 
   it('syncHelicopterSpawn delegates only for helicopter aircraft with active physics', () => {

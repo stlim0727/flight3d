@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   applyGrazingTailRotorStrike,
+  classifyHelicopterImpactStage,
   createHelicopterRealismState,
   evaluateHelicopterHardLanding,
 } from '@stlim0727/flightsim-core';
@@ -244,6 +245,15 @@ function resolveStrikePayload(sim, rotorStrike, buildingHit) {
 }
 
 function dispatchHelicopterCrash(sim, heli, t, payload) {
+  const speedMps = sim.linearVelocity.length();
+  const sinkRateMps = Math.max(0, -(t.vsi ?? sim.linearVelocity.y ?? 0));
+  const impactStage = classifyHelicopterImpactStage({
+    reason: payload.reason,
+    sinkRateMps,
+    speedMps,
+    tiltDeg: payload.tiltDeg ?? Math.hypot(sim.telemetry?.pitchDeg ?? 0, sim.telemetry?.rollDeg ?? 0),
+  });
+
   // Immediate mechanical disintegration: rotor stops driving on impact.
   heli.engineOn = false;
   heli.rotorOmega = 0;
@@ -257,12 +267,19 @@ function dispatchHelicopterCrash(sim, heli, t, payload) {
     mainRotorAngle: t.mainRotorAngle,
     rotorRpmPct: t.rotorRpmPct,
     groundY: payload.point.y,
+    stage: impactStage.stage,
+    severity: impactStage.severity,
   });
   sim.triggerCrash({
     reason: payload.reason,
     type: payload.type,
     message: payload.message,
-    speedKnots: sim.linearVelocity.length() * MPS_TO_KNOTS,
+    speedKnots: speedMps * MPS_TO_KNOTS,
+    stage: impactStage.stage,
+    severity: impactStage.severity,
+    allowIgnition: impactStage.allowIgnition,
+    breakupScale: impactStage.breakupScale,
+    cameraTrauma: impactStage.cameraTrauma,
     point: payload.point,
     normal: payload.normal,
   }, sim.linearVelocity);

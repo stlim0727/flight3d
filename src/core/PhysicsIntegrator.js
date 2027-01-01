@@ -585,8 +585,9 @@ export class PhysicsIntegratorMethods {
     this.stageCrashScene(crashResult, impactVelocity);
     this.cameraSystem.beginCrashView(this.aircraftBreakup);
 
-    // 4. Catastrophic Camera Trauma Shake
-    this.cameraSystem.addTrauma(1.0);
+    // 4. Camera Trauma Shake (scaled by crash stage when provided)
+    const trauma = Number.isFinite(crashResult.cameraTrauma) ? crashResult.cameraTrauma : 1.0;
+    this.cameraSystem.addTrauma(trauma);
 
     // Record the outcome before stop() makes scenario.update unreachable.
     this.demoDirector?.stopForCrash(crashResult);
