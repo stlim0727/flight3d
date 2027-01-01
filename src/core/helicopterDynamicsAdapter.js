@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { applyGrazingTailRotorStrike } from '@stlim0727/flightsim-core';
+import {
+  applyGrazingTailRotorStrike,
+  createHelicopterRealismState,
+  evaluateHelicopterHardLanding,
+} from '@stlim0727/flightsim-core';
 import { resolveAircraftConfig } from '../config/aircraftConfigs.js';
 import { HelicopterPhysics } from '../physics/HelicopterPhysics.js';
 import { detectRotorStrike } from '../physics/md500RotorStrike.js';
@@ -15,6 +19,7 @@ const STRIKE_MESSAGES = Object.freeze({
   'tail-rotor-strike': 'Tail rotor ground strike',
   rollover: 'Dynamic rollover',
   'main-rotor-strike': 'Main rotor ground strike',
+  'hard-landing': 'Hard landing / skid collapse',
 });
 
 /**
@@ -30,6 +35,13 @@ export function isHelicopterAircraft(aircraftId, config = null) {
     || resolved.specs?.type === 'helicopter'
     || resolved.audio?.engineType === 'turboshaft',
   );
+}
+
+function createGroundSurfaceSampler(sim, deps = {}) {
+  const isOnRunway = deps.isOnRunway
+    ?? (sim.currentAirport?.isOnRunway ? (x, z) => sim.currentAirport.isOnRunway(x, z) : null);
+  if (typeof isOnRunway !== 'function') return null;
+  return (x, z) => Boolean(isOnRunway(x, z));
 }
 
 function createGroundHeightSampler(sim, groundSurface = null) {
@@ -115,9 +127,9 @@ function applyHelicopterTelemetry(sim, t, heli, options = {}) {
   const crashed = Boolean(options.crashed);
   const attitude = computeHelicopterAttitude(sim, t);
   const baseGForce = t.onGround ? 1.0 : 0;
-  const gForce = crashed
-    ? baseGForce
-    : Math.max(baseGForce, t.thrustN / (heli.specs.massKg * GRAVITY_MPS2));
+  const gForce = Number.isFinite(t.specificForceG)
+    ? t.specificForceG
+    : (crashed ? baseGForce : Math.max(baseGForce, t.thrustN / (heli.specs.massKg * GRAVITY_MPS2)));
 
   Object.assign(sim.telemetry, {
     x: t.position[0],
@@ -139,6 +151,10 @@ function applyHelicopterTelemetry(sim, t, heli, options = {}) {
     headingDeg: attitude.headingDeg,
     gForce,
     onGround: t.onGround,
+    touchdownSinkRate: Number.isFinite(t.touchdownSinkRate) ? t.touchdownSinkRate : null,
+    groundLoadG: Number.isFinite(t.groundLoadG) ? t.groundLoadG : 0,
+    skidSnagIntensity: Number.isFinite(t.skidSnagIntensity) ? t.skidSnagIntensity : 0,
+    surfaceOnRunway: t.surfaceOnRunway !== false,
   });
 
   if (crashed) {
@@ -148,7 +164,7 @@ function applyHelicopterTelemetry(sim, t, heli, options = {}) {
   Object.assign(sim.telemetry, buildActiveTelemetryExtras(sim, t, heli));
 }
 
-function stepCrashedHelicopter(sim, dt, groundHeightAt) {
+function stepCrashedHelicopter(sim, dt, groundHeightAt, surfaceAt) {
   // Keep stepping unpowered gravity/ground-contact physics after impact so the airframe
   // falls and settles instead of freezing mid-air, without falling through to fixed-wing core.
   const heli = sim.helicopterPhysics;
@@ -156,7 +172,7 @@ function stepCrashedHelicopter(sim, dt, groundHeightAt) {
   heli.engineOn = false;
   heli.rotorOmega = 0;
   heli.torquePct = 0;
-  const t = heli.step(dt, { collective: 0, elevator: 0, aileron: 0, rudder: 0 }, groundHeightAt);
+  const t = heli.step(dt, { collective: 0, elevator: 0, aileron: 0, rudder: 0 }, groundHeightAt, surfaceAt);
   copyHelicopterPose(sim, t);
   applyHelicopterTelemetry(sim, t, heli, { crashed: true });
 }
@@ -270,13 +286,34 @@ function handleGrazingTailStrike(sim, heli, t, tailStrike) {
 function evaluateHelicopterContact(sim, heli, t, groundHeightAt, deps) {
   const detectStrike = deps.detectRotorStrike ?? detectRotorStrike;
   const applyGrazing = deps.applyGrazingTailRotorStrike ?? applyGrazingTailRotorStrike;
+  const evalHardLanding = deps.evaluateHelicopterHardLanding ?? evaluateHelicopterHardLanding;
+  const realismState = sim.helicopterRealismState ??= createHelicopterRealismState(sim.controls?.throttle ?? 0);
+  const hardLanding = evalHardLanding(realismState, heli, t, false);
   const rotorStrike = detectStrike(t, groundHeightAt, heli.specs);
   if (rotorStrike) {
-    const tailStrike = applyGrazing(heli, sim.helicopterRealismState ?? null, rotorStrike, t, false);
+    const tailStrike = applyGrazing(heli, realismState, rotorStrike, t, false);
     if (tailStrike) {
       handleGrazingTailStrike(sim, heli, t, tailStrike);
       return;
     }
+  }
+  if (hardLanding?.severity === 'crash' && !rotorStrike) {
+    dispatchHelicopterCrash(sim, heli, t, {
+      reason: 'hard-landing',
+      type: 'terrain',
+      message: STRIKE_MESSAGES['hard-landing'],
+      point: new THREE.Vector3(t.position[0], groundHeightAt(t.position[0], t.position[2]), t.position[2]),
+      normal: new THREE.Vector3(0, 1, 0),
+    });
+    return;
+  }
+  if (hardLanding?.severity === 'hard' && !rotorStrike) {
+    sim.onHelicopterDamage?.({
+      reason: 'hard-landing',
+      severity: hardLanding.severity,
+      sinkRate: hardLanding.sinkRate,
+      point: sim.position.clone(),
+    });
   }
   const buildingHit = rotorStrike ? null : detectHelicopterBuildingHit(sim, heli);
   if (rotorStrike || buildingHit) {
@@ -286,8 +323,9 @@ function evaluateHelicopterContact(sim, heli, t, groundHeightAt, deps) {
 
 export function stepHelicopterDynamics(sim, dt, groundSurface, deps = {}) {
   const groundHeightAt = createGroundHeightSampler(sim, groundSurface);
+  const surfaceAt = createGroundSurfaceSampler(sim, deps);
   if (sim.isCrashed) {
-    stepCrashedHelicopter(sim, dt, groundHeightAt);
+    stepCrashedHelicopter(sim, dt, groundHeightAt, surfaceAt);
     return;
   }
 
@@ -307,7 +345,7 @@ export function stepHelicopterDynamics(sim, dt, groundSurface, deps = {}) {
     elevator: sim.controls.elevator,
     aileron: sim.controls.aileron,
     rudder: sim.controls.rudder,
-  }, groundHeightAt);
+  }, groundHeightAt, surfaceAt);
 
   copyHelicopterPose(sim, t);
   applyHelicopterTelemetry(sim, t, heli, { crashed: false });
