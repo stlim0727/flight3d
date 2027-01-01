@@ -66,9 +66,10 @@ export function resolveCrashIgnition(crashResult, velocity, { fuel = 0, tankHit 
   const speed = Math.max(Math.hypot(vx, vy, vz), (crashResult.speedKnots || 0) / 1.94384);
   const steep = clamp01(-vy / Math.max(1, speed));
   const water = type === 'WATER';
-  const chance = water ? 0 : crashIgnitionChance(share, 0.5 * speed * speed, steep, tankHit);
+  const ignitionBlocked = crashResult?.allowIgnition === false && !tankHit;
+  const chance = (water || ignitionBlocked) ? 0 : crashIgnitionChance(share, 0.5 * speed * speed, steep, tankHit);
   let ignited = false;
-  if (!water && share > IGNITION_MIN_FUEL) {
+  if (!water && !ignitionBlocked && share > IGNITION_MIN_FUEL) {
     if (BUILDING_TYPES.has(type)) ignited = true;
     else ignited = seededRandom((Number.isInteger(seed) ? seed : aftermathSeed(crashResult.point, time)) ^ IGNITION_SALT)() < chance;
   }
