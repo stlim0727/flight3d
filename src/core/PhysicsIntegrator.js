@@ -168,7 +168,7 @@ export class PhysicsIntegratorMethods {
       : null;
 
     if (isHelicopterAircraft(this.currentAircraftId, this.currentAircraftConfig)) {
-      stepHelicopterDynamics(this, dt, groundSurface);
+      stepHelicopterDynamics(this, dt, groundSurface, { isOnRunway: environment.isOnRunway });
       return;
     }
 

@@ -194,6 +194,53 @@ describe('helicopterDynamicsAdapter (OCP/DIP)', () => {
     assert.ok(pitchRateAfterFirst < 0, `expected nose-level pitch nudge, got ${pitchRateAfterFirst}`);
   });
 
+  it('forwards specificForceG, groundLoadG, touchdownSinkRate, and surface state to telemetry', () => {
+    const heli = createFakeHeliPhysics();
+    let seenSurface = null;
+    const origStep = heli.step.bind(heli);
+    heli.step = (dt, inputs, gh, surfaceAt) => {
+      seenSurface = surfaceAt ? surfaceAt(10, 20) : null;
+      return {
+        ...origStep(dt, inputs, gh),
+        onGround: true,
+        specificForceG: 3.4,
+        groundLoadG: 3.8,
+        touchdownSinkRate: 2.6,
+        skidSnagIntensity: 0.72,
+        surfaceOnRunway: false,
+      };
+    };
+    const sim = createStubHeliSim({ helicopterPhysics: heli });
+
+    stepHelicopterDynamics(sim, 0.016, { getGroundHeight: () => 0 }, {
+      isOnRunway: () => false,
+      detectRotorStrike: () => null,
+      applySpawnState: () => {},
+    });
+
+    assert.equal(seenSurface, false);
+    assert.equal(sim.telemetry.gForce, 3.4);
+    assert.equal(sim.telemetry.groundLoadG, 3.8);
+    assert.equal(sim.telemetry.touchdownSinkRate, 2.6);
+    assert.equal(sim.telemetry.skidSnagIntensity, 0.72);
+    assert.equal(sim.telemetry.surfaceOnRunway, false);
+  });
+
+  it('dispatches hard-landing crash when sink rate exceeds structural limit', () => {
+    const heli = createFakeHeliPhysics();
+    const sim = createStubHeliSim({ helicopterPhysics: heli });
+
+    stepHelicopterDynamics(sim, 0.016, { getGroundHeight: () => 0 }, {
+      detectRotorStrike: () => null,
+      evaluateHelicopterHardLanding: () => ({ severity: 'crash', sinkRate: 6.4 }),
+      applySpawnState: () => {},
+    });
+
+    assert.equal(sim._crashCalls.length, 1);
+    assert.equal(sim._crashCalls[0].info.reason, 'hard-landing');
+    assert.equal(sim._crashCalls[0].info.message, 'Hard landing / skid collapse');
+  });
+
   it('syncHelicopterSpawn delegates only for helicopter aircraft with active physics', () => {
     let called = 0;
     const heliSim = createStubHeliSim({ helicopterPhysics: createFakeHeliPhysics() });
