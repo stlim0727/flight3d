@@ -283,6 +283,29 @@ function handleGrazingTailStrike(sim, heli, t, tailStrike) {
   }
 }
 
+function handleHardLanding(sim, heli, t, hardLanding, groundHeightAt) {
+  if (!hardLanding) return false;
+  if (hardLanding.severity === 'crash') {
+    dispatchHelicopterCrash(sim, heli, t, {
+      reason: 'hard-landing',
+      type: 'terrain',
+      message: STRIKE_MESSAGES['hard-landing'],
+      point: new THREE.Vector3(t.position[0], groundHeightAt(t.position[0], t.position[2]), t.position[2]),
+      normal: new THREE.Vector3(0, 1, 0),
+    });
+    return true;
+  }
+  if (hardLanding.severity === 'hard') {
+    sim.onHelicopterDamage?.({
+      reason: 'hard-landing',
+      severity: hardLanding.severity,
+      sinkRate: hardLanding.sinkRate,
+      point: sim.position.clone(),
+    });
+  }
+  return false;
+}
+
 function evaluateHelicopterContact(sim, heli, t, groundHeightAt, deps) {
   const detectStrike = deps.detectRotorStrike ?? detectRotorStrike;
   const applyGrazing = deps.applyGrazingTailRotorStrike ?? applyGrazingTailRotorStrike;
@@ -296,24 +319,8 @@ function evaluateHelicopterContact(sim, heli, t, groundHeightAt, deps) {
       handleGrazingTailStrike(sim, heli, t, tailStrike);
       return;
     }
-  }
-  if (hardLanding?.severity === 'crash' && !rotorStrike) {
-    dispatchHelicopterCrash(sim, heli, t, {
-      reason: 'hard-landing',
-      type: 'terrain',
-      message: STRIKE_MESSAGES['hard-landing'],
-      point: new THREE.Vector3(t.position[0], groundHeightAt(t.position[0], t.position[2]), t.position[2]),
-      normal: new THREE.Vector3(0, 1, 0),
-    });
+  } else if (handleHardLanding(sim, heli, t, hardLanding, groundHeightAt)) {
     return;
-  }
-  if (hardLanding?.severity === 'hard' && !rotorStrike) {
-    sim.onHelicopterDamage?.({
-      reason: 'hard-landing',
-      severity: hardLanding.severity,
-      sinkRate: hardLanding.sinkRate,
-      point: sim.position.clone(),
-    });
   }
   const buildingHit = rotorStrike ? null : detectHelicopterBuildingHit(sim, heli);
   if (rotorStrike || buildingHit) {
