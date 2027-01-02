@@ -131,6 +131,32 @@ test('repairElevationSpikes repairs multi-pixel DEM ringing clusters while prese
   assert.equal(repairedSlope[100 * 256 + 150], slope[100 * 256 + 150]);
 });
 
+test('repairElevationSpikes repairs moderate coastal ringing spikes like RJTT 11/1819/807', () => {
+  const coastal = flat(0);
+  // Mirrors the AWS Terrarium 11/1819/807 Kawasaki/Tokyo Bay ringing clusters:
+  // a 227 m spike with shallow -36 m pits inside r=3 and -83 m at r=4, plus a
+  // second cluster where repairing +242..283 / -157 in pass 0 previously hid
+  // the opposite-sign evidence for adjacent +103..110 m ringing spikes.
+  const cluster1 = [
+    [146, 22, 60], [147, 21, -36], [147, 22, 67], [147, 23, 227],
+    [148, 21, -36], [148, 22, 47], [148, 23, 200],
+    [149, 23, 66], [149, 24, 99], [149, 25, 80],
+    [150, 23, -35], [150, 24, -72], [151, 24, -83], [151, 25, 93],
+    [152, 24, -67], [152, 25, 117], [153, 24, -103], [154, 24, -97],
+    [155, 26, 118], [156, 26, -38], [157, 27, -49],
+  ];
+  const cluster2 = [
+    [195, 26, -68], [195, 27, -84], [196, 26, 50], [196, 27, 110], [196, 28, 86],
+    [197, 26, 242], [197, 28, 260], [198, 26, 283], [198, 28, 187],
+    [199, 26, 103], [200, 26, -157], [201, 25, -118],
+  ];
+  for (const [r, c, h] of [...cluster1, ...cluster2]) coastal[r * 256 + c] = h;
+  const repaired = repairElevationSpikes(coastal);
+  for (const [r, c] of [[147, 23], [148, 23], [155, 26], [196, 27], [197, 26], [198, 26], [199, 26]]) {
+    assert.ok(Math.abs(repaired[r * 256 + c]) < 40, `expected (${r},${c}) near 0 m, got ${repaired[r * 256 + c]}`);
+  }
+});
+
 test('samples the rendered triangles and honors mapped water and the airport exclusion', () => {
   const protectedAreas = [[-30, -30, 30, 30]];
   const world = new OpenWorldTerrain({ origin, protectedAreas });
