@@ -49,14 +49,16 @@ export function repairElevationSpikes(heights) {
   }
 
   // Pass 2: multi-pixel DEM blunder/ringing clusters (e.g. AWS Terrarium
-  // coastal resampling ringing with adjacent +600..950 m spikes and -300..-800 m pits).
+  // coastal resampling ringing with adjacent +100..950 m spikes and -30..-800 m pits).
   const ringRadius = 4;
-  const clusterMarginMin = 100;
+  const clusterMarginMin = 50;
+  const oppositeFactor = 0.25;
   const ringingWindow = ringRadius - 1;
+  const pass1 = repaired.slice();
   const flagged = new Uint8Array(samples * samples);
   const ring = [];
   const candidates = [];
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     flagged.fill(0);
     candidates.length = 0;
     for (let row = 0; row < samples; row++) {
@@ -77,7 +79,7 @@ export function repairElevationSpikes(heights) {
             neighborCount++;
           }
         }
-        if (neighborCount === 0 || Math.abs(height - sum / neighborCount) < clusterMarginMin * 0.5) continue;
+        if (neighborCount === 0 || Math.abs(height - sum / neighborCount) < clusterMarginMin * 0.4) continue;
         ring.length = 0;
         for (let d = -ringRadius; d <= ringRadius; d++) {
           const nrTop = row - ringRadius;
@@ -98,7 +100,9 @@ export function repairElevationSpikes(heights) {
         const high = ring[ring.length - 1 - trim];
         const margin = Math.max(clusterMarginMin, (high - low) * 0.5);
         if (height <= high + margin && height >= low - margin) continue;
-        // Require opposite-sign overshoot strictly inside the outer ring (true ringing).
+        // Require opposite-sign overshoot within the local window (true ringing).
+        // Check against the pre-Pass-2 raster so repairing an extreme spike/pit
+        // in pass 0 does not erase the evidence for adjacent medium spikes.
         let hasOpposite = false;
         const needLow = height > high + margin;
         for (let dr = -ringingWindow; dr <= ringingWindow && !hasOpposite; dr++) {
@@ -107,8 +111,8 @@ export function repairElevationSpikes(heights) {
           for (let dc = -ringingWindow; dc <= ringingWindow; dc++) {
             const nc = col + dc;
             if (nc < 0 || nc >= samples) continue;
-            const value = repaired[nr * samples + nc];
-            if (needLow ? value < low - margin * 0.6 : value > high + margin * 0.6) {
+            const value = pass1[nr * samples + nc];
+            if (needLow ? value < low - margin * oppositeFactor : value > high + margin * oppositeFactor) {
               hasOpposite = true;
               break;
             }
